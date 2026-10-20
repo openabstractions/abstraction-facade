@@ -487,6 +487,17 @@ pub mod reveal_style {
     pub const ALL: [&str; 3] = [HIGHLIGHT, SCROLL_TO, FRAME];
 }
 
+/// Names of the open vocabulary OpenHandleState. A reader keeps a name it has never heard
+/// of, so fields carry `String` and a match needs an arm for the rest.
+pub mod open_handle_state {
+    pub const PENDING: &str = "pending";
+    pub const OPENED: &str = "opened";
+    pub const EXPIRED: &str = "expired";
+    pub const REFUSED: &str = "refused";
+    /// Every name this definition declares, in declaration order.
+    pub const ALL: [&str; 4] = [PENDING, OPENED, EXPIRED, REFUSED];
+}
+
 pub const VERSIONS: [&str; 1] = ["appmodel@1"];
 
 pub const EXTENSIONS: [&str; 4] = ["collection_delta", "undo", "proposal", "async"];
@@ -887,6 +898,16 @@ pub struct ApplicationsQuery {
     pub application: ::std::string::String,
 }
 
+/// The arguments of DescribeOpen, and of oa_applications_describe when it names
+/// open_handle (architect ruling 2026-11-22). open_handle names an open handle
+/// an Open answered this caller with. application, when given, must name the
+/// handle's application.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OpenHandleQuery {
+    pub open_handle: ::std::string::String,
+    pub application: ::std::string::String,
+}
+
 /// One live instance of an application (FAC-M22): its applications@2 instance
 /// handle, the contract it serves, abstraction.facade/appmodel@1, and at most
 /// 32 contexts with their current revisions, the most recently used first. An
@@ -929,9 +950,26 @@ pub struct ApplicationOpenVerbs {
     pub verbs: ::std::vec::Vec<ListedOpenVerb>,
 }
 
-/// The answer of oa_applications_describe (FAC-M22). page lists at most 64
-/// applications in name order: those whose command.read the caller's subject is
-/// permitted and, for a kept agent, those it may open, shown with name and
+/// The state of one open whose question outlived its call (architect ruling
+/// 2026-11-22). pending: the person has not answered. opened: the person's
+/// Allow opened the application; instance names it. expired: the question
+/// expired or was withdrawn, for instance when the requester's enrollment
+/// ended, and nothing was performed. refused: the person chose Not now, or a
+/// recheck at the Allow refused the open; reason says which. A runtime restart
+/// forgets every handle. The state grants nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OpenHandle {
+    pub handle: ::std::string::String,
+    pub application: ::std::string::String,
+    pub state: ::std::string::String,
+    pub instance: ::std::string::String,
+    pub reason: ::std::string::String,
+}
+
+/// The answer of oa_applications_describe (FAC-M22). open is present exactly
+/// when the listing DescribeOpen answers has outcome page. page lists at most
+/// 64 applications in name order: those whose command.read the caller's subject
+/// is permitted and, for a kept agent, those it may open, shown with name and
 /// title and no instances (FAC-M22). A query naming one application answers
 /// not_found, not_permitted or refused for it with no applications and a
 /// reason. Other outcomes carry no applications and a reason.
@@ -941,6 +979,7 @@ pub struct ApplicationListing {
     pub applications: ::std::vec::Vec<ListedApplication>,
     pub reason: ::std::string::String,
     pub open_verbs: ::std::vec::Vec<ApplicationOpenVerbs>,
+    pub open: ::std::option::Option<OpenHandle>,
 }
 
 /// The arguments of oa_applications_commands_list (FAC-M32): one application
@@ -1861,6 +1900,32 @@ fn enc_applications_query(out: &mut ::std::vec::Vec<u8>, v: &ApplicationsQuery, 
     out.push(b'}');
 }
 
+fn enc_open_handle_query(out: &mut ::std::vec::Vec<u8>, v: &OpenHandleQuery, depth: i32) {
+    let n = v.open_handle.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.open_handle.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.application.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.application.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "open_handle");
+    out.extend_from_slice(b": ");
+    esc(out, &v.open_handle);
+    if !v.application.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "application");
+        out.extend_from_slice(b": ");
+        esc(out, &v.application);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_listed_instance(out: &mut ::std::vec::Vec<u8>, v: &ListedInstance, depth: i32) {
     out.push(b'{');
     out.push(b'\n');
@@ -1974,6 +2039,58 @@ fn enc_application_open_verbs(out: &mut ::std::vec::Vec<u8>, v: &ApplicationOpen
     encoded_counter.check(out, 294912);
 }
 
+fn enc_open_handle(out: &mut ::std::vec::Vec<u8>, v: &OpenHandle, depth: i32) {
+    let n = v.handle.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.handle.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.application.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.application.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.instance.len();
+    if n != 0 && !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.instance.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.reason.len();
+    if n != 0 && !(1..=512).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.reason.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "handle");
+    out.extend_from_slice(b": ");
+    esc(out, &v.handle);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "application");
+    out.extend_from_slice(b": ");
+    esc(out, &v.application);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "state");
+    out.extend_from_slice(b": ");
+    esc(out, &v.state);
+    if !v.instance.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "instance");
+        out.extend_from_slice(b": ");
+        esc(out, &v.instance);
+    }
+    if !v.reason.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "reason");
+        out.extend_from_slice(b": ");
+        esc(out, &v.reason);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_application_listing(out: &mut ::std::vec::Vec<u8>, v: &ApplicationListing, depth: i32) {
     let mut encoded_counter = CompactEncodedCounter::new(out.len());
     let n = v.open_verbs.len();
@@ -2006,6 +2123,15 @@ fn enc_application_listing(out: &mut ::std::vec::Vec<u8>, v: &ApplicationListing
         esc(out, "open_verbs");
         out.extend_from_slice(b": ");
         enc_list(out, &v.open_verbs, depth + 1, enc_application_open_verbs);
+    }
+    encoded_counter.check(out, 1048576);
+    if let Some(value) = &v.open {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "open");
+        out.extend_from_slice(b": ");
+        enc_open_handle(out, value, depth + 1);
     }
     encoded_counter.check(out, 1048576);
     out.push(b'\n');
@@ -4957,6 +5083,75 @@ fn decode_applications_query(r: &mut Reader) -> ::std::result::Result<Applicatio
     })
 }
 
+fn decode_open_handle_query(r: &mut Reader) -> ::std::result::Result<OpenHandleQuery, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_open_handle: ::std::string::String = ::std::default::Default::default();
+    let mut field_application: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "open_handle" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_open_handle = r.string()?;
+                }
+                "application" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_application = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let n = field_open_handle.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_open_handle.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_application.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if field_application.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OpenHandleQuery {
+        open_handle: field_open_handle,
+        application: field_application,
+    })
+}
+
 fn decode_listed_instance(r: &mut Reader) -> ::std::result::Result<ListedInstance, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -5259,6 +5454,110 @@ fn decode_application_open_verbs(r: &mut Reader) -> ::std::result::Result<Applic
     })
 }
 
+fn decode_open_handle(r: &mut Reader) -> ::std::result::Result<OpenHandle, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_handle: ::std::string::String = ::std::default::Default::default();
+    let mut field_application: ::std::string::String = ::std::default::Default::default();
+    let mut field_state: ::std::string::String = ::std::default::Default::default();
+    let mut field_instance: ::std::string::String = ::std::default::Default::default();
+    let mut field_reason: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "handle" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_handle = r.string()?;
+                }
+                "application" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_application = r.string()?;
+                }
+                "state" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_state = r.string()?;
+                }
+                "instance" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_instance = r.string()?;
+                }
+                "reason" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_reason = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_handle.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_handle.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_application.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_application.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_instance.len();
+    if n != 0 && !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_reason.len();
+    if n != 0 && !(1..=512).contains(&n) { return r.refuse("bad_value"); }
+    if field_reason.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OpenHandle {
+        handle: field_handle,
+        application: field_application,
+        state: field_state,
+        instance: field_instance,
+        reason: field_reason,
+    })
+}
+
 fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<ApplicationListing, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -5270,6 +5569,7 @@ fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<Applicati
     let mut field_applications: ::std::vec::Vec<ListedApplication> = ::std::default::Default::default();
     let mut field_reason: ::std::string::String = ::std::default::Default::default();
     let mut field_open_verbs: ::std::vec::Vec<ApplicationOpenVerbs> = ::std::default::Default::default();
+    let mut field_open: ::std::option::Option<OpenHandle> = None;
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -5315,6 +5615,13 @@ fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<Applicati
                     seen |= 8;
                     field_open_verbs = decode_list(r, decode_application_open_verbs)?;
                 }
+                "open" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_open = Some(decode_open_handle(r)?);
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -5345,6 +5652,7 @@ fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<Applicati
         applications: field_applications,
         reason: field_reason,
         open_verbs: field_open_verbs,
+        open: field_open,
     })
 }
 
@@ -6506,6 +6814,24 @@ impl JsonRecord for ApplicationsQuery {
     }
 }
 
+impl JsonRecord for OpenHandleQuery {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_open_handle_query(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_open_handle_query(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for ListedInstance {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -6570,6 +6896,24 @@ impl JsonRecord for ApplicationOpenVerbs {
         let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
         r.skip_ws();
         let v = decode_application_open_verbs(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for OpenHandle {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_open_handle(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_open_handle(&mut r)?;
         r.skip_ws();
         if r.pos < r.buf.len() {
             return r.refuse("trailing_bytes");
@@ -8111,6 +8455,63 @@ pub fn decode_applications_query_document(data: &[u8]) -> ::std::result::Result<
     Ok(v)
 }
 
+fn named_encode_open_handle_query(v: &OpenHandleQuery, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_open_handle_query(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_open_handle_query_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OpenHandleQuery, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_open_handle_query(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_open_handle_query(v: &OpenHandleQuery, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_open_handle_query(v, depth)?;
+    decode_open_handle_query_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_open_handle_query_at(v: &OpenHandleQuery, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_open_handle_query(v, depth)?;
+    decode_open_handle_query_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_open_handle_query_document(v: &OpenHandleQuery) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_open_handle_query_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_open_handle_query_document(data: &[u8]) -> ::std::result::Result<OpenHandleQuery, Refusal> {
+    let (v, n) = decode_open_handle_query_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_listed_instance(v: &ListedInstance, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -8331,6 +8732,63 @@ pub fn encode_application_open_verbs_document(v: &ApplicationOpenVerbs) -> ::std
 
 pub fn decode_application_open_verbs_document(data: &[u8]) -> ::std::result::Result<ApplicationOpenVerbs, Refusal> {
     let (v, n) = decode_application_open_verbs_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_open_handle(v: &OpenHandle, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_open_handle(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_open_handle_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OpenHandle, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_open_handle(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_open_handle(v: &OpenHandle, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_open_handle(v, depth)?;
+    decode_open_handle_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_open_handle_at(v: &OpenHandle, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_open_handle(v, depth)?;
+    decode_open_handle_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_open_handle_document(v: &OpenHandle) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_open_handle_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_open_handle_document(data: &[u8]) -> ::std::result::Result<OpenHandle, Refusal> {
+    let (v, n) = decode_open_handle_at(data, 0, DEPTH_LIMIT)?;
     let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
     r.skip_ws();
     if r.pos != data.len() {
@@ -8984,6 +9442,18 @@ pub mod internal {
         super::encode_applications_query_at(v, depth)
     }
 
+    pub fn decode_open_handle_query_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OpenHandleQuery, usize), super::Refusal> {
+        super::decode_open_handle_query_at(data, depth, limit)
+    }
+
+    pub fn check_open_handle_query(v: &super::OpenHandleQuery, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_open_handle_query(v, depth, limit)
+    }
+
+    pub fn encode_open_handle_query_at(v: &super::OpenHandleQuery, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_open_handle_query_at(v, depth)
+    }
+
     pub fn decode_listed_instance_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ListedInstance, usize), super::Refusal> {
         super::decode_listed_instance_at(data, depth, limit)
     }
@@ -9030,6 +9500,18 @@ pub mod internal {
 
     pub fn encode_application_open_verbs_at(v: &super::ApplicationOpenVerbs, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_application_open_verbs_at(v, depth)
+    }
+
+    pub fn decode_open_handle_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OpenHandle, usize), super::Refusal> {
+        super::decode_open_handle_at(data, depth, limit)
+    }
+
+    pub fn check_open_handle(v: &super::OpenHandle, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_open_handle(v, depth, limit)
+    }
+
+    pub fn encode_open_handle_at(v: &super::OpenHandle, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_open_handle_at(v, depth)
     }
 
     pub fn decode_application_listing_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ApplicationListing, usize), super::Refusal> {

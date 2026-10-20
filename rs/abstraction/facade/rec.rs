@@ -642,6 +642,53 @@ impl ::std::cmp::PartialEq<&str> for DeclarationReadiness {
     }
 }
 
+/// The closed vocabulary ProductStanding. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ProductStanding {
+    Product,
+    ThirdParty,
+}
+
+impl ProductStanding {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 2] = [Self::Product, Self::ThirdParty];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Product => "product",
+            Self::ThirdParty => "third_party",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "product" => Some(Self::Product),
+            "third_party" => Some(Self::ThirdParty),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for ProductStanding {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for ProductStanding {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for ProductStanding {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
 /// The closed vocabulary DeclarationListOutcome. A reader refuses a name it does not list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DeclarationListOutcome {
@@ -1307,6 +1354,29 @@ pub struct PinnedDeclarationObservation {
     pub declarations: ::std::vec::Vec<PinnedDeclarationState>,
 }
 
+/// The runtime's one reading of whether OpenAbstractions shipped the provider a
+/// declaration names (A-SEC6). name and program are the declaration's; a reader
+/// applies standing only to the declaration with that name and program. Only
+/// product grants a product title or a shipped engine's rank; declared_by and
+/// the declaration's source grant no standing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderStanding {
+    pub name: ::std::string::String,
+    pub program: ::std::string::String,
+    pub standing: ProductStanding,
+}
+
+/// page carries the standing of every declaration in name order, at the edit
+/// revision Declarations reads. A declaration a reader finds here under another
+/// program, or not at all, reads as third_party. Refusals carry an empty
+/// revision and no standings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderStandingList {
+    pub outcome: DeclarationListOutcome,
+    pub revision: ::std::string::String,
+    pub standings: ::std::vec::Vec<ProviderStanding>,
+}
+
 /// An application's claimed interface metadata. name identifies it within one
 /// instance; protocol and contract describe claimed support. No connection
 /// address or executable authority is conveyed. Invocation requires an
@@ -1558,6 +1628,10 @@ struct OARegistryV2ObservePinnedArguments {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OARegistryV2StandingsArguments {
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsRegisterArguments {
     descriptor: ApplicationDescriptor,
 }
@@ -1701,6 +1775,11 @@ struct OARegistryV2ReplacePinnedResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OARegistryV2ObservePinnedResult {
     value: PinnedDeclarationObservation,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OARegistryV2StandingsResult {
+    value: ProviderStandingList,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2692,6 +2771,65 @@ fn enc_pinned_declaration_observation(out: &mut ::std::vec::Vec<u8>, v: &PinnedD
     out.push(b'}');
 }
 
+fn enc_provider_standing(out: &mut ::std::vec::Vec<u8>, v: &ProviderStanding, depth: i32) {
+    let n = v.name.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.name.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.program.len();
+    if n > 4096 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.program.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "name");
+    out.extend_from_slice(b": ");
+    esc(out, &v.name);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "program");
+    out.extend_from_slice(b": ");
+    esc(out, &v.program);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "standing");
+    out.extend_from_slice(b": ");
+    esc(out, v.standing.as_str());
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_provider_standing_list(out: &mut ::std::vec::Vec<u8>, v: &ProviderStandingList, depth: i32) {
+    let n = v.revision.len();
+    if n > 128 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.revision.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.standings.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out.extend_from_slice(b": ");
+    esc(out, &v.revision);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "standings");
+    out.extend_from_slice(b": ");
+    enc_list(out, &v.standings, depth + 1, enc_provider_standing);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_application_interface(out: &mut ::std::vec::Vec<u8>, v: &ApplicationInterface, depth: i32) {
     out.push(b'{');
     out.push(b'\n');
@@ -3276,6 +3414,11 @@ fn enc_oa_registry_v2_observe_pinned_arguments(out: &mut ::std::vec::Vec<u8>, v:
     num(out, v.wait_ms);
     out.push(b'\n');
     pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_registry_v2_standings_arguments(out: &mut ::std::vec::Vec<u8>, _v: &OARegistryV2StandingsArguments, _depth: i32) {
+    out.push(b'{');
     out.push(b'}');
 }
 
@@ -6259,6 +6402,171 @@ fn decode_pinned_declaration_observation(r: &mut Reader) -> ::std::result::Resul
     })
 }
 
+fn decode_provider_standing(r: &mut Reader) -> ::std::result::Result<ProviderStanding, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_name: ::std::string::String = ::std::default::Default::default();
+    let mut field_program: ::std::string::String = ::std::default::Default::default();
+    let mut field_standing: ::std::option::Option<::std::string::String> = None;
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "name" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_name = r.string()?;
+                }
+                "program" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_program = r.string()?;
+                }
+                "standing" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_standing = Some(r.string()?);
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_name.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if field_name.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_program.len();
+    if n > 4096 { return r.refuse("bad_value"); }
+    if field_program.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let Some(field_standing) = field_standing.as_deref().and_then(ProductStanding::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(ProviderStanding {
+        name: field_name,
+        program: field_program,
+        standing: field_standing,
+    })
+}
+
+fn decode_provider_standing_list(r: &mut Reader) -> ::std::result::Result<ProviderStandingList, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_revision: ::std::string::String = ::std::default::Default::default();
+    let mut field_standings: ::std::vec::Vec<ProviderStanding> = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "revision" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_revision = r.string()?;
+                }
+                "standings" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_standings = decode_list(r, decode_provider_standing)?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_revision.len();
+    if n > 128 { return r.refuse("bad_value"); }
+    if field_revision.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_standings.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(DeclarationListOutcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(ProviderStandingList {
+        outcome: field_outcome,
+        revision: field_revision,
+        standings: field_standings,
+    })
+}
+
 fn decode_application_interface(r: &mut Reader) -> ::std::result::Result<ApplicationInterface, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -8081,6 +8389,32 @@ fn decode_oa_registry_v2_observe_pinned_arguments(r: &mut Reader) -> ::std::resu
     })
 }
 
+fn decode_oa_registry_v2_standings_arguments(r: &mut Reader) -> ::std::result::Result<OARegistryV2StandingsArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    r.skip_ws();
+    if r.at() != b'}' {
+        if r.at() != b'"' {
+            return r.refuse("malformed");
+        }
+        r.string()?;
+        r.skip_ws();
+        if r.at() != b':' {
+            return r.refuse("malformed");
+        }
+        return r.refuse("unknown_field");
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    Ok(OARegistryV2StandingsArguments {})
+}
+
 fn decode_oa_applications_register_arguments(r: &mut Reader) -> ::std::result::Result<OAApplicationsRegisterArguments, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -9686,6 +10020,63 @@ fn decode_oa_registry_v2_observe_pinned_result(r: &mut Reader) -> ::std::result:
     })
 }
 
+fn decode_oa_registry_v2_standings_result(r: &mut Reader) -> ::std::result::Result<OARegistryV2StandingsResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<ProviderStandingList> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_provider_standing_list(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OARegistryV2StandingsResult {
+        value: field_value,
+    })
+}
+
 fn decode_oa_applications_register_result(r: &mut Reader) -> ::std::result::Result<OAApplicationsRegisterResult, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -10664,6 +11055,42 @@ impl JsonRecord for PinnedDeclarationObservation {
     }
 }
 
+impl JsonRecord for ProviderStanding {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_provider_standing(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_provider_standing(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for ProviderStandingList {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_provider_standing_list(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_provider_standing_list(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for ApplicationInterface {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -11047,6 +11474,10 @@ fn service_check_oa_registry_v2_observe_pinned_arguments(v: &OARegistryV2Observe
     let n = v.cursor.len();
     if n > 128 { return r.refuse("bad_value"); }
     if v.cursor.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
+fn service_check_oa_registry_v2_standings_arguments(_v: &OARegistryV2StandingsArguments) -> ::std::result::Result<(), Refusal> {
     Ok(())
 }
 
@@ -11500,6 +11931,12 @@ pub trait RegistryV2 {
     /// Wait for complete configuration and readings, including remote server
     /// pin changes, under provider.manage.
     fn observe_pinned(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<PinnedDeclarationObservation, Self::Error>;
+    /// Read the runtime's product standing of every declaration under
+    /// provider.manage (A-SEC6). It carries no declaration fields beyond name
+    /// and program, so a published registry@1 or registry@2 reading keeps its
+    /// shape. An earlier registry@2 answers unknown_method, and its reader
+    /// treats every declaration as third_party.
+    fn standings(&self) -> ::std::result::Result<ProviderStandingList, Self::Error>;
 }
 
 pub struct RegistryV2Client<T> {
@@ -11707,6 +12144,30 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
             return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
         }
         let result = service_decode(&reply.payload, decode_oa_registry_v2_observe_pinned_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn standings(&self) -> ::std::result::Result<ProviderStandingList, Self::Error> {
+        let args = OARegistryV2StandingsArguments {};
+        let arguments = service_encode(&args, service_check_oa_registry_v2_standings_arguments, enc_oa_registry_v2_standings_arguments, decode_oa_registry_v2_standings_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Standings".into(), arguments };
+        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/registry@2" || reply.method != "Standings" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_registry_v2_standings_result).map_err(CallError::Refusal)?;
         Ok(result.value)
     }
 }
@@ -13576,6 +14037,120 @@ pub fn decode_pinned_declaration_observation_document(data: &[u8]) -> ::std::res
     Ok(v)
 }
 
+fn named_encode_provider_standing(v: &ProviderStanding, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_provider_standing(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_provider_standing_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ProviderStanding, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_provider_standing(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_provider_standing(v: &ProviderStanding, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_provider_standing(v, depth)?;
+    decode_provider_standing_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_provider_standing_at(v: &ProviderStanding, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_provider_standing(v, depth)?;
+    decode_provider_standing_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_provider_standing_document(v: &ProviderStanding) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_provider_standing_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_provider_standing_document(data: &[u8]) -> ::std::result::Result<ProviderStanding, Refusal> {
+    let (v, n) = decode_provider_standing_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_provider_standing_list(v: &ProviderStandingList, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_provider_standing_list(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_provider_standing_list_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ProviderStandingList, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_provider_standing_list(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_provider_standing_list(v: &ProviderStandingList, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_provider_standing_list(v, depth)?;
+    decode_provider_standing_list_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_provider_standing_list_at(v: &ProviderStandingList, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_provider_standing_list(v, depth)?;
+    decode_provider_standing_list_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_provider_standing_list_document(v: &ProviderStandingList) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_provider_standing_list_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_provider_standing_list_document(data: &[u8]) -> ::std::result::Result<ProviderStandingList, Refusal> {
+    let (v, n) = decode_provider_standing_list_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_application_interface(v: &ApplicationInterface, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -14597,6 +15172,30 @@ pub mod internal {
 
     pub fn encode_pinned_declaration_observation_at(v: &super::PinnedDeclarationObservation, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_pinned_declaration_observation_at(v, depth)
+    }
+
+    pub fn decode_provider_standing_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ProviderStanding, usize), super::Refusal> {
+        super::decode_provider_standing_at(data, depth, limit)
+    }
+
+    pub fn check_provider_standing(v: &super::ProviderStanding, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_provider_standing(v, depth, limit)
+    }
+
+    pub fn encode_provider_standing_at(v: &super::ProviderStanding, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_provider_standing_at(v, depth)
+    }
+
+    pub fn decode_provider_standing_list_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ProviderStandingList, usize), super::Refusal> {
+        super::decode_provider_standing_list_at(data, depth, limit)
+    }
+
+    pub fn check_provider_standing_list(v: &super::ProviderStandingList, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_provider_standing_list(v, depth, limit)
+    }
+
+    pub fn encode_provider_standing_list_at(v: &super::ProviderStandingList, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_provider_standing_list_at(v, depth)
     }
 
     pub fn decode_application_interface_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ApplicationInterface, usize), super::Refusal> {

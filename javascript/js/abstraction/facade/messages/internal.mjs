@@ -946,6 +946,13 @@ function writeInbox(out, v, depth) {
   { const n = ENC.encode(v.revision).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw new Refusal("bad_value",0);
   { const n = ENC.encode(v.chatTitle).length; if (n > 800) throw new Refusal("bad_value",0); }
+  { const n = v.hints.length; if (n > 8) throw new Refusal("bad_value",0); }
+  if (Array.isArray(v.hints)) { for (const oaElement of v.hints) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n < 1 || n > 32) throw new Refusal("bad_value",0); }
+  } } }
+  if (Array.isArray(v.hints)) { for (const oaElement of v.hints) { if (typeof oaElement === "string") {
+  if (!/^[A-Za-z0-9_.-]*$/.test(oaElement)) throw new Refusal("bad_value",0);
+  } } }
     if (v.reach !== null) {
     if (typeof v.reach !== "string") throw new Refusal("wrong_type",0);
     if (v.reach !== "open" && v.reach !== "queued" && v.reach !== "starts_on_question") { throw new Refusal("bad_enum",0); }
@@ -1009,6 +1016,14 @@ function writeInbox(out, v, depth) {
     esc(out, "mine");
     out.ascii(": ");
     out.ascii(v.mine ? "true" : "false");
+  }
+  if (v.hints.length !== 0) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "hints");
+    out.ascii(": ");
+    strs(out, v.hints, depth + 1);
   }
   out.byte(0x0a);
   pad(out, depth);
@@ -2509,9 +2524,13 @@ export function newChatInboxChange() {
 // inbox; queued has no live inbox and messages wait until the session opens it;
 // starts_on_question has no live inbox and a question starts or wakes the
 // session. watching keeps its meaning. reach grants no authority and proves no
-// delivery.
+// delivery. hints appear only on conflict/ambiguous_receiver choices:
+// last_exchanged marks the chat that last sent a message to, or received one
+// from, the sending chat; last_typed marks the chat the person last typed in,
+// only when that signal is established. At most one row carries each hint.
+// Hints are shown, never acted on.
 export function newInbox() {
-  return { program: "", context: "", status: "", revision: "", watching: false, lastSeenUnixMs: 0n, reach: null, chatTitle: "", mine: undefined };
+  return { program: "", context: "", status: "", revision: "", watching: false, lastSeenUnixMs: 0n, reach: null, chatTitle: "", mine: undefined, hints: [] };
 }
 
 // Registered agent application the kept local caller may ask the person to
@@ -3706,6 +3725,10 @@ function readInbox(r) {
         if (seen & 256) throw r.refuse("duplicate_field");
         seen |= 256;
         v.mine = r.boolean();
+      } else if (key === "hints") {
+        if (seen & 512) throw r.refuse("duplicate_field");
+        seen |= 512;
+        v.hints = r.strList();
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -3728,6 +3751,13 @@ function readInbox(r) {
   { const n = ENC.encode(v.revision).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw r.refuse("bad_value");
   { const n = ENC.encode(v.chatTitle).length; if (n > 800) throw r.refuse("bad_value"); }
+  { const n = v.hints.length; if (n > 8) throw r.refuse("bad_value"); }
+  if (Array.isArray(v.hints)) { for (const oaElement of v.hints) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n < 1 || n > 32) throw r.refuse("bad_value"); }
+  } } }
+  if (Array.isArray(v.hints)) { for (const oaElement of v.hints) { if (typeof oaElement === "string") {
+  if (!/^[A-Za-z0-9_.-]*$/.test(oaElement)) throw r.refuse("bad_value");
+  } } }
     if (v.reach !== null) {
     if (v.reach !== "open" && v.reach !== "queued" && v.reach !== "starts_on_question") { throw r.refuse("bad_enum"); }
     }
@@ -5513,7 +5543,7 @@ _serviceRecords["ChatLaunch"] = [["session","string","never"],["origin","string"
 _serviceRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
 _serviceRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
 _serviceRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
-_serviceRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],];
+_serviceRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],];
 _serviceRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
 _serviceRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
 _serviceRecords["InboxPage"] = [["outcome","string","never"],["cursor","string","never"],["inboxes","list<Inbox>","never"],["reason","string","zero"],["needsPermission","list<AgentApplication>","zero"],["otherChats","list<ProgramChats>","zero"],];
@@ -5805,7 +5835,7 @@ _namedRecords["ChatLaunch"] = [["session","string","never"],["origin","string","
 _namedRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
 _namedRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
 _namedRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
-_namedRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],];
+_namedRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],];
 _namedRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
 _namedRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
 _namedRecords["InboxPage"] = [["outcome","string","never"],["cursor","string","never"],["inboxes","list<Inbox>","never"],["reason","string","zero"],["needsPermission","list<AgentApplication>","zero"],["otherChats","list<ProgramChats>","zero"],];

@@ -128,6 +128,16 @@ func DeclarationReadinessValues() []DeclarationReadiness {
 	return canonical.DeclarationReadinessValues()
 }
 
+type ProductStanding = canonical.ProductStanding
+
+const ProductStandingProduct = canonical.ProductStandingProduct
+const ProductStandingThirdParty = canonical.ProductStandingThirdParty
+
+func ParseProductStanding(word string) (ProductStanding, bool) {
+	return canonical.ParseProductStanding(word)
+}
+func ProductStandingValues() []ProductStanding { return canonical.ProductStandingValues() }
+
 type DeclarationListOutcome = canonical.DeclarationListOutcome
 
 const DeclarationListOutcomePage = canonical.DeclarationListOutcomePage
@@ -315,6 +325,8 @@ type PinnedDeclaration = canonical.PinnedDeclaration
 type PinnedDeclarationState = canonical.PinnedDeclarationState
 type PinnedDeclarationList = canonical.PinnedDeclarationList
 type PinnedDeclarationObservation = canonical.PinnedDeclarationObservation
+type ProviderStanding = canonical.ProviderStanding
+type ProviderStandingList = canonical.ProviderStandingList
 type ApplicationInterface = canonical.ApplicationInterface
 type ApplicationActivationRecipe = canonical.ApplicationActivationRecipe
 type ApplicationDescriptor = canonical.ApplicationDescriptor
@@ -728,6 +740,28 @@ func EncodePinnedDeclarationObservation(v *PinnedDeclarationObservation) []byte 
 }
 func DecodePinnedDeclarationObservation(in []byte) (*PinnedDeclarationObservation, error) {
 	return canonical.DecodePinnedDeclarationObservation(in)
+}
+func DecodeProviderStandingAt(in []byte, depth, limit int) (*ProviderStanding, int, error) {
+	return canonical.DecodeProviderStandingAt(in, depth, limit)
+}
+func EncodeProviderStandingAt(v *ProviderStanding, depth int) []byte {
+	return canonical.EncodeProviderStandingAt(v, depth)
+}
+func EncodeProviderStanding(v *ProviderStanding) []byte { return canonical.EncodeProviderStanding(v) }
+func DecodeProviderStanding(in []byte) (*ProviderStanding, error) {
+	return canonical.DecodeProviderStanding(in)
+}
+func DecodeProviderStandingListAt(in []byte, depth, limit int) (*ProviderStandingList, int, error) {
+	return canonical.DecodeProviderStandingListAt(in, depth, limit)
+}
+func EncodeProviderStandingListAt(v *ProviderStandingList, depth int) []byte {
+	return canonical.EncodeProviderStandingListAt(v, depth)
+}
+func EncodeProviderStandingList(v *ProviderStandingList) []byte {
+	return canonical.EncodeProviderStandingList(v)
+}
+func DecodeProviderStandingList(in []byte) (*ProviderStandingList, error) {
+	return canonical.DecodeProviderStandingList(in)
 }
 func DecodeApplicationInterfaceAt(in []byte, depth, limit int) (*ApplicationInterface, int, error) {
 	return canonical.DecodeApplicationInterfaceAt(in, depth, limit)

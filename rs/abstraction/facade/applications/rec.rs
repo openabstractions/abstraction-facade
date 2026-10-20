@@ -826,6 +826,30 @@ pub struct ActivationResult {
     pub title: ::std::string::String,
 }
 
+/// An Activate request and the caller's own wait for the person's answer to an
+/// open question. wait_ms caps the runtime's 40-second default and is not part
+/// of the request the receipt and the question bind.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OpenRequest {
+    pub request: ActivateRequest,
+    pub wait_ms: ::std::option::Option<i64>,
+}
+
+/// An Activate answer and the open question that outlived the call (architect
+/// ruling 2026-11-22). question and handle are present together, only when
+/// result is not_ready with reason consent: the open waits for the person's
+/// Allow. question is the Asks question id, which stays until the person
+/// answers, for at most 24 hours, or until the requester's enrollment ends.
+/// handle names this pending open. An Allow given later performs that exact
+/// open once as the requester; its result is an Activity row, and DescribeOpen
+/// reads the handle's state. Neither grants anything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenResult {
+    pub result: ActivationResult,
+    pub question: ::std::string::String,
+    pub handle: ::std::string::String,
+}
+
 /// answer is present exactly for page. Enforce the final native wrapper at
 /// most1MiB: a listed entry the generated writer refuses is left out whole, a
 /// list that overflows is cut where it overflows, and each omission is logged
@@ -961,14 +985,25 @@ struct OAApplicationsDescribeArguments {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct OAApplicationsCommandsArguments {
+struct OAApplicationsOpenArguments {
+    key: ::std::string::String,
+    request: OpenRequest,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAApplicationsDescribeOpenArguments {
     query: OAImported9,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAApplicationsCommandsArguments {
+    query: OAImported10,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsCallArguments {
     key: ::std::string::String,
-    call: OAImported10,
+    call: OAImported11,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1095,6 +1130,16 @@ struct OAApplicationsActivateResult {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsDescribeResult {
+    value: DescribeResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAApplicationsOpenResult {
+    value: OpenResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAApplicationsDescribeOpenResult {
     value: DescribeResult,
 }
 
@@ -2018,6 +2063,63 @@ fn enc_activation_result(out: &mut ::std::vec::Vec<u8>, v: &ActivationResult, de
     out.push(b'}');
 }
 
+fn enc_open_request(out: &mut ::std::vec::Vec<u8>, v: &OpenRequest, depth: i32) {
+    if let Some(oa_value) = v.wait_ms {
+    if !(0..=600000).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "request");
+    out.extend_from_slice(b": ");
+    enc_activate_request(out, &v.request, depth + 1);
+    if let Some(value) = &v.wait_ms {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "wait_ms");
+        out.extend_from_slice(b": ");
+        num(out, *value);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_open_result(out: &mut ::std::vec::Vec<u8>, v: &OpenResult, depth: i32) {
+    let n = v.question.len();
+    if n != 0 && !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.question.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.handle.len();
+    if n != 0 && !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.handle.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "result");
+    out.extend_from_slice(b": ");
+    enc_activation_result(out, &v.result, depth + 1);
+    if !v.question.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "question");
+        out.extend_from_slice(b": ");
+        esc(out, &v.question);
+    }
+    if !v.handle.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "handle");
+        out.extend_from_slice(b": ");
+        esc(out, &v.handle);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_describe_result(out: &mut ::std::vec::Vec<u8>, v: &DescribeResult, depth: i32) {
     let n = v.reason.len();
     if n > 4096 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -2356,13 +2458,46 @@ fn enc_oa_applications_describe_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAA
     out.push(b'}');
 }
 
-fn enc_oa_applications_commands_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAApplicationsCommandsArguments, depth: i32) {
+fn enc_oa_applications_open_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAApplicationsOpenArguments, depth: i32) {
+    let n = v.key.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.key.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "key");
+    out.extend_from_slice(b": ");
+    esc(out, &v.key);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "request");
+    out.extend_from_slice(b": ");
+    enc_open_request(out, &v.request, depth + 1);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_applications_describe_open_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAApplicationsDescribeOpenArguments, depth: i32) {
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
     esc(out, "query");
     out.extend_from_slice(b": ");
     enc_oa_imported9(out, &v.query, depth + 1);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_applications_commands_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAApplicationsCommandsArguments, depth: i32) {
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "query");
+    out.extend_from_slice(b": ");
+    enc_oa_imported10(out, &v.query, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -2383,7 +2518,7 @@ fn enc_oa_applications_call_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAAppli
     pad(out, depth + 1);
     esc(out, "call");
     out.extend_from_slice(b": ");
-    enc_oa_imported10(out, &v.call, depth + 1);
+    enc_oa_imported11(out, &v.call, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -5071,6 +5206,155 @@ fn decode_activation_result(r: &mut Reader) -> ::std::result::Result<ActivationR
     })
 }
 
+fn decode_open_request(r: &mut Reader) -> ::std::result::Result<OpenRequest, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_request: ActivateRequest = ::std::default::Default::default();
+    let mut field_wait_ms: ::std::option::Option<i64> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "request" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_request = decode_activate_request(r)?;
+                }
+                "wait_ms" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_wait_ms = Some(r.integer(i64::MIN, i64::MAX)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    if let Some(oa_value) = field_wait_ms {
+    if !(0..=600000).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    Ok(OpenRequest {
+        request: field_request,
+        wait_ms: field_wait_ms,
+    })
+}
+
+fn decode_open_result(r: &mut Reader) -> ::std::result::Result<OpenResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_result: ::std::option::Option<ActivationResult> = None;
+    let mut field_question: ::std::string::String = ::std::default::Default::default();
+    let mut field_handle: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "result" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_result = Some(decode_activation_result(r)?);
+                }
+                "question" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_question = r.string()?;
+                }
+                "handle" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_handle = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_result) = field_result else {
+        return r.refuse("missing_field");
+    };
+    let n = field_question.len();
+    if n != 0 && !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_question.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_handle.len();
+    if n != 0 && !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_handle.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OpenResult {
+        result: field_result,
+        question: field_question,
+        handle: field_handle,
+    })
+}
+
 fn decode_describe_result(r: &mut Reader) -> ::std::result::Result<DescribeResult, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -6280,7 +6564,73 @@ fn decode_oa_applications_describe_arguments(r: &mut Reader) -> ::std::result::R
     })
 }
 
-fn decode_oa_applications_commands_arguments(r: &mut Reader) -> ::std::result::Result<OAApplicationsCommandsArguments, Refusal> {
+fn decode_oa_applications_open_arguments(r: &mut Reader) -> ::std::result::Result<OAApplicationsOpenArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_key: ::std::string::String = ::std::default::Default::default();
+    let mut field_request: OpenRequest = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "key" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_key = r.string()?;
+                }
+                "request" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_request = decode_open_request(r)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_key.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_key.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OAApplicationsOpenArguments {
+        key: field_key,
+        request: field_request,
+    })
+}
+
+fn decode_oa_applications_describe_open_arguments(r: &mut Reader) -> ::std::result::Result<OAApplicationsDescribeOpenArguments, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
     }
@@ -6329,6 +6679,60 @@ fn decode_oa_applications_commands_arguments(r: &mut Reader) -> ::std::result::R
     if seen & 1 != 1 {
         return r.refuse("missing_field");
     }
+    Ok(OAApplicationsDescribeOpenArguments {
+        query: field_query,
+    })
+}
+
+fn decode_oa_applications_commands_arguments(r: &mut Reader) -> ::std::result::Result<OAApplicationsCommandsArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_query: OAImported10 = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "query" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_query = decode_oa_imported10(r)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
     Ok(OAApplicationsCommandsArguments {
         query: field_query,
     })
@@ -6341,7 +6745,7 @@ fn decode_oa_applications_call_arguments(r: &mut Reader) -> ::std::result::Resul
     r.enter()?;
     r.pos += 1;
     let mut field_key: ::std::string::String = ::std::default::Default::default();
-    let mut field_call: OAImported10 = ::std::default::Default::default();
+    let mut field_call: OAImported11 = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -6370,7 +6774,7 @@ fn decode_oa_applications_call_arguments(r: &mut Reader) -> ::std::result::Resul
                         return r.refuse("duplicate_field");
                     }
                     seen |= 2;
-                    field_call = decode_oa_imported10(r)?;
+                    field_call = decode_oa_imported11(r)?;
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -7797,6 +8201,120 @@ fn decode_oa_applications_describe_result(r: &mut Reader) -> ::std::result::Resu
     })
 }
 
+fn decode_oa_applications_open_result(r: &mut Reader) -> ::std::result::Result<OAApplicationsOpenResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<OpenResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_open_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAApplicationsOpenResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_applications_describe_open_result(r: &mut Reader) -> ::std::result::Result<OAApplicationsDescribeOpenResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<DescribeResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_describe_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAApplicationsDescribeOpenResult {
+        value: field_value,
+    })
+}
+
 fn decode_oa_applications_commands_result(r: &mut Reader) -> ::std::result::Result<OAApplicationsCommandsResult, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -8682,6 +9200,42 @@ impl JsonRecord for ActivationResult {
     }
 }
 
+impl JsonRecord for OpenRequest {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_open_request(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_open_request(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for OpenResult {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_open_result(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_open_result(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for DescribeResult {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -8891,6 +9445,15 @@ fn service_check_query(v: &Query) -> ::std::result::Result<(), Refusal> {
     Ok(())
 }
 
+fn service_check_open_request(v: &OpenRequest) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    if let Some(oa_value) = v.wait_ms {
+    if !(0..=600000).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    service_check_activate_request(&v.request)?;
+    Ok(())
+}
+
 fn service_check_activation_configuration(v: &ActivationConfiguration) -> ::std::result::Result<(), Refusal> {
     service_check_oa_imported4(&v.expected)?;
     if let Some(value) = &v.activation {
@@ -9005,8 +9568,22 @@ fn service_check_oa_applications_describe_arguments(v: &OAApplicationsDescribeAr
     Ok(())
 }
 
-fn service_check_oa_applications_commands_arguments(v: &OAApplicationsCommandsArguments) -> ::std::result::Result<(), Refusal> {
+fn service_check_oa_applications_open_arguments(v: &OAApplicationsOpenArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.key.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.key.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    service_check_open_request(&v.request)?;
+    Ok(())
+}
+
+fn service_check_oa_applications_describe_open_arguments(v: &OAApplicationsDescribeOpenArguments) -> ::std::result::Result<(), Refusal> {
     service_check_oa_imported9(&v.query)?;
+    Ok(())
+}
+
+fn service_check_oa_applications_commands_arguments(v: &OAApplicationsCommandsArguments) -> ::std::result::Result<(), Refusal> {
+    service_check_oa_imported10(&v.query)?;
     Ok(())
 }
 
@@ -9015,7 +9592,7 @@ fn service_check_oa_applications_call_arguments(v: &OAApplicationsCallArguments)
     let n = v.key.len();
     if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
     if v.key.chars().any(char::is_control) { return r.refuse("bad_value"); }
-    service_check_oa_imported10(&v.call)?;
+    service_check_oa_imported11(&v.call)?;
     Ok(())
 }
 
@@ -9218,9 +9795,21 @@ pub trait Applications {
     /// Existing FAC-M15/22/32 gateway listing with actual caller subject and
     /// permission filtering.
     fn describe(&self, query: OAImported8) -> ::std::result::Result<DescribeResult, Self::Error>;
+    /// Activate with the caller's own wait for the person's answer, returning
+    /// an open question that outlives the wait with its open handle (architect
+    /// ruling 2026-11-22). The receipt, its key and the bound request are
+    /// Activate's: an equal key and request replay across both methods. An
+    /// earlier applications@3 answers unknown_method; its caller uses Activate.
+    fn open(&self, key: ::std::string::String, request: OpenRequest) -> ::std::result::Result<OpenResult, Self::Error>;
+    /// Read one open handle's state for the caller an Open answered with it: an
+    /// outer page whose listing is page with open, or a listing not_found with
+    /// reason open_handle for a handle of another caller, an unknown or
+    /// forgotten one, or one of another application than query.application. It
+    /// reads no application and raises no question.
+    fn describe_open(&self, query: OAImported9) -> ::std::result::Result<DescribeResult, Self::Error>;
     /// Existing kept-manifest/native-owner admission before app_describe; no
     /// authority from claimed metadata.
-    fn commands(&self, query: OAImported9) -> ::std::result::Result<CommandsResult, Self::Error>;
+    fn commands(&self, query: OAImported10) -> ::std::result::Result<CommandsResult, Self::Error>;
     /// Persist outer key/canonical body before dispatch under native subject
     /// and method, bound to inner key/instance/manifest generation. Preserve
     /// nested appmodel keys. Equal key/body replays only after current
@@ -9229,7 +9818,7 @@ pub trait Applications {
     /// FAC-M19/25/29/32 tool-specific decode, subject/effect checks and full
     /// live ContextRef. Exactly expected answer member; no request/audit member
     /// accepted.
-    fn call(&self, key: ::std::string::String, call: OAImported10) -> ::std::result::Result<CallResult, Self::Error>;
+    fn call(&self, key: ::std::string::String, call: OAImported11) -> ::std::result::Result<CallResult, Self::Error>;
     /// Existing application.manage operator authority reads this account's
     /// sign-in start as the reconciler applied it. Reads only; registration
     /// confirmation remains the one way to turn it on.
@@ -9682,7 +10271,55 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn commands(&self, query: OAImported9) -> ::std::result::Result<CommandsResult, Self::Error> {
+    fn open(&self, key: ::std::string::String, request: OpenRequest) -> ::std::result::Result<OpenResult, Self::Error> {
+        let args = OAApplicationsOpenArguments { key, request };
+        let arguments = service_encode(&args, service_check_oa_applications_open_arguments, enc_oa_applications_open_arguments, decode_oa_applications_open_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Open".into(), arguments };
+        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/applications@3" || reply.method != "Open" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_applications_open_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn describe_open(&self, query: OAImported9) -> ::std::result::Result<DescribeResult, Self::Error> {
+        let args = OAApplicationsDescribeOpenArguments { query };
+        let arguments = service_encode(&args, service_check_oa_applications_describe_open_arguments, enc_oa_applications_describe_open_arguments, decode_oa_applications_describe_open_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "DescribeOpen".into(), arguments };
+        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/applications@3" || reply.method != "DescribeOpen" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_applications_describe_open_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn commands(&self, query: OAImported10) -> ::std::result::Result<CommandsResult, Self::Error> {
         let args = OAApplicationsCommandsArguments { query };
         let arguments = service_encode(&args, service_check_oa_applications_commands_arguments, enc_oa_applications_commands_arguments, decode_oa_applications_commands_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Commands".into(), arguments };
@@ -9706,7 +10343,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn call(&self, key: ::std::string::String, call: OAImported10) -> ::std::result::Result<CallResult, Self::Error> {
+    fn call(&self, key: ::std::string::String, call: OAImported11) -> ::std::result::Result<CallResult, Self::Error> {
         let args = OAApplicationsCallArguments { key, call };
         let arguments = service_encode(&args, service_check_oa_applications_call_arguments, enc_oa_applications_call_arguments, decode_oa_applications_call_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Call".into(), arguments };
@@ -9929,18 +10566,18 @@ fn decode_oa_imported1(r: &mut Reader) -> ::std::result::Result<OAImported1, Ref
     }
 }
 
-type OAImported10 = abstraction_facade_appmodel::GatewayCall;
+type OAImported10 = abstraction_facade_appmodel::CommandsQuery;
 
 // The included crate encodes and checks its own record; its refusal keeps its word.
 fn enc_oa_imported10(out: &mut ::std::vec::Vec<u8>, v: &OAImported10, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_gateway_call_at(v, depth) {
+    match abstraction_facade_appmodel::internal::encode_commands_query_at(v, depth) {
         Ok(bytes) => out.extend_from_slice(&bytes),
         Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
     }
 }
 
 fn decode_oa_imported10(r: &mut Reader) -> ::std::result::Result<OAImported10, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_gateway_call_at(&r.buf[r.pos..], r.depth, r.limit) {
+    match abstraction_facade_appmodel::internal::decode_commands_query_at(&r.buf[r.pos..], r.depth, r.limit) {
         Ok((v, n)) => {
             r.pos += n;
             Ok(v)
@@ -9950,11 +10587,39 @@ fn decode_oa_imported10(r: &mut Reader) -> ::std::result::Result<OAImported10, R
 }
 
 fn check_imported_oa_imported10(v: &OAImported10) -> ::std::result::Result<(), Refusal> {
-    abstraction_facade_appmodel::internal::check_gateway_call(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+    abstraction_facade_appmodel::internal::check_commands_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
 }
 
 fn service_check_oa_imported10(v: &OAImported10) -> ::std::result::Result<(), Refusal> {
     check_imported_oa_imported10(v)
+}
+
+type OAImported11 = abstraction_facade_appmodel::GatewayCall;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported11(out: &mut ::std::vec::Vec<u8>, v: &OAImported11, depth: i32) {
+    match abstraction_facade_appmodel::internal::encode_gateway_call_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported11(r: &mut Reader) -> ::std::result::Result<OAImported11, Refusal> {
+    match abstraction_facade_appmodel::internal::decode_gateway_call_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+fn check_imported_oa_imported11(v: &OAImported11) -> ::std::result::Result<(), Refusal> {
+    abstraction_facade_appmodel::internal::check_gateway_call(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+}
+
+fn service_check_oa_imported11(v: &OAImported11) -> ::std::result::Result<(), Refusal> {
+    check_imported_oa_imported11(v)
 }
 
 type OAImported2 = abstraction_facade_appmodel::CommandListing;
@@ -10121,18 +10786,18 @@ fn service_check_oa_imported8(v: &OAImported8) -> ::std::result::Result<(), Refu
     check_imported_oa_imported8(v)
 }
 
-type OAImported9 = abstraction_facade_appmodel::CommandsQuery;
+type OAImported9 = abstraction_facade_appmodel::OpenHandleQuery;
 
 // The included crate encodes and checks its own record; its refusal keeps its word.
 fn enc_oa_imported9(out: &mut ::std::vec::Vec<u8>, v: &OAImported9, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_commands_query_at(v, depth) {
+    match abstraction_facade_appmodel::internal::encode_open_handle_query_at(v, depth) {
         Ok(bytes) => out.extend_from_slice(&bytes),
         Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
     }
 }
 
 fn decode_oa_imported9(r: &mut Reader) -> ::std::result::Result<OAImported9, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_commands_query_at(&r.buf[r.pos..], r.depth, r.limit) {
+    match abstraction_facade_appmodel::internal::decode_open_handle_query_at(&r.buf[r.pos..], r.depth, r.limit) {
         Ok((v, n)) => {
             r.pos += n;
             Ok(v)
@@ -10142,7 +10807,7 @@ fn decode_oa_imported9(r: &mut Reader) -> ::std::result::Result<OAImported9, Ref
 }
 
 fn check_imported_oa_imported9(v: &OAImported9) -> ::std::result::Result<(), Refusal> {
-    abstraction_facade_appmodel::internal::check_commands_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+    abstraction_facade_appmodel::internal::check_open_handle_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
 }
 
 fn service_check_oa_imported9(v: &OAImported9) -> ::std::result::Result<(), Refusal> {
@@ -11631,6 +12296,120 @@ pub fn decode_activation_result_document(data: &[u8]) -> ::std::result::Result<A
     Ok(v)
 }
 
+fn named_encode_open_request(v: &OpenRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_open_request(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_open_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OpenRequest, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_open_request(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_open_request(v: &OpenRequest, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_open_request(v, depth)?;
+    decode_open_request_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_open_request_at(v: &OpenRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_open_request(v, depth)?;
+    decode_open_request_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_open_request_document(v: &OpenRequest) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_open_request_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_open_request_document(data: &[u8]) -> ::std::result::Result<OpenRequest, Refusal> {
+    let (v, n) = decode_open_request_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_open_result(v: &OpenResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_open_result(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_open_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OpenResult, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_open_result(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_open_result(v: &OpenResult, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_open_result(v, depth)?;
+    decode_open_result_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_open_result_at(v: &OpenResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_open_result(v, depth)?;
+    decode_open_result_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_open_result_document(v: &OpenResult) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_open_result_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_open_result_document(data: &[u8]) -> ::std::result::Result<OpenResult, Refusal> {
+    let (v, n) = decode_open_result_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_describe_result(v: &DescribeResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -12172,6 +12951,30 @@ pub mod internal {
 
     pub fn encode_activation_result_at(v: &super::ActivationResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_activation_result_at(v, depth)
+    }
+
+    pub fn decode_open_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OpenRequest, usize), super::Refusal> {
+        super::decode_open_request_at(data, depth, limit)
+    }
+
+    pub fn check_open_request(v: &super::OpenRequest, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_open_request(v, depth, limit)
+    }
+
+    pub fn encode_open_request_at(v: &super::OpenRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_open_request_at(v, depth)
+    }
+
+    pub fn decode_open_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OpenResult, usize), super::Refusal> {
+        super::decode_open_result_at(data, depth, limit)
+    }
+
+    pub fn check_open_result(v: &super::OpenResult, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_open_result(v, depth, limit)
+    }
+
+    pub fn encode_open_result_at(v: &super::OpenResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_open_result_at(v, depth)
     }
 
     pub fn decode_describe_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::DescribeResult, usize), super::Refusal> {

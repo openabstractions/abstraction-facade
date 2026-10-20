@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,7 +61,8 @@ func TestNoRuntimeInstalledIsAResolutionError(t *testing.T) {
 	if _, ok := refused.Refusal(); ok {
 		t.Fatal("runtime_unavailable reported as a resolver refusal")
 	}
-	if got := err.Error(); got != "service resolution: runtime_unavailable: abstraction.logging/sink@1 (capability abstraction.logging) at the installed runtime: "+absent.Error() {
+	if got := err.Error(); got != "service resolution: runtime_unavailable: abstraction.logging/sink@1 (capability abstraction.logging) at the installed runtime: "+absent.Error()+
+		". The OpenAbstractions runtime did not answer. Start it with `openabstractions start`, or install it if it is missing, then retry." {
 		t.Fatalf("message %q", got)
 	}
 }
@@ -175,5 +177,64 @@ func TestCallerCancellationStaysTheContextError(t *testing.T) {
 	var refused *ResolutionError
 	if !errors.Is(err, context.Canceled) || errors.As(err, &refused) {
 		t.Fatalf("caller cancellation became %v", err)
+	}
+}
+
+// Polish 0.8.1: a resolution failure says in plain words what to do. The
+// remedy names the capability and requested contract, because the resolver's
+// refusal carries only its status.
+func TestResolutionFailuresNameARemedy(t *testing.T) {
+	m := Discover()
+	m.selectInstalled = func(context.Context) (bootstrap.Selection, error) {
+		return bootstrap.Selection{}, fmt.Errorf("select installed runtime: %w", bootstrap.ErrNoTrustedInstallation)
+	}
+	_, err := m.ResolveLog(context.Background(), Requirements{})
+	resolutionError(t, err, RuntimeUnavailable, "the installed runtime")
+	if want := "OpenAbstractions is not installed for this user. Install it, then retry."; !strings.HasSuffix(err.Error(), ". "+want) {
+		t.Fatalf("no-install remedy missing: %q", err)
+	}
+	m.selectInstalled = func(context.Context) (bootstrap.Selection, error) {
+		return bootstrap.Selection{}, bootstrap.ErrAmbiguousInstallation
+	}
+	_, err = m.ResolveLog(context.Background(), Requirements{})
+	if !strings.Contains(err.Error(), "installed more than once on this computer. Remove one copy") {
+		t.Fatalf("ambiguous-install remedy missing: %q", err)
+	}
+
+	if runtime.GOOS == "darwin" {
+		t.Skip("native Darwin sockets refuse Program at startup; resolver refusals need a running XPC host")
+	}
+	endpoint := unusedEndpoint(t, "remedy-resolver")
+	other := wire.ServiceReference{Provider: "test", Capability: "abstraction.logging", Contract: "abstraction.logging/sink@9", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: unusedEndpoint(t, "sink9")}
+	catalog, err := resolution.New([]resolution.Candidate{{Ready: true, Reference: other}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	permit := true
+	h, err := resolution.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return permit })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- h.Serve(ctx) }()
+	defer func() { cancel(); h.Close(); <-done }()
+
+	_, err = NewUnverified(endpoint).ResolveLog(ctx, Requirements{})
+	resolutionError(t, err, ResolutionErrorStatus(wire.ResolutionStatusIncompatible.String()), "the explicit endpoint "+endpoint)
+	if want := "The runtime serves abstraction.logging in another version than abstraction.logging/sink@1. `openabstractions provider list` shows the versions it serves"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("incompatible remedy missing: %q", err)
+	}
+
+	permit = false
+	_, err = NewUnverified(endpoint).ResolveLog(ctx, Requirements{})
+	resolutionError(t, err, ResolutionErrorStatus(wire.ResolutionStatusForbidden.String()), "the explicit endpoint "+endpoint)
+	if want := "The runtime serves abstraction.logging only to programs of the user account it runs for"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("forbidden remedy missing: %q", err)
+	}
+
+	_, err = NewUnverified(unusedEndpoint(t, "remedy-absent")).ResolveLog(ctx, Requirements{})
+	if want := "No runtime answered at that endpoint."; !strings.Contains(err.Error(), want) {
+		t.Fatalf("explicit-endpoint remedy missing: %q", err)
 	}
 }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(abstraction_facade VERSION 0.8.0 LANGUAGES CXX)
+project(abstraction_facade VERSION 0.8.1 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 option(ABSTRACTION_FACADE_BUILD_AGGREGATE "Build convenience client for logging/config/router/jobs" ON)

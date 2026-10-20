@@ -963,6 +963,35 @@ func (v RevealStyle) Known() bool {
 	return false
 }
 
+// OpenHandleState is an open vocabulary: a reader keeps a word it has never heard, so
+// a value may be none of the constants below. OpenHandleState(word) and string(v)
+// convert between the raw word and the vocabulary.
+type OpenHandleState string
+
+const (
+	OpenHandleStatePending OpenHandleState = "pending"
+	OpenHandleStateOpened  OpenHandleState = "opened"
+	OpenHandleStateExpired OpenHandleState = "expired"
+	OpenHandleStateRefused OpenHandleState = "refused"
+)
+
+// OpenHandleStateValues returns every member of OpenHandleState in declaration order, in a new slice.
+func OpenHandleStateValues() []OpenHandleState {
+	return []OpenHandleState{OpenHandleStatePending, OpenHandleStateOpened, OpenHandleStateExpired, OpenHandleStateRefused}
+}
+
+// IsKnown reports whether v is a declared member of OpenHandleState.
+func (v OpenHandleState) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of OpenHandleState.
+func (v OpenHandleState) Known() bool {
+	switch v {
+	case OpenHandleStatePending, OpenHandleStateOpened, OpenHandleStateExpired, OpenHandleStateRefused:
+		return true
+	}
+	return false
+}
+
 var Versions = []string{"appmodel@1"}
 
 var Extensions = []string{"collection_delta", "undo", "proposal", "async"}
@@ -1336,6 +1365,15 @@ type ApplicationsQuery struct {
 	Application string
 }
 
+// The arguments of DescribeOpen, and of oa_applications_describe when it names
+// open_handle (architect ruling 2026-11-22). open_handle names an open handle
+// an Open answered this caller with. application, when given, must name the
+// handle's application.
+type OpenHandleQuery struct {
+	OpenHandle  string
+	Application string
+}
+
 // One live instance of an application (FAC-M22): its applications@2 instance
 // handle, the contract it serves, abstraction.facade/appmodel@1, and at most 32
 // contexts with their current revisions, the most recently used first. An
@@ -1374,7 +1412,23 @@ type ApplicationOpenVerbs struct {
 	Verbs       []ListedOpenVerb
 }
 
-// The answer of oa_applications_describe (FAC-M22). page lists at most 64
+// The state of one open whose question outlived its call (architect ruling
+// 2026-11-22). pending: the person has not answered. opened: the person's Allow
+// opened the application; instance names it. expired: the question expired or
+// was withdrawn, for instance when the requester's enrollment ended, and
+// nothing was performed. refused: the person chose Not now, or a recheck at the
+// Allow refused the open; reason says which. A runtime restart forgets every
+// handle. The state grants nothing.
+type OpenHandle struct {
+	Handle      string
+	Application string
+	State       OpenHandleState
+	Instance    string
+	Reason      string
+}
+
+// The answer of oa_applications_describe (FAC-M22). open is present exactly
+// when the listing DescribeOpen answers has outcome page. page lists at most 64
 // applications in name order: those whose command.read the caller's subject is
 // permitted and, for a kept agent, those it may open, shown with name and title
 // and no instances (FAC-M22). A query naming one application answers not_found,
@@ -1385,6 +1439,7 @@ type ApplicationListing struct {
 	Applications []ListedApplication
 	Reason       string
 	OpenVerbs    []ApplicationOpenVerbs
+	Open         *OpenHandle
 }
 
 // The arguments of oa_applications_commands_list (FAC-M32): one application and
@@ -2342,6 +2397,42 @@ func encApplicationsQuery(out []byte, v *ApplicationsQuery, depth int) []byte {
 	return append(out, '}')
 }
 
+func encOpenHandleQuery(out []byte, v *OpenHandleQuery, depth int) []byte {
+	if n := len(v.OpenHandle); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.OpenHandle {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Application); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Application {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "open_handle")
+	out = append(out, ':', ' ')
+	out = esc(out, v.OpenHandle)
+	if v.Application != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "application")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Application)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encListedInstance(out []byte, v *ListedInstance, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -2473,6 +2564,78 @@ func encApplicationOpenVerbs(out []byte, v *ApplicationOpenVerbs, depth int) []b
 	return out
 }
 
+func encOpenHandle(out []byte, v *OpenHandle, depth int) []byte {
+	if n := len(v.Handle); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Handle {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Application); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Application {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Instance); n != 0 && (n < 1 || n > 128) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Instance {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Reason); n != 0 && (n < 1 || n > 512) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "handle")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Handle)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "application")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Application)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "state")
+	out = append(out, ':', ' ')
+	out = esc(out, string(v.State))
+	if v.Instance != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "instance")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Instance)
+	}
+	if v.Reason != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "reason")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Reason)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encApplicationListing(out []byte, v *ApplicationListing, depth int) []byte {
 	encodedCounter := compactEncodedCounter{start: len(out), pos: len(out)}
 	if n := len(v.OpenVerbs); n != 0 && (n < 1 || n > 64) {
@@ -2509,6 +2672,15 @@ func encApplicationListing(out []byte, v *ApplicationListing, depth int) []byte 
 		out = esc(out, "open_verbs")
 		out = append(out, ':', ' ')
 		out = encList(out, v.OpenVerbs, depth+1, encApplicationOpenVerbs)
+	}
+	encodedCounter.check(out, 1048576)
+	if v.Open != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "open")
+		out = append(out, ':', ' ')
+		out = encOpenHandle(out, v.Open, depth+1)
 	}
 	encodedCounter.check(out, 1048576)
 	out = append(out, '\n')
@@ -5899,6 +6071,91 @@ func (r *reader) decodeApplicationsQuery() (*ApplicationsQuery, error) {
 	return v, nil
 }
 
+func (r *reader) decodeOpenHandleQuery() (*OpenHandleQuery, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OpenHandleQuery{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "open_handle":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.OpenHandle = x
+			case "application":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Application = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.OpenHandle); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.OpenHandle {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Application); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Application {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeListedInstance() (*ListedInstance, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -6248,6 +6505,147 @@ func (r *reader) decodeApplicationOpenVerbs() (*ApplicationOpenVerbs, error) {
 	return v, nil
 }
 
+func (r *reader) decodeOpenHandle() (*OpenHandle, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OpenHandle{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "handle":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Handle = x
+			case "application":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Application = x
+			case "state":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.State = OpenHandleState(x)
+			case "instance":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Instance = x
+			case "reason":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Handle); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Handle {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Application); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Application {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Instance); n != 0 && (n < 1 || n > 128) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Instance {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Reason); n != 0 && (n < 1 || n > 512) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeApplicationListing() (*ApplicationListing, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -6324,6 +6722,16 @@ func (r *reader) decodeApplicationListing() (*ApplicationListing, error) {
 					return nil, err
 				}
 				v.OpenVerbs = x
+			case "open":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.decodeOpenHandle()
+				if err != nil {
+					return nil, err
+				}
+				v.Open = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -7342,6 +7750,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encApplicationsQuery(nil, v, 0), nil
+	case OpenHandleQuery:
+		return encOpenHandleQuery(nil, &v, 0), nil
+	case *OpenHandleQuery:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOpenHandleQuery(nil, v, 0), nil
 	case ListedInstance:
 		return encListedInstance(nil, &v, 0), nil
 	case *ListedInstance:
@@ -7370,6 +7785,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encApplicationOpenVerbs(nil, v, 0), nil
+	case OpenHandle:
+		return encOpenHandle(nil, &v, 0), nil
+	case *OpenHandle:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOpenHandle(nil, v, 0), nil
 	case ApplicationListing:
 		return encApplicationListing(nil, &v, 0), nil
 	case *ApplicationListing:
@@ -7772,6 +8194,20 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *OpenHandleQuery:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOpenHandleQuery()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *ListedInstance:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -7819,6 +8255,20 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeApplicationOpenVerbs()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OpenHandle:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOpenHandle()
 		if err != nil {
 			return err
 		}
@@ -8054,6 +8504,11 @@ func EncodeApplicationsQueryAt(v *ApplicationsQuery,depth int)[]byte{if depth<0|
 func EncodeApplicationsQuery(v *ApplicationsQuery)[]byte{return append(EncodeApplicationsQueryAt(v,0),"\n"...)}
 func DecodeApplicationsQuery(in []byte)(*ApplicationsQuery,error){v,n,e:=DecodeApplicationsQueryAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
+func DecodeOpenHandleQueryAt(in []byte,depth,limit int)(*OpenHandleQuery,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOpenHandleQuery();return v,r.pos,e}
+func EncodeOpenHandleQueryAt(v *OpenHandleQuery,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOpenHandleQuery(nil,v,depth);if _,_,e:=DecodeOpenHandleQueryAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOpenHandleQuery(v *OpenHandleQuery)[]byte{return append(EncodeOpenHandleQueryAt(v,0),"\n"...)}
+func DecodeOpenHandleQuery(in []byte)(*OpenHandleQuery,error){v,n,e:=DecodeOpenHandleQueryAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
 func DecodeListedInstanceAt(in []byte,depth,limit int)(*ListedInstance,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeListedInstance();return v,r.pos,e}
 func EncodeListedInstanceAt(v *ListedInstance,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encListedInstance(nil,v,depth);if _,_,e:=DecodeListedInstanceAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeListedInstance(v *ListedInstance)[]byte{return append(EncodeListedInstanceAt(v,0),"\n"...)}
@@ -8073,6 +8528,11 @@ func DecodeApplicationOpenVerbsAt(in []byte,depth,limit int)(*ApplicationOpenVer
 func EncodeApplicationOpenVerbsAt(v *ApplicationOpenVerbs,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationOpenVerbs(nil,v,depth);if _,_,e:=DecodeApplicationOpenVerbsAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeApplicationOpenVerbs(v *ApplicationOpenVerbs)[]byte{return append(EncodeApplicationOpenVerbsAt(v,0),"\n"...)}
 func DecodeApplicationOpenVerbs(in []byte)(*ApplicationOpenVerbs,error){v,n,e:=DecodeApplicationOpenVerbsAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOpenHandleAt(in []byte,depth,limit int)(*OpenHandle,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOpenHandle();return v,r.pos,e}
+func EncodeOpenHandleAt(v *OpenHandle,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOpenHandle(nil,v,depth);if _,_,e:=DecodeOpenHandleAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOpenHandle(v *OpenHandle)[]byte{return append(EncodeOpenHandleAt(v,0),"\n"...)}
+func DecodeOpenHandle(in []byte)(*OpenHandle,error){v,n,e:=DecodeOpenHandleAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeApplicationListingAt(in []byte,depth,limit int)(*ApplicationListing,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationListing();return v,r.pos,e}
 func EncodeApplicationListingAt(v *ApplicationListing,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationListing(nil,v,depth);if _,_,e:=DecodeApplicationListingAt(out,depth,1000);e!=nil{panic(e)};return out}

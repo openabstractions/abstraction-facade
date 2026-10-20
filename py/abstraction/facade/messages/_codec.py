@@ -470,7 +470,11 @@ class Inbox:
     native inbox; queued has no live inbox and messages wait until the session
     opens it; starts_on_question has no live inbox and a question starts or
     wakes the session. watching keeps its meaning. reach grants no authority and
-    proves no delivery."""
+    proves no delivery. hints appear only on conflict/ambiguous_receiver
+    choices: last_exchanged marks the chat that last sent a message to, or
+    received one from, the sending chat; last_typed marks the chat the person
+    last typed in, only when that signal is established. At most one row carries
+    each hint. Hints are shown, never acted on."""
 
     program: str = ""
     context: str = ""
@@ -481,6 +485,7 @@ class Inbox:
     reach: InboxReach | None = None
     chat_title: str = ""
     mine: bool | None = None
+    hints: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1627,6 +1632,17 @@ def _write_inbox(out, v, depth):
     if isinstance(v.chat_title, str):
         _size = len(v.chat_title.encode("utf-8", "surrogatepass"))
         if _size > 800: raise Refusal("bad_value", 0)
+    if isinstance(v.hints, list):
+        _size = len(v.hints)
+        if _size > 8: raise Refusal("bad_value", 0)
+    if isinstance(v.hints, list):
+        for oa_element in v.hints:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 32: raise Refusal("bad_value", 0)
+    if isinstance(v.hints, list):
+        for oa_element in v.hints:
+            if isinstance(oa_element, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in oa_element): raise Refusal("bad_value", 0)
     if v.reach is not None:
         _closed_enum(InboxReach, v.reach)
     out += b"{"
@@ -1686,6 +1702,13 @@ def _write_inbox(out, v, depth):
         _esc(out, "mine")
         out += b": "
         out += b"true" if v.mine else b"false"
+    if v.hints:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "hints")
+        out += b": "
+        _strs(out, v.hints, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4331,6 +4354,11 @@ def _read_inbox(r):
                     raise r.refuse("duplicate_field")
                 seen |= 256
                 v.mine = r.boolean()
+            elif key == "hints":
+                if seen & 512:
+                    raise r.refuse("duplicate_field")
+                seen |= 512
+                v.hints = r.str_list()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -4359,6 +4387,15 @@ def _read_inbox(r):
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
     _size = len(v.chat_title.encode("utf-8", "surrogatepass"))
     if _size > 800: raise r.refuse("bad_value")
+    _size = len(v.hints)
+    if _size > 8: raise r.refuse("bad_value")
+    if isinstance(v.hints, list):
+        for oa_element in v.hints:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 32: raise r.refuse("bad_value")
+    if isinstance(v.hints, list):
+        for oa_element in v.hints:
+            if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in oa_element): raise r.refuse("bad_value")
     if v.reach is not None:
         try:
             v.reach = InboxReach(v.reach)
@@ -6485,7 +6522,7 @@ _SERVICE_RECORDS = {
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
     "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
     "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
-    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ]),
+    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
     "InboxPage": (InboxPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("inboxes", "list<Inbox>", "never"), ("reason", "string", "zero"), ("needs_permission", "list<AgentApplication>", "zero"), ("other_chats", "list<ProgramChats>", "zero"), ]),
@@ -6586,8 +6623,10 @@ class Messages:
         """Current native owning inbox admission and existing filtered discovery
         select one exact authorized receiver/context. Missing or hidden
         destinations refuse; ambiguity is conflict/ambiguous_receiver. Without
-        context or context_title, select the newest opened live inbox of the
-        authorized local program, breaking equal open times by context. With no
+        context or context_title, exactly one live inbox of the authorized local
+        program is selected; two or more return conflict/ambiguous_receiver with
+        those live chats as choices, at most 8, most recently opened first,
+        titles cut to 60 characters, with hints, and nothing selected. With no
         live inbox, return unavailable/no_reachable_chat. An explicit context
         selects that exact chat, with any supplied context_title checked against
         it. A title without context may return conflict/ambiguous_receiver with
@@ -6926,7 +6965,7 @@ _NAMED_RECORDS = {
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
     "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
     "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
-    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ]),
+    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
     "InboxPage": (InboxPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("inboxes", "list<Inbox>", "never"), ("reason", "string", "zero"), ("needs_permission", "list<AgentApplication>", "zero"), ("other_chats", "list<ProgramChats>", "zero"), ]),

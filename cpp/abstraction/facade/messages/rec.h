@@ -640,7 +640,11 @@ struct PrepareRequest {
 // inbox; queued has no live inbox and messages wait until the session opens it;
 // starts_on_question has no live inbox and a question starts or wakes the
 // session. watching keeps its meaning. reach grants no authority and proves no
-// delivery.
+// delivery. hints appear only on conflict/ambiguous_receiver choices:
+// last_exchanged marks the chat that last sent a message to, or received one
+// from, the sending chat; last_typed marks the chat the person last typed in,
+// only when that signal is established. At most one row carries each hint.
+// Hints are shown, never acted on.
 struct Inbox {
     std::string program;
     std::string context;
@@ -651,6 +655,7 @@ struct Inbox {
     std::optional<InboxReach> reach;
     std::string chat_title;
     std::optional<bool> mine;
+    std::vector<std::string> hints;
 };
 
 // page carries exactly one native service-prepared SendRequest for a later
@@ -2035,6 +2040,13 @@ inline void enc_inbox(std::string& out, const Inbox& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     if (const auto n = static_cast<std::uint64_t>(v.chat_title.size()); n > 800ULL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.hints.size()); n > 8ULL) throw Refusal("bad_value",0);
+    for (const auto& oaElement : v.hints) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 32ULL) throw Refusal("bad_value",0);
+    }
+    for (const auto& oaElement : v.hints) {
+    for (const char ch : oaElement) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) throw Refusal("bad_value",0); }
+    }
     if (v.reach.has_value() && wire_name(*v.reach).empty()) throw Refusal("bad_enum", 0);
     out += '{';
     out += '\n';
@@ -2095,6 +2107,14 @@ inline void enc_inbox(std::string& out, const Inbox& v, int depth) {
         esc(out, "mine");
         out += ": ";
         out += *v.mine ? "true" : "false";
+    }
+    if (!v.hints.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "hints");
+        out += ": ";
+        strs(out, v.hints, depth + 1);
     }
     out += '\n';
     pad(out, depth);
@@ -4883,6 +4903,10 @@ inline Inbox decode_inbox(Reader& r) {
                 if (seen & 256u) r.refuse("duplicate_field");
                 seen |= 256u;
                 v.mine = r.boolean();
+            } else if (key == "hints") {
+                if (seen & 512u) r.refuse("duplicate_field");
+                seen |= 512u;
+                v.hints = r.str_list();
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -4904,6 +4928,13 @@ inline Inbox decode_inbox(Reader& r) {
     if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.chat_title.size()); n > 800ULL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.hints.size()); n > 8ULL) r.refuse("bad_value");
+    for (const auto& oaElement : v.hints) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 32ULL) r.refuse("bad_value");
+    }
+    for (const auto& oaElement : v.hints) {
+    for (const char ch : oaElement) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) r.refuse("bad_value"); }
+    }
     if (wire_reach) {
         const auto parsed = parse_inbox_reach(*wire_reach);
         if (!parsed) r.refuse("bad_enum");
@@ -7554,7 +7585,7 @@ struct MessagesDispatcher:FrameWriter,FrameExchanger{Messages&handler;explicit M
 template<class H,class=decltype(static_cast<Messages&>(*static_cast<H*>(nullptr)))>explicit MessagesDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/messages@1",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:fba47896cc20fe926397567049763140f2ab820790934699be4d06116e6c69bc";}
+std::string describe_service_definition_hash()const{return "sha256:a67a6a5fef4428a3e5ace2a8e88758ddce5f9af53be5bcdc973aadde2358f653";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/messages@1")throw DispatchError("unknown_service");
 if(v.method=="ObserveDelivery"){

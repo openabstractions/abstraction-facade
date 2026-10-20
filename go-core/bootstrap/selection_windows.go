@@ -27,7 +27,24 @@ var productInfoProc = msiDLL.NewProc("MsiGetProductInfoExW")
 type installationQueries struct {
 	related  func(string, uint32) (string, error)
 	property func(string, uint32, string) (string, error)
+	// present reports whether an installation's runtime program file exists;
+	// nil reads every one as present.
+	present func(string) bool
 }
+
+// installedRuntime is one registered runtime installation.
+type installedRuntime struct {
+	product string
+	dir     string
+	scope   uint32
+	version string
+}
+
+func (r installedRuntime) program() string {
+	return filepath.Join(r.dir, "tools", "openabstractions.exe")
+}
+
+func (r installedRuntime) perUser() bool { return r.scope != 4 }
 
 func relatedProduct(upgrade string, index uint32) (string, error) {
 	code, err := windows.UTF16PtrFromString(upgrade)
@@ -98,21 +115,23 @@ func selectInstalled(ctx context.Context) (Selection, error) {
 			return Selection{}, err
 		}
 	}
-	return selectWindowsInstallation(ctx, sid, endpointName, fromEnvironment, installationQueries{relatedProduct, installedProperty})
+	return selectWindowsInstallation(ctx, sid, endpointName, fromEnvironment, installationQueries{relatedProduct, installedProperty, programPresent})
 }
 
 func selectWindowsInstallation(ctx context.Context, sid, endpointName string, fromEnvironment bool, q installationQueries) (Selection, error) {
 	if _, err := windows.StringToSid(sid); err != nil {
 		return Selection{}, fmt.Errorf("%w: invalid current principal", ErrNoTrustedInstallation)
 	}
-	var location string
-	count := 0
+	var found []installedRuntime
 	seen := map[string]bool{}
 	for index := uint32(0); ; index++ {
 		if err := ctx.Err(); err != nil {
 			return Selection{}, err
 		}
 		if index >= maxRelatedProducts {
+			// A user can register any number of per-user products under OA's
+			// upgrade code. Choosing among the first ones read could let a
+			// planted per-user runtime win over the per-machine install.
 			return Selection{}, fmt.Errorf("%w: related product enumeration exceeds bound", ErrAmbiguousInstallation)
 		}
 		product, err := q.related(runtimeUpgradeCode, index)
@@ -150,18 +169,27 @@ func selectWindowsInstallation(ctx context.Context, sid, endpointName string, fr
 			if !filepath.IsAbs(dir) || strings.ContainsRune(dir, 0) || strings.HasPrefix(dir, `\\`) {
 				return Selection{}, fmt.Errorf("%w: installation location is not an absolute local path", ErrNoTrustedInstallation)
 			}
-			count++
-			if count > 1 {
-				return Selection{}, ErrAmbiguousInstallation
-			}
-			location = filepath.Join(dir, "tools", "openabstractions.exe")
+			found = append(found, installedRuntime{product: product, dir: dir, scope: scope})
 		}
 	}
-	if count == 0 {
+	if len(found) == 0 {
 		return Selection{}, ErrNoTrustedInstallation
+	}
+	chosen := found[0]
+	if len(found) > 1 {
+		for i := range found {
+			if err := ctx.Err(); err != nil {
+				return Selection{}, err
+			}
+			// A missing or unreadable version sorts oldest.
+			found[i].version, _ = q.property(found[i].product, found[i].scope, "VersionString")
+		}
+		var why string
+		chosen, why = chooseInstallation(found, q)
+		noteChosenInstallation(chosen, found, why)
 	}
 	if err := ctx.Err(); err != nil {
 		return Selection{}, err
 	}
-	return Selection{Endpoint: endpointName, EndpointFromEnvironment: fromEnvironment, Server: listen.ServerExpectation{Principal: identity.User{Kind: "windows", SID: sid, UID: -1, GID: -1}, Program: location}}, nil
+	return Selection{Endpoint: endpointName, EndpointFromEnvironment: fromEnvironment, Server: listen.ServerExpectation{Principal: identity.User{Kind: "windows", SID: sid, UID: -1, GID: -1}, Program: chosen.program()}}, nil
 }

@@ -41,7 +41,7 @@
 <li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 3: <code>ChatSendRequest</code> <code>request</code> (required, including zero/false/empty)</li>
 </ul>
-<p>Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. Without context or context_title, select the newest opened live inbox of the authorized local program, breaking equal open times by context. With no live inbox, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection.</p>
+<p>Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. Without context or context_title, exactly one live inbox of the authorized local program is selected; two or more return conflict/ambiguous_receiver with those live chats as choices, at most 8, most recently opened first, titles cut to 60 characters, with hints, and nothing selected. With no live inbox, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection.</p>
 <h3><code>Prepare</code></h3><p><code>request-response</code> <code>PrepareResult</code> · readonly</p><ul>
 <li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
@@ -112,7 +112,15 @@
 <tbody>
 <tr><td>built in</td><td><code>ChatMode</code> <code>ChatOrigin</code> <code>Delivery</code> <code>DeliveryObservationOutcome</code> <code>InboxReach</code> <code>Kind</code> <code>Outcome</code> <code>TaskState</code> <code>UndeliveredReason</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
 <tr><td>declared below</td><td><code>ChatLaunch</code> <code>Header</code> <code>MessageRef</code> <code>OriginClaim</code> <code>RemoteOrigin</code> <code>SendRequest</code> <code>rights.RefusalDetail</code></td></tr>
+<tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
 <tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AgentApplication&gt;</code> <code>list&lt;Header&gt;</code> <code>list&lt;Inbox&gt;</code> <code>list&lt;Message&gt;</code> <code>list&lt;ProgramChats&gt;</code></td></tr>
+</tbody></table></div>
+<h3 id="named-types">Named types <span class="tag">[DEF-T2]</span></h3>
+<p class="meta">One spelling is written <span class="tag">[DEF-G2]</span> and a wider set is read <span class="tag">[DEF-G1]</span>; the width between them is the interoperability guarantee.</p>
+<div class="wrap"><table>
+<thead><tr><th>name</th><th>is</th><th>written</th><th>read</th><th>constraints</th></tr></thead>
+<tbody>
+<tr><td><code>InboxHint</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..32 UTF-8 bytes; pattern ascii_name</code></td></tr>
 </tbody></table></div>
 <h2 id="structs">Structs <span class="tag">[DEF-T1]</span></h2>
 <p class="meta">A field is required, or says when it is omitted <span class="tag">[DEF-A4]</span>. Each struct says on its own what it does with a field name it has never heard of <span class="tag">[DEF-A7]</span>. A wire name never moves; where a language must spell it differently the field says so <span class="tag">[DEF-A2]</span>.</p>
@@ -305,6 +313,7 @@
 <tr><td>7</td><td><code>reach</code></td><td><code>InboxReach</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>8</td><td><code>chat_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>9</td><td><code>mine</code></td><td><code>bool</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>10</td><td><code>hints</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..8 entries; element [] length 1..32 UTF-8 bytes; element [] pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-AgentApplication"><code>AgentApplication</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -519,6 +528,6 @@
 <footer>
 <p><a href="index.html">Overview</a> · <a href="cases.html">Cases</a> · <a href="reference.html">Reference</a> · <a href="evidence.html">Evidence</a> · <a href="coverage.html">Coverage</a> · <a href="adopt.html">Adopt</a> ·
 <a href="https://github.com/openabstractions">github.com/openabstractions</a></p>
-</footer>
+<a href="threat-model.html">Security</a></footer>
 </main>
 </html>

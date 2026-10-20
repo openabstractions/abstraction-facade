@@ -35,6 +35,24 @@ fn pad(out: &mut ::std::vec::Vec<u8>, depth: i32) {
     }
 }
 
+fn strs(out: &mut ::std::vec::Vec<u8>, v: &[::std::string::String], depth: i32) {
+    if v.is_empty() {
+        out.extend_from_slice(b"[]");
+        return;
+    }
+    out.extend_from_slice(b"[\n");
+    for (i, s) in v.iter().enumerate() {
+        pad(out, depth + 1);
+        esc(out, s);
+        if i + 1 < v.len() {
+            out.push(b',');
+        }
+        out.push(b'\n');
+    }
+    pad(out, depth);
+    out.push(b']');
+}
+
 fn ws(c: u8) -> bool {
     c == b' ' || c == b'\t' || c == b'\n' || c == b'\r'
 }
@@ -750,7 +768,11 @@ pub struct ChatInboxChange {
 /// native inbox; queued has no live inbox and messages wait until the session
 /// opens it; starts_on_question has no live inbox and a question starts or
 /// wakes the session. watching keeps its meaning. reach grants no authority and
-/// proves no delivery.
+/// proves no delivery. hints appear only on conflict/ambiguous_receiver
+/// choices: last_exchanged marks the chat that last sent a message to, or
+/// received one from, the sending chat; last_typed marks the chat the person
+/// last typed in, only when that signal is established. At most one row carries
+/// each hint. Hints are shown, never acted on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inbox {
     pub program: ::std::string::String,
@@ -762,6 +784,7 @@ pub struct Inbox {
     pub reach: ::std::option::Option<InboxReach>,
     pub chat_title: ::std::string::String,
     pub mine: ::std::option::Option<bool>,
+    pub hints: ::std::vec::Vec<::std::string::String>,
 }
 
 /// Registered agent application the kept local caller may ask the person to
@@ -1864,6 +1887,15 @@ fn enc_inbox(out: &mut ::std::vec::Vec<u8>, v: &Inbox, depth: i32) {
     if v.revision.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     let n = v.chat_title.len();
     if n > 800 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.hints.len();
+    if n > 8 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    for oa_element in v.hints.iter() {
+    let n = oa_element.len();
+    if !(1..=32).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.hints.iter() {
+    if !oa_element.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -1923,6 +1955,14 @@ fn enc_inbox(out: &mut ::std::vec::Vec<u8>, v: &Inbox, depth: i32) {
         esc(out, "mine");
         out.extend_from_slice(b": ");
         out.extend_from_slice(if *value { b"true" } else { b"false" });
+    }
+    if !v.hints.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "hints");
+        out.extend_from_slice(b": ");
+        strs(out, &v.hints, depth + 1);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -2990,6 +3030,33 @@ impl<'a> Reader<'a> {
         }
         self.pos += word.len();
         Ok(())
+    }
+
+    fn str_list(&mut self) -> ::std::result::Result<::std::vec::Vec<::std::string::String>, Refusal> {
+        if self.at() != b'[' {
+            return self.refuse("wrong_type");
+        }
+        self.enter()?;
+        self.pos += 1;
+        let mut out = ::std::vec::Vec::new();
+        self.skip_ws();
+        if self.at() != b']' {
+            loop {
+                self.skip_ws();
+                out.push(self.string()?);
+                self.skip_ws();
+                if self.at() != b',' {
+                    break;
+                }
+                self.pos += 1;
+            }
+        }
+        if self.at() != b']' {
+            return self.refuse("malformed");
+        }
+        self.pos += 1;
+        self.depth -= 1;
+        Ok(out)
     }
 
     fn raw_value(&mut self) -> ::std::result::Result<Raw, Refusal> {
@@ -4763,6 +4830,7 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
     let mut field_reach: ::std::option::Option<::std::string::String> = None;
     let mut field_chat_title: ::std::string::String = ::std::default::Default::default();
     let mut field_mine: ::std::option::Option<bool> = None;
+    let mut field_hints: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -4843,6 +4911,13 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
                     seen |= 256;
                     field_mine = Some(r.boolean()?);
                 }
+                "hints" => {
+                    if seen & 512 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 512;
+                    field_hints = r.str_list()?;
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -4876,6 +4951,15 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
     if field_revision.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = field_chat_title.len();
     if n > 800 { return r.refuse("bad_value"); }
+    let n = field_hints.len();
+    if n > 8 { return r.refuse("bad_value"); }
+    for oa_element in field_hints.iter() {
+    let n = oa_element.len();
+    if !(1..=32).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_hints.iter() {
+    if !oa_element.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { return r.refuse("bad_value"); }
+    }
     let field_reach = match field_reach {
         Some(name) => match InboxReach::from_wire(&name) {
             Some(value) => Some(value),
@@ -4893,6 +4977,7 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
         reach: field_reach,
         chat_title: field_chat_title,
         mine: field_mine,
+        hints: field_hints,
     })
 }
 
@@ -8474,8 +8559,10 @@ pub trait Messages {
     /// Current native owning inbox admission and existing filtered discovery
     /// select one exact authorized receiver/context. Missing or hidden
     /// destinations refuse; ambiguity is conflict/ambiguous_receiver. Without
-    /// context or context_title, select the newest opened live inbox of the
-    /// authorized local program, breaking equal open times by context. With no
+    /// context or context_title, exactly one live inbox of the authorized local
+    /// program is selected; two or more return conflict/ambiguous_receiver with
+    /// those live chats as choices, at most 8, most recently opened first,
+    /// titles cut to 60 characters, with hints, and nothing selected. With no
     /// live inbox, return unavailable/no_reachable_chat. An explicit context
     /// selects that exact chat, with any supplied context_title checked against
     /// it. A title without context may return conflict/ambiguous_receiver with

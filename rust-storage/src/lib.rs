@@ -76,8 +76,11 @@ impl<T: wire::FrameTransport + Clone> Client<T> {
             .close(v.handle.clone())
             .map_err(Error::Call)
     }
-    /// Streams unverified bytes. Caller closes resource and verifies assembled digest.
-    fn copy_scoped<W: Write>(
+    /// Streams unverified bytes. Caller closes resource and verifies assembled
+    /// digest. Each round trip gets the transport's per-call budget; a deadline
+    /// set with `with_waiting` bounds the whole copy. Writer errors retain the
+    /// confirmed byte count.
+    pub fn copy<W: Write>(
         &self,
         v: &wire::Resource,
         out: &mut W,
@@ -106,20 +109,6 @@ impl<T: wire::FrameTransport + Clone> Client<T> {
             }
         })();
         result.map_err(|cause| CopyError { confirmed, cause })
-    }
-}
-impl<T: wire::FrameTransport + Clone + abstraction_facade_service::ScopedTransport> Client<T> {
-    /// One total waiting budget. Writer errors retain the confirmed byte count.
-    pub fn copy<W: Write>(
-        &self,
-        value: &wire::Resource,
-        out: &mut W,
-    ) -> Result<u64, CopyError<T::Error>> {
-        let transport = self.transport.call_scope().map_err(|error| CopyError {
-            confirmed: 0,
-            cause: Error::Call(wire::CallError::Transport(error)),
-        })?;
-        Client::new(transport).copy_scoped(value, out)
     }
 }
 /// Maximum bytes accepted by one Append.
@@ -218,7 +207,11 @@ impl<T: wire::FrameTransport + Clone> Writer<T> {
             .abort(u.handle.clone())
             .map_err(Error::Call)
     }
-    fn write_scoped(
+    /// Uploads content under a caller-retained identity. Each round trip gets
+    /// the transport's per-call budget; a deadline set with `with_waiting`
+    /// bounds the whole upload. Retrying the same identity resumes a live
+    /// upload or returns its committed result. It never aborts.
+    pub fn write(
         &self,
         request: &str,
         d: &str,
@@ -246,23 +239,6 @@ impl<T: wire::FrameTransport + Clone> Writer<T> {
             return Err(Error::Outcome(c.outcome.to_string()));
         }
         Ok(c.stored.unwrap())
-    }
-}
-impl<T: wire::FrameTransport + Clone + abstraction_facade_service::ScopedTransport> Writer<T> {
-    /// Uploads content under a caller-retained identity with one total waiting
-    /// budget. Retrying the same identity resumes a live upload or returns its
-    /// committed result. It never aborts.
-    pub fn write(
-        &self,
-        request: &str,
-        d: &str,
-        content: &[u8],
-    ) -> Result<wire::Stored, Error<T::Error>> {
-        let transport = self
-            .transport
-            .call_scope()
-            .map_err(|e| Error::Call(wire::CallError::Transport(e)))?;
-        Writer::new(transport).write_scoped(request, d, content)
     }
 }
 impl<C: Connector> Writer<Binding<C>> {

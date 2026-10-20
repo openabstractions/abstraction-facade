@@ -41,7 +41,7 @@ list with the held image's FileKey and program evidence and write only those
 exact `abstraction.config/key.read` permissions. Remove MUST revoke those
 permissions. Each read MUST recheck the actual native peer against that kept
 image. Declaration alone grants no permission. This is the Facade receiving
-rule required by [CFG-X1](../abstraction-config/CONTRACT.md).
+rule required by CFG-X1 (`../abstraction-config/CONTRACT.md`).
 
 **[REG-CFG2] A runtime edit that widens nothing keeps the person's Keep.**
 When the runtime itself rewrites an operator-sourced provider declaration
@@ -313,13 +313,11 @@ Disclosure, unchanged from the last ruling except the dropped 24-hour filter:
 - inboxes_list shows counts plus the sender's own threads.
 Under this rule titles are disclosed only when two or more of the person's chats are live at once, which is the smallest exposure of the options."
 
-P16 supersedes the quoted program-only selection rule above (owner ruling
-of 2026-11-13, relayed in
-`oa-claude-integration-1307-0e62038b69965581160b8d42bd1de0a3`). It prefers
-the last person-authored prompt observed in-process when its origin can
-be established. That signal is pending. In its absence, Prepare and one-call
-Send choose the newest opened live inbox of the named local program. The
-private inbox open time stays fixed through renewal. Equal timestamps are
+P16 (owner ruling of 2026-11-13, relayed in
+`oa-claude-integration-1307-0e62038b69965581160b8d42bd1de0a3`) had
+Prepare and one-call Send choose the newest opened live inbox of the named
+local program. P3 below replaces that selection. The private inbox open time
+stays fixed through renewal and orders the choices; equal timestamps are
 ordered by context. No live inbox answers `unavailable/no_reachable_chat`
 for a known, eligible program after the sender is authorized. Exact context,
 explicit title and reply routing keep their own rules. Prepare carries the
@@ -333,6 +331,106 @@ caller's own rows and its thread peers and counts every other chat per
 program in InboxPage.other_chats. Prepare and Send
 read the whole authority-filtered listing. Held by
 `serve/messages_routing_windows_test.go`.
+
+### The sending agent chooses among several chats (P3, private development)
+
+Owner decision 7 of 2026-11-22 (`decisions/OWNER-DECISIONS-2026-11-22.md`):
+when several chats of the named program can receive, OA returns them to the
+sending agent with the hints it knows, and the agent chooses. The architect's
+interface ruling (`decisions/RULING-2026-11-22-P3-choose-chat.md`) follows
+verbatim.
+
+#### Who receives directly
+
+- "Can receive" means a live inbox: the chat called inbox_open and its
+  connection is up now (the 11-12 meaning).
+- Exactly one live chat of the named program: deliver to it. The result names
+  its title and context, as today.
+- Two or more live chats: OA picks none and sends nothing. No hint resolves
+  this on its own. Hints are shown, never acted on, so the agent's choice is
+  the only one made.
+- None: `unavailable/no_reachable_chat`, as today.
+- An explicit `context` delivers to that chat, live or not, under the existing
+  rules. A `context_title` that matches exactly one chat delivers to it.
+  Replies follow the question's thread by `message_id`, as today.
+
+#### The outcome
+
+- One outcome for Prepare and for one-call Send: the existing
+  `conflict/ambiguous_receiver`. A title that matches several chats uses the
+  same outcome.
+- `choices` lists the live chats, at most 8, most recently opened first,
+  titles cut to 60 characters. Each `Inbox` row carries `program`, `context`
+  and `chat_title`.
+- `Inbox` gains `10: optional list<string> hints`. The values come from a fixed
+  vocabulary, and readers ignore unknown values:
+  - `last_exchanged`: the chat that last sent a message to, or received one
+    from, this sending chat;
+  - `last_typed`: the chat the person last typed in. It appears only when that
+    signal is established (P16's in-process origin). Otherwise it is absent.
+- At most one row carries each hint.
+- Disclosure: other chats' titles and these hints appear only in this outcome,
+  and only to a sender the person has allowed to message that program.
+
+#### How the agent names its choice
+
+- The agent calls Send, or Prepare, again with the chosen row's `context`. The
+  context is the binding: titles can repeat or be cut.
+- The idempotency key from the first call is reused. Nothing was accepted
+  under it, so no original result exists to reconcile against.
+- The agent asks the person only if it can't choose. Decision 7 leaves the
+  choice with the agent.
+
+#### Wording
+
+Server instructions. This replaces "A receiver name alone reaches its newest
+opened live inbox. Use context for an exact chat, or Prepare with its title."
+(117 bytes) with 147 bytes, 30 bytes more:
+
+> One live chat receives directly. If several can, the result lists them with
+> hints: pick one and resend with its context, or Prepare with its title.
+
+Result text for `ambiguous_receiver`. This is tool output, so it doesn't count
+toward the prompt budget:
+
+> Several <Program> chats can receive. Choose the one this message belongs to,
+> using the person's words and these hints, and resend with its context.
+
+#### Tests
+
+- Two live Claude chats, send by program name: `ambiguous_receiver` with both
+  rows and nothing sent. The chat this sender last messaged carries
+  `last_exchanged`.
+- Resend with one row's context: delivered there, and the result names it.
+- One live chat: delivered directly, with no choices.
+- A reply by `message_id` reaches the asking chat while several chats are
+  live.
+- Without the person-typed signal, no row carries `last_typed`.
+- The instructions text stays within the OpenCode prompt budget (11,000-byte
+  target).
+
+`Inbox.hints` (field 10) is additive in messages@1. Prepare computes
+`last_exchanged` from the sending chat's thread index (`threads/`) after the
+sender's message right to the program is permitted. `last_typed` stays absent
+until P16's person-typed signal is established. Held by
+`serve/messages_choose_chat_windows_test.go`,
+`serve/messages_choose_chat_gateway_windows_test.go` (the actual gateway
+process through the runtime) and `adopters/opencode/test/tool-roster.test.mjs`
+(prompt budget).
+
+## Full tool use for a peer-started turn (S5)
+
+`grants.ApplicationMessageFullToolsAction`
+(`abstraction.facade/application.message_full_tools`) is the receiving
+agent's own rule on `app:<sending agent>`: a turn a message from that sender
+started may use all of the receiver's tools. Without it the turn is
+reply-only (architect ruling 2026-11-22, `decisions/RULING-2026-11-22-S5-reply-only.md`;
+the enforcement is in `mcp-gateway/CONTRACT.md`, MCPG-R1). Only the person
+sets it, on the Panel's Permissions page under "Messages between agents"; it
+is never asked at first use, sits in the sensitive tier, and every change is
+an Activity line. The runtime registers it in its rights catalogue wherever
+Messages run. Held by `grants/definitions_test.go`
+(`TestMessageFullToolsIsPersonOnlyAndNeverAsked`).
 
 ## Local machine pairing control (planned 0.8)
 
@@ -910,6 +1008,42 @@ retained under the inference contract; it MUST refuse every new Start after
 withdrawal and MUST close when those operations retire. At most 64 active
 and retained revision endpoints exist, so a new candidate remains not ready
 until a retained endpoint closes.
+
+**[FAC-R9] Product standing.** The runtime MUST compute each listed
+declaration's standing once and send it through registry@2 `Standings`, one
+`ProviderStanding` per declaration with its name and program. A published
+registry@1 or registry@2 reading carries no standing (CONV-V1, architect
+ruling 2026-11-23). A standing is `product` only when all three hold: the declared program has
+OpenAbstractions' product standing (in the per-machine install folder, or in
+another installation folder and signed by the runtime's own signer); the
+product's component table lists the declared name for that program; and
+either the declaration repeats the installation's declaration of that name
+exactly (program, arguments, endpoint, transport and resources), or its
+recorded declarer is an OpenAbstractions component the table lists as a
+declarer of that name. The runtime records the declarer when it accepts a
+declaration: the calling program, resolved to its component id by identity
+(OpenAbstractions' signature with its signed version resource, or the
+per-machine install folder), never a value the caller supplies. Each new
+declaration of a name replaces the declarer. The command line and the MCP
+gateway act for whichever program runs them and are never declarers.
+Setup declares `modelhost` and `pytorch` through the Panel's registry client
+before it starts the model host, and the component table lists `oa:panel`
+as their declarer; `openabstractions models host` declares nothing that
+keeps product standing, and a later re-declaration of these names (a
+restart included) must come from the Panel's client or it reads
+`third_party`. The one other writer of these declarations is the runtime's
+own allowlist reconcile of the model host (REG-CFG2), which rewrites the
+declaration and keeps its recorded declarer. The Panel resolves as a
+declarer only while it is the Panel image the runtime admits.
+Setup's inventoryd stores (`oa-setup-picture`, `oa-setup-chat-<hex>`) keep
+product standing by program and name. Every other declaration reads
+`third_party`. A client MUST apply a standing only to the declaration with
+the same name and program, and MUST read a declaration without one, or a
+runtime that answers `Standings` unknown_method, as `third_party`.
+Only `product` grants a product title, a shipped engine's routing rank or
+the routine `complete` tier (ASK-R6). The record lives in the per-user
+state, which any program of that user can write; same-user file tampering
+is outside this rule.
 
 ## Application setup
 
@@ -2458,8 +2592,13 @@ code points, and `enum` and `const` compare as FAC-M3 states. Any other
 keyword, `$schema`, `$ref` and `format` included, refuses the schema. A core
 refuses such a kind with `schema:<kind>` and such a command with
 `schema:<name>`, and the gateway refuses a served description holding one
-(FAC-M17). The application manifest's activation-verb `input_schema` uses
-the same profile.
+(FAC-M17). The gateway's reason then appends `:<keyword>`, naming the first
+refused keyword a depth-first walk meets with each object's keys in byte
+order: an unknown keyword, or a profile keyword whose value the profile
+refuses. A keyword outside 1..64 bytes of ASCII letters, digits, `$`, `_` and
+`-` is not appended. The application manifest's activation-verb `input_schema` uses
+the same profile, and its refusal `schema:<verb>` carries the keyword in its
+message.
 
 Opaque JSON fields follow VISION 2026-09-24,
 "Every language reads a record the same way". Every reader in every language
@@ -2503,7 +2642,7 @@ reads `invalid` with reason `context`.
 The schema `{"type":"integer","minimum":1}` accepts `1.0`. An
 `input_schema` holding `$schema` refuses with `schema:node.set_widget`; a
 served kind `node` whose schema holds `oneOf` reads `invalid` with reason
-`schema:node`.
+`schema:node:oneOf`.
 
 **[FAC-M30] App model conformance.** One common executable native core owns
 the scripted semantic session and its outcome sequence, ignoring ids. The

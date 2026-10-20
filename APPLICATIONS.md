@@ -304,6 +304,81 @@ on every answer about a kept application. The agent gateway's
 agent what happened and what it can do in its own chat. No sentence sends the
 person to a manual step in the Panel.
 
+### The open question stays until answered (architect ruling 2026-11-22)
+
+Ruling 1 of decisions/RULINGS-2026-11-22-review.md, verbatim:
+
+This implements the owner's ruling of 2026-11-22 (backlog/RIGHTS-FLOW.md).
+
+- **Shape:**
+  - applications@3 `open`, when it needs an Allow, returns `pending` with the
+    question id and an open handle. This is the async ruling's shape.
+  - The question stays in the Book until answered, until its deadline (24 h,
+    the messages default), or until the requester's enrollment ends.
+  - An Allow given later performs that exact open once. The result reaches
+    the requester as a note in its inbox, tied to the handle, followed with
+    watch. Activity records it.
+  - Additive only: a new outcome value is not needed if `pending` exists;
+    otherwise add it to the open result, not to a closed enum of a
+    published struct.
+- **Security review points:**
+  1. The deferred effect is bound to the exact original request: requester
+     enrollment, target KeepIdentity, verb and class. No substitution.
+  2. Everything is rechecked at effect time:
+     - the requester is still enrolled;
+     - there is no Never, Remove or Block;
+     - the target identity still matches. A "Changed since you connected it"
+       target is not opened.
+  3. Single use: the effect runs once per occurrence, keyed by the
+     occurrence id. A lasting Allow writes its rule and runs the effect once.
+  4. An expired or withdrawn question performs nothing, even if answered
+     late.
+  5. Click protection is as for every prompt. An agent's answer under its
+     answer rules counts the same as today.
+  6. The effect runs as the requester's attribution, never as the person or
+     the Panel.
+
+Architect ruling on the open points of ruling 1 (2026-11-22), verbatim:
+
+"(c) Yes. 0.8.1 ships with the Activity row plus describe: describe shows the open handle's state (pending, opened, expired, refused). The inbox note comes in 0.9.0, with (a) and (b).
+The 40 s wait is fine as the default, but capped by the caller's own wait_ms when set (timeouts derive from the caller). No lasting Allow: correct for 0.8.1, because P15 (lasting open for kept agents) stays closed until the A6 host relation is proven. When P15 lands, this same question offers Allow · Allow once · Not now. A second open of the same request shares the first handle: confirmed, the same join as ASK-A14. A runtime restart withdraws the question and its parked open: accepted for 0.8.1 as a stated limit, since the agent's next open raises it again. In 0.9.0 the parked effect persists with its Book occurrence, so the question truly stays across restarts, as the owner ruled."
+
+**Implementation (0.8.1).** `Open` answers an `OpenResult`, the
+`ActivationResult` with the optional `question` and `handle` (architect ruling
+2026-11-23: the published `ActivationResult`, `ActivateRequest` and
+`ApplicationsQuery` keep their 0.8.0 shape). The outcome stays `not_ready`
+with reason `consent`,
+which already meant "the person has not answered yet", so no closed enum
+grows. An agent's open of a stopped application waits for the answer while
+its call waits, at most 40 s, the wait policy's default, or the caller's own
+`OpenRequest.wait_ms` when that is shorter; `Activate` waits the default. `wait_ms` is no part of the
+request the receipt and the question bind. When the wait ends first, the
+"Open <app>?" question stays in the Book for 24 hours, the open is parked
+with the requester's enrollment and image, the target's Keep identity,
+manifest digest, revision and program, the verb, its class and its payload,
+and `Open` answers with the question id and the open handle. `Activate`
+parks the same way and answers its published `not_ready`/`consent`. A second open
+of the same request shares that handle. The question's code names the
+request body, so an open with another payload raises its own question and
+handle (security review 2026-11-22). The question is withdrawn when the
+requester's enrollment ends or at 24 hours. A later Allow, given by the
+person through the operator, runs every check again and performs the parked
+open once, keyed by the question id, starting the application for the
+requester's account and starter. A call still waiting on the same question
+and the parked open share that one use. The result is an Activity row
+attributed to the requester (`applications.open.later`), and `DescribeOpen`
+with `open_handle` shows the handle's state to the caller it was given to:
+`pending`, `opened` with the instance, `expired` (expired or withdrawn,
+nothing performed) or `refused` (Not now, or a recheck refused the open,
+with the reason). The open question offers Allow once and Not now; no rule
+is written until P15 lands. The inbox note comes in 0.9.0.
+
+**Stated 0.8.1 limit: a runtime restart.** A runtime restart withdraws the
+question with its parked open, and forgets the handle's state: the question
+key is runtime-bound, and the parked open lives in the runtime's memory. The
+agent's next open raises the question again. In 0.9.0 the parked effect
+persists with its Book occurrence, so the question stays across restarts.
+
 ## Person-kept native agent enrollment (unpublished applications@3)
 
 `ReadAgentEnrollment` and `SetAgentEnrollment` use the existing

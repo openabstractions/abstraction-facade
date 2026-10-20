@@ -4,6 +4,8 @@ package facade
 
 import "time"
 
+import "runtime/debug"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -1311,6 +1313,108 @@ func (v DeclarationReadiness) IsKnown() bool { return v.Known() }
 
 // Known reports whether v is a member of DeclarationReadiness.
 func (v DeclarationReadiness) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// ProductStanding is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseProductStanding preserve the exact wire words.
+type ProductStanding uint32
+
+const (
+	ProductStandingProduct    ProductStanding = 1
+	ProductStandingThirdParty ProductStanding = 2
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v ProductStanding) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v ProductStanding) WireName() (string, bool) {
+	switch v {
+	case ProductStandingProduct:
+		return "product", true
+	case ProductStandingThirdParty:
+		return "third_party", true
+	}
+	return "", false
+}
+
+// ParseProductStanding returns the member named by an exact wire word.
+func ParseProductStanding(word string) (ProductStanding, bool) {
+	switch word {
+	case "product":
+		return ProductStandingProduct, true
+	case "third_party":
+		return ProductStandingThirdParty, true
+	}
+	return ProductStanding(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v ProductStanding) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *ProductStanding) UnmarshalText(text []byte) error {
+	word, ok := ParseProductStanding(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v ProductStanding) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *ProductStanding) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseProductStanding(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// ProductStandingValues returns every member of ProductStanding in declaration order, in a new slice.
+func ProductStandingValues() []ProductStanding {
+	return []ProductStanding{ProductStandingProduct, ProductStandingThirdParty}
+}
+
+// IsKnown reports whether v is a declared member of ProductStanding.
+func (v ProductStanding) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of ProductStanding.
+func (v ProductStanding) Known() bool {
 	_, ok := v.WireName()
 	return ok
 }
@@ -2808,6 +2912,27 @@ type PinnedDeclarationObservation struct {
 	Declarations []PinnedDeclarationState
 }
 
+// The runtime's one reading of whether OpenAbstractions shipped the provider a
+// declaration names (A-SEC6). name and program are the declaration's; a reader
+// applies standing only to the declaration with that name and program. Only
+// product grants a product title or a shipped engine's rank; declared_by and
+// the declaration's source grant no standing.
+type ProviderStanding struct {
+	Name     string
+	Program  string
+	Standing ProductStanding
+}
+
+// page carries the standing of every declaration in name order, at the edit
+// revision Declarations reads. A declaration a reader finds here under another
+// program, or not at all, reads as third_party. Refusals carry an empty
+// revision and no standings.
+type ProviderStandingList struct {
+	Outcome   DeclarationListOutcome
+	Revision  string
+	Standings []ProviderStanding
+}
+
 // An application's claimed interface metadata. name identifies it within one
 // instance; protocol and contract describe claimed support. No connection
 // address or executable authority is conveyed. Invocation requires an
@@ -3104,6 +3229,9 @@ type oaRegistryV2ObservePinnedArguments struct {
 	WaitMs int64
 }
 
+type oaRegistryV2StandingsArguments struct {
+}
+
 type oaApplicationsRegisterArguments struct {
 	Descriptor ApplicationDescriptor
 }
@@ -3221,6 +3349,10 @@ type oaRegistryV2ReplacePinnedResult struct {
 
 type oaRegistryV2ObservePinnedResult struct {
 	Value PinnedDeclarationObservation
+}
+
+type oaRegistryV2StandingsResult struct {
+	Value ProviderStandingList
 }
 
 type oaApplicationsRegisterResult struct {
@@ -4293,6 +4425,87 @@ func encPinnedDeclarationObservation(out []byte, v *PinnedDeclarationObservation
 	return append(out, '}')
 }
 
+func encProviderStanding(out []byte, v *ProviderStanding, depth int) []byte {
+	if n := len(v.Name); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Program); n > 4096 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Program {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if !(v.Standing).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "name")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Name)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "program")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Program)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "standing")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Standing.String())
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encProviderStandingList(out []byte, v *ProviderStandingList, depth int) []byte {
+	if n := len(v.Revision); n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Revision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Standings); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "revision")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Revision)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "standings")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Standings, depth+1, encProviderStanding)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encApplicationInterface(out []byte, v *ApplicationInterface, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -5281,6 +5494,11 @@ func encOARegistryV2ObservePinnedArguments(out []byte, v *oaRegistryV2ObservePin
 	return append(out, '}')
 }
 
+func encOARegistryV2StandingsArguments(out []byte, v *oaRegistryV2StandingsArguments, depth int) []byte {
+	out = append(out, '{')
+	return append(out, '}')
+}
+
 func encOAApplicationsRegisterArguments(out []byte, v *oaApplicationsRegisterArguments, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -5670,6 +5888,18 @@ func encOARegistryV2ObservePinnedResult(out []byte, v *oaRegistryV2ObservePinned
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
 	out = encPinnedDeclarationObservation(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV2StandingsResult(out []byte, v *oaRegistryV2StandingsResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encProviderStandingList(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -9288,6 +9518,225 @@ func (r *reader) decodePinnedDeclarationObservation() (*PinnedDeclarationObserva
 	return v, nil
 }
 
+func (r *reader) decodeProviderStanding() (*ProviderStanding, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ProviderStanding{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "name":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Name = x
+			case "program":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Program = x
+			case "standing":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseProductStanding(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Standing = word
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Name); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Program); n > 4096 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Program {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if !(v.Standing).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeProviderStandingList() (*ProviderStandingList, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ProviderStandingList{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseDeclarationListOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "revision":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Revision = x
+			case "standings":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := decodeList(r, (*reader).decodeProviderStanding)
+				if err != nil {
+					return nil, err
+				}
+				v.Standings = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Revision); n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Revision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Standings); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeApplicationInterface() (*ApplicationInterface, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -12042,6 +12491,42 @@ func (r *reader) decodeOARegistryV2ObservePinnedArguments() (*oaRegistryV2Observ
 	return v, nil
 }
 
+func (r *reader) decodeOARegistryV2StandingsArguments() (*oaRegistryV2StandingsArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2StandingsArguments{}
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			_ = key
+			return nil, r.refuse("unknown_field")
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	return v, nil
+}
+
 func (r *reader) decodeOAApplicationsRegisterArguments() (*oaApplicationsRegisterArguments, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -13745,6 +14230,65 @@ func (r *reader) decodeOARegistryV2ObservePinnedResult() (*oaRegistryV2ObservePi
 	return v, nil
 }
 
+func (r *reader) decodeOARegistryV2StandingsResult() (*oaRegistryV2StandingsResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2StandingsResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeProviderStandingList()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAApplicationsRegisterResult() (*oaApplicationsRegisterResult, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -14441,6 +14985,20 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encPinnedDeclarationObservation(nil, v, 0), nil
+	case ProviderStanding:
+		return encProviderStanding(nil, &v, 0), nil
+	case *ProviderStanding:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encProviderStanding(nil, v, 0), nil
+	case ProviderStandingList:
+		return encProviderStandingList(nil, &v, 0), nil
+	case *ProviderStandingList:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encProviderStandingList(nil, v, 0), nil
 	case ApplicationInterface:
 		return encApplicationInterface(nil, &v, 0), nil
 	case *ApplicationInterface:
@@ -14962,6 +15520,34 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *ProviderStanding:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeProviderStanding()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ProviderStandingList:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeProviderStandingList()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *ApplicationInterface:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -15353,6 +15939,23 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	return frame, nil
 }
 
+// handlerPanic writes a recovered handler panic and its stack to standard error.
+func handlerPanic(service, method string, p interface{}) {
+	value := "a value that is neither a string nor an error"
+	func() {
+		defer func() { _ = recover() }()
+		switch v := p.(type) {
+		case string:
+			value = v
+		case error:
+			value = v.Error()
+		case interface{ String() string }:
+			value = v.String()
+		}
+	}()
+	print(service, " ", method, ": handler panic: ", value, "\n", string(debug.Stack()))
+}
+
 // EndpointContract is abstraction.facade/endpoint@1, which every dispatcher
 // answers beside its own service.
 const EndpointContract = "abstraction.facade/endpoint@1"
@@ -15560,7 +16163,8 @@ func ServeEndpointRemote(frame []byte, program, version string, admit func(contr
 			return &ServiceError{Code: "forbidden", Message: "remote admission required"}
 		}
 		defer func() {
-			if recover() != nil {
+			if p := recover(); p != nil {
+				handlerPanic(v.Service, v.Method+" admission", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}()
@@ -15841,6 +16445,7 @@ func (d *ResolverDispatcher) invokeResolve(args *oaResolverResolveArguments) (pa
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/resolver@1", "Resolve", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15873,6 +16478,7 @@ func (d *ResolverDispatcher) invokeResolveOnMachine(args *oaResolverResolveOnMac
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/resolver@1", "ResolveOnMachine", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -16054,6 +16660,7 @@ func (d *CallerDispatcher) invokeObserve(args *oaCallerObserveArguments) (payloa
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/caller@1", "Observe", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -16229,6 +16836,7 @@ func (d *EndpointDispatcher) invokeDescribe(args *oaEndpointDescribeArguments) (
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/endpoint@1", "Describe", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -16590,6 +17198,7 @@ func (d *RegistryDispatcher) invokeDeclarations(args *oaRegistryDeclarationsArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@1", "Declarations", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -16622,6 +17231,7 @@ func (d *RegistryDispatcher) invokeDeclare(args *oaRegistryDeclareArguments) (pa
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@1", "Declare", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -16654,6 +17264,7 @@ func (d *RegistryDispatcher) invokeWithdraw(args *oaRegistryWithdrawArguments) (
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@1", "Withdraw", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -16686,6 +17297,7 @@ func (d *RegistryDispatcher) invokeObserve(args *oaRegistryObserveArguments) (pa
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@1", "Observe", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -16721,6 +17333,7 @@ type RegistryV2 interface {
 	DeclarePinned(expectedRevision string, declaration PinnedDeclaration) (DeclarationChange, error)
 	ReplacePinned(expectedRevision string, declaration PinnedDeclaration) (DeclarationChange, error)
 	ObservePinned(cursor string, waitMs int64) (PinnedDeclarationObservation, error)
+	Standings() (ProviderStandingList, error)
 }
 type RegistryV2Transport interface {
 	FrameExchanger
@@ -16759,6 +17372,8 @@ func (d *RegistryV2Dispatcher) RemoteMethodProfile(contract, method string) (str
 	case "ReplacePinned":
 		return "local", true
 	case "ObservePinned":
+		return "local", true
+	case "Standings":
 		return "local", true
 	}
 	return "local", false
@@ -17099,6 +17714,48 @@ func (c *RegistryV2Client) ObservePinned(cursor string, waitMs int64) (result Pi
 	result = decoded.Value
 	return
 }
+func (c *RegistryV2Client) Standings() (result ProviderStandingList, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaRegistryV2StandingsArguments{}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/registry@2", Method: "Standings", Arguments: Raw(encOARegistryV2StandingsArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = c.transport.ExchangeFrame(frame)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaRegistryV2StandingsResult
+	decoded, err = r.decodeOARegistryV2StandingsResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
 
 // DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
 // ready unless its handler implements Ready() (bool, string) and reports otherwise.
@@ -17128,7 +17785,7 @@ func (d *RegistryV2Dispatcher) ServiceContract() string { return "abstraction.fa
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *RegistryV2Dispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:4c9bc3f22532db09cc1bd6b9706b129d3c0e75fbf35f314e78f8bf7f7eaa6e62"
+	return "sha256:4945e506946739015a229c0165156e98995b19d73ac100950d917eebaa781a49"
 }
 func (d *RegistryV2Dispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -17154,6 +17811,8 @@ func (d *RegistryV2Dispatcher) WriteFrame(frame []byte) error {
 	case "ReplacePinned":
 		return DispatchError("wrong_mode")
 	case "ObservePinned":
+		return DispatchError("wrong_mode")
+	case "Standings":
 		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
@@ -17278,6 +17937,19 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		}
 		payload, err := d.invokeObservePinned(args)
 		return serviceReply(v, payload, err)
+	case "Standings":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOARegistryV2StandingsArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		payload, err := d.invokeStandings(args)
+		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
@@ -17289,6 +17961,7 @@ func (d *RegistryV2Dispatcher) invokeDeclarations(args *oaRegistryV2Declarations
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@2", "Declarations", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -17321,6 +17994,7 @@ func (d *RegistryV2Dispatcher) invokeDeclare(args *oaRegistryV2DeclareArguments)
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@2", "Declare", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -17353,6 +18027,7 @@ func (d *RegistryV2Dispatcher) invokeWithdraw(args *oaRegistryV2WithdrawArgument
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@2", "Withdraw", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -17385,6 +18060,7 @@ func (d *RegistryV2Dispatcher) invokeObserve(args *oaRegistryV2ObserveArguments)
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@2", "Observe", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -17417,6 +18093,7 @@ func (d *RegistryV2Dispatcher) invokeDeclarationsPinned(args *oaRegistryV2Declar
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@2", "DeclarationsPinned", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -17449,6 +18126,7 @@ func (d *RegistryV2Dispatcher) invokeDeclarePinned(args *oaRegistryV2DeclarePinn
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@2", "DeclarePinned", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -17481,6 +18159,7 @@ func (d *RegistryV2Dispatcher) invokeReplacePinned(args *oaRegistryV2ReplacePinn
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@2", "ReplacePinned", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -17513,6 +18192,7 @@ func (d *RegistryV2Dispatcher) invokeObservePinned(args *oaRegistryV2ObservePinn
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/registry@2", "ObservePinned", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -17527,6 +18207,39 @@ func (d *RegistryV2Dispatcher) invokeObservePinned(args *oaRegistryV2ObservePinn
 	r := &reader{buf: []byte(payload), depth: 1}
 	r.ws()
 	if _, e := r.decodeOARegistryV2ObservePinnedResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *RegistryV2Dispatcher) invokeStandings(args *oaRegistryV2StandingsArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/registry@2", "Standings", p)
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}
+	}()
+	var result ProviderStandingList
+	result, err = d.Handler.Standings()
+	if err != nil {
+		return
+	}
+	value := oaRegistryV2StandingsResult{Value: result}
+	payload = Raw(encOARegistryV2StandingsResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOARegistryV2StandingsResult(); e != nil {
 		payload = ""
 		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 		return
@@ -18116,6 +18829,7 @@ func (d *ApplicationsDispatcher) invokeRegister(args *oaApplicationsRegisterArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@2", "Register", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -18148,6 +18862,7 @@ func (d *ApplicationsDispatcher) invokeAskConfirmation(args *oaApplicationsAskCo
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@2", "AskConfirmation", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -18180,6 +18895,7 @@ func (d *ApplicationsDispatcher) invokeRemove(args *oaApplicationsRemoveArgument
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@2", "Remove", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -18212,6 +18928,7 @@ func (d *ApplicationsDispatcher) invokeAnnounce(args *oaApplicationsAnnounceArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@2", "Announce", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -18244,6 +18961,7 @@ func (d *ApplicationsDispatcher) invokeWithdraw(args *oaApplicationsWithdrawArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@2", "Withdraw", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -18276,6 +18994,7 @@ func (d *ApplicationsDispatcher) invokeObserve(args *oaApplicationsObserveArgume
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@2", "Observe", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -18308,6 +19027,7 @@ func (d *ApplicationsDispatcher) invokeActivate(args *oaApplicationsActivateArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@2", "Activate", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -18340,6 +19060,7 @@ func (d *ApplicationsDispatcher) invokeListStarts(args *oaApplicationsListStarts
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@2", "ListStarts", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -18505,6 +19226,16 @@ func DecodePinnedDeclarationObservationAt(in []byte,depth,limit int)(*PinnedDecl
 func EncodePinnedDeclarationObservationAt(v *PinnedDeclarationObservation,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encPinnedDeclarationObservation(nil,v,depth);if _,_,e:=DecodePinnedDeclarationObservationAt(out,depth,64);e!=nil{panic(e)};return out}
 func EncodePinnedDeclarationObservation(v *PinnedDeclarationObservation)[]byte{return append(EncodePinnedDeclarationObservationAt(v,0),"\n"...)}
 func DecodePinnedDeclarationObservation(in []byte)(*PinnedDeclarationObservation,error){v,n,e:=DecodePinnedDeclarationObservationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeProviderStandingAt(in []byte,depth,limit int)(*ProviderStanding,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeProviderStanding();return v,r.pos,e}
+func EncodeProviderStandingAt(v *ProviderStanding,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encProviderStanding(nil,v,depth);if _,_,e:=DecodeProviderStandingAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeProviderStanding(v *ProviderStanding)[]byte{return append(EncodeProviderStandingAt(v,0),"\n"...)}
+func DecodeProviderStanding(in []byte)(*ProviderStanding,error){v,n,e:=DecodeProviderStandingAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeProviderStandingListAt(in []byte,depth,limit int)(*ProviderStandingList,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeProviderStandingList();return v,r.pos,e}
+func EncodeProviderStandingListAt(v *ProviderStandingList,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encProviderStandingList(nil,v,depth);if _,_,e:=DecodeProviderStandingListAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeProviderStandingList(v *ProviderStandingList)[]byte{return append(EncodeProviderStandingListAt(v,0),"\n"...)}
+func DecodeProviderStandingList(in []byte)(*ProviderStandingList,error){v,n,e:=DecodeProviderStandingListAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeApplicationInterfaceAt(in []byte,depth,limit int)(*ApplicationInterface,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationInterface();return v,r.pos,e}
 func EncodeApplicationInterfaceAt(v *ApplicationInterface,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationInterface(nil,v,depth);if _,_,e:=DecodeApplicationInterfaceAt(out,depth,64);e!=nil{panic(e)};return out}

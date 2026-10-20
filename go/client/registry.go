@@ -119,6 +119,30 @@ func (r *RegistryV2) ObservePinned(ctx context.Context, cursor string, wait time
 	return c.ObservePinned(cursor, wait.Milliseconds())
 }
 
+// Standings reads the runtime's product standing of every declaration
+// (A-SEC6). An earlier registry@2 answers unknown_method; a caller then reads
+// every declaration as third_party.
+func (r *RegistryV2) Standings(ctx context.Context) (wire.ProviderStandingList, error) {
+	c, err := r.client(ctx)
+	if err != nil {
+		return wire.ProviderStandingList{}, err
+	}
+	return c.Standings()
+}
+
+// ShippedDeclaration reports whether standings give the declaration product
+// standing: an entry of its name and program reads product. A declaration
+// the list does not carry, or carries under another program, reads as
+// third_party.
+func ShippedDeclaration(standings []wire.ProviderStanding, declaration wire.Declaration) bool {
+	for _, s := range standings {
+		if s.Name == declaration.Name && s.Program == declaration.Program {
+			return s.Standing == wire.ProductStandingProduct
+		}
+	}
+	return false
+}
+
 func (r *Registry) client(ctx context.Context) (*wire.RegistryClient, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

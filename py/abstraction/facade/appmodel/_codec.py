@@ -183,6 +183,13 @@ class RevealStyle(_StrEnum):
     FRAME = "frame"
 
 
+class OpenHandleState(_StrEnum):
+    PENDING = "pending"
+    OPENED = "opened"
+    EXPIRED = "expired"
+    REFUSED = "refused"
+
+
 VERSIONS = ["appmodel@1"]
 
 
@@ -615,6 +622,17 @@ class ApplicationsQuery:
 
 
 @dataclasses.dataclass(kw_only=True)
+class OpenHandleQuery:
+    """The arguments of DescribeOpen, and of oa_applications_describe when it names
+    open_handle (architect ruling 2026-11-22). open_handle names an open handle
+    an Open answered this caller with. application, when given, must name the
+    handle's application."""
+
+    open_handle: str = ""
+    application: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class ListedInstance:
     """One live instance of an application (FAC-M22): its applications@2 instance
     handle, the contract it serves, abstraction.facade/appmodel@1, and at most
@@ -661,10 +679,28 @@ class ApplicationOpenVerbs:
 
 
 @dataclasses.dataclass(kw_only=True)
+class OpenHandle:
+    """The state of one open whose question outlived its call (architect ruling
+    2026-11-22). pending: the person has not answered. opened: the person's
+    Allow opened the application; instance names it. expired: the question
+    expired or was withdrawn, for instance when the requester's enrollment
+    ended, and nothing was performed. refused: the person chose Not now, or a
+    recheck at the Allow refused the open; reason says which. A runtime restart
+    forgets every handle. The state grants nothing."""
+
+    handle: str = ""
+    application: str = ""
+    state: OpenHandleState | str = ""
+    instance: str = ""
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class ApplicationListing:
-    """The answer of oa_applications_describe (FAC-M22). page lists at most 64
-    applications in name order: those whose command.read the caller's subject is
-    permitted and, for a kept agent, those it may open, shown with name and
+    """The answer of oa_applications_describe (FAC-M22). open is present exactly
+    when the listing DescribeOpen answers has outcome page. page lists at most
+    64 applications in name order: those whose command.read the caller's subject
+    is permitted and, for a kept agent, those it may open, shown with name and
     title and no instances (FAC-M22). A query naming one application answers
     not_found, not_permitted or refused for it with no applications and a
     reason. Other outcomes carry no applications and a reason."""
@@ -673,6 +709,7 @@ class ApplicationListing:
     applications: list[ListedApplication] = dataclasses.field(default_factory=list)
     reason: str = ""
     open_verbs: list[ApplicationOpenVerbs] = dataclasses.field(default_factory=list)
+    open: OpenHandle | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1598,6 +1635,33 @@ def _write_applications_query(out, v, depth):
     out += b"}"
 
 
+def _write_open_handle_query(out, v, depth):
+    if isinstance(v.open_handle, str):
+        _size = len(v.open_handle.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.open_handle, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.open_handle): raise Refusal("bad_value", 0)
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "open_handle")
+    out += b": "
+    _esc(out, v.open_handle)
+    if v.application:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "application")
+        out += b": "
+        _esc(out, v.application)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_listed_instance(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -1716,6 +1780,62 @@ def _write_application_open_verbs(out, v, depth):
     encoded_counter.check(out, 294912)
 
 
+def _write_open_handle(out, v, depth):
+    if isinstance(v.handle, str):
+        _size = len(v.handle.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.handle, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.handle): raise Refusal("bad_value", 0)
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if isinstance(v.instance, str):
+        _size = len(v.instance.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 128): raise Refusal("bad_value", 0)
+    if isinstance(v.instance, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 512): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    if not isinstance(v.state, str):
+        raise Refusal("wrong_type", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "handle")
+    out += b": "
+    _esc(out, v.handle)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "state")
+    out += b": "
+    _esc(out, v.state)
+    if v.instance:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "instance")
+        out += b": "
+        _esc(out, v.instance)
+    if v.reason:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "reason")
+        out += b": "
+        _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_application_listing(out, v, depth):
     encoded_counter = _CompactEncodedCounter(len(out))
     if isinstance(v.open_verbs, list):
@@ -1750,6 +1870,14 @@ def _write_application_listing(out, v, depth):
         _esc(out, "open_verbs")
         out += b": "
         _write_list(out, v.open_verbs, depth + 1, _write_application_open_verbs)
+    encoded_counter.check(out, 1048576)
+    if v.open is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "open")
+        out += b": "
+        _write_open_handle(out, v.open, depth + 1)
     encoded_counter.check(out, 1048576)
     out += b"\n"
     _pad(out, depth)
@@ -3956,6 +4084,56 @@ def _read_applications_query(r):
     return v
 
 
+def _read_open_handle_query(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OpenHandleQuery()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "open_handle":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.open_handle = r.string()
+            elif key == "application":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.application = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.open_handle.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.open_handle): raise r.refuse("bad_value")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    return v
+
+
 def _read_listed_instance(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -4166,6 +4344,82 @@ def _read_application_open_verbs(r):
     return v
 
 
+def _read_open_handle(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OpenHandle()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "handle":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.handle = r.string()
+            elif key == "application":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.application = r.string()
+            elif key == "state":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.state = r.string()
+            elif key == "instance":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.instance = r.string()
+            elif key == "reason":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.handle.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.handle): raise r.refuse("bad_value")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    _size = len(v.instance.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 128): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 512): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    v.state = _open_enum(OpenHandleState, v.state)
+    return v
+
+
 def _read_application_listing(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -4207,6 +4461,11 @@ def _read_application_listing(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.open_verbs = _read_list(r, _read_application_open_verbs)
+            elif key == "open":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.open = _read_open_handle(r)
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -4706,10 +4965,12 @@ _JSON_RECORDS = {
     DeclaredCommand: (_write_declared_command, _read_declared_command),
     CommandDeclaration: (_write_command_declaration, _read_command_declaration),
     ApplicationsQuery: (_write_applications_query, _read_applications_query),
+    OpenHandleQuery: (_write_open_handle_query, _read_open_handle_query),
     ListedInstance: (_write_listed_instance, _read_listed_instance),
     ListedApplication: (_write_listed_application, _read_listed_application),
     ListedOpenVerb: (_write_listed_open_verb, _read_listed_open_verb),
     ApplicationOpenVerbs: (_write_application_open_verbs, _read_application_open_verbs),
+    OpenHandle: (_write_open_handle, _read_open_handle),
     ApplicationListing: (_write_application_listing, _read_application_listing),
     CommandsQuery: (_write_commands_query, _read_commands_query),
     CommandListing: (_write_command_listing, _read_command_listing),
@@ -4781,11 +5042,13 @@ _NAMED_RECORDS = {
     "DeclaredCommand": (DeclaredCommand, [("name", "string", "never"), ("class_", "enum", "never"), ]),
     "CommandDeclaration": (CommandDeclaration, [("version", "string", "never"), ("commands", "list<DeclaredCommand>", "never"), ]),
     "ApplicationsQuery": (ApplicationsQuery, [("application", "string", "zero"), ]),
+    "OpenHandleQuery": (OpenHandleQuery, [("open_handle", "string", "never"), ("application", "string", "zero"), ]),
     "ListedInstance": (ListedInstance, [("instance", "string", "never"), ("interface", "string", "never"), ("contexts", "list<ContextEntry>", "never"), ("reason", "string", "never"), ]),
     "ListedApplication": (ListedApplication, [("application", "string", "never"), ("title", "string", "never"), ("instances", "list<ListedInstance>", "never"), ]),
     "ListedOpenVerb": (ListedOpenVerb, [("name", "string", "never"), ("description", "string", "never"), ("input_schema", "json", "never"), ]),
     "ApplicationOpenVerbs": (ApplicationOpenVerbs, [("application", "string", "never"), ("verbs", "list<ListedOpenVerb>", "never"), ]),
-    "ApplicationListing": (ApplicationListing, [("outcome", "enum", "never"), ("applications", "list<ListedApplication>", "never"), ("reason", "string", "never"), ("open_verbs", "list<ApplicationOpenVerbs>", "zero"), ]),
+    "OpenHandle": (OpenHandle, [("handle", "string", "never"), ("application", "string", "never"), ("state", "enum", "never"), ("instance", "string", "absent"), ("reason", "string", "absent"), ]),
+    "ApplicationListing": (ApplicationListing, [("outcome", "enum", "never"), ("applications", "list<ListedApplication>", "never"), ("reason", "string", "never"), ("open_verbs", "list<ApplicationOpenVerbs>", "zero"), ("open", "OpenHandle", "absent"), ]),
     "CommandsQuery": (CommandsQuery, [("application", "string", "never"), ("instance", "string", "never"), ]),
     "CommandListing": (CommandListing, [("outcome", "enum", "never"), ("application", "string", "never"), ("instance", "string", "never"), ("commands", "list<CommandSpec>", "never"), ("reason", "string", "never"), ]),
     "GatewayCall": (GatewayCall, [("application", "string", "never"), ("instance", "string", "never"), ("tool", "string", "never"), ("arguments", "json", "never"), ("mode", "enum", "absent"), ("expected_revision", "string", "zero"), ("idempotency_key", "string", "zero"), ("context", "string", "zero"), ("proposal", "string", "zero"), ("require_read_permit", "bool", "absent"), ]),
@@ -4945,6 +5208,10 @@ def _check_applications_query(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ApplicationsQuery", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_open_handle_query(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OpenHandleQuery", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_listed_instance(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ListedInstance", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -4959,6 +5226,10 @@ def _check_listed_open_verb(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_application_open_verbs(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ApplicationOpenVerbs", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_open_handle(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OpenHandle", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_application_listing(v, depth=0, limit=_DEPTH_LIMIT):
@@ -5860,6 +6131,41 @@ def decode_applications_query(data):
     return v
 
 
+def _decode_open_handle_query_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_open_handle_query(r)
+    return v, r.pos
+
+
+def _encode_open_handle_query_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_open_handle_query(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_open_handle_query(out, v, depth)
+    _decode_open_handle_query_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_open_handle_query(v):
+    return _encode_open_handle_query_at(v, 0) + "\n".encode()
+
+
+def decode_open_handle_query(data):
+    v, n = _decode_open_handle_query_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 def _decode_listed_instance_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -5992,6 +6298,41 @@ def encode_application_open_verbs(v):
 
 def decode_application_open_verbs(data):
     v, n = _decode_application_open_verbs_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_open_handle_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_open_handle(r)
+    return v, r.pos
+
+
+def _encode_open_handle_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_open_handle(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_open_handle(out, v, depth)
+    _decode_open_handle_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_open_handle(v):
+    return _encode_open_handle_at(v, 0) + "\n".encode()
+
+
+def decode_open_handle(data):
+    v, n = _decode_open_handle_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

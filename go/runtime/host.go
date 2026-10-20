@@ -139,10 +139,13 @@ type Options struct {
 	QuestionEndpoint string
 	// QuestionOperator explicitly authorizes the human-answering integration.
 	// Nil keeps operator methods unavailable to application clients.
-	QuestionOperator      asksservice.AuthorizeOperator
-	QuestionPresenter     asksservice.PresentationSession
-	QuestionResponder     asksservice.AuthorizeResponder
-	QuestionResponderWait asksservice.ResponderEnrollment
+	QuestionOperator asksservice.AuthorizeOperator
+	// QuestionOperatorAnswers additionally admits each operator answer
+	// (asks ASK-O17); nil admits every authorized operator.
+	QuestionOperatorAnswers asksservice.AuthorizeOperator
+	QuestionPresenter       asksservice.PresentationSession
+	QuestionResponder       asksservice.AuthorizeResponder
+	QuestionResponderWait   asksservice.ResponderEnrollment
 	// QuestionChoiceResponder checks an enrolled assistant answering a
 	// shared ordinary choice (asks ASK-R9). Nil keeps those methods refused.
 	QuestionChoiceResponder asksservice.AuthorizeChoiceResponder
@@ -168,7 +171,10 @@ type Options struct {
 	RightsEnforcer         rightsservice.AuthorizeEnforcer
 	RightsSelectorEnforcer rightsservice.AuthorizeSelectorEnforcer
 	// RightsOperator explicitly authorizes policy administration; nil omits its contract.
-	RightsOperator        rightsservice.AuthorizeOperator
+	RightsOperator rightsservice.AuthorizeOperator
+	// RightsOperatorChanges routes every operator edit (rights RIGHTS-O17);
+	// nil lets every authorized operator edit directly.
+	RightsOperatorChanges rightsservice.OperatorChanges
 	RightsFirstUseAllow   rightsservice.ApplyFirstUseAllow
 	RightsPermissionAllow rightsservice.ApplyPermissionAllow
 	RightsPermissionUndo  rightsservice.UndoPermissionEffect
@@ -285,6 +291,16 @@ func (h *Host) CollectJobTmp(ctx context.Context, now time.Time, maxRetention ti
 		return nil, nil
 	}
 	return h.jobs.collectTmp(ctx, now, maxRetention)
+}
+
+// CollectJobPartials delegates one explicit partial-only pass to the
+// already-open Job provider: the partial file of failed or cancelled work
+// ended at least minAge ago. It starts no provider and schedules nothing.
+func (h *Host) CollectJobPartials(ctx context.Context, now time.Time, minAge time.Duration) ([]acceptanceprovider.TmpRemoval, error) {
+	if h == nil || h.jobs == nil || h.jobs.provider == nil {
+		return nil, nil
+	}
+	return h.jobs.collectPartials(ctx, now, minAge)
 }
 
 // StartupErrors returns the provider startup failures Listen found, in order.
@@ -643,6 +659,11 @@ func Listen(options Options) (*Host, error) {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
+			if options.QuestionOperatorAnswers != nil {
+				if err := h.questions.EnableOperatorAnswers(options.QuestionOperatorAnswers); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
 			if options.QuestionPresenter != nil {
 				if err := h.questions.EnablePresenter(options.QuestionPresenter); err != nil {
 					return nil, errors.Join(err, h.Close())
@@ -716,6 +737,11 @@ func Listen(options Options) (*Host, error) {
 			}
 			if options.RightsOperator != nil {
 				if err := h.rights.EnableOperator(options.RightsOperator); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.RightsOperatorChanges != nil {
+				if err := h.rights.EnableOperatorChanges(options.RightsOperatorChanges); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
 			}

@@ -114,7 +114,9 @@ _Imported0 = _dependency_registration.Registration
 
 _Imported1 = _dependency_appmodel.ApplicationListing
 
-_Imported10 = _dependency_appmodel.GatewayCall
+_Imported10 = _dependency_appmodel.CommandsQuery
+
+_Imported11 = _dependency_appmodel.GatewayCall
 
 _Imported2 = _dependency_appmodel.CommandListing
 
@@ -130,7 +132,7 @@ _Imported7 = _dependency_facade.ApplicationPresence
 
 _Imported8 = _dependency_appmodel.ApplicationsQuery
 
-_Imported9 = _dependency_appmodel.CommandsQuery
+_Imported9 = _dependency_appmodel.OpenHandleQuery
 
 
 try:
@@ -572,6 +574,32 @@ class ActivationResult:
 
 
 @dataclasses.dataclass(kw_only=True)
+class OpenRequest:
+    """An Activate request and the caller's own wait for the person's answer to an
+    open question. wait_ms caps the runtime's 40-second default and is not part
+    of the request the receipt and the question bind."""
+
+    request: ActivateRequest = dataclasses.field(default_factory=ActivateRequest)
+    wait_ms: int | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class OpenResult:
+    """An Activate answer and the open question that outlived the call (architect
+    ruling 2026-11-22). question and handle are present together, only when
+    result is not_ready with reason consent: the open waits for the person's
+    Allow. question is the Asks question id, which stays until the person
+    answers, for at most 24 hours, or until the requester's enrollment ends.
+    handle names this pending open. An Allow given later performs that exact
+    open once as the requester; its result is an Activity row, and DescribeOpen
+    reads the handle's state. Neither grants anything."""
+
+    result: ActivationResult = dataclasses.field(default_factory=ActivationResult)
+    question: str = ""
+    handle: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class DescribeResult:
     """answer is present exactly for page. Enforce the final native wrapper at
     most1MiB: a listed entry the generated writer refuses is left out whole, a
@@ -710,14 +738,25 @@ class _ApplicationsDescribeArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ApplicationsOpenArguments:
+    key: str = ""
+    request: OpenRequest = dataclasses.field(default_factory=OpenRequest)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsDescribeOpenArguments:
+    query: _dependency_appmodel.OpenHandleQuery = dataclasses.field(default_factory=_Imported9)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ApplicationsCommandsArguments:
-    query: _dependency_appmodel.CommandsQuery = dataclasses.field(default_factory=_Imported9)
+    query: _dependency_appmodel.CommandsQuery = dataclasses.field(default_factory=_Imported10)
 
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsCallArguments:
     key: str = ""
-    call: _dependency_appmodel.GatewayCall = dataclasses.field(default_factory=_Imported10)
+    call: _dependency_appmodel.GatewayCall = dataclasses.field(default_factory=_Imported11)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -845,6 +884,16 @@ class _ApplicationsActivateResult:
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsDescribeResult:
+    value: DescribeResult = dataclasses.field(default_factory=DescribeResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOpenResult:
+    value: OpenResult = dataclasses.field(default_factory=OpenResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsDescribeOpenResult:
     value: DescribeResult = dataclasses.field(default_factory=DescribeResult)
 
 
@@ -1835,6 +1884,64 @@ def _write_activation_result(out, v, depth):
     out += b"}"
 
 
+def _write_open_request(out, v, depth):
+    if v.wait_ms is not None and type(v.wait_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.wait_ms is not None and not (-9223372036854775808 <= v.wait_ms <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if v.wait_ms is not None:
+        if type(v.wait_ms) is not int: raise Refusal("wrong_type", 0)
+        if v.wait_ms < 0 or v.wait_ms > 600000: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "request")
+    out += b": "
+    _write_activate_request(out, v.request, depth + 1)
+    if v.wait_ms is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "wait_ms")
+        out += b": "
+        _num(out, v.wait_ms)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_open_result(out, v, depth):
+    if isinstance(v.question, str):
+        _size = len(v.question.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 64): raise Refusal("bad_value", 0)
+    if isinstance(v.question, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.question): raise Refusal("bad_value", 0)
+    if isinstance(v.handle, str):
+        _size = len(v.handle.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 64): raise Refusal("bad_value", 0)
+    if isinstance(v.handle, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.handle): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "result")
+    out += b": "
+    _write_activation_result(out, v.result, depth + 1)
+    if v.question:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "question")
+        out += b": "
+        _esc(out, v.question)
+    if v.handle:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "handle")
+        out += b": "
+        _esc(out, v.handle)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_describe_result(out, v, depth):
     if isinstance(v.reason, str):
         _size = len(v.reason.encode("utf-8", "surrogatepass"))
@@ -2183,13 +2290,47 @@ def _write_oa_applications_describe_arguments(out, v, depth):
     out += b"}"
 
 
-def _write_oa_applications_commands_arguments(out, v, depth):
+def _write_oa_applications_open_arguments(out, v, depth):
+    if isinstance(v.key, str):
+        _size = len(v.key.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.key, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.key): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "key")
+    out += b": "
+    _esc(out, v.key)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "request")
+    out += b": "
+    _write_open_request(out, v.request, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_describe_open_arguments(out, v, depth):
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
     _esc(out, "query")
     out += b": "
     _write_oa_imported9(out, v.query, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_commands_arguments(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "query")
+    out += b": "
+    _write_oa_imported10(out, v.query, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2211,7 +2352,7 @@ def _write_oa_applications_call_arguments(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "call")
     out += b": "
-    _write_oa_imported10(out, v.call, depth + 1)
+    _write_oa_imported11(out, v.call, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2543,6 +2684,30 @@ def _write_oa_applications_activate_result(out, v, depth):
 
 
 def _write_oa_applications_describe_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_describe_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_open_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_open_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_describe_open_result(out, v, depth):
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -4570,6 +4735,111 @@ def _read_activation_result(r):
     return v
 
 
+def _read_open_request(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OpenRequest()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "request":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.request = _read_activate_request(r)
+            elif key == "wait_ms":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.wait_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    if v.wait_ms is not None:
+        if v.wait_ms < 0 or v.wait_ms > 600000: raise r.refuse("bad_value")
+    return v
+
+
+def _read_open_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OpenResult()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "result":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.result = _read_activation_result(r)
+            elif key == "question":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.question = r.string()
+            elif key == "handle":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.handle = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.question.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 64): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.question): raise r.refuse("bad_value")
+    _size = len(v.handle.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 64): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.handle): raise r.refuse("bad_value")
+    return v
+
+
 def _read_describe_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5442,6 +5712,92 @@ def _read_oa_applications_describe_arguments(r):
     return v
 
 
+def _read_oa_applications_open_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOpenArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "key":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.key = r.string()
+            elif key == "request":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.request = _read_open_request(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.key.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.key): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_applications_describe_open_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsDescribeOpenArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "query":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.query = _read_oa_imported9(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_applications_commands_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5465,7 +5821,7 @@ def _read_oa_applications_commands_arguments(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.query = _read_oa_imported9(r)
+                v.query = _read_oa_imported10(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5509,7 +5865,7 @@ def _read_oa_applications_call_arguments(r):
                 if seen & 2:
                     raise r.refuse("duplicate_field")
                 seen |= 2
-                v.call = _read_oa_imported10(r)
+                v.call = _read_oa_imported11(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6505,6 +6861,84 @@ def _read_oa_applications_describe_result(r):
     return v
 
 
+def _read_oa_applications_open_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOpenResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_open_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_describe_open_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsDescribeOpenResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_describe_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_applications_commands_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -6815,6 +7249,8 @@ _JSON_RECORDS = {
     Change: (_write_change, _read_change),
     Page: (_write_page, _read_page),
     ActivationResult: (_write_activation_result, _read_activation_result),
+    OpenRequest: (_write_open_request, _read_open_request),
+    OpenResult: (_write_open_result, _read_open_result),
     DescribeResult: (_write_describe_result, _read_describe_result),
     CommandsResult: (_write_commands_result, _read_commands_result),
     CallResult: (_write_call_result, _read_call_result),
@@ -6999,6 +7435,8 @@ _SERVICE_RECORDS = {
     "Change": (Change, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("registrations", "list<OAImported0>", "never"), ("reason", "string", "never"), ]),
     "ActivationResult": (ActivationResult, [("outcome", "enum", "never"), ("instance", "string", "never"), ("started", "bool", "never"), ("reason", "string", "never"), ("title", "string", "absent"), ]),
+    "OpenRequest": (OpenRequest, [("request", "ActivateRequest", "never"), ("wait_ms", "i64", "absent"), ]),
+    "OpenResult": (OpenResult, [("result", "ActivationResult", "never"), ("question", "string", "absent"), ("handle", "string", "absent"), ]),
     "DescribeResult": (DescribeResult, [("outcome", "enum", "never"), ("answer", "OAImported1", "absent"), ("reason", "string", "never"), ]),
     "CommandsResult": (CommandsResult, [("outcome", "enum", "never"), ("answer", "OAImported2", "absent"), ("reason", "string", "never"), ]),
     "CallResult": (CallResult, [("outcome", "enum", "never"), ("answer", "OAImported3", "absent"), ("reason", "string", "never"), ]),
@@ -7019,8 +7457,10 @@ _SERVICE_RECORDS = {
     "OAApplicationsObserveArguments": (_ApplicationsObserveArguments, [("query", "Query", "never"), ]),
     "OAApplicationsActivateArguments": (_ApplicationsActivateArguments, [("key", "string", "never"), ("request", "ActivateRequest", "never"), ]),
     "OAApplicationsDescribeArguments": (_ApplicationsDescribeArguments, [("query", "OAImported8", "never"), ]),
-    "OAApplicationsCommandsArguments": (_ApplicationsCommandsArguments, [("query", "OAImported9", "never"), ]),
-    "OAApplicationsCallArguments": (_ApplicationsCallArguments, [("key", "string", "never"), ("call", "OAImported10", "never"), ]),
+    "OAApplicationsOpenArguments": (_ApplicationsOpenArguments, [("key", "string", "never"), ("request", "OpenRequest", "never"), ]),
+    "OAApplicationsDescribeOpenArguments": (_ApplicationsDescribeOpenArguments, [("query", "OAImported9", "never"), ]),
+    "OAApplicationsCommandsArguments": (_ApplicationsCommandsArguments, [("query", "OAImported10", "never"), ]),
+    "OAApplicationsCallArguments": (_ApplicationsCallArguments, [("key", "string", "never"), ("call", "OAImported11", "never"), ]),
     "OAApplicationsReadSignInStartArguments": (_ApplicationsReadSignInStartArguments, []),
     "OAApplicationsRequestSetupArguments": (_ApplicationsRequestSetupArguments, [("use", "string", "never"), ]),
     "OAApplicationsReceiveSetupRequestArguments": (_ApplicationsReceiveSetupRequestArguments, [("after", "string", "never"), ]),
@@ -7045,6 +7485,8 @@ _SERVICE_RECORDS = {
     "OAApplicationsObserveResult": (_ApplicationsObserveResult, [("value", "Page", "never"), ]),
     "OAApplicationsActivateResult": (_ApplicationsActivateResult, [("value", "ActivationResult", "never"), ]),
     "OAApplicationsDescribeResult": (_ApplicationsDescribeResult, [("value", "DescribeResult", "never"), ]),
+    "OAApplicationsOpenResult": (_ApplicationsOpenResult, [("value", "OpenResult", "never"), ]),
+    "OAApplicationsDescribeOpenResult": (_ApplicationsDescribeOpenResult, [("value", "DescribeResult", "never"), ]),
     "OAApplicationsCommandsResult": (_ApplicationsCommandsResult, [("value", "CommandsResult", "never"), ]),
     "OAApplicationsCallResult": (_ApplicationsCallResult, [("value", "CallResult", "never"), ]),
     "OAApplicationsReadSignInStartResult": (_ApplicationsReadSignInStartResult, [("value", "SignInStartResult", "never"), ]),
@@ -7213,6 +7655,22 @@ class Applications:
     def describe(self, query: _dependency_appmodel.ApplicationsQuery) -> DescribeResult:
         """Existing FAC-M15/22/32 gateway listing with actual caller subject and
         permission filtering."""
+        raise NotImplementedError
+
+    def open(self, key: str, request: OpenRequest) -> OpenResult:
+        """Activate with the caller's own wait for the person's answer, returning
+        an open question that outlives the wait with its open handle (architect
+        ruling 2026-11-22). The receipt, its key and the bound request are
+        Activate's: an equal key and request replay across both methods. An
+        earlier applications@3 answers unknown_method; its caller uses Activate."""
+        raise NotImplementedError
+
+    def describe_open(self, query: _dependency_appmodel.OpenHandleQuery) -> DescribeResult:
+        """Read one open handle's state for the caller an Open answered with it: an
+        outer page whose listing is page with open, or a listing not_found with
+        reason open_handle for a handle of another caller, an unknown or
+        forgotten one, or one of another application than query.application. It
+        reads no application and raises no question."""
         raise NotImplementedError
 
     def commands(self, query: _dependency_appmodel.CommandsQuery) -> CommandsResult:
@@ -7478,8 +7936,32 @@ class ApplicationsClient(Applications):
         _result = _service_decode(_read_oa_applications_describe_result, _payload, 1)
         return _result.value
 
-    def commands(self, query: _dependency_appmodel.CommandsQuery) -> CommandsResult:
+    def open(self, key: str, request: OpenRequest) -> OpenResult:
+        _service_check("string", key)
+        _service_check("OpenRequest", request)
+        _args = _ApplicationsOpenArguments()
+        _args.key = key
+        _args.request = request
+        _arguments = _service_encode(_write_oa_applications_open_arguments, _args, 1)
+        _service_decode(_read_oa_applications_open_arguments, _arguments, 1)
+        _request = _service_request("abstraction.facade/applications@3", "Open", _arguments)
+        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Open")
+        _result = _service_decode(_read_oa_applications_open_result, _payload, 1)
+        return _result.value
+
+    def describe_open(self, query: _dependency_appmodel.OpenHandleQuery) -> DescribeResult:
         _service_check("OAImported9", query)
+        _args = _ApplicationsDescribeOpenArguments()
+        _args.query = query
+        _arguments = _service_encode(_write_oa_applications_describe_open_arguments, _args, 1)
+        _service_decode(_read_oa_applications_describe_open_arguments, _arguments, 1)
+        _request = _service_request("abstraction.facade/applications@3", "DescribeOpen", _arguments)
+        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "DescribeOpen")
+        _result = _service_decode(_read_oa_applications_describe_open_result, _payload, 1)
+        return _result.value
+
+    def commands(self, query: _dependency_appmodel.CommandsQuery) -> CommandsResult:
+        _service_check("OAImported10", query)
         _args = _ApplicationsCommandsArguments()
         _args.query = query
         _arguments = _service_encode(_write_oa_applications_commands_arguments, _args, 1)
@@ -7491,7 +7973,7 @@ class ApplicationsClient(Applications):
 
     def call(self, key: str, call: _dependency_appmodel.GatewayCall) -> CallResult:
         _service_check("string", key)
-        _service_check("OAImported10", call)
+        _service_check("OAImported11", call)
         _args = _ApplicationsCallArguments()
         _args.key = key
         _args.call = call
@@ -7619,12 +8101,28 @@ def _read_oa_imported1(r):
 
 def _write_oa_imported10(out, v, depth):
     try:
-        out += _dependency_appmodel._encode_gateway_call_at(v, depth)
+        out += _dependency_appmodel._encode_commands_query_at(v, depth)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
 def _read_oa_imported10(r):
+    try:
+        v, n = _dependency_appmodel._decode_commands_query_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported11(out, v, depth):
+    try:
+        out += _dependency_appmodel._encode_gateway_call_at(v, depth)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported11(r):
     try:
         v, n = _dependency_appmodel._decode_gateway_call_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_appmodel.Refusal as e:
@@ -7747,14 +8245,14 @@ def _read_oa_imported8(r):
 
 def _write_oa_imported9(out, v, depth):
     try:
-        out += _dependency_appmodel._encode_commands_query_at(v, depth)
+        out += _dependency_appmodel._encode_open_handle_query_at(v, depth)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
 def _read_oa_imported9(r):
     try:
-        v, n = _dependency_appmodel._decode_commands_query_at(r.buf[r.pos:], r.depth, r.limit)
+        v, n = _dependency_appmodel._decode_open_handle_query_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, r.pos + e.offset) from e
     r.pos += n
@@ -7786,12 +8284,22 @@ _NAMED_IMPORTED["OAImported1"] = (_Imported1, _check_oa_imported1)
 
 def _check_oa_imported10(v, depth, limit):
     try:
-        _dependency_appmodel._check_gateway_call(v, depth, limit)
+        _dependency_appmodel._check_commands_query(v, depth, limit)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
 _NAMED_IMPORTED["OAImported10"] = (_Imported10, _check_oa_imported10)
+
+
+def _check_oa_imported11(v, depth, limit):
+    try:
+        _dependency_appmodel._check_gateway_call(v, depth, limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+_NAMED_IMPORTED["OAImported11"] = (_Imported11, _check_oa_imported11)
 
 
 def _check_oa_imported2(v, depth, limit):
@@ -7866,7 +8374,7 @@ _NAMED_IMPORTED["OAImported8"] = (_Imported8, _check_oa_imported8)
 
 def _check_oa_imported9(v, depth, limit):
     try:
-        _dependency_appmodel._check_commands_query(v, depth, limit)
+        _dependency_appmodel._check_open_handle_query(v, depth, limit)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
@@ -7900,6 +8408,8 @@ _NAMED_RECORDS = {
     "Change": (Change, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("registrations", "list<OAImported0>", "never"), ("reason", "string", "never"), ]),
     "ActivationResult": (ActivationResult, [("outcome", "enum", "never"), ("instance", "string", "never"), ("started", "bool", "never"), ("reason", "string", "never"), ("title", "string", "absent"), ]),
+    "OpenRequest": (OpenRequest, [("request", "ActivateRequest", "never"), ("wait_ms", "i64", "absent"), ]),
+    "OpenResult": (OpenResult, [("result", "ActivationResult", "never"), ("question", "string", "absent"), ("handle", "string", "absent"), ]),
     "DescribeResult": (DescribeResult, [("outcome", "enum", "never"), ("answer", "OAImported1", "absent"), ("reason", "string", "never"), ]),
     "CommandsResult": (CommandsResult, [("outcome", "enum", "never"), ("answer", "OAImported2", "absent"), ("reason", "string", "never"), ]),
     "CallResult": (CallResult, [("outcome", "enum", "never"), ("answer", "OAImported3", "absent"), ("reason", "string", "never"), ]),
@@ -8060,6 +8570,14 @@ def _check_page(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_activation_result(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ActivationResult", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_open_request(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OpenRequest", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_open_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OpenResult", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_describe_result(v, depth=0, limit=_DEPTH_LIMIT):
@@ -8980,6 +9498,76 @@ def encode_activation_result(v):
 
 def decode_activation_result(data):
     v, n = _decode_activation_result_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_open_request_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_open_request(r)
+    return v, r.pos
+
+
+def _encode_open_request_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_open_request(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_open_request(out, v, depth)
+    _decode_open_request_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_open_request(v):
+    return _encode_open_request_at(v, 0) + "\n".encode()
+
+
+def decode_open_request(data):
+    v, n = _decode_open_request_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_open_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_open_result(r)
+    return v, r.pos
+
+
+def _encode_open_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_open_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_open_result(out, v, depth)
+    _decode_open_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_open_result(v):
+    return _encode_open_result_at(v, 0) + "\n".encode()
+
+
+def decode_open_result(data):
+    v, n = _decode_open_result_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

@@ -64,6 +64,17 @@ func (h *jobHost) collectTmp(ctx context.Context, now time.Time, maxRetention ti
 	return h.provider.CollectTmp(ctx, now, maxRetention)
 }
 
+// collectPartials holds the host/root lifetime through a partial-only pass,
+// as collectTmp does.
+func (h *jobHost) collectPartials(ctx context.Context, now time.Time, minAge time.Duration) ([]acceptanceprovider.TmpRemoval, error) {
+	h.lifecycle.Lock()
+	defer h.lifecycle.Unlock()
+	if h.closed {
+		return nil, errors.New("runtime jobs: collection host is closed")
+	}
+	return h.provider.CollectEndedPartials(ctx, now, minAge)
+}
+
 // jobRootWait is how long a starting runtime waits for a predecessor that
 // still drains the same store: the drain bound and the time its last leases
 // take to lapse and its root to close.

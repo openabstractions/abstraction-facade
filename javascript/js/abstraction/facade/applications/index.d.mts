@@ -195,6 +195,10 @@ export declare class ApplicationsClient {
   activate(key: string, request: ActivateRequest): Promise<ActivationResult>;
   /** Existing FAC-M15/22/32 gateway listing with actual caller subject and permission filtering. */
   describe(query: dependencyAppmodel.ApplicationsQuery): Promise<DescribeResult>;
+  /** Activate with the caller's own wait for the person's answer, returning an open question that outlives the wait with its open handle (architect ruling 2026-11-22). The receipt, its key and the bound request are Activate's: an equal key and request replay across both methods. An earlier applications@3 answers unknown_method; its caller uses Activate. */
+  open(key: string, request: OpenRequest): Promise<OpenResult>;
+  /** Read one open handle's state for the caller an Open answered with it: an outer page whose listing is page with open, or a listing not_found with reason open_handle for a handle of another caller, an unknown or forgotten one, or one of another application than query.application. It reads no application and raises no question. */
+  describeOpen(query: dependencyAppmodel.OpenHandleQuery): Promise<DescribeResult>;
   /** Existing kept-manifest/native-owner admission before app_describe; no authority from claimed metadata. */
   commands(query: dependencyAppmodel.CommandsQuery): Promise<CommandsResult>;
   /** Persist outer key/canonical body before dispatch under native subject and method, bound to inner key/instance/manifest generation. Preserve nested appmodel keys. Equal key/body replays only after current authority/manifest recheck; changed body conflicts; expired/uncertain work returns typed unknown/error and never dispatches anew. Existing FAC-M19/25/29/32 tool-specific decode, subject/effect checks and full live ContextRef. Exactly expected answer member; no request/audit member accepted. */
@@ -336,6 +340,8 @@ export interface JsonRecords {
   Change: Change;
   Page: Page;
   ActivationResult: ActivationResult;
+  OpenRequest: OpenRequest;
+  OpenResult: OpenResult;
   DescribeResult: DescribeResult;
   CommandsResult: CommandsResult;
   CallResult: CallResult;
@@ -346,6 +352,28 @@ export interface JsonRecords {
 // eligibility; a name supplies no identity or grant.
 export interface NamedApplicationTarget {
   name: string;
+}
+
+// An Activate request and the caller's own wait for the person's answer to an
+// open question. wait_ms caps the runtime's 40-second default and is not part
+// of the request the receipt and the question bind.
+export interface OpenRequest {
+  request: ActivateRequest;
+  waitMs: bigint | undefined;
+}
+
+// An Activate answer and the open question that outlived the call (architect
+// ruling 2026-11-22). question and handle are present together, only when
+// result is not_ready with reason consent: the open waits for the person's
+// Allow. question is the Asks question id, which stays until the person
+// answers, for at most 24 hours, or until the requester's enrollment ends.
+// handle names this pending open. An Allow given later performs that exact open
+// once as the requester; its result is an Activity row, and DescribeOpen reads
+// the handle's state. Neither grants anything.
+export interface OpenResult {
+  result: ActivationResult;
+  question: string;
+  handle: string;
 }
 
 export type Outcome = (typeof Outcome)[keyof typeof Outcome];
@@ -530,6 +558,10 @@ export declare function decodeHostActivationResult(data: Uint8Array): HostActiva
 
 export declare function decodeNamedApplicationTarget(data: Uint8Array): NamedApplicationTarget;
 
+export declare function decodeOpenRequest(data: Uint8Array): OpenRequest;
+
+export declare function decodeOpenResult(data: Uint8Array): OpenResult;
+
 export declare function decodePage(data: Uint8Array): Page;
 
 export declare function decodeQuery(data: Uint8Array): Query;
@@ -592,6 +624,10 @@ export declare function encodeHostActivationResult(v: HostActivationResult): Uin
 
 export declare function encodeNamedApplicationTarget(v: NamedApplicationTarget): Uint8Array;
 
+export declare function encodeOpenRequest(v: OpenRequest): Uint8Array;
+
+export declare function encodeOpenResult(v: OpenResult): Uint8Array;
+
 export declare function encodePage(v: Page): Uint8Array;
 
 export declare function encodeQuery(v: Query): Uint8Array;
@@ -653,6 +689,10 @@ export declare function newDescribeResult(): DescribeResult;
 export declare function newHostActivationResult(): HostActivationResult;
 
 export declare function newNamedApplicationTarget(): NamedApplicationTarget;
+
+export declare function newOpenRequest(): OpenRequest;
+
+export declare function newOpenResult(): OpenResult;
 
 export declare function newPage(): Page;
 

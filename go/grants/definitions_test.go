@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	asks "github.com/openabstractions/abstraction-asks/go"
 	askswire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	credentials "github.com/openabstractions/abstraction-credentials/go"
 	cwire "github.com/openabstractions/abstraction-credentials/go/abstraction/credentials/api"
@@ -101,8 +102,8 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 			t.Fatal("lookup claims an unserved operation")
 		}
 	}
-	if len(PermissionDefinitions()) != 54 {
-		t.Fatal("expected 54 definitions including the self-only Holds action")
+	if len(PermissionDefinitions()) != 55 {
+		t.Fatal("expected 55 definitions including the self-only Holds action and the person-only message full-tools rule")
 	}
 	read, ok := PermissionDefinition(host.ConfigKeyReadAction)
 	if !ok || read.OwnerContract != "abstraction.config/reader@2" || read.FirstUse != wire.PermissionFirstUseNone || len(read.EnforcedBy) != 2 {
@@ -191,5 +192,20 @@ func TestCredentialDefinitionAdmitsOnlyExactNamedUseAndExplainsSlotLifetime(t *t
 	}
 	if FirstUseMode(ContentWriteAction, "output:image") != wire.PermissionFirstUseConsumingPaired || FirstUseMode(ContentWriteAction, "arbitrary") != wire.PermissionFirstUseNone {
 		t.Fatal("paired effect widened")
+	}
+}
+
+// S5 ruling 2026-11-22: the pair rule that lifts a peer-started turn's
+// reply-only limit is never asked at first use, and no answerer may answer it.
+func TestMessageFullToolsIsPersonOnlyAndNeverAsked(t *testing.T) {
+	d, ok := PermissionDefinition(ApplicationMessageFullToolsAction)
+	if !ok || !d.Served || d.FirstUse != wire.PermissionFirstUseNone || d.OwnerContract != "abstraction.facade/messages@1" {
+		t.Fatalf("full-tools definition = %+v, %v", d, ok)
+	}
+	if FirstUseMode(ApplicationMessageFullToolsAction, "app:codex") != wire.PermissionFirstUseNone {
+		t.Fatal("full tool use became askable at first use")
+	}
+	if FirstUseTier(ApplicationMessageFullToolsAction, "app:codex", TierFacts{}) == asks.TierRoutine {
+		t.Fatal("an answerer could allow full tool use for a peer")
 	}
 }

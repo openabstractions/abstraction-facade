@@ -303,6 +303,12 @@ inline constexpr std::string_view kRevealStyleHighlight = "highlight";
 inline constexpr std::string_view kRevealStyleScrollTo = "scroll_to";
 inline constexpr std::string_view kRevealStyleFrame = "frame";
 
+inline const std::vector<std::string> kOpenHandleStateNames = {"pending", "opened", "expired", "refused"};
+inline constexpr std::string_view kOpenHandleStatePending = "pending";
+inline constexpr std::string_view kOpenHandleStateOpened = "opened";
+inline constexpr std::string_view kOpenHandleStateExpired = "expired";
+inline constexpr std::string_view kOpenHandleStateRefused = "refused";
+
 inline const std::vector<std::string> kVersions = {"appmodel@1"};
 
 inline const std::vector<std::string> kExtensions = {"collection_delta", "undo", "proposal", "async"};
@@ -676,6 +682,15 @@ struct ApplicationsQuery {
     std::string application;
 };
 
+// The arguments of DescribeOpen, and of oa_applications_describe when it names
+// open_handle (architect ruling 2026-11-22). open_handle names an open handle
+// an Open answered this caller with. application, when given, must name the
+// handle's application.
+struct OpenHandleQuery {
+    std::string open_handle;
+    std::string application;
+};
+
 // One live instance of an application (FAC-M22): its applications@2 instance
 // handle, the contract it serves, abstraction.facade/appmodel@1, and at most 32
 // contexts with their current revisions, the most recently used first. An
@@ -714,7 +729,23 @@ struct ApplicationOpenVerbs {
     std::vector<ListedOpenVerb> verbs;
 };
 
-// The answer of oa_applications_describe (FAC-M22). page lists at most 64
+// The state of one open whose question outlived its call (architect ruling
+// 2026-11-22). pending: the person has not answered. opened: the person's Allow
+// opened the application; instance names it. expired: the question expired or
+// was withdrawn, for instance when the requester's enrollment ended, and
+// nothing was performed. refused: the person chose Not now, or a recheck at the
+// Allow refused the open; reason says which. A runtime restart forgets every
+// handle. The state grants nothing.
+struct OpenHandle {
+    std::string handle;
+    std::string application;
+    std::string state;
+    std::string instance;
+    std::string reason;
+};
+
+// The answer of oa_applications_describe (FAC-M22). open is present exactly
+// when the listing DescribeOpen answers has outcome page. page lists at most 64
 // applications in name order: those whose command.read the caller's subject is
 // permitted and, for a kept agent, those it may open, shown with name and title
 // and no instances (FAC-M22). A query naming one application answers not_found,
@@ -725,6 +756,7 @@ struct ApplicationListing {
     std::vector<ListedApplication> applications;
     std::string reason;
     std::vector<ApplicationOpenVerbs> open_verbs;
+    std::optional<OpenHandle> open;
 };
 
 // The arguments of oa_applications_commands_list (FAC-M32): one application and
@@ -989,10 +1021,12 @@ inline void enc_job_request(std::string&, const JobRequest&, int);
 inline void enc_declared_command(std::string&, const DeclaredCommand&, int);
 inline void enc_command_declaration(std::string&, const CommandDeclaration&, int);
 inline void enc_applications_query(std::string&, const ApplicationsQuery&, int);
+inline void enc_open_handle_query(std::string&, const OpenHandleQuery&, int);
 inline void enc_listed_instance(std::string&, const ListedInstance&, int);
 inline void enc_listed_application(std::string&, const ListedApplication&, int);
 inline void enc_listed_open_verb(std::string&, const ListedOpenVerb&, int);
 inline void enc_application_open_verbs(std::string&, const ApplicationOpenVerbs&, int);
+inline void enc_open_handle(std::string&, const OpenHandle&, int);
 inline void enc_application_listing(std::string&, const ApplicationListing&, int);
 inline void enc_commands_query(std::string&, const CommandsQuery&, int);
 inline void enc_command_listing(std::string&, const CommandListing&, int);
@@ -1795,6 +1829,30 @@ inline void enc_applications_query(std::string& out, const ApplicationsQuery& v,
     out += '}';
 }
 
+inline void enc_open_handle_query(std::string& out, const OpenHandleQuery& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.open_handle.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.open_handle.size(); ++i) { const auto c = static_cast<unsigned char>(v.open_handle[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.open_handle.size() && static_cast<unsigned char>(v.open_handle[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "open_handle");
+    out += ": ";
+    esc(out, v.open_handle);
+    if (!v.application.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "application");
+        out += ": ";
+        esc(out, v.application);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_listed_instance(std::string& out, const ListedInstance& v, int depth) {
     out += '{';
     out += '\n';
@@ -1903,6 +1961,54 @@ inline void enc_application_open_verbs(std::string& out, const ApplicationOpenVe
     encoded_counter.check(out, 294912);
 }
 
+inline void enc_open_handle(std::string& out, const OpenHandle& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.handle.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.handle.size(); ++i) { const auto c = static_cast<unsigned char>(v.handle[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.handle.size() && static_cast<unsigned char>(v.handle[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n != 0 && (n < 1ULL || n > 128ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n != 0 && (n < 1ULL || n > 512ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.reason.size(); ++i) { const auto c = static_cast<unsigned char>(v.reason[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.reason.size() && static_cast<unsigned char>(v.reason[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "handle");
+    out += ": ";
+    esc(out, v.handle);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "application");
+    out += ": ";
+    esc(out, v.application);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "state");
+    out += ": ";
+    esc(out, v.state);
+    if (!v.instance.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "instance");
+        out += ": ";
+        esc(out, v.instance);
+    }
+    if (!v.reason.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "reason");
+        out += ": ";
+        esc(out, v.reason);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_application_listing(std::string& out, const ApplicationListing& v, int depth) {
     CompactEncodedCounter encoded_counter(out.size());
     if (const auto n = static_cast<std::uint64_t>(v.open_verbs.size()); n != 0 && (n < 1ULL || n > 64ULL)) throw Refusal("bad_value",0);
@@ -1935,6 +2041,15 @@ inline void enc_application_listing(std::string& out, const ApplicationListing& 
         esc(out, "open_verbs");
         out += ": ";
         enc_list<ApplicationOpenVerbs>(out, v.open_verbs, depth + 1, enc_application_open_verbs);
+    }
+    encoded_counter.check(out, 1048576);
+    if (v.open.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "open");
+        out += ": ";
+        enc_open_handle(out, *v.open, depth + 1);
     }
     encoded_counter.check(out, 1048576);
     out += '\n';
@@ -2706,10 +2821,12 @@ inline JobRequest decode_job_request(Reader& r);
 inline DeclaredCommand decode_declared_command(Reader& r);
 inline CommandDeclaration decode_command_declaration(Reader& r);
 inline ApplicationsQuery decode_applications_query(Reader& r);
+inline OpenHandleQuery decode_open_handle_query(Reader& r);
 inline ListedInstance decode_listed_instance(Reader& r);
 inline ListedApplication decode_listed_application(Reader& r);
 inline ListedOpenVerb decode_listed_open_verb(Reader& r);
 inline ApplicationOpenVerbs decode_application_open_verbs(Reader& r);
+inline OpenHandle decode_open_handle(Reader& r);
 inline ApplicationListing decode_application_listing(Reader& r);
 inline CommandsQuery decode_commands_query(Reader& r);
 inline CommandListing decode_command_listing(Reader& r);
@@ -3956,6 +4073,49 @@ inline ApplicationsQuery decode_applications_query(Reader& r) {
     return v;
 }
 
+inline OpenHandleQuery decode_open_handle_query(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OpenHandleQuery v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "open_handle") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.open_handle = r.str();
+            } else if (key == "application") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.application = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.open_handle.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.open_handle.size(); ++i) { const auto c = static_cast<unsigned char>(v.open_handle[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.open_handle.size() && static_cast<unsigned char>(v.open_handle[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline ListedInstance decode_listed_instance(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -4137,6 +4297,67 @@ inline ApplicationOpenVerbs decode_application_open_verbs(Reader& r) {
     return v;
 }
 
+inline OpenHandle decode_open_handle(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OpenHandle v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "handle") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.handle = r.str();
+            } else if (key == "application") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.application = r.str();
+            } else if (key == "state") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.state = r.str();
+            } else if (key == "instance") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.instance = r.str();
+            } else if (key == "reason") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.reason = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.handle.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.handle.size(); ++i) { const auto c = static_cast<unsigned char>(v.handle[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.handle.size() && static_cast<unsigned char>(v.handle[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n != 0 && (n < 1ULL || n > 128ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n != 0 && (n < 1ULL || n > 512ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.reason.size(); ++i) { const auto c = static_cast<unsigned char>(v.reason[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.reason.size() && static_cast<unsigned char>(v.reason[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline ApplicationListing decode_application_listing(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     check_encoded_size(r, 1048576);
@@ -4172,6 +4393,10 @@ inline ApplicationListing decode_application_listing(Reader& r) {
                 if (seen & 8u) r.refuse("duplicate_field");
                 seen |= 8u;
                 v.open_verbs = decode_list<ApplicationOpenVerbs>(r, decode_application_open_verbs);
+            } else if (key == "open") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.open = decode_open_handle(r);
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -4966,6 +5191,21 @@ template <> inline ApplicationsQuery from_json<ApplicationsQuery>(std::string_vi
     return v;
 }
 
+inline std::string to_json(const OpenHandleQuery& v) {
+    std::string out;
+    detail::enc_open_handle_query(out, v, 0);
+    return out;
+}
+
+template <> inline OpenHandleQuery from_json<OpenHandleQuery>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    OpenHandleQuery v = detail::decode_open_handle_query(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const ListedInstance& v) {
     std::string out;
     detail::enc_listed_instance(out, v, 0);
@@ -5021,6 +5261,21 @@ template <> inline ApplicationOpenVerbs from_json<ApplicationOpenVerbs>(std::str
     detail::Reader r{data};
     r.skip_ws();
     ApplicationOpenVerbs v = detail::decode_application_open_verbs(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const OpenHandle& v) {
+    std::string out;
+    detail::enc_open_handle(out, v, 0);
+    return out;
+}
+
+template <> inline OpenHandle from_json<OpenHandle>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    OpenHandle v = detail::decode_open_handle(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
     return v;
@@ -5303,6 +5558,13 @@ inline std::string encode_applications_query(const ApplicationsQuery& v){return 
 inline ApplicationsQuery decode_applications_query(std::string_view in){std::size_t n=0;auto v=detail::decode_applications_query_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
+inline OpenHandleQuery decode_open_handle_query_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_open_handle_query(r);consumed=r.pos;return v;}
+inline std::string encode_open_handle_query_at(const OpenHandleQuery& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_open_handle_query(out,v,depth);std::size_t n=0;decode_open_handle_query_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_open_handle_query(const OpenHandleQuery& v){return detail::encode_open_handle_query_at(v,0)+"\n";}
+inline OpenHandleQuery decode_open_handle_query(std::string_view in){std::size_t n=0;auto v=detail::decode_open_handle_query_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
 inline ListedInstance decode_listed_instance_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_listed_instance(r);consumed=r.pos;return v;}
 inline std::string encode_listed_instance_at(const ListedInstance& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_listed_instance(out,v,depth);std::size_t n=0;decode_listed_instance_at(out,depth,1000,n);return out;}
 }  // namespace detail
@@ -5329,6 +5591,13 @@ inline std::string encode_application_open_verbs_at(const ApplicationOpenVerbs& 
 }  // namespace detail
 inline std::string encode_application_open_verbs(const ApplicationOpenVerbs& v){return detail::encode_application_open_verbs_at(v,0)+"\n";}
 inline ApplicationOpenVerbs decode_application_open_verbs(std::string_view in){std::size_t n=0;auto v=detail::decode_application_open_verbs_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline OpenHandle decode_open_handle_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_open_handle(r);consumed=r.pos;return v;}
+inline std::string encode_open_handle_at(const OpenHandle& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_open_handle(out,v,depth);std::size_t n=0;decode_open_handle_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_open_handle(const OpenHandle& v){return detail::encode_open_handle_at(v,0)+"\n";}
+inline OpenHandle decode_open_handle(std::string_view in){std::size_t n=0;auto v=detail::decode_open_handle_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline ApplicationListing decode_application_listing_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_application_listing(r);consumed=r.pos;return v;}

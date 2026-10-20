@@ -525,6 +525,8 @@ export interface JsonRecords {
   PinnedDeclarationState: PinnedDeclarationState;
   PinnedDeclarationList: PinnedDeclarationList;
   PinnedDeclarationObservation: PinnedDeclarationObservation;
+  ProviderStanding: ProviderStanding;
+  ProviderStandingList: ProviderStandingList;
   ApplicationInterface: ApplicationInterface;
   ApplicationActivationRecipe: ApplicationActivationRecipe;
   ApplicationDescriptor: ApplicationDescriptor;
@@ -578,6 +580,30 @@ export interface PinnedDeclarationState {
   remoteServerKeySha256: string;
 }
 
+export type ProductStanding = (typeof ProductStanding)[keyof typeof ProductStanding];
+export declare const ProductStanding: Readonly<{ Product: "product"; ThirdParty: "third_party" }>;
+
+// The runtime's one reading of whether OpenAbstractions shipped the provider a
+// declaration names (A-SEC6). name and program are the declaration's; a reader
+// applies standing only to the declaration with that name and program. Only
+// product grants a product title or a shipped engine's rank; declared_by and
+// the declaration's source grant no standing.
+export interface ProviderStanding {
+  name: string;
+  program: string;
+  standing: ProductStanding;
+}
+
+// page carries the standing of every declaration in name order, at the edit
+// revision Declarations reads. A declaration a reader finds here under another
+// program, or not at all, reads as third_party. Refusals carry an empty
+// revision and no standings.
+export interface ProviderStandingList {
+  outcome: DeclarationListOutcome;
+  revision: string;
+  standings: ProviderStanding[];
+}
+
 export declare class Refusal extends Error {
   constructor(word: string, offset: number);
   word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "bad_value" | "trailing_bytes";
@@ -618,6 +644,8 @@ export declare class RegistryV2Client {
   replacePinned(expectedRevision: string, declaration: PinnedDeclaration): Promise<DeclarationChange>;
   /** Wait for complete configuration and readings, including remote server pin changes, under provider.manage. */
   observePinned(cursor: string, waitMs: bigint): Promise<PinnedDeclarationObservation>;
+  /** Read the runtime's product standing of every declaration under provider.manage (A-SEC6). It carries no declaration fields beyond name and program, so a published registry@1 or registry@2 reading keeps its shape. An earlier registry@2 answers unknown_method, and its reader treats every declaration as third_party. */
+  standings(): Promise<ProviderStandingList>;
 }
 
 export declare const RegistryV2Service: Readonly<{ wireName: "abstraction.facade/registry@2"; Client: typeof RegistryV2Client }>;
@@ -799,6 +827,10 @@ export declare function decodePinnedDeclarationObservation(data: Uint8Array): Pi
 
 export declare function decodePinnedDeclarationState(data: Uint8Array): PinnedDeclarationState;
 
+export declare function decodeProviderStanding(data: Uint8Array): ProviderStanding;
+
+export declare function decodeProviderStandingList(data: Uint8Array): ProviderStandingList;
+
 export declare function decodeRemoteTrust(data: Uint8Array): RemoteTrust;
 
 export declare function decodeResolveRequest(data: Uint8Array): ResolveRequest;
@@ -883,6 +915,10 @@ export declare function encodePinnedDeclarationObservation(v: PinnedDeclarationO
 
 export declare function encodePinnedDeclarationState(v: PinnedDeclarationState): Uint8Array;
 
+export declare function encodeProviderStanding(v: ProviderStanding): Uint8Array;
+
+export declare function encodeProviderStandingList(v: ProviderStandingList): Uint8Array;
+
 export declare function encodeRemoteTrust(v: RemoteTrust): Uint8Array;
 
 export declare function encodeResolveRequest(v: ResolveRequest): Uint8Array;
@@ -964,6 +1000,10 @@ export declare function newPinnedDeclarationList(): PinnedDeclarationList;
 export declare function newPinnedDeclarationObservation(): PinnedDeclarationObservation;
 
 export declare function newPinnedDeclarationState(): PinnedDeclarationState;
+
+export declare function newProviderStanding(): ProviderStanding;
+
+export declare function newProviderStandingList(): ProviderStandingList;
 
 export declare function newRemoteTrust(): RemoteTrust;
 

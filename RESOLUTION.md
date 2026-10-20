@@ -184,6 +184,14 @@ reference, as in `: remote reference over https`. Every binding appends
 `: no supported OpenAbstractions runtime exists for <platform>` on a declared
 unsupported platform, and Go then omits the cause's text.
 
+Go then appends a remedy in plain words, also read alone with `Remedy()`. It
+names the capability, the requested contract and the next step: install, start
+or upgrade the runtime, remove a second installation, run the app under the
+runtime's user account (`forbidden`), or list served versions with
+`openabstractions provider list` (`unavailable`, `incompatible`, `not_ready`).
+A declared unsupported platform has no remedy. The resolver's refusal carries
+only its status, so the remedy names what the client knows.
+
 ### Reading a refusal
 
 Go, C++ and Rust read the resolver's refusal through its typed accessor. Python

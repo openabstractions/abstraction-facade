@@ -69,8 +69,14 @@ func Parse(raw string) (map[string]any, error) {
 		return nil, err
 	}
 	s, ok := v.(map[string]any)
-	if !ok || !applicationSchemaSupported(s, 0) {
+	if !ok {
 		return nil, errors.New("unsupported schema")
+	}
+	if keyword, ok := applicationSchemaRefusal(s, 0, ""); !ok {
+		if keyword == "" {
+			return nil, errors.New("unsupported schema")
+		}
+		return nil, &KeywordError{Keyword: keyword}
 	}
 	return s, nil
 }
@@ -164,82 +170,129 @@ func applicationSchemaType(t any) bool {
 	}
 	return false
 }
-func applicationSchemaSupported(v any, depth int) bool {
+// KeywordError is a schema refused for one keyword outside the profile, or
+// for a profile keyword with a value the profile refuses. Keyword is the first
+// such keyword a depth-first walk meets, visiting each object's keys in byte
+// order. Name gives the form a refusal word may carry.
+type KeywordError struct{ Keyword string }
+
+func (e *KeywordError) Error() string {
+	return "unsupported schema keyword " + strconv.Quote(e.Keyword)
+}
+
+// Name is the keyword when it is 1..64 bytes of ASCII letters, digits, '$',
+// '_' or '-', and empty otherwise. A refusal word appends only this form.
+func (e *KeywordError) Name() string {
+	if len(e.Keyword) == 0 || len(e.Keyword) > 64 {
+		return ""
+	}
+	for _, b := range []byte(e.Keyword) {
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '$' || b == '_' || b == '-') {
+			return ""
+		}
+	}
+	return e.Keyword
+}
+
+// RefusedKeyword returns the keyword a Parse error names, or "".
+func RefusedKeyword(err error) string {
+	var keyword *KeywordError
+	if errors.As(err, &keyword) {
+		return keyword.Name()
+	}
+	return ""
+}
+
+// applicationSchemaRefusal reports whether v is in the profile and, when it is
+// not, the keyword that refused it. parent names the keyword holding a nested
+// schema that is neither an object nor a boolean.
+func applicationSchemaRefusal(v any, depth int, parent string) (string, bool) {
 	if depth >= 1000 {
-		return false
+		return parent, false
 	}
 	if _, ok := v.(bool); ok {
-		return true
+		return "", true
 	}
 	s, ok := v.(map[string]any)
 	if !ok {
-		return false
+		return parent, false
 	}
-	for k, x := range s {
+	keys := make([]string, 0, len(s))
+	for k := range s {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		x := s[k]
 		switch k {
 		case "type":
 			if ts, ok := x.([]any); ok {
 				if len(ts) == 0 {
-					return false
+					return k, false
 				}
 				for _, t := range ts {
 					if !applicationSchemaType(t) {
-						return false
+						return k, false
 					}
 				}
 			} else if !applicationSchemaType(x) {
-				return false
+				return k, false
 			}
 		case "enum":
 			a, ok := x.([]any)
 			if !ok || len(a) == 0 {
-				return false
+				return k, false
 			}
 		case "const":
 		case "properties":
 			p, ok := x.(map[string]any)
 			if !ok {
-				return false
+				return k, false
 			}
-			for _, child := range p {
-				if !applicationSchemaSupported(child, depth+1) {
-					return false
+			names := make([]string, 0, len(p))
+			for name := range p {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				if keyword, ok := applicationSchemaRefusal(p[name], depth+1, k); !ok {
+					return keyword, false
 				}
 			}
 		case "required":
 			a, ok := x.([]any)
 			if !ok {
-				return false
+				return k, false
 			}
 			seen := map[string]bool{}
 			for _, r := range a {
 				name, ok := r.(string)
 				if !ok || seen[name] {
-					return false
+					return k, false
 				}
 				seen[name] = true
 			}
 		case "additionalProperties", "items":
-			if !applicationSchemaSupported(x, depth+1) {
-				return false
+			if keyword, ok := applicationSchemaRefusal(x, depth+1, k); !ok {
+				return keyword, false
 			}
 		case "minimum", "maximum":
 			if _, ok := applicationNumber(x); !ok {
-				return false
+				return k, false
 			}
 		case "minLength", "maxLength", "minItems", "maxItems":
 			if !applicationNonnegativeInteger(x) {
-				return false
+				return k, false
 			}
 		case "title", "description":
 			if _, ok := x.(string); !ok {
-				return false
+				return k, false
 			}
 		default:
-			return false
+			return k, false
 		}
 	}
-	return true
+	return "", true
 }
 func applicationSame(a, b any) bool {
 	if x, ok := applicationNumber(a); ok {

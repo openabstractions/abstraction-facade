@@ -89,3 +89,28 @@ func TestApplicationSchemaRefusesUnsupportedSemantics(t *testing.T) {
 		}
 	}
 }
+
+// FAC-M29: a refused schema names the keyword that refused it, so a pydantic
+// or zod schema says which keyword to drop.
+func TestApplicationSchemaRefusalNamesTheKeyword(t *testing.T) {
+	for _, tc := range []struct{ schema, keyword string }{
+		{`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`, "$schema"},
+		{`{"type":"object","properties":{"when":{"type":"string","format":"date-time"}}}`, "format"},
+		{`{"properties":{"a":{"anyOf":[{}]},"b":{"pattern":"x"}}}`, "anyOf"},
+		{`{"type":"text"}`, "type"},
+		{`{"items":7}`, "items"},
+		{`{"default":1,"examples":[1]}`, "default"},
+		{`{"bad key!":1}`, ""},
+	} {
+		_, err := Parse(tc.schema)
+		if err == nil {
+			t.Fatalf("accepted %s", tc.schema)
+		}
+		if got := RefusedKeyword(err); got != tc.keyword {
+			t.Fatalf("%s: keyword %q, want %q (%v)", tc.schema, got, tc.keyword, err)
+		}
+	}
+	if _, err := Parse(`[]`); err == nil || RefusedKeyword(err) != "" {
+		t.Fatalf("non-object schema: %v", err)
+	}
+}

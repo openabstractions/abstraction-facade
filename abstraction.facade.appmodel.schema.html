@@ -31,8 +31,8 @@
 <div class="wrap"><table>
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
-<tr><td>built in</td><td><code>CommandClass</code> <code>CommandOutcome</code> <code>FieldRole</code> <code>InvokeMode</code> <code>ReadingOutcome</code> <code>RevealStyle</code> <code>bool</code> <code>i64</code> <code>string</code></td></tr>
-<tr><td>declared below</td><td><code>ApplicationListing</code> <code>ApplicationsQuery</code> <code>CallRecord</code> <code>ChangeBatch</code> <code>ChangesRequest</code> <code>CommandDeclaration</code> <code>CommandListing</code> <code>CommandResult</code> <code>CommandsQuery</code> <code>ContextBounds</code> <code>ContextPage</code> <code>ContextRef</code> <code>ContextSnapshot</code> <code>Description</code> <code>DescriptionResult</code> <code>GatewayCall</code> <code>Invocation</code> <code>JobRequest</code> <code>ReadRequest</code> <code>Reveal</code> <code>UndoRequest</code></td></tr>
+<tr><td>built in</td><td><code>CommandClass</code> <code>CommandOutcome</code> <code>FieldRole</code> <code>InvokeMode</code> <code>OpenHandleState</code> <code>ReadingOutcome</code> <code>RevealStyle</code> <code>bool</code> <code>i64</code> <code>string</code></td></tr>
+<tr><td>declared below</td><td><code>ApplicationListing</code> <code>ApplicationsQuery</code> <code>CallRecord</code> <code>ChangeBatch</code> <code>ChangesRequest</code> <code>CommandDeclaration</code> <code>CommandListing</code> <code>CommandResult</code> <code>CommandsQuery</code> <code>ContextBounds</code> <code>ContextPage</code> <code>ContextRef</code> <code>ContextSnapshot</code> <code>Description</code> <code>DescriptionResult</code> <code>GatewayCall</code> <code>Invocation</code> <code>JobRequest</code> <code>OpenHandle</code> <code>ReadRequest</code> <code>Reveal</code> <code>UndoRequest</code></td></tr>
 <tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
 <tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;ApplicationOpenVerbs&gt;</code> <code>list&lt;Change&gt;</code> <code>list&lt;Collection&gt;</code> <code>list&lt;CommandSpec&gt;</code> <code>list&lt;ContextEntry&gt;</code> <code>list&lt;DeclaredCommand&gt;</code> <code>list&lt;Entity&gt;</code> <code>list&lt;Kind&gt;</code> <code>list&lt;KindField&gt;</code> <code>list&lt;ListedApplication&gt;</code> <code>list&lt;ListedInstance&gt;</code> <code>list&lt;ListedOpenVerb&gt;</code> <code>list&lt;Selection&gt;</code></td></tr>
 <tr><td>opaque <span class="tag">[DEF-A3]</span></td><td><code>json</code></td></tr>
@@ -291,6 +291,14 @@
 <tbody>
 <tr><td>1</td><td><code>application</code></td><td><code>string</code></td><td>optional · omitted when zero</td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-OpenHandleQuery"><code>OpenHandleQuery</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>open_handle</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>application</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
 <h3 id="struct-ListedInstance"><code>ListedInstance</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
 <div class="wrap"><table>
@@ -327,6 +335,17 @@
 <tr><td>1</td><td><code>application</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>verbs</code></td><td><code>list&lt;ListedOpenVerb&gt;</code></td><td>required; length 1..128 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-OpenHandle"><code>OpenHandle</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>handle</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>application</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>state</code></td><td><code>OpenHandleState</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>instance</code></td><td><code>string</code></td><td>optional · omitted when absent; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>reason</code></td><td><code>string</code></td><td>optional · omitted when absent; length 1..512 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
 <h3 id="struct-ApplicationListing"><code>ApplicationListing</code></h3>
 <p class="meta">unknown fields <code>grant</code> · compact value span at most 1048576 bytes; raw value span at most 1048576 bytes</p>
 <div class="wrap"><table>
@@ -336,6 +355,7 @@
 <tr><td>2</td><td><code>applications</code></td><td><code>list&lt;ListedApplication&gt;</code></td><td>required</td><td>—</td></tr>
 <tr><td>3</td><td><code>reason</code></td><td><code>string</code></td><td>required</td><td>—</td></tr>
 <tr><td>4</td><td><code>open_verbs</code></td><td><code>list&lt;ApplicationOpenVerbs&gt;</code></td><td>optional · omitted when zero; length 1..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>open</code></td><td><code>OpenHandle</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-CommandsQuery"><code>CommandsQuery</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
@@ -509,6 +529,16 @@
 <tr><td>2</td><td><code>scroll_to</code></td><td><code>scroll_to</code></td></tr>
 <tr><td>3</td><td><code>frame</code></td><td><code>frame</code></td></tr>
 </tbody></table></div>
+<h3 id="enum-OpenHandleState"><code>OpenHandleState</code></h3>
+<p class="meta">a member this reader does not know is <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>pending</code></td><td><code>pending</code></td></tr>
+<tr><td>2</td><td><code>opened</code></td><td><code>opened</code></td></tr>
+<tr><td>3</td><td><code>expired</code></td><td><code>expired</code></td></tr>
+<tr><td>4</td><td><code>refused</code></td><td><code>refused</code></td></tr>
+</tbody></table></div>
 <h2 id="constants">Constants <span class="tag">[DEF-A6]</span></h2>
 <div class="wrap"><table>
 <thead><tr><th>name</th><th>type</th><th>value</th></tr></thead>
@@ -542,6 +572,6 @@
 <footer>
 <p><a href="index.html">Overview</a> · <a href="cases.html">Cases</a> · <a href="reference.html">Reference</a> · <a href="evidence.html">Evidence</a> · <a href="coverage.html">Coverage</a> · <a href="adopt.html">Adopt</a> ·
 <a href="https://github.com/openabstractions">github.com/openabstractions</a></p>
-</footer>
+<a href="threat-model.html">Security</a></footer>
 </main>
 </html>

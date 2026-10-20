@@ -30,6 +30,12 @@ func ValidateApplicationSchema(schema, value []byte) error {
 	return applicationschema.ValidateApplicationSchema(schema, value)
 }
 
+// RefusedSchemaKeyword returns the keyword a ValidateApplicationSchema error
+// names when the schema profile refused one (FAC-M29), or "".
+func RefusedSchemaKeyword(err error) string {
+	return applicationschema.RefusedKeyword(err)
+}
+
 // ManifestOwners supplies native receiving owners, never claims decoded from a
 // manifest. ValidateServer must inspect the actual held image/signature and
 // shared-host eligibility. PrepareResource selects the registered action's

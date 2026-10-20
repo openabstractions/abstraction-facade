@@ -1,5 +1,44 @@
 # History: abstraction-facade
 
+## 0.8.1 Published shapes kept: Standings, Open and DescribeOpen
+
+Architect ruling 2026-11-23 (`decisions/RULING-2026-11-23-081-wire-compat.md`).
+The 0.8.1 candidate grew closed records that published 0.8.0 readers refuse:
+`DeclarationState.standing` on registry@1 and registry@2,
+`ActivateRequest.wait_ms`, `ActivationResult.question` and `handle`, and
+`appmodel.ApplicationsQuery.open_handle` on applications@3. Each record is
+back in its 0.8.0 shape, and the new members move to new methods (CONV-V1
+allows a method in a published version). registry@2 gains `Standings`, which
+returns a `ProviderStanding` per declaration. applications@3 gains `Open`,
+whose `OpenRequest` carries `wait_ms` and whose `OpenResult` carries
+`question` and `handle`, and `DescribeOpen`, which reads an open handle with
+`appmodel.OpenHandleQuery`. `Activate` keeps its published answer; an open
+it leaves waiting still parks, and its caller learns the handle through
+`Open`. The new result records accept unknown members. A client calling a
+new method on a runtime before it reads unknown_method and uses the
+published method. The two sections below describe the members as first
+added; their wire places are the ones in this section.
+
+## 0.8.1 DeclarationState standing
+
+`DeclarationState` gains `standing: optional ProductStanding` (`product` |
+`third_party`), which the runtime computes once for every listed declaration
+(FAC-R9, architect ruling 2026-11-22 (1), A-SEC6). `product` needs the
+declared program's product standing and a name the product's component table
+lists for that program; `declared_by` and the registration's source grant
+nothing. An absent `standing` reads as `third_party`. The field is additive
+and omitted when absent; a client built before it refuses a listing that
+carries it, and the Panel and the runtime ship in one installer.
+
+The declarer amendment (architect ruling 2026-11-22,
+`decisions/RULING-2026-11-22-A-SEC6-declarer.md`) adds the second way to
+`product`: a recorded declarer the component table lists for the name. A
+declaration that differs from the installation's otherwise reads
+`third_party`, since its arguments choose what a shipped program runs.
+Setup declares the model host's `modelhost` and `pytorch` through the
+Panel's registry client (option (a) of the follow-up ruling); `models host`
+plans those edits with `--plan`.
+
 ## 0.8.0 MachineControl annotations
 
 The additive, unpublished `abstraction.facade/machines@1` declares its phase and

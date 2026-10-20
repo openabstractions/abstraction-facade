@@ -205,6 +205,11 @@ class DeclarationReadiness(_StrEnum):
     DISABLED = "disabled"
 
 
+class ProductStanding(_StrEnum):
+    PRODUCT = "product"
+    THIRD_PARTY = "third_party"
+
+
 class DeclarationListOutcome(_StrEnum):
     PAGE = "page"
     INVALID = "invalid"
@@ -692,6 +697,31 @@ class PinnedDeclarationObservation:
 
 
 @dataclasses.dataclass(kw_only=True)
+class ProviderStanding:
+    """The runtime's one reading of whether OpenAbstractions shipped the provider a
+    declaration names (A-SEC6). name and program are the declaration's; a reader
+    applies standing only to the declaration with that name and program. Only
+    product grants a product title or a shipped engine's rank; declared_by and
+    the declaration's source grant no standing."""
+
+    name: str = ""
+    program: str = ""
+    standing: ProductStanding | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class ProviderStandingList:
+    """page carries the standing of every declaration in name order, at the edit
+    revision Declarations reads. A declaration a reader finds here under another
+    program, or not at all, reads as third_party. Refusals carry an empty
+    revision and no standings."""
+
+    outcome: DeclarationListOutcome | None = None
+    revision: str = ""
+    standings: list[ProviderStanding] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
 class ApplicationInterface:
     """An application's claimed interface metadata. name identifies it within one
     instance; protocol and contract describe claimed support. No connection
@@ -959,6 +989,11 @@ class _RegistryV2ObservePinnedArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _RegistryV2StandingsArguments:
+    pass
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ApplicationsRegisterArguments:
     descriptor: ApplicationDescriptor = dataclasses.field(default_factory=ApplicationDescriptor)
 
@@ -1102,6 +1137,11 @@ class _RegistryV2ReplacePinnedResult:
 @dataclasses.dataclass(kw_only=True)
 class _RegistryV2ObservePinnedResult:
     value: PinnedDeclarationObservation = dataclasses.field(default_factory=PinnedDeclarationObservation)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2StandingsResult:
+    value: ProviderStandingList = dataclasses.field(default_factory=ProviderStandingList)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -2089,6 +2129,71 @@ def _write_pinned_declaration_observation(out, v, depth):
     out += b"}"
 
 
+def _write_provider_standing(out, v, depth):
+    if isinstance(v.name, str):
+        _size = len(v.name.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.name, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise Refusal("bad_value", 0)
+    if isinstance(v.program, str):
+        _size = len(v.program.encode("utf-8", "surrogatepass"))
+        if _size > 4096: raise Refusal("bad_value", 0)
+    if isinstance(v.program, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.program): raise Refusal("bad_value", 0)
+    _closed_enum(ProductStanding, v.standing)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "name")
+    out += b": "
+    _esc(out, v.name)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "program")
+    out += b": "
+    _esc(out, v.program)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "standing")
+    out += b": "
+    _esc(out, v.standing)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_provider_standing_list(out, v, depth):
+    if isinstance(v.revision, str):
+        _size = len(v.revision.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise Refusal("bad_value", 0)
+    if isinstance(v.standings, list):
+        _size = len(v.standings)
+        if _size > 64: raise Refusal("bad_value", 0)
+    _closed_enum(DeclarationListOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "revision")
+    out += b": "
+    _esc(out, v.revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "standings")
+    out += b": "
+    _write_list(out, v.standings, depth + 1, _write_provider_standing)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_application_interface(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -2683,6 +2788,11 @@ def _write_oa_registry_v2_observe_pinned_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_registry_v2_standings_arguments(out, v, depth):
+    out += b"{"
+    out += b"}"
+
+
 def _write_oa_applications_register_arguments(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -3068,6 +3178,18 @@ def _write_oa_registry_v2_observe_pinned_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_pinned_declaration_observation(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v2_standings_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_provider_standing_list(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -5158,6 +5280,131 @@ def _read_pinned_declaration_observation(r):
     return v
 
 
+def _read_provider_standing(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ProviderStanding()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "name":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.name = r.string()
+            elif key == "program":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.program = r.string()
+            elif key == "standing":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.standing = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.name.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise r.refuse("bad_value")
+    _size = len(v.program.encode("utf-8", "surrogatepass"))
+    if _size > 4096: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.program): raise r.refuse("bad_value")
+    try:
+        v.standing = ProductStanding(v.standing)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_provider_standing_list(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ProviderStandingList()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "revision":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.revision = r.string()
+            elif key == "standings":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.standings = _read_list(r, _read_provider_standing)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.revision.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
+    _size = len(v.standings)
+    if _size > 64: raise r.refuse("bad_value")
+    try:
+        v.outcome = DeclarationListOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
 def _read_application_interface(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -6482,6 +6729,40 @@ def _read_oa_registry_v2_observe_pinned_arguments(r):
     return v
 
 
+def _read_oa_registry_v2_standings_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2StandingsArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if False:
+                pass
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    return v
+
+
 def _read_oa_applications_register_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -7590,6 +7871,45 @@ def _read_oa_registry_v2_observe_pinned_result(r):
     return v
 
 
+def _read_oa_registry_v2_standings_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2StandingsResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_provider_standing_list(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_applications_register_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -7941,6 +8261,8 @@ _JSON_RECORDS = {
     PinnedDeclarationState: (_write_pinned_declaration_state, _read_pinned_declaration_state),
     PinnedDeclarationList: (_write_pinned_declaration_list, _read_pinned_declaration_list),
     PinnedDeclarationObservation: (_write_pinned_declaration_observation, _read_pinned_declaration_observation),
+    ProviderStanding: (_write_provider_standing, _read_provider_standing),
+    ProviderStandingList: (_write_provider_standing_list, _read_provider_standing_list),
     ApplicationInterface: (_write_application_interface, _read_application_interface),
     ApplicationActivationRecipe: (_write_application_activation_recipe, _read_application_activation_recipe),
     ApplicationDescriptor: (_write_application_descriptor, _read_application_descriptor),
@@ -8130,6 +8452,8 @@ _SERVICE_RECORDS = {
     "PinnedDeclarationState": (PinnedDeclarationState, [("state", "DeclarationState", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ("remote_server_key_sha256", "string", "zero"), ]),
     "PinnedDeclarationList": (PinnedDeclarationList, [("outcome", "enum", "never"), ("revision", "string", "never"), ("declarations", "list<PinnedDeclarationState>", "never"), ]),
     "PinnedDeclarationObservation": (PinnedDeclarationObservation, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("declarations", "list<PinnedDeclarationState>", "never"), ]),
+    "ProviderStanding": (ProviderStanding, [("name", "string", "never"), ("program", "string", "never"), ("standing", "enum", "never"), ]),
+    "ProviderStandingList": (ProviderStandingList, [("outcome", "enum", "never"), ("revision", "string", "never"), ("standings", "list<ProviderStanding>", "never"), ]),
     "ApplicationInterface": (ApplicationInterface, [("name", "string", "never"), ("protocol", "string", "never"), ("contract", "string", "never"), ]),
     "ApplicationActivationRecipe": (ApplicationActivationRecipe, [("arguments", "list<string>", "never"), ("readiness", "ApplicationInterface", "never"), ("readiness_timeout_ms", "i64", "never"), ]),
     "ApplicationDescriptor": (ApplicationDescriptor, [("name", "string", "never"), ("program", "string", "never"), ("title", "string", "never"), ("start_guidance", "string", "never"), ("activation", "ApplicationActivationRecipe", "absent"), ]),
@@ -8158,6 +8482,7 @@ _SERVICE_RECORDS = {
     "OARegistryV2DeclarePinnedArguments": (_RegistryV2DeclarePinnedArguments, [("expected_revision", "string", "never"), ("declaration", "PinnedDeclaration", "never"), ]),
     "OARegistryV2ReplacePinnedArguments": (_RegistryV2ReplacePinnedArguments, [("expected_revision", "string", "never"), ("declaration", "PinnedDeclaration", "never"), ]),
     "OARegistryV2ObservePinnedArguments": (_RegistryV2ObservePinnedArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
+    "OARegistryV2StandingsArguments": (_RegistryV2StandingsArguments, []),
     "OAApplicationsRegisterArguments": (_ApplicationsRegisterArguments, [("descriptor", "ApplicationDescriptor", "never"), ]),
     "OAApplicationsAskConfirmationArguments": (_ApplicationsAskConfirmationArguments, [("application", "string", "never"), ]),
     "OAApplicationsRemoveArguments": (_ApplicationsRemoveArguments, [("application", "string", "never"), ]),
@@ -8185,6 +8510,7 @@ _SERVICE_RECORDS = {
     "OARegistryV2DeclarePinnedResult": (_RegistryV2DeclarePinnedResult, [("value", "DeclarationChange", "never"), ]),
     "OARegistryV2ReplacePinnedResult": (_RegistryV2ReplacePinnedResult, [("value", "DeclarationChange", "never"), ]),
     "OARegistryV2ObservePinnedResult": (_RegistryV2ObservePinnedResult, [("value", "PinnedDeclarationObservation", "never"), ]),
+    "OARegistryV2StandingsResult": (_RegistryV2StandingsResult, [("value", "ProviderStandingList", "never"), ]),
     "OAApplicationsRegisterResult": (_ApplicationsRegisterResult, [("value", "ApplicationChange", "never"), ]),
     "OAApplicationsAskConfirmationResult": (_ApplicationsAskConfirmationResult, [("value", "ApplicationChange", "never"), ]),
     "OAApplicationsRemoveResult": (_ApplicationsRemoveResult, [("value", "ApplicationChange", "never"), ]),
@@ -8457,6 +8783,14 @@ class RegistryV2:
         pin changes, under provider.manage."""
         raise NotImplementedError
 
+    def standings(self) -> ProviderStandingList:
+        """Read the runtime's product standing of every declaration under
+        provider.manage (A-SEC6). It carries no declaration fields beyond name
+        and program, so a published registry@1 or registry@2 reading keeps its
+        shape. An earlier registry@2 answers unknown_method, and its reader
+        treats every declaration as third_party."""
+        raise NotImplementedError
+
 
 class RegistryV2Client(RegistryV2):
     """Calls abstraction.facade/registry@2 through a transport that exchanges frames."""
@@ -8558,6 +8892,15 @@ class RegistryV2Client(RegistryV2):
         _request = _service_request("abstraction.facade/registry@2", "ObservePinned", _arguments)
         _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "ObservePinned")
         _result = _service_decode(_read_oa_registry_v2_observe_pinned_result, _payload, 1)
+        return _result.value
+
+    def standings(self) -> ProviderStandingList:
+        _args = _RegistryV2StandingsArguments()
+        _arguments = _service_encode(_write_oa_registry_v2_standings_arguments, _args, 1)
+        _service_decode(_read_oa_registry_v2_standings_arguments, _arguments, 1)
+        _request = _service_request("abstraction.facade/registry@2", "Standings", _arguments)
+        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "Standings")
+        _result = _service_decode(_read_oa_registry_v2_standings_result, _payload, 1)
         return _result.value
 
 
@@ -8768,6 +9111,8 @@ _NAMED_RECORDS = {
     "PinnedDeclarationState": (PinnedDeclarationState, [("state", "DeclarationState", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ("remote_server_key_sha256", "string", "zero"), ]),
     "PinnedDeclarationList": (PinnedDeclarationList, [("outcome", "enum", "never"), ("revision", "string", "never"), ("declarations", "list<PinnedDeclarationState>", "never"), ]),
     "PinnedDeclarationObservation": (PinnedDeclarationObservation, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("declarations", "list<PinnedDeclarationState>", "never"), ]),
+    "ProviderStanding": (ProviderStanding, [("name", "string", "never"), ("program", "string", "never"), ("standing", "enum", "never"), ]),
+    "ProviderStandingList": (ProviderStandingList, [("outcome", "enum", "never"), ("revision", "string", "never"), ("standings", "list<ProviderStanding>", "never"), ]),
     "ApplicationInterface": (ApplicationInterface, [("name", "string", "never"), ("protocol", "string", "never"), ("contract", "string", "never"), ]),
     "ApplicationActivationRecipe": (ApplicationActivationRecipe, [("arguments", "list<string>", "never"), ("readiness", "ApplicationInterface", "never"), ("readiness_timeout_ms", "i64", "never"), ]),
     "ApplicationDescriptor": (ApplicationDescriptor, [("name", "string", "never"), ("program", "string", "never"), ("title", "string", "never"), ("start_guidance", "string", "never"), ("activation", "ApplicationActivationRecipe", "absent"), ]),
@@ -8944,6 +9289,14 @@ def _check_pinned_declaration_list(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_pinned_declaration_observation(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("PinnedDeclarationObservation", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_provider_standing(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ProviderStanding", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_provider_standing_list(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ProviderStandingList", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_application_interface(v, depth=0, limit=_DEPTH_LIMIT):
@@ -9966,6 +10319,76 @@ def encode_pinned_declaration_observation(v):
 
 def decode_pinned_declaration_observation(data):
     v, n = _decode_pinned_declaration_observation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_provider_standing_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_provider_standing(r)
+    return v, r.pos
+
+
+def _encode_provider_standing_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_provider_standing(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_provider_standing(out, v, depth)
+    _decode_provider_standing_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_provider_standing(v):
+    return _encode_provider_standing_at(v, 0) + "\n".encode()
+
+
+def decode_provider_standing(data):
+    v, n = _decode_provider_standing_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_provider_standing_list_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_provider_standing_list(r)
+    return v, r.pos
+
+
+def _encode_provider_standing_list_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_provider_standing_list(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_provider_standing_list(out, v, depth)
+    _decode_provider_standing_list_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_provider_standing_list(v):
+    return _encode_provider_standing_list_at(v, 0) + "\n".encode()
+
+
+def decode_provider_standing_list(data):
+    v, n = _decode_provider_standing_list_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

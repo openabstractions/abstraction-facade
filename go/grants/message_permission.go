@@ -74,6 +74,7 @@ func AgentMessagePermission(subject rightswire.Subject, sender applications.Capt
 	})
 	p := asks.TypedPermission{Origin: "application", Effect: effect, Display: askswire.PermissionDisplay{Selections: []askswire.PermissionDisplaySelection{}}}
 	for _, selection := range effect.Selections {
+		//unchecked: each target decoded without error when its selection was built above
 		v, _ := DecodeAgentMessageResource(selection.Selector.Target)
 		p.Display.Selections = append(p.Display.Selections, askswire.PermissionDisplaySelection{Operation: messagePermissionOperation, Target: v.Receiver.Name, Collection: messagePermissionCollection, Disclosure: messagePermissionDisclosure(v.Receiver.Name)})
 	}

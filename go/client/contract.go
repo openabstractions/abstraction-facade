@@ -3,244 +3,279 @@
 package client
 
 import (
-	contract0 "github.com/openabstractions/abstraction-download/go/abstraction/download/request"
-	contract1 "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
+	askswire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
+	contract1 "github.com/openabstractions/abstraction-download/go/abstraction/download/request"
+	contract2 "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade/applications"
-	contract3 "github.com/openabstractions/abstraction-facade/go/abstraction/facade/appmodel"
-	contract4 "github.com/openabstractions/abstraction-facade/go/abstraction/facade/machines"
+	contract4 "github.com/openabstractions/abstraction-facade/go/abstraction/facade/appmodel"
+	contract5 "github.com/openabstractions/abstraction-facade/go/abstraction/facade/machines"
 	registration "github.com/openabstractions/abstraction-facade/go/abstraction/facade/registration"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
-	contract7 "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
-	contract8 "github.com/openabstractions/abstraction-router/go/abstraction/router"
+	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
+	contract9 "github.com/openabstractions/abstraction-router/go/abstraction/router"
 )
 
-type Artifact = contract0.Artifact
-type Constraints = contract0.Constraints
-type Network = contract0.Network
+type Answer = askswire.Answer
+type PendingQuestion = askswire.PendingQuestion
+type PermissionIntent = askswire.PermissionIntent
+type PermissionObservation = askswire.PermissionObservation
+type PermissionOutcome = askswire.PermissionOutcome
 
-const NetworkAny = contract0.NetworkAny
-const NetworkUnmetered = contract0.NetworkUnmetered
+const PermissionOutcomePending = askswire.PermissionOutcomePending
+const PermissionOutcomeAnswered = askswire.PermissionOutcomeAnswered
+const PermissionOutcomeUnknown = askswire.PermissionOutcomeUnknown
+const PermissionOutcomeGone = askswire.PermissionOutcomeGone
+const PermissionOutcomeInvalid = askswire.PermissionOutcomeInvalid
+const PermissionOutcomeConflict = askswire.PermissionOutcomeConflict
+const PermissionOutcomeForbidden = askswire.PermissionOutcomeForbidden
+const PermissionOutcomeUnavailable = askswire.PermissionOutcomeUnavailable
+const PermissionOutcomePermitted = askswire.PermissionOutcomePermitted
+const PermissionOutcomeDenied = askswire.PermissionOutcomeDenied
 
-func NetworkValues() []Network                 { return contract0.NetworkValues() }
-func ParseNetwork(word string) (Network, bool) { return contract0.ParseNetwork(word) }
+func PermissionOutcomeValues() []PermissionOutcome { return askswire.PermissionOutcomeValues() }
+func ParsePermissionOutcome(word string) (PermissionOutcome, bool) {
+	return askswire.ParsePermissionOutcome(word)
+}
 
-type Request = contract0.Request
-type Source = contract0.Source
-type Activation = contract1.Activation
+type Artifact = contract1.Artifact
+type Constraints = contract1.Constraints
+type Network = contract1.Network
 
-const ActivationOnDemand = contract1.ActivationOnDemand
-const ActivationAttach = contract1.ActivationAttach
-const ActivationRemote = contract1.ActivationRemote
+const NetworkAny = contract1.NetworkAny
+const NetworkUnmetered = contract1.NetworkUnmetered
 
-func ActivationValues() []Activation                 { return contract1.ActivationValues() }
-func ParseActivation(word string) (Activation, bool) { return contract1.ParseActivation(word) }
+func NetworkValues() []Network                 { return contract1.NetworkValues() }
+func ParseNetwork(word string) (Network, bool) { return contract1.ParseNetwork(word) }
 
-type ApplicationActivationOutcome = contract1.ApplicationActivationOutcome
+type Request = contract1.Request
+type Source = contract1.Source
+type Activation = contract2.Activation
 
-const ApplicationActivationOutcomeReady = contract1.ApplicationActivationOutcomeReady
-const ApplicationActivationOutcomeUnknown = contract1.ApplicationActivationOutcomeUnknown
-const ApplicationActivationOutcomeDisabled = contract1.ApplicationActivationOutcomeDisabled
-const ApplicationActivationOutcomeForbidden = contract1.ApplicationActivationOutcomeForbidden
-const ApplicationActivationOutcomeInvalid = contract1.ApplicationActivationOutcomeInvalid
-const ApplicationActivationOutcomeLaunchRefused = contract1.ApplicationActivationOutcomeLaunchRefused
-const ApplicationActivationOutcomeIdentityRefused = contract1.ApplicationActivationOutcomeIdentityRefused
-const ApplicationActivationOutcomeNotReady = contract1.ApplicationActivationOutcomeNotReady
-const ApplicationActivationOutcomeUnavailable = contract1.ApplicationActivationOutcomeUnavailable
+const ActivationOnDemand = contract2.ActivationOnDemand
+const ActivationAttach = contract2.ActivationAttach
+const ActivationRemote = contract2.ActivationRemote
+
+func ActivationValues() []Activation                 { return contract2.ActivationValues() }
+func ParseActivation(word string) (Activation, bool) { return contract2.ParseActivation(word) }
+
+type ApplicationActivationOutcome = contract2.ApplicationActivationOutcome
+
+const ApplicationActivationOutcomeReady = contract2.ApplicationActivationOutcomeReady
+const ApplicationActivationOutcomeUnknown = contract2.ApplicationActivationOutcomeUnknown
+const ApplicationActivationOutcomeDisabled = contract2.ApplicationActivationOutcomeDisabled
+const ApplicationActivationOutcomeForbidden = contract2.ApplicationActivationOutcomeForbidden
+const ApplicationActivationOutcomeInvalid = contract2.ApplicationActivationOutcomeInvalid
+const ApplicationActivationOutcomeLaunchRefused = contract2.ApplicationActivationOutcomeLaunchRefused
+const ApplicationActivationOutcomeIdentityRefused = contract2.ApplicationActivationOutcomeIdentityRefused
+const ApplicationActivationOutcomeNotReady = contract2.ApplicationActivationOutcomeNotReady
+const ApplicationActivationOutcomeUnavailable = contract2.ApplicationActivationOutcomeUnavailable
 
 func ApplicationActivationOutcomeValues() []ApplicationActivationOutcome {
-	return contract1.ApplicationActivationOutcomeValues()
+	return contract2.ApplicationActivationOutcomeValues()
 }
 func ParseApplicationActivationOutcome(word string) (ApplicationActivationOutcome, bool) {
-	return contract1.ParseApplicationActivationOutcome(word)
+	return contract2.ParseApplicationActivationOutcome(word)
 }
 
-type ApplicationActivationRecipe = contract1.ApplicationActivationRecipe
-type ApplicationActivationResult = contract1.ApplicationActivationResult
-type ApplicationChange = contract1.ApplicationChange
-type ApplicationContext = contract1.ApplicationContext
-type ApplicationDescriptor = contract1.ApplicationDescriptor
-type ApplicationEntry = contract1.ApplicationEntry
-type ApplicationInstance = contract1.ApplicationInstance
-type ApplicationInterface = contract1.ApplicationInterface
-type ApplicationOutcome = contract1.ApplicationOutcome
+type ApplicationActivationRecipe = contract2.ApplicationActivationRecipe
+type ApplicationActivationResult = contract2.ApplicationActivationResult
+type ApplicationChange = contract2.ApplicationChange
+type ApplicationContext = contract2.ApplicationContext
+type ApplicationDescriptor = contract2.ApplicationDescriptor
+type ApplicationEntry = contract2.ApplicationEntry
+type ApplicationInstance = contract2.ApplicationInstance
+type ApplicationInterface = contract2.ApplicationInterface
+type ApplicationOutcome = contract2.ApplicationOutcome
 
-const ApplicationOutcomeApplied = contract1.ApplicationOutcomeApplied
-const ApplicationOutcomePage = contract1.ApplicationOutcomePage
-const ApplicationOutcomeUnknown = contract1.ApplicationOutcomeUnknown
-const ApplicationOutcomeStale = contract1.ApplicationOutcomeStale
-const ApplicationOutcomeConflict = contract1.ApplicationOutcomeConflict
-const ApplicationOutcomeInvalid = contract1.ApplicationOutcomeInvalid
-const ApplicationOutcomeForbidden = contract1.ApplicationOutcomeForbidden
-const ApplicationOutcomeUnavailable = contract1.ApplicationOutcomeUnavailable
+const ApplicationOutcomeApplied = contract2.ApplicationOutcomeApplied
+const ApplicationOutcomePage = contract2.ApplicationOutcomePage
+const ApplicationOutcomeUnknown = contract2.ApplicationOutcomeUnknown
+const ApplicationOutcomeStale = contract2.ApplicationOutcomeStale
+const ApplicationOutcomeConflict = contract2.ApplicationOutcomeConflict
+const ApplicationOutcomeInvalid = contract2.ApplicationOutcomeInvalid
+const ApplicationOutcomeForbidden = contract2.ApplicationOutcomeForbidden
+const ApplicationOutcomeUnavailable = contract2.ApplicationOutcomeUnavailable
 
-func ApplicationOutcomeValues() []ApplicationOutcome { return contract1.ApplicationOutcomeValues() }
+func ApplicationOutcomeValues() []ApplicationOutcome { return contract2.ApplicationOutcomeValues() }
 func ParseApplicationOutcome(word string) (ApplicationOutcome, bool) {
-	return contract1.ParseApplicationOutcome(word)
+	return contract2.ParseApplicationOutcome(word)
 }
 
-type ApplicationPage = contract1.ApplicationPage
-type ApplicationPresence = contract1.ApplicationPresence
-type ApplicationStart = contract1.ApplicationStart
-type ApplicationStartPage = contract1.ApplicationStartPage
-type BootstrapObservation = contract1.BootstrapObservation
-type BootstrapState = contract1.BootstrapState
+type ApplicationPage = contract2.ApplicationPage
+type ApplicationPresence = contract2.ApplicationPresence
+type ApplicationStart = contract2.ApplicationStart
+type ApplicationStartPage = contract2.ApplicationStartPage
+type BootstrapObservation = contract2.BootstrapObservation
+type BootstrapState = contract2.BootstrapState
 
-const BootstrapStateUnknown = contract1.BootstrapStateUnknown
-const BootstrapStateInstalled = contract1.BootstrapStateInstalled
-const BootstrapStateStarting = contract1.BootstrapStateStarting
-const BootstrapStateRunning = contract1.BootstrapStateRunning
-const BootstrapStateUnavailable = contract1.BootstrapStateUnavailable
+const BootstrapStateUnknown = contract2.BootstrapStateUnknown
+const BootstrapStateInstalled = contract2.BootstrapStateInstalled
+const BootstrapStateStarting = contract2.BootstrapStateStarting
+const BootstrapStateRunning = contract2.BootstrapStateRunning
+const BootstrapStateUnavailable = contract2.BootstrapStateUnavailable
 
-func BootstrapStateValues() []BootstrapState { return contract1.BootstrapStateValues() }
+func BootstrapStateValues() []BootstrapState { return contract2.BootstrapStateValues() }
 func ParseBootstrapState(word string) (BootstrapState, bool) {
-	return contract1.ParseBootstrapState(word)
+	return contract2.ParseBootstrapState(word)
 }
 
-type CallerOutcome = contract1.CallerOutcome
+type CallerOutcome = contract2.CallerOutcome
 
-const CallerOutcomeObserved = contract1.CallerOutcomeObserved
-const CallerOutcomeForbidden = contract1.CallerOutcomeForbidden
-const CallerOutcomeUnavailable = contract1.CallerOutcomeUnavailable
-const CallerOutcomeInvalid = contract1.CallerOutcomeInvalid
+const CallerOutcomeObserved = contract2.CallerOutcomeObserved
+const CallerOutcomeForbidden = contract2.CallerOutcomeForbidden
+const CallerOutcomeUnavailable = contract2.CallerOutcomeUnavailable
+const CallerOutcomeInvalid = contract2.CallerOutcomeInvalid
 
-func CallerOutcomeValues() []CallerOutcome                 { return contract1.CallerOutcomeValues() }
-func ParseCallerOutcome(word string) (CallerOutcome, bool) { return contract1.ParseCallerOutcome(word) }
+func CallerOutcomeValues() []CallerOutcome                 { return contract2.CallerOutcomeValues() }
+func ParseCallerOutcome(word string) (CallerOutcome, bool) { return contract2.ParseCallerOutcome(word) }
 
-type CapabilityObservation = contract1.CapabilityObservation
-type Declaration = contract1.Declaration
-type DeclarationCeiling = contract1.DeclarationCeiling
-type DeclarationChange = contract1.DeclarationChange
-type DeclarationEditOutcome = contract1.DeclarationEditOutcome
+type CapabilityObservation = contract2.CapabilityObservation
+type Declaration = contract2.Declaration
+type DeclarationCeiling = contract2.DeclarationCeiling
+type DeclarationChange = contract2.DeclarationChange
+type DeclarationEditOutcome = contract2.DeclarationEditOutcome
 
-const DeclarationEditOutcomeApplied = contract1.DeclarationEditOutcomeApplied
-const DeclarationEditOutcomeConflict = contract1.DeclarationEditOutcomeConflict
-const DeclarationEditOutcomeUnknown = contract1.DeclarationEditOutcomeUnknown
-const DeclarationEditOutcomeInvalid = contract1.DeclarationEditOutcomeInvalid
-const DeclarationEditOutcomeForbidden = contract1.DeclarationEditOutcomeForbidden
-const DeclarationEditOutcomeUnavailable = contract1.DeclarationEditOutcomeUnavailable
+const DeclarationEditOutcomeApplied = contract2.DeclarationEditOutcomeApplied
+const DeclarationEditOutcomeConflict = contract2.DeclarationEditOutcomeConflict
+const DeclarationEditOutcomeUnknown = contract2.DeclarationEditOutcomeUnknown
+const DeclarationEditOutcomeInvalid = contract2.DeclarationEditOutcomeInvalid
+const DeclarationEditOutcomeForbidden = contract2.DeclarationEditOutcomeForbidden
+const DeclarationEditOutcomeUnavailable = contract2.DeclarationEditOutcomeUnavailable
 
 func DeclarationEditOutcomeValues() []DeclarationEditOutcome {
-	return contract1.DeclarationEditOutcomeValues()
+	return contract2.DeclarationEditOutcomeValues()
 }
 func ParseDeclarationEditOutcome(word string) (DeclarationEditOutcome, bool) {
-	return contract1.ParseDeclarationEditOutcome(word)
+	return contract2.ParseDeclarationEditOutcome(word)
 }
 
-type DeclarationExtension = contract1.DeclarationExtension
-type DeclarationHost = contract1.DeclarationHost
-type DeclarationList = contract1.DeclarationList
-type DeclarationListOutcome = contract1.DeclarationListOutcome
+type DeclarationExtension = contract2.DeclarationExtension
+type DeclarationHost = contract2.DeclarationHost
+type DeclarationList = contract2.DeclarationList
+type DeclarationListOutcome = contract2.DeclarationListOutcome
 
-const DeclarationListOutcomePage = contract1.DeclarationListOutcomePage
-const DeclarationListOutcomeInvalid = contract1.DeclarationListOutcomeInvalid
-const DeclarationListOutcomeForbidden = contract1.DeclarationListOutcomeForbidden
-const DeclarationListOutcomeUnavailable = contract1.DeclarationListOutcomeUnavailable
+const DeclarationListOutcomePage = contract2.DeclarationListOutcomePage
+const DeclarationListOutcomeInvalid = contract2.DeclarationListOutcomeInvalid
+const DeclarationListOutcomeForbidden = contract2.DeclarationListOutcomeForbidden
+const DeclarationListOutcomeUnavailable = contract2.DeclarationListOutcomeUnavailable
 
 func DeclarationListOutcomeValues() []DeclarationListOutcome {
-	return contract1.DeclarationListOutcomeValues()
+	return contract2.DeclarationListOutcomeValues()
 }
 func ParseDeclarationListOutcome(word string) (DeclarationListOutcome, bool) {
-	return contract1.ParseDeclarationListOutcome(word)
+	return contract2.ParseDeclarationListOutcome(word)
 }
 
-type DeclarationListV2 = contract1.DeclarationListV2
-type DeclarationObservation = contract1.DeclarationObservation
-type DeclarationObservationV2 = contract1.DeclarationObservationV2
-type DeclarationReadiness = contract1.DeclarationReadiness
+type DeclarationListV2 = contract2.DeclarationListV2
+type DeclarationObservation = contract2.DeclarationObservation
+type DeclarationObservationV2 = contract2.DeclarationObservationV2
+type DeclarationReadiness = contract2.DeclarationReadiness
 
-const DeclarationReadinessReady = contract1.DeclarationReadinessReady
-const DeclarationReadinessIdle = contract1.DeclarationReadinessIdle
-const DeclarationReadinessStarting = contract1.DeclarationReadinessStarting
-const DeclarationReadinessRestarting = contract1.DeclarationReadinessRestarting
-const DeclarationReadinessRefused = contract1.DeclarationReadinessRefused
-const DeclarationReadinessUnreachable = contract1.DeclarationReadinessUnreachable
-const DeclarationReadinessNotReady = contract1.DeclarationReadinessNotReady
-const DeclarationReadinessDisabled = contract1.DeclarationReadinessDisabled
+const DeclarationReadinessReady = contract2.DeclarationReadinessReady
+const DeclarationReadinessIdle = contract2.DeclarationReadinessIdle
+const DeclarationReadinessStarting = contract2.DeclarationReadinessStarting
+const DeclarationReadinessRestarting = contract2.DeclarationReadinessRestarting
+const DeclarationReadinessRefused = contract2.DeclarationReadinessRefused
+const DeclarationReadinessUnreachable = contract2.DeclarationReadinessUnreachable
+const DeclarationReadinessNotReady = contract2.DeclarationReadinessNotReady
+const DeclarationReadinessDisabled = contract2.DeclarationReadinessDisabled
 
 func DeclarationReadinessValues() []DeclarationReadiness {
-	return contract1.DeclarationReadinessValues()
+	return contract2.DeclarationReadinessValues()
 }
 func ParseDeclarationReadiness(word string) (DeclarationReadiness, bool) {
-	return contract1.ParseDeclarationReadiness(word)
+	return contract2.ParseDeclarationReadiness(word)
 }
 
-type DeclarationRole = contract1.DeclarationRole
+type DeclarationRole = contract2.DeclarationRole
 
-const DeclarationRoleProvider = contract1.DeclarationRoleProvider
-const DeclarationRoleHost = contract1.DeclarationRoleHost
-const DeclarationRoleRemote = contract1.DeclarationRoleRemote
+const DeclarationRoleProvider = contract2.DeclarationRoleProvider
+const DeclarationRoleHost = contract2.DeclarationRoleHost
+const DeclarationRoleRemote = contract2.DeclarationRoleRemote
 
-func DeclarationRoleValues() []DeclarationRole { return contract1.DeclarationRoleValues() }
+func DeclarationRoleValues() []DeclarationRole { return contract2.DeclarationRoleValues() }
 func ParseDeclarationRole(word string) (DeclarationRole, bool) {
-	return contract1.ParseDeclarationRole(word)
+	return contract2.ParseDeclarationRole(word)
 }
 
-type DeclarationState = contract1.DeclarationState
-type DeclarationStateV2 = contract1.DeclarationStateV2
-type DeclarationTransport = contract1.DeclarationTransport
+type DeclarationState = contract2.DeclarationState
+type DeclarationStateV2 = contract2.DeclarationStateV2
+type DeclarationTransport = contract2.DeclarationTransport
 
-const DeclarationTransportNative = contract1.DeclarationTransportNative
-const DeclarationTransportRemote = contract1.DeclarationTransportRemote
-const DeclarationTransportHTTP = contract1.DeclarationTransportHTTP
+const DeclarationTransportNative = contract2.DeclarationTransportNative
+const DeclarationTransportRemote = contract2.DeclarationTransportRemote
+const DeclarationTransportHTTP = contract2.DeclarationTransportHTTP
 
 func DeclarationTransportValues() []DeclarationTransport {
-	return contract1.DeclarationTransportValues()
+	return contract2.DeclarationTransportValues()
 }
 func ParseDeclarationTransport(word string) (DeclarationTransport, bool) {
-	return contract1.ParseDeclarationTransport(word)
+	return contract2.ParseDeclarationTransport(word)
 }
 
-type DeclarationWithExtensions = contract1.DeclarationWithExtensions
-type Description = contract1.Description
-type DescriptionOutcome = contract1.DescriptionOutcome
+type DeclarationWithExtensions = contract2.DeclarationWithExtensions
+type Description = contract2.Description
+type DescriptionOutcome = contract2.DescriptionOutcome
 
-const DescriptionOutcomeDescribed = contract1.DescriptionOutcomeDescribed
-const DescriptionOutcomeForbidden = contract1.DescriptionOutcomeForbidden
-const DescriptionOutcomeUnavailable = contract1.DescriptionOutcomeUnavailable
-const DescriptionOutcomeInvalid = contract1.DescriptionOutcomeInvalid
+const DescriptionOutcomeDescribed = contract2.DescriptionOutcomeDescribed
+const DescriptionOutcomeForbidden = contract2.DescriptionOutcomeForbidden
+const DescriptionOutcomeUnavailable = contract2.DescriptionOutcomeUnavailable
+const DescriptionOutcomeInvalid = contract2.DescriptionOutcomeInvalid
 
-func DescriptionOutcomeValues() []DescriptionOutcome { return contract1.DescriptionOutcomeValues() }
+func DescriptionOutcomeValues() []DescriptionOutcome { return contract2.DescriptionOutcomeValues() }
 func ParseDescriptionOutcome(word string) (DescriptionOutcome, bool) {
-	return contract1.ParseDescriptionOutcome(word)
+	return contract2.ParseDescriptionOutcome(word)
 }
 
-type HostReading = contract1.HostReading
-type PinnedDeclaration = contract1.PinnedDeclaration
-type PinnedDeclarationList = contract1.PinnedDeclarationList
-type PinnedDeclarationObservation = contract1.PinnedDeclarationObservation
-type PinnedDeclarationState = contract1.PinnedDeclarationState
-type RemoteTrust = contract1.RemoteTrust
-type ResolutionStatus = contract1.ResolutionStatus
+type HostReading = contract2.HostReading
+type PinnedDeclaration = contract2.PinnedDeclaration
+type PinnedDeclarationList = contract2.PinnedDeclarationList
+type PinnedDeclarationObservation = contract2.PinnedDeclarationObservation
+type PinnedDeclarationState = contract2.PinnedDeclarationState
+type ProductStanding = contract2.ProductStanding
 
-const ResolutionStatusResolved = contract1.ResolutionStatusResolved
-const ResolutionStatusUnavailable = contract1.ResolutionStatusUnavailable
-const ResolutionStatusForbidden = contract1.ResolutionStatusForbidden
-const ResolutionStatusIncompatible = contract1.ResolutionStatusIncompatible
-const ResolutionStatusUnmetRequirements = contract1.ResolutionStatusUnmetRequirements
-const ResolutionStatusNotReady = contract1.ResolutionStatusNotReady
-const ResolutionStatusInvalidRequest = contract1.ResolutionStatusInvalidRequest
+const ProductStandingProduct = contract2.ProductStandingProduct
+const ProductStandingThirdParty = contract2.ProductStandingThirdParty
 
-func ResolutionStatusValues() []ResolutionStatus { return contract1.ResolutionStatusValues() }
+func ProductStandingValues() []ProductStanding { return contract2.ProductStandingValues() }
+func ParseProductStanding(word string) (ProductStanding, bool) {
+	return contract2.ParseProductStanding(word)
+}
+
+type ProviderStanding = contract2.ProviderStanding
+type ProviderStandingList = contract2.ProviderStandingList
+type RemoteTrust = contract2.RemoteTrust
+type ResolutionStatus = contract2.ResolutionStatus
+
+const ResolutionStatusResolved = contract2.ResolutionStatusResolved
+const ResolutionStatusUnavailable = contract2.ResolutionStatusUnavailable
+const ResolutionStatusForbidden = contract2.ResolutionStatusForbidden
+const ResolutionStatusIncompatible = contract2.ResolutionStatusIncompatible
+const ResolutionStatusUnmetRequirements = contract2.ResolutionStatusUnmetRequirements
+const ResolutionStatusNotReady = contract2.ResolutionStatusNotReady
+const ResolutionStatusInvalidRequest = contract2.ResolutionStatusInvalidRequest
+
+func ResolutionStatusValues() []ResolutionStatus { return contract2.ResolutionStatusValues() }
 func ParseResolutionStatus(word string) (ResolutionStatus, bool) {
-	return contract1.ParseResolutionStatus(word)
+	return contract2.ParseResolutionStatus(word)
 }
 
-type ResolveRequest = contract1.ResolveRequest
-type ResolveResult = contract1.ResolveResult
-type RuntimeObservation = contract1.RuntimeObservation
-type ServiceReadiness = contract1.ServiceReadiness
+type ResolveRequest = contract2.ResolveRequest
+type ResolveResult = contract2.ResolveResult
+type RuntimeObservation = contract2.RuntimeObservation
+type ServiceReadiness = contract2.ServiceReadiness
 
-const ServiceReadinessReady = contract1.ServiceReadinessReady
-const ServiceReadinessNotReady = contract1.ServiceReadinessNotReady
-const ServiceReadinessUnknown = contract1.ServiceReadinessUnknown
+const ServiceReadinessReady = contract2.ServiceReadinessReady
+const ServiceReadinessNotReady = contract2.ServiceReadinessNotReady
+const ServiceReadinessUnknown = contract2.ServiceReadinessUnknown
 
-func ServiceReadinessValues() []ServiceReadiness { return contract1.ServiceReadinessValues() }
+func ServiceReadinessValues() []ServiceReadiness { return contract2.ServiceReadinessValues() }
 func ParseServiceReadiness(word string) (ServiceReadiness, bool) {
-	return contract1.ParseServiceReadiness(word)
+	return contract2.ParseServiceReadiness(word)
 }
 
-type ServiceReference = contract1.ServiceReference
-type ServiceState = contract1.ServiceState
+type ServiceReference = contract2.ServiceReference
+type ServiceState = contract2.ServiceState
 type ActivateRequest = wire.ActivateRequest
 type HostActivationOutcome = wire.HostActivationOutcome
 
@@ -255,138 +290,138 @@ func ParseHostActivationOutcome(word string) (HostActivationOutcome, bool) {
 
 type HostActivationResult = wire.HostActivationResult
 type Raw = wire.Raw
-type CommandClass = contract3.CommandClass
+type CommandClass = contract4.CommandClass
 
-const CommandClassRead = contract3.CommandClassRead
-const CommandClassReveal = contract3.CommandClassReveal
-const CommandClassPropose = contract3.CommandClassPropose
-const CommandClassEdit = contract3.CommandClassEdit
-const CommandClassCommit = contract3.CommandClassCommit
-const CommandClassDestroy = contract3.CommandClassDestroy
-const CommandClassSpend = contract3.CommandClassSpend
-const CommandClassSend = contract3.CommandClassSend
+const CommandClassRead = contract4.CommandClassRead
+const CommandClassReveal = contract4.CommandClassReveal
+const CommandClassPropose = contract4.CommandClassPropose
+const CommandClassEdit = contract4.CommandClassEdit
+const CommandClassCommit = contract4.CommandClassCommit
+const CommandClassDestroy = contract4.CommandClassDestroy
+const CommandClassSpend = contract4.CommandClassSpend
+const CommandClassSend = contract4.CommandClassSend
 
-func CommandClassValues() []CommandClass                 { return contract3.CommandClassValues() }
-func ParseCommandClass(word string) (CommandClass, bool) { return contract3.ParseCommandClass(word) }
+func CommandClassValues() []CommandClass                 { return contract4.CommandClassValues() }
+func ParseCommandClass(word string) (CommandClass, bool) { return contract4.ParseCommandClass(word) }
 
-type CommandDeclaration = contract3.CommandDeclaration
-type DeclaredCommand = contract3.DeclaredCommand
-type MachineAgreement = contract4.MachineAgreement
-type MachineCancelOutcome = contract4.MachineCancelOutcome
+type CommandDeclaration = contract4.CommandDeclaration
+type DeclaredCommand = contract4.DeclaredCommand
+type MachineAgreement = contract5.MachineAgreement
+type MachineCancelOutcome = contract5.MachineCancelOutcome
 
-const MachineCancelOutcomeUpdated = contract4.MachineCancelOutcomeUpdated
-const MachineCancelOutcomeUnknown = contract4.MachineCancelOutcomeUnknown
-const MachineCancelOutcomeForbidden = contract4.MachineCancelOutcomeForbidden
-const MachineCancelOutcomeUnavailable = contract4.MachineCancelOutcomeUnavailable
-const MachineCancelOutcomeInvalid = contract4.MachineCancelOutcomeInvalid
+const MachineCancelOutcomeUpdated = contract5.MachineCancelOutcomeUpdated
+const MachineCancelOutcomeUnknown = contract5.MachineCancelOutcomeUnknown
+const MachineCancelOutcomeForbidden = contract5.MachineCancelOutcomeForbidden
+const MachineCancelOutcomeUnavailable = contract5.MachineCancelOutcomeUnavailable
+const MachineCancelOutcomeInvalid = contract5.MachineCancelOutcomeInvalid
 
 func MachineCancelOutcomeValues() []MachineCancelOutcome {
-	return contract4.MachineCancelOutcomeValues()
+	return contract5.MachineCancelOutcomeValues()
 }
 func ParseMachineCancelOutcome(word string) (MachineCancelOutcome, bool) {
-	return contract4.ParseMachineCancelOutcome(word)
+	return contract5.ParseMachineCancelOutcome(word)
 }
 
-type MachineCancellation = contract4.MachineCancellation
-type MachineDirection = contract4.MachineDirection
-type MachineListOutcome = contract4.MachineListOutcome
+type MachineCancellation = contract5.MachineCancellation
+type MachineDirection = contract5.MachineDirection
+type MachineListOutcome = contract5.MachineListOutcome
 
-const MachineListOutcomePage = contract4.MachineListOutcomePage
-const MachineListOutcomeGap = contract4.MachineListOutcomeGap
-const MachineListOutcomeForbidden = contract4.MachineListOutcomeForbidden
-const MachineListOutcomeUnavailable = contract4.MachineListOutcomeUnavailable
-const MachineListOutcomeInvalid = contract4.MachineListOutcomeInvalid
+const MachineListOutcomePage = contract5.MachineListOutcomePage
+const MachineListOutcomeGap = contract5.MachineListOutcomeGap
+const MachineListOutcomeForbidden = contract5.MachineListOutcomeForbidden
+const MachineListOutcomeUnavailable = contract5.MachineListOutcomeUnavailable
+const MachineListOutcomeInvalid = contract5.MachineListOutcomeInvalid
 
-func MachineListOutcomeValues() []MachineListOutcome { return contract4.MachineListOutcomeValues() }
+func MachineListOutcomeValues() []MachineListOutcome { return contract5.MachineListOutcomeValues() }
 func ParseMachineListOutcome(word string) (MachineListOutcome, bool) {
-	return contract4.ParseMachineListOutcome(word)
+	return contract5.ParseMachineListOutcome(word)
 }
 
-type MachineObservation = contract4.MachineObservation
-type MachineObserveOutcome = contract4.MachineObserveOutcome
+type MachineObservation = contract5.MachineObservation
+type MachineObserveOutcome = contract5.MachineObserveOutcome
 
-const MachineObserveOutcomeChanged = contract4.MachineObserveOutcomeChanged
-const MachineObserveOutcomeUnchanged = contract4.MachineObserveOutcomeUnchanged
-const MachineObserveOutcomeGap = contract4.MachineObserveOutcomeGap
-const MachineObserveOutcomeUnknown = contract4.MachineObserveOutcomeUnknown
-const MachineObserveOutcomeForbidden = contract4.MachineObserveOutcomeForbidden
-const MachineObserveOutcomeUnavailable = contract4.MachineObserveOutcomeUnavailable
-const MachineObserveOutcomeInvalid = contract4.MachineObserveOutcomeInvalid
-const MachineObserveOutcomeExhausted = contract4.MachineObserveOutcomeExhausted
-const MachineObserveOutcomeFailed = contract4.MachineObserveOutcomeFailed
+const MachineObserveOutcomeChanged = contract5.MachineObserveOutcomeChanged
+const MachineObserveOutcomeUnchanged = contract5.MachineObserveOutcomeUnchanged
+const MachineObserveOutcomeGap = contract5.MachineObserveOutcomeGap
+const MachineObserveOutcomeUnknown = contract5.MachineObserveOutcomeUnknown
+const MachineObserveOutcomeForbidden = contract5.MachineObserveOutcomeForbidden
+const MachineObserveOutcomeUnavailable = contract5.MachineObserveOutcomeUnavailable
+const MachineObserveOutcomeInvalid = contract5.MachineObserveOutcomeInvalid
+const MachineObserveOutcomeExhausted = contract5.MachineObserveOutcomeExhausted
+const MachineObserveOutcomeFailed = contract5.MachineObserveOutcomeFailed
 
 func MachineObserveOutcomeValues() []MachineObserveOutcome {
-	return contract4.MachineObserveOutcomeValues()
+	return contract5.MachineObserveOutcomeValues()
 }
 func ParseMachineObserveOutcome(word string) (MachineObserveOutcome, bool) {
-	return contract4.ParseMachineObserveOutcome(word)
+	return contract5.ParseMachineObserveOutcome(word)
 }
 
-type MachineOperation = contract4.MachineOperation
-type MachinePage = contract4.MachinePage
-type MachinePhase = contract4.MachinePhase
+type MachineOperation = contract5.MachineOperation
+type MachinePage = contract5.MachinePage
+type MachinePhase = contract5.MachinePhase
 
-const MachinePhaseOffering = contract4.MachinePhaseOffering
-const MachinePhaseConnecting = contract4.MachinePhaseConnecting
-const MachinePhaseChecking = contract4.MachinePhaseChecking
-const MachinePhaseAwaitingPerson = contract4.MachinePhaseAwaitingPerson
-const MachinePhaseConsentSent = contract4.MachinePhaseConsentSent
-const MachinePhaseReconciling = contract4.MachinePhaseReconciling
-const MachinePhasePaired = contract4.MachinePhasePaired
-const MachinePhaseRefused = contract4.MachinePhaseRefused
-const MachinePhaseCancelled = contract4.MachinePhaseCancelled
-const MachinePhaseExpired = contract4.MachinePhaseExpired
-const MachinePhaseUncertain = contract4.MachinePhaseUncertain
+const MachinePhaseOffering = contract5.MachinePhaseOffering
+const MachinePhaseConnecting = contract5.MachinePhaseConnecting
+const MachinePhaseChecking = contract5.MachinePhaseChecking
+const MachinePhaseAwaitingPerson = contract5.MachinePhaseAwaitingPerson
+const MachinePhaseConsentSent = contract5.MachinePhaseConsentSent
+const MachinePhaseReconciling = contract5.MachinePhaseReconciling
+const MachinePhasePaired = contract5.MachinePhasePaired
+const MachinePhaseRefused = contract5.MachinePhaseRefused
+const MachinePhaseCancelled = contract5.MachinePhaseCancelled
+const MachinePhaseExpired = contract5.MachinePhaseExpired
+const MachinePhaseUncertain = contract5.MachinePhaseUncertain
 
-func MachinePhaseValues() []MachinePhase                 { return contract4.MachinePhaseValues() }
-func ParseMachinePhase(word string) (MachinePhase, bool) { return contract4.ParseMachinePhase(word) }
+func MachinePhaseValues() []MachinePhase                 { return contract5.MachinePhaseValues() }
+func ParseMachinePhase(word string) (MachinePhase, bool) { return contract5.ParseMachinePhase(word) }
 
-type MachinePreparation = contract4.MachinePreparation
-type MachineRecord = contract4.MachineRecord
-type MachineRemoval = contract4.MachineRemoval
-type MachineRemoveOutcome = contract4.MachineRemoveOutcome
+type MachinePreparation = contract5.MachinePreparation
+type MachineRecord = contract5.MachineRecord
+type MachineRemoval = contract5.MachineRemoval
+type MachineRemoveOutcome = contract5.MachineRemoveOutcome
 
-const MachineRemoveOutcomeRemoved = contract4.MachineRemoveOutcomeRemoved
-const MachineRemoveOutcomeCleanupPending = contract4.MachineRemoveOutcomeCleanupPending
-const MachineRemoveOutcomeConflict = contract4.MachineRemoveOutcomeConflict
-const MachineRemoveOutcomeNotFound = contract4.MachineRemoveOutcomeNotFound
-const MachineRemoveOutcomeForbidden = contract4.MachineRemoveOutcomeForbidden
-const MachineRemoveOutcomeUnavailable = contract4.MachineRemoveOutcomeUnavailable
-const MachineRemoveOutcomeInvalid = contract4.MachineRemoveOutcomeInvalid
+const MachineRemoveOutcomeRemoved = contract5.MachineRemoveOutcomeRemoved
+const MachineRemoveOutcomeCleanupPending = contract5.MachineRemoveOutcomeCleanupPending
+const MachineRemoveOutcomeConflict = contract5.MachineRemoveOutcomeConflict
+const MachineRemoveOutcomeNotFound = contract5.MachineRemoveOutcomeNotFound
+const MachineRemoveOutcomeForbidden = contract5.MachineRemoveOutcomeForbidden
+const MachineRemoveOutcomeUnavailable = contract5.MachineRemoveOutcomeUnavailable
+const MachineRemoveOutcomeInvalid = contract5.MachineRemoveOutcomeInvalid
 
 func MachineRemoveOutcomeValues() []MachineRemoveOutcome {
-	return contract4.MachineRemoveOutcomeValues()
+	return contract5.MachineRemoveOutcomeValues()
 }
 func ParseMachineRemoveOutcome(word string) (MachineRemoveOutcome, bool) {
-	return contract4.ParseMachineRemoveOutcome(word)
+	return contract5.ParseMachineRemoveOutcome(word)
 }
 
-type MachineRequestIdentity = contract4.MachineRequestIdentity
-type MachineScopeKind = contract4.MachineScopeKind
+type MachineRequestIdentity = contract5.MachineRequestIdentity
+type MachineScopeKind = contract5.MachineScopeKind
 
-const MachineScopeKindNone = contract4.MachineScopeKindNone
-const MachineScopeKindOneHostInference = contract4.MachineScopeKindOneHostInference
+const MachineScopeKindNone = contract5.MachineScopeKindNone
+const MachineScopeKindOneHostInference = contract5.MachineScopeKindOneHostInference
 
-func MachineScopeKindValues() []MachineScopeKind { return contract4.MachineScopeKindValues() }
+func MachineScopeKindValues() []MachineScopeKind { return contract5.MachineScopeKindValues() }
 func ParseMachineScopeKind(word string) (MachineScopeKind, bool) {
-	return contract4.ParseMachineScopeKind(word)
+	return contract5.ParseMachineScopeKind(word)
 }
 
-type MachineStart = contract4.MachineStart
-type MachineStartOutcome = contract4.MachineStartOutcome
+type MachineStart = contract5.MachineStart
+type MachineStartOutcome = contract5.MachineStartOutcome
 
-const MachineStartOutcomeStarted = contract4.MachineStartOutcomeStarted
-const MachineStartOutcomeExisting = contract4.MachineStartOutcomeExisting
-const MachineStartOutcomeForbidden = contract4.MachineStartOutcomeForbidden
-const MachineStartOutcomeUnavailable = contract4.MachineStartOutcomeUnavailable
-const MachineStartOutcomeInvalid = contract4.MachineStartOutcomeInvalid
-const MachineStartOutcomeConflict = contract4.MachineStartOutcomeConflict
-const MachineStartOutcomeExhausted = contract4.MachineStartOutcomeExhausted
-const MachineStartOutcomeExpired = contract4.MachineStartOutcomeExpired
+const MachineStartOutcomeStarted = contract5.MachineStartOutcomeStarted
+const MachineStartOutcomeExisting = contract5.MachineStartOutcomeExisting
+const MachineStartOutcomeForbidden = contract5.MachineStartOutcomeForbidden
+const MachineStartOutcomeUnavailable = contract5.MachineStartOutcomeUnavailable
+const MachineStartOutcomeInvalid = contract5.MachineStartOutcomeInvalid
+const MachineStartOutcomeConflict = contract5.MachineStartOutcomeConflict
+const MachineStartOutcomeExhausted = contract5.MachineStartOutcomeExhausted
+const MachineStartOutcomeExpired = contract5.MachineStartOutcomeExpired
 
-func MachineStartOutcomeValues() []MachineStartOutcome { return contract4.MachineStartOutcomeValues() }
+func MachineStartOutcomeValues() []MachineStartOutcome { return contract5.MachineStartOutcomeValues() }
 func ParseMachineStartOutcome(word string) (MachineStartOutcome, bool) {
-	return contract4.ParseMachineStartOutcome(word)
+	return contract5.ParseMachineStartOutcome(word)
 }
 
 type RegistrationActivation = registration.Activation
@@ -727,42 +762,55 @@ const WorkStateCancelled = api.WorkStateCancelled
 func WorkStateValues() []WorkState                 { return api.WorkStateValues() }
 func ParseWorkState(word string) (WorkState, bool) { return api.ParseWorkState(word) }
 
-type RefusalAsk = contract7.RefusalAsk
+type PermissionKey = rwire.PermissionKey
+type PermissionSelection = rwire.PermissionSelection
+type RefusalAsk = rwire.RefusalAsk
 
-const RefusalAskAvailable = contract7.RefusalAskAvailable
-const RefusalAskNone = contract7.RefusalAskNone
+const RefusalAskAvailable = rwire.RefusalAskAvailable
+const RefusalAskNone = rwire.RefusalAskNone
 
-func RefusalAskValues() []RefusalAsk                 { return contract7.RefusalAskValues() }
-func ParseRefusalAsk(word string) (RefusalAsk, bool) { return contract7.ParseRefusalAsk(word) }
+func RefusalAskValues() []RefusalAsk                 { return rwire.RefusalAskValues() }
+func ParseRefusalAsk(word string) (RefusalAsk, bool) { return rwire.ParseRefusalAsk(word) }
 
-type RefusalDecision = contract7.RefusalDecision
+type RefusalDecision = rwire.RefusalDecision
 
-const RefusalDecisionDenied = contract7.RefusalDecisionDenied
-const RefusalDecisionNotGranted = contract7.RefusalDecisionNotGranted
-const RefusalDecisionPersonOnly = contract7.RefusalDecisionPersonOnly
+const RefusalDecisionDenied = rwire.RefusalDecisionDenied
+const RefusalDecisionNotGranted = rwire.RefusalDecisionNotGranted
+const RefusalDecisionPersonOnly = rwire.RefusalDecisionPersonOnly
 
-func RefusalDecisionValues() []RefusalDecision { return contract7.RefusalDecisionValues() }
+func RefusalDecisionValues() []RefusalDecision { return rwire.RefusalDecisionValues() }
 func ParseRefusalDecision(word string) (RefusalDecision, bool) {
-	return contract7.ParseRefusalDecision(word)
+	return rwire.ParseRefusalDecision(word)
 }
 
-type RefusalDetail = contract7.RefusalDetail
-type RefusalSource = contract7.RefusalSource
+type RefusalDetail = rwire.RefusalDetail
+type RefusalSource = rwire.RefusalSource
 
-const RefusalSourceRights = contract7.RefusalSourceRights
-const RefusalSourceCredentials = contract7.RefusalSourceCredentials
-const RefusalSourceLicense = contract7.RefusalSourceLicense
-const RefusalSourceTerms = contract7.RefusalSourceTerms
-const RefusalSourceIdentity = contract7.RefusalSourceIdentity
-const RefusalSourceOS = contract7.RefusalSourceOS
+const RefusalSourceRights = rwire.RefusalSourceRights
+const RefusalSourceCredentials = rwire.RefusalSourceCredentials
+const RefusalSourceLicense = rwire.RefusalSourceLicense
+const RefusalSourceTerms = rwire.RefusalSourceTerms
+const RefusalSourceIdentity = rwire.RefusalSourceIdentity
+const RefusalSourceOS = rwire.RefusalSourceOS
 
-func RefusalSourceValues() []RefusalSource { return contract7.RefusalSourceValues() }
+func RefusalSourceValues() []RefusalSource { return rwire.RefusalSourceValues() }
 
-type Placement = contract8.Placement
+type ResourceSelector = rwire.ResourceSelector
+type ResourceSelectorKind = rwire.ResourceSelectorKind
 
-const PlacementLocal = contract8.PlacementLocal
-const PlacementHosted = contract8.PlacementHosted
-const PlacementAny = contract8.PlacementAny
+const ResourceSelectorKindOne = rwire.ResourceSelectorKindOne
+const ResourceSelectorKindAll = rwire.ResourceSelectorKindAll
 
-func PlacementValues() []Placement                 { return contract8.PlacementValues() }
-func ParsePlacement(word string) (Placement, bool) { return contract8.ParsePlacement(word) }
+func ResourceSelectorKindValues() []ResourceSelectorKind { return rwire.ResourceSelectorKindValues() }
+func ParseResourceSelectorKind(word string) (ResourceSelectorKind, bool) {
+	return rwire.ParseResourceSelectorKind(word)
+}
+
+type Placement = contract9.Placement
+
+const PlacementLocal = contract9.PlacementLocal
+const PlacementHosted = contract9.PlacementHosted
+const PlacementAny = contract9.PlacementAny
+
+func PlacementValues() []Placement                 { return contract9.PlacementValues() }
+func ParsePlacement(word string) (Placement, bool) { return contract9.ParsePlacement(word) }

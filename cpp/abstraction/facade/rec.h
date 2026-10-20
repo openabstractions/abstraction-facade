@@ -384,6 +384,35 @@ inline constexpr bool operator!=(std::string_view name, DeclarationReadiness val
 
 inline const std::vector<std::string> kDeclarationReadinessNames = {"ready", "idle", "starting", "restarting", "refused", "unreachable", "not_ready", "disabled"};
 
+enum class ProductStanding : std::int32_t {
+    Product = 1,
+    ThirdParty = 2,
+};
+
+// The member's name on the wire; empty for a value that names no member.
+inline constexpr std::string_view wire_name(ProductStanding value) {
+    switch (value) {
+        case ProductStanding::Product: return "product";
+        case ProductStanding::ThirdParty: return "third_party";
+    }
+    return {};
+}
+
+// The member a wire name spells; empty for a name this vocabulary refuses.
+inline std::optional<ProductStanding> parse_product_standing(std::string_view name) {
+    if (name == "product") return ProductStanding::Product;
+    if (name == "third_party") return ProductStanding::ThirdParty;
+    return std::nullopt;
+}
+
+// A member equals its wire name, so code holding the contract's word compares directly.
+inline constexpr bool operator==(ProductStanding value, std::string_view name) { return wire_name(value) == name; }
+inline constexpr bool operator!=(ProductStanding value, std::string_view name) { return wire_name(value) != name; }
+inline constexpr bool operator==(std::string_view name, ProductStanding value) { return wire_name(value) == name; }
+inline constexpr bool operator!=(std::string_view name, ProductStanding value) { return wire_name(value) != name; }
+
+inline const std::vector<std::string> kProductStandingNames = {"product", "third_party"};
+
 enum class DeclarationListOutcome : std::int32_t {
     Page = 1,
     Invalid = 2,
@@ -1120,6 +1149,27 @@ struct PinnedDeclarationObservation {
     std::vector<PinnedDeclarationState> declarations;
 };
 
+// The runtime's one reading of whether OpenAbstractions shipped the provider a
+// declaration names (A-SEC6). name and program are the declaration's; a reader
+// applies standing only to the declaration with that name and program. Only
+// product grants a product title or a shipped engine's rank; declared_by and
+// the declaration's source grant no standing.
+struct ProviderStanding {
+    std::string name;
+    std::string program;
+    ProductStanding standing{};
+};
+
+// page carries the standing of every declaration in name order, at the edit
+// revision Declarations reads. A declaration a reader finds here under another
+// program, or not at all, reads as third_party. Refusals carry an empty
+// revision and no standings.
+struct ProviderStandingList {
+    DeclarationListOutcome outcome{};
+    std::string revision;
+    std::vector<ProviderStanding> standings;
+};
+
 // An application's claimed interface metadata. name identifies it within one
 // instance; protocol and contract describe claimed support. No connection
 // address or executable authority is conveyed. Invocation requires an
@@ -1553,6 +1603,9 @@ struct OARegistryV2ObservePinnedArguments {
     std::int64_t wait_ms = 0;
 };
 
+struct OARegistryV2StandingsArguments {
+};
+
 struct OAApplicationsRegisterArguments {
     ApplicationDescriptor descriptor;
 };
@@ -1672,6 +1725,10 @@ struct OARegistryV2ObservePinnedResult {
     PinnedDeclarationObservation value;
 };
 
+struct OARegistryV2StandingsResult {
+    ProviderStandingList value;
+};
+
 struct OAApplicationsRegisterResult {
     ApplicationChange value;
 };
@@ -1731,6 +1788,8 @@ inline void enc_pinned_declaration(std::string&, const PinnedDeclaration&, int);
 inline void enc_pinned_declaration_state(std::string&, const PinnedDeclarationState&, int);
 inline void enc_pinned_declaration_list(std::string&, const PinnedDeclarationList&, int);
 inline void enc_pinned_declaration_observation(std::string&, const PinnedDeclarationObservation&, int);
+inline void enc_provider_standing(std::string&, const ProviderStanding&, int);
+inline void enc_provider_standing_list(std::string&, const ProviderStandingList&, int);
 inline void enc_application_interface(std::string&, const ApplicationInterface&, int);
 inline void enc_application_activation_recipe(std::string&, const ApplicationActivationRecipe&, int);
 inline void enc_application_descriptor(std::string&, const ApplicationDescriptor&, int);
@@ -1764,6 +1823,7 @@ inline void enc_oa_registry_v2_declarations_pinned_arguments(std::string&, const
 inline void enc_oa_registry_v2_declare_pinned_arguments(std::string&, const OARegistryV2DeclarePinnedArguments&, int);
 inline void enc_oa_registry_v2_replace_pinned_arguments(std::string&, const OARegistryV2ReplacePinnedArguments&, int);
 inline void enc_oa_registry_v2_observe_pinned_arguments(std::string&, const OARegistryV2ObservePinnedArguments&, int);
+inline void enc_oa_registry_v2_standings_arguments(std::string&, const OARegistryV2StandingsArguments&, int);
 inline void enc_oa_applications_register_arguments(std::string&, const OAApplicationsRegisterArguments&, int);
 inline void enc_oa_applications_ask_confirmation_arguments(std::string&, const OAApplicationsAskConfirmationArguments&, int);
 inline void enc_oa_applications_remove_arguments(std::string&, const OAApplicationsRemoveArguments&, int);
@@ -1791,6 +1851,7 @@ inline void enc_oa_registry_v2_declarations_pinned_result(std::string&, const OA
 inline void enc_oa_registry_v2_declare_pinned_result(std::string&, const OARegistryV2DeclarePinnedResult&, int);
 inline void enc_oa_registry_v2_replace_pinned_result(std::string&, const OARegistryV2ReplacePinnedResult&, int);
 inline void enc_oa_registry_v2_observe_pinned_result(std::string&, const OARegistryV2ObservePinnedResult&, int);
+inline void enc_oa_registry_v2_standings_result(std::string&, const OARegistryV2StandingsResult&, int);
 inline void enc_oa_applications_register_result(std::string&, const OAApplicationsRegisterResult&, int);
 inline void enc_oa_applications_ask_confirmation_result(std::string&, const OAApplicationsAskConfirmationResult&, int);
 inline void enc_oa_applications_remove_result(std::string&, const OAApplicationsRemoveResult&, int);
@@ -2747,6 +2808,63 @@ inline void enc_pinned_declaration_observation(std::string& out, const PinnedDec
     out += '}';
 }
 
+inline void enc_provider_standing(std::string& out, const ProviderStanding& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.name.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.name.size(); ++i) { const auto c = static_cast<unsigned char>(v.name[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.name.size() && static_cast<unsigned char>(v.name[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.program.size()); n > 4096ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.program.size(); ++i) { const auto c = static_cast<unsigned char>(v.program[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.program.size() && static_cast<unsigned char>(v.program[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (wire_name(v.standing).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "name");
+    out += ": ";
+    esc(out, v.name);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "program");
+    out += ": ";
+    esc(out, v.program);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "standing");
+    out += ": ";
+    esc(out, std::string(wire_name(v.standing)));
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_provider_standing_list(std::string& out, const ProviderStandingList& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.standings.size()); n > 64ULL) throw Refusal("bad_value",0);
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out += ": ";
+    esc(out, v.revision);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "standings");
+    out += ": ";
+    enc_list<ProviderStanding>(out, v.standings, depth + 1, enc_provider_standing);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_application_interface(std::string& out, const ApplicationInterface& v, int depth) {
     out += '{';
     out += '\n';
@@ -3600,6 +3718,13 @@ inline void enc_oa_registry_v2_observe_pinned_arguments(std::string& out, const 
     out += '}';
 }
 
+inline void enc_oa_registry_v2_standings_arguments(std::string& out, const OARegistryV2StandingsArguments& v, int depth) {
+    (void)v;
+    (void)depth;
+    out += '{';
+    out += '}';
+}
+
 inline void enc_oa_applications_register_arguments(std::string& out, const OAApplicationsRegisterArguments& v, int depth) {
     out += '{';
     out += '\n';
@@ -3985,6 +4110,18 @@ inline void enc_oa_registry_v2_observe_pinned_result(std::string& out, const OAR
     esc(out, "value");
     out += ": ";
     enc_pinned_declaration_observation(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_registry_v2_standings_result(std::string& out, const OARegistryV2StandingsResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_provider_standing_list(out, v.value, depth + 1);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -4563,6 +4700,8 @@ inline PinnedDeclaration decode_pinned_declaration(Reader& r);
 inline PinnedDeclarationState decode_pinned_declaration_state(Reader& r);
 inline PinnedDeclarationList decode_pinned_declaration_list(Reader& r);
 inline PinnedDeclarationObservation decode_pinned_declaration_observation(Reader& r);
+inline ProviderStanding decode_provider_standing(Reader& r);
+inline ProviderStandingList decode_provider_standing_list(Reader& r);
 inline ApplicationInterface decode_application_interface(Reader& r);
 inline ApplicationActivationRecipe decode_application_activation_recipe(Reader& r);
 inline ApplicationDescriptor decode_application_descriptor(Reader& r);
@@ -4596,6 +4735,7 @@ inline OARegistryV2DeclarationsPinnedArguments decode_oa_registry_v2_declaration
 inline OARegistryV2DeclarePinnedArguments decode_oa_registry_v2_declare_pinned_arguments(Reader& r);
 inline OARegistryV2ReplacePinnedArguments decode_oa_registry_v2_replace_pinned_arguments(Reader& r);
 inline OARegistryV2ObservePinnedArguments decode_oa_registry_v2_observe_pinned_arguments(Reader& r);
+inline OARegistryV2StandingsArguments decode_oa_registry_v2_standings_arguments(Reader& r);
 inline OAApplicationsRegisterArguments decode_oa_applications_register_arguments(Reader& r);
 inline OAApplicationsAskConfirmationArguments decode_oa_applications_ask_confirmation_arguments(Reader& r);
 inline OAApplicationsRemoveArguments decode_oa_applications_remove_arguments(Reader& r);
@@ -4623,6 +4763,7 @@ inline OARegistryV2DeclarationsPinnedResult decode_oa_registry_v2_declarations_p
 inline OARegistryV2DeclarePinnedResult decode_oa_registry_v2_declare_pinned_result(Reader& r);
 inline OARegistryV2ReplacePinnedResult decode_oa_registry_v2_replace_pinned_result(Reader& r);
 inline OARegistryV2ObservePinnedResult decode_oa_registry_v2_observe_pinned_result(Reader& r);
+inline OARegistryV2StandingsResult decode_oa_registry_v2_standings_result(Reader& r);
 inline OAApplicationsRegisterResult decode_oa_applications_register_result(Reader& r);
 inline OAApplicationsAskConfirmationResult decode_oa_applications_ask_confirmation_result(Reader& r);
 inline OAApplicationsRemoveResult decode_oa_applications_remove_result(Reader& r);
@@ -6075,6 +6216,115 @@ inline PinnedDeclarationObservation decode_pinned_declaration_observation(Reader
     if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 128ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.declarations.size()); n > 64ULL) r.refuse("bad_value");
+    if (wire_outcome) {
+        const auto parsed = parse_declaration_list_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
+    return v;
+}
+
+inline ProviderStanding decode_provider_standing(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    ProviderStanding v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_standing;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "name") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.name = r.str();
+            } else if (key == "program") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.program = r.str();
+            } else if (key == "standing") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                wire_standing = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.name.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.name.size(); ++i) { const auto c = static_cast<unsigned char>(v.name[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.name.size() && static_cast<unsigned char>(v.name[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.program.size()); n > 4096ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.program.size(); ++i) { const auto c = static_cast<unsigned char>(v.program[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.program.size() && static_cast<unsigned char>(v.program[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (wire_standing) {
+        const auto parsed = parse_product_standing(*wire_standing);
+        if (!parsed) r.refuse("bad_enum");
+        v.standing = *parsed;
+    }
+    return v;
+}
+
+inline ProviderStandingList decode_provider_standing_list(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    ProviderStandingList v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "revision") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.revision = r.str();
+            } else if (key == "standings") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.standings = decode_list<ProviderStanding>(r, decode_provider_standing);
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.standings.size()); n > 64ULL) r.refuse("bad_value");
     if (wire_outcome) {
         const auto parsed = parse_declaration_list_outcome(*wire_outcome);
         if (!parsed) r.refuse("bad_enum");
@@ -7595,6 +7845,36 @@ inline OARegistryV2ObservePinnedArguments decode_oa_registry_v2_observe_pinned_a
     return v;
 }
 
+inline OARegistryV2StandingsArguments decode_oa_registry_v2_standings_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OARegistryV2StandingsArguments v;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (false) {
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    return v;
+}
+
 inline OAApplicationsRegisterArguments decode_oa_applications_register_arguments(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -8584,6 +8864,41 @@ inline OARegistryV2ObservePinnedResult decode_oa_registry_v2_observe_pinned_resu
     return v;
 }
 
+inline OARegistryV2StandingsResult decode_oa_registry_v2_standings_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OARegistryV2StandingsResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_provider_standing_list(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
 inline OAApplicationsRegisterResult decode_oa_applications_register_result(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -9307,6 +9622,36 @@ template <> inline PinnedDeclarationObservation from_json<PinnedDeclarationObser
     return v;
 }
 
+inline std::string to_json(const ProviderStanding& v) {
+    std::string out;
+    detail::enc_provider_standing(out, v, 0);
+    return out;
+}
+
+template <> inline ProviderStanding from_json<ProviderStanding>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    ProviderStanding v = detail::decode_provider_standing(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const ProviderStandingList& v) {
+    std::string out;
+    detail::enc_provider_standing_list(out, v, 0);
+    return out;
+}
+
+template <> inline ProviderStandingList from_json<ProviderStandingList>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    ProviderStandingList v = detail::decode_provider_standing_list(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const ApplicationInterface& v) {
     std::string out;
     detail::enc_application_interface(out, v, 0);
@@ -9930,6 +10275,7 @@ virtual PinnedDeclarationList declarations_pinned()=0;
 virtual DeclarationChange declare_pinned(const std::string& expected_revision,const PinnedDeclaration& declaration)=0;
 virtual DeclarationChange replace_pinned(const std::string& expected_revision,const PinnedDeclaration& declaration)=0;
 virtual PinnedDeclarationObservation observe_pinned(const std::string& cursor,const std::int64_t& wait_ms)=0;
+virtual ProviderStandingList standings()=0;
 };
 template<class Transport>struct RegistryV2Client:RegistryV2{Transport& transport_;explicit RegistryV2Client(Transport&t):transport_(t){}
 DeclarationListV2 declarations()override{detail::OARegistryV2DeclarationsArguments args;
@@ -9984,6 +10330,11 @@ detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v
 auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_observe_pinned_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
+ProviderStandingList standings()override{detail::OARegistryV2StandingsArguments args;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Standings";detail::enc_oa_registry_v2_standings_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_standings_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
 };
 struct RegistryV2Service{inline static constexpr std::string_view kWireName="abstraction.facade/registry@2";inline static constexpr std::string_view kCapability="abstraction.facade";template<class Transport>using Client=RegistryV2Client<Transport>;};
 struct RegistryV2Dispatcher:FrameWriter,FrameExchanger{RegistryV2&handler;explicit RegistryV2Dispatcher(RegistryV2&h):handler(h){}
@@ -9991,7 +10342,7 @@ struct RegistryV2Dispatcher:FrameWriter,FrameExchanger{RegistryV2&handler;explic
 template<class H,class=decltype(static_cast<RegistryV2&>(*static_cast<H*>(nullptr)))>explicit RegistryV2Dispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/registry@2",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:4c9bc3f22532db09cc1bd6b9706b129d3c0e75fbf35f314e78f8bf7f7eaa6e62";}
+std::string describe_service_definition_hash()const{return "sha256:4945e506946739015a229c0165156e98995b19d73ac100950d917eebaa781a49";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/registry@2")throw DispatchError("unknown_service");
 if(v.method=="Declarations"){
@@ -10009,6 +10360,8 @@ throw DispatchError("wrong_mode");}
 if(v.method=="ReplacePinned"){
 throw DispatchError("wrong_mode");}
 if(v.method=="ObservePinned"){
+throw DispatchError("wrong_mode");}
+if(v.method=="Standings"){
 throw DispatchError("wrong_mode");}
 throw DispatchError("unknown_method");}
 std::string exchange_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service==kEndpointContract)return describe_endpoint(frame,std::string(),std::string(),*this);if(v.service==kEndpointV2Contract)return describe_endpoint(frame,std::string(),std::string(),*this);if(v.service!="abstraction.facade/registry@2"){ServiceError e("unknown_service","");return detail::service_reply(v,"",&e);}
@@ -10029,6 +10382,8 @@ if(v.method=="ReplacePinned"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_registry_v2_replace_pinned_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_replace_pinned(args);return detail::service_reply(v,payload);}
 if(v.method=="ObservePinned"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_registry_v2_observe_pinned_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_observe_pinned(args);return detail::service_reply(v,payload);}
+if(v.method=="Standings"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_registry_v2_standings_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_standings(args);return detail::service_reply(v,payload);}
 throw ServiceError("unknown_method","");}catch(const ServiceError&e){return detail::service_reply(v,"",&e);}catch(const Refusal&e){ServiceError error(e.word,"");return detail::service_reply(v,"",&error);}
 }
 private:
@@ -10120,6 +10475,18 @@ try{
 detail::OARegistryV2ObservePinnedResult value;
 value.value=result;
 Raw payload;detail::enc_oa_registry_v2_observe_pinned_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_registry_v2_observe_pinned_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_standings(const detail::OARegistryV2StandingsArguments&args){
+(void)args;
+ProviderStandingList result{};
+try{
+result=handler.standings();
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+try{
+detail::OARegistryV2StandingsResult value;
+value.value=result;
+Raw payload;detail::enc_oa_registry_v2_standings_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_registry_v2_standings_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
 }catch(...){throw ServiceError("invalid_result","");}
 }
 private:
@@ -10526,6 +10893,20 @@ inline std::string encode_pinned_declaration_observation_at(const PinnedDeclarat
 }  // namespace detail
 inline std::string encode_pinned_declaration_observation(const PinnedDeclarationObservation& v){return detail::encode_pinned_declaration_observation_at(v,0)+"\n";}
 inline PinnedDeclarationObservation decode_pinned_declaration_observation(std::string_view in){std::size_t n=0;auto v=detail::decode_pinned_declaration_observation_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline ProviderStanding decode_provider_standing_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_provider_standing(r);consumed=r.pos;return v;}
+inline std::string encode_provider_standing_at(const ProviderStanding& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_provider_standing(out,v,depth);std::size_t n=0;decode_provider_standing_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_provider_standing(const ProviderStanding& v){return detail::encode_provider_standing_at(v,0)+"\n";}
+inline ProviderStanding decode_provider_standing(std::string_view in){std::size_t n=0;auto v=detail::decode_provider_standing_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline ProviderStandingList decode_provider_standing_list_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_provider_standing_list(r);consumed=r.pos;return v;}
+inline std::string encode_provider_standing_list_at(const ProviderStandingList& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_provider_standing_list(out,v,depth);std::size_t n=0;decode_provider_standing_list_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_provider_standing_list(const ProviderStandingList& v){return detail::encode_provider_standing_list_at(v,0)+"\n";}
+inline ProviderStandingList decode_provider_standing_list(std::string_view in){std::size_t n=0;auto v=detail::decode_provider_standing_list_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline ApplicationInterface decode_application_interface_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_application_interface(r);consumed=r.pos;return v;}

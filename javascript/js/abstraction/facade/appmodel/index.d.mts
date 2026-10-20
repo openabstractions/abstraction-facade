@@ -2,7 +2,8 @@
 
 // abstraction.facade.appmodel: declarations for index.mjs.
 
-// The answer of oa_applications_describe (FAC-M22). page lists at most 64
+// The answer of oa_applications_describe (FAC-M22). open is present exactly
+// when the listing DescribeOpen answers has outcome page. page lists at most 64
 // applications in name order: those whose command.read the caller's subject is
 // permitted and, for a kept agent, those it may open, shown with name and title
 // and no instances (FAC-M22). A query naming one application answers not_found,
@@ -13,6 +14,7 @@ export interface ApplicationListing {
   applications: ListedApplication[];
   reason: string;
   openVerbs: ApplicationOpenVerbs[];
+  open: OpenHandle | null;
 }
 
 // Open metadata for one visible application in ApplicationListing.
@@ -484,10 +486,12 @@ export interface JsonRecords {
   DeclaredCommand: DeclaredCommand;
   CommandDeclaration: CommandDeclaration;
   ApplicationsQuery: ApplicationsQuery;
+  OpenHandleQuery: OpenHandleQuery;
   ListedInstance: ListedInstance;
   ListedApplication: ListedApplication;
   ListedOpenVerb: ListedOpenVerb;
   ApplicationOpenVerbs: ApplicationOpenVerbs;
+  OpenHandle: OpenHandle;
   ApplicationListing: ApplicationListing;
   CommandsQuery: CommandsQuery;
   CommandListing: CommandListing;
@@ -548,6 +552,33 @@ export interface ListedOpenVerb {
   description: string;
   inputSchema: string | Uint8Array;
 }
+
+// The state of one open whose question outlived its call (architect ruling
+// 2026-11-22). pending: the person has not answered. opened: the person's Allow
+// opened the application; instance names it. expired: the question expired or
+// was withdrawn, for instance when the requester's enrollment ended, and
+// nothing was performed. refused: the person chose Not now, or a recheck at the
+// Allow refused the open; reason says which. A runtime restart forgets every
+// handle. The state grants nothing.
+export interface OpenHandle {
+  handle: string;
+  application: string;
+  state: OpenHandleState | (string & {});
+  instance: string;
+  reason: string;
+}
+
+// The arguments of DescribeOpen, and of oa_applications_describe when it names
+// open_handle (architect ruling 2026-11-22). open_handle names an open handle
+// an Open answered this caller with. application, when given, must name the
+// handle's application.
+export interface OpenHandleQuery {
+  openHandle: string;
+  application: string;
+}
+
+export type OpenHandleState = (typeof OpenHandleState)[keyof typeof OpenHandleState];
+export declare const OpenHandleState: Readonly<{ Pending: "pending"; Opened: "opened"; Expired: "expired"; Refused: "refused" }>;
 
 // The arguments of app_read. entities names at most 256 ids to read, in the
 // request's order, or none for the whole context, whose entities are ordered by
@@ -669,6 +700,10 @@ export declare function decodeListedInstance(data: Uint8Array): ListedInstance;
 
 export declare function decodeListedOpenVerb(data: Uint8Array): ListedOpenVerb;
 
+export declare function decodeOpenHandle(data: Uint8Array): OpenHandle;
+
+export declare function decodeOpenHandleQuery(data: Uint8Array): OpenHandleQuery;
+
 export declare function decodeReadRequest(data: Uint8Array): ReadRequest;
 
 export declare function decodeReveal(data: Uint8Array): Reveal;
@@ -740,6 +775,10 @@ export declare function encodeListedApplication(v: ListedApplication): Uint8Arra
 export declare function encodeListedInstance(v: ListedInstance): Uint8Array;
 
 export declare function encodeListedOpenVerb(v: ListedOpenVerb): Uint8Array;
+
+export declare function encodeOpenHandle(v: OpenHandle): Uint8Array;
+
+export declare function encodeOpenHandleQuery(v: OpenHandleQuery): Uint8Array;
 
 export declare function encodeReadRequest(v: ReadRequest): Uint8Array;
 
@@ -818,6 +857,10 @@ export declare function newListedApplication(): ListedApplication;
 export declare function newListedInstance(): ListedInstance;
 
 export declare function newListedOpenVerb(): ListedOpenVerb;
+
+export declare function newOpenHandle(): OpenHandle;
+
+export declare function newOpenHandleQuery(): OpenHandleQuery;
 
 export declare function newReadRequest(): ReadRequest;
 

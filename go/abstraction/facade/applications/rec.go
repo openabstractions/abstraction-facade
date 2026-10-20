@@ -7,6 +7,8 @@ import oa_dependency_registration "github.com/openabstractions/abstraction-facad
 
 import "time"
 
+import "runtime/debug"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -185,7 +187,8 @@ func encList[T any](out []byte, v []T, depth int, enc func([]byte, *T, int) []by
 
 type oaImported0 = oa_dependency_registration.Registration
 type oaImported1 = oa_dependency_appmodel.ApplicationListing
-type oaImported10 = oa_dependency_appmodel.GatewayCall
+type oaImported10 = oa_dependency_appmodel.CommandsQuery
+type oaImported11 = oa_dependency_appmodel.GatewayCall
 type oaImported2 = oa_dependency_appmodel.CommandListing
 type oaImported3 = oa_dependency_appmodel.Envelope
 type oaImported4 = oa_dependency_facade.ApplicationDescriptor
@@ -193,7 +196,7 @@ type oaImported5 = oa_dependency_facade.ApplicationActivationRecipe
 type oaImported6 = oa_dependency_facade.ApplicationChange
 type oaImported7 = oa_dependency_facade.ApplicationPresence
 type oaImported8 = oa_dependency_appmodel.ApplicationsQuery
-type oaImported9 = oa_dependency_appmodel.CommandsQuery
+type oaImported9 = oa_dependency_appmodel.OpenHandleQuery
 
 // Outcome is a closed vocabulary. Its numeric values are private implementation
 // tags; String and ParseOutcome preserve the exact wire words.
@@ -1918,6 +1921,28 @@ type ActivationResult struct {
 	Title    string
 }
 
+// An Activate request and the caller's own wait for the person's answer to an
+// open question. wait_ms caps the runtime's 40-second default and is not part
+// of the request the receipt and the question bind.
+type OpenRequest struct {
+	Request ActivateRequest
+	WaitMs  *int64
+}
+
+// An Activate answer and the open question that outlived the call (architect
+// ruling 2026-11-22). question and handle are present together, only when
+// result is not_ready with reason consent: the open waits for the person's
+// Allow. question is the Asks question id, which stays until the person
+// answers, for at most 24 hours, or until the requester's enrollment ends.
+// handle names this pending open. An Allow given later performs that exact open
+// once as the requester; its result is an Activity row, and DescribeOpen reads
+// the handle's state. Neither grants anything.
+type OpenResult struct {
+	Result   ActivationResult
+	Question string
+	Handle   string
+}
+
 // answer is present exactly for page. Enforce the final native wrapper at
 // most1MiB: a listed entry the generated writer refuses is left out whole, a
 // list that overflows is cut where it overflows, and each omission is logged
@@ -2106,13 +2131,22 @@ type oaApplicationsDescribeArguments struct {
 	Query oaImported8
 }
 
-type oaApplicationsCommandsArguments struct {
+type oaApplicationsOpenArguments struct {
+	Key     string
+	Request OpenRequest
+}
+
+type oaApplicationsDescribeOpenArguments struct {
 	Query oaImported9
+}
+
+type oaApplicationsCommandsArguments struct {
+	Query oaImported10
 }
 
 type oaApplicationsCallArguments struct {
 	Key  string
-	Call oaImported10
+	Call oaImported11
 }
 
 type oaApplicationsReadSignInStartArguments struct {
@@ -2215,6 +2249,14 @@ type oaApplicationsActivateResult struct {
 }
 
 type oaApplicationsDescribeResult struct {
+	Value DescribeResult
+}
+
+type oaApplicationsOpenResult struct {
+	Value OpenResult
+}
+
+type oaApplicationsDescribeOpenResult struct {
 	Value DescribeResult
 }
 
@@ -3424,6 +3466,75 @@ func encActivationResult(out []byte, v *ActivationResult, depth int) []byte {
 	return append(out, '}')
 }
 
+func encOpenRequest(out []byte, v *OpenRequest, depth int) []byte {
+	if v.WaitMs != nil {
+		if *v.WaitMs < 0 || *v.WaitMs > 600000 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "request")
+	out = append(out, ':', ' ')
+	out = encActivateRequest(out, &v.Request, depth+1)
+	if v.WaitMs != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "wait_ms")
+		out = append(out, ':', ' ')
+		out = num(out, *v.WaitMs)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOpenResult(out []byte, v *OpenResult, depth int) []byte {
+	if n := len(v.Question); n != 0 && (n < 1 || n > 64) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Question {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Handle); n != 0 && (n < 1 || n > 64) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Handle {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "result")
+	out = append(out, ':', ' ')
+	out = encActivationResult(out, &v.Result, depth+1)
+	if v.Question != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "question")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Question)
+	}
+	if v.Handle != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "handle")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Handle)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encDescribeResult(out []byte, v *DescribeResult, depth int) []byte {
 	if n := len(v.Reason); n > 4096 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
@@ -4164,13 +4275,51 @@ func encOAApplicationsDescribeArguments(out []byte, v *oaApplicationsDescribeArg
 	return append(out, '}')
 }
 
-func encOAApplicationsCommandsArguments(out []byte, v *oaApplicationsCommandsArguments, depth int) []byte {
+func encOAApplicationsOpenArguments(out []byte, v *oaApplicationsOpenArguments, depth int) []byte {
+	if n := len(v.Key); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Key {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "key")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Key)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "request")
+	out = append(out, ':', ' ')
+	out = encOpenRequest(out, &v.Request, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAApplicationsDescribeOpenArguments(out []byte, v *oaApplicationsDescribeOpenArguments, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
 	out = esc(out, "query")
 	out = append(out, ':', ' ')
 	out = encOAImported9(out, &v.Query, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAApplicationsCommandsArguments(out []byte, v *oaApplicationsCommandsArguments, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "query")
+	out = append(out, ':', ' ')
+	out = encOAImported10(out, &v.Query, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -4196,7 +4345,7 @@ func encOAApplicationsCallArguments(out []byte, v *oaApplicationsCallArguments, 
 	out = pad(out, depth+1)
 	out = esc(out, "call")
 	out = append(out, ':', ' ')
-	out = encOAImported10(out, &v.Call, depth+1)
+	out = encOAImported11(out, &v.Call, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -4540,6 +4689,30 @@ func encOAApplicationsActivateResult(out []byte, v *oaApplicationsActivateResult
 }
 
 func encOAApplicationsDescribeResult(out []byte, v *oaApplicationsDescribeResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encDescribeResult(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAApplicationsOpenResult(out []byte, v *oaApplicationsOpenResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encOpenResult(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAApplicationsDescribeOpenResult(out []byte, v *oaApplicationsDescribeOpenResult, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -8106,6 +8279,185 @@ func (r *reader) decodeActivationResult() (*ActivationResult, error) {
 	return v, nil
 }
 
+func (r *reader) decodeOpenRequest() (*OpenRequest, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OpenRequest{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "request":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeActivateRequest()
+				if err != nil {
+					return nil, err
+				}
+				v.Request = *x
+			case "wait_ms":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.WaitMs = &x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if v.WaitMs != nil {
+		if *v.WaitMs < 0 || *v.WaitMs > 600000 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOpenResult() (*OpenResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OpenResult{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "result":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeActivationResult()
+				if err != nil {
+					return nil, err
+				}
+				v.Result = *x
+			case "question":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Question = x
+			case "handle":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Handle = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Question); n != 0 && (n < 1 || n > 64) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Question {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Handle); n != 0 && (n < 1 || n > 64) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Handle {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeDescribeResult() (*DescribeResult, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -10180,6 +10532,142 @@ func (r *reader) decodeOAApplicationsDescribeArguments() (*oaApplicationsDescrib
 	return v, nil
 }
 
+func (r *reader) decodeOAApplicationsOpenArguments() (*oaApplicationsOpenArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaApplicationsOpenArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "key":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Key = x
+			case "request":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.decodeOpenRequest()
+				if err != nil {
+					return nil, err
+				}
+				v.Request = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Key); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Key {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAApplicationsDescribeOpenArguments() (*oaApplicationsDescribeOpenArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaApplicationsDescribeOpenArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "query":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeOAImported9()
+				if err != nil {
+					return nil, err
+				}
+				v.Query = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAApplicationsCommandsArguments() (*oaApplicationsCommandsArguments, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -10213,7 +10701,7 @@ func (r *reader) decodeOAApplicationsCommandsArguments() (*oaApplicationsCommand
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported9()
+				x, err := r.decodeOAImported10()
 				if err != nil {
 					return nil, err
 				}
@@ -10282,7 +10770,7 @@ func (r *reader) decodeOAApplicationsCallArguments() (*oaApplicationsCallArgumen
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported10()
+				x, err := r.decodeOAImported11()
 				if err != nil {
 					return nil, err
 				}
@@ -11805,6 +12293,124 @@ func (r *reader) decodeOAApplicationsDescribeResult() (*oaApplicationsDescribeRe
 	return v, nil
 }
 
+func (r *reader) decodeOAApplicationsOpenResult() (*oaApplicationsOpenResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaApplicationsOpenResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeOpenResult()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAApplicationsDescribeOpenResult() (*oaApplicationsDescribeOpenResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaApplicationsDescribeOpenResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeDescribeResult()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAApplicationsCommandsResult() (*oaApplicationsCommandsResult, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -12428,6 +13034,20 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encActivationResult(nil, v, 0), nil
+	case OpenRequest:
+		return encOpenRequest(nil, &v, 0), nil
+	case *OpenRequest:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOpenRequest(nil, v, 0), nil
+	case OpenResult:
+		return encOpenResult(nil, &v, 0), nil
+	case *OpenResult:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOpenResult(nil, v, 0), nil
 	case DescribeResult:
 		return encDescribeResult(nil, &v, 0), nil
 	case *DescribeResult:
@@ -12865,6 +13485,34 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *OpenRequest:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOpenRequest()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OpenResult:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOpenResult()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *DescribeResult:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -13144,6 +13792,23 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	return frame, nil
 }
 
+// handlerPanic writes a recovered handler panic and its stack to standard error.
+func handlerPanic(service, method string, p interface{}) {
+	value := "a value that is neither a string nor an error"
+	func() {
+		defer func() { _ = recover() }()
+		switch v := p.(type) {
+		case string:
+			value = v
+		case error:
+			value = v.Error()
+		case interface{ String() string }:
+			value = v.String()
+		}
+	}()
+	print(service, " ", method, ": handler panic: ", value, "\n", string(debug.Stack()))
+}
+
 // EndpointContract is abstraction.facade/endpoint@1, which every dispatcher
 // answers beside its own service.
 const EndpointContract = "abstraction.facade/endpoint@1"
@@ -13351,7 +14016,8 @@ func ServeEndpointRemote(frame []byte, program, version string, admit func(contr
 			return &ServiceError{Code: "forbidden", Message: "remote admission required"}
 		}
 		defer func() {
-			if recover() != nil {
+			if p := recover(); p != nil {
+				handlerPanic(v.Service, v.Method+" admission", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}()
@@ -13431,8 +14097,10 @@ type Applications interface {
 	Observe(query Query) (Page, error)
 	Activate(key string, request ActivateRequest) (ActivationResult, error)
 	Describe(query oaImported8) (DescribeResult, error)
-	Commands(query oaImported9) (CommandsResult, error)
-	Call(key string, call oaImported10) (CallResult, error)
+	Open(key string, request OpenRequest) (OpenResult, error)
+	DescribeOpen(query oaImported9) (DescribeResult, error)
+	Commands(query oaImported10) (CommandsResult, error)
+	Call(key string, call oaImported11) (CallResult, error)
 	ReadSignInStart() (SignInStartResult, error)
 	RequestSetup(use string) (SetupResult, error)
 	ReceiveSetupRequest(after string) (SetupRequestRead, error)
@@ -13491,6 +14159,10 @@ func (d *ApplicationsDispatcher) RemoteMethodProfile(contract, method string) (s
 	case "Activate":
 		return "local", true
 	case "Describe":
+		return "local", true
+	case "Open":
+		return "local", true
+	case "DescribeOpen":
 		return "local", true
 	case "Commands":
 		return "local", true
@@ -14179,7 +14851,91 @@ func (c *ApplicationsClient) Describe(query oaImported8) (result DescribeResult,
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) Commands(query oaImported9) (result CommandsResult, err error) {
+func (c *ApplicationsClient) Open(key string, request OpenRequest) (result OpenResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaApplicationsOpenArguments{Key: key, Request: request}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/applications@3", Method: "Open", Arguments: Raw(encOAApplicationsOpenArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = c.transport.ExchangeFrame(frame)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaApplicationsOpenResult
+	decoded, err = r.decodeOAApplicationsOpenResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *ApplicationsClient) DescribeOpen(query oaImported9) (result DescribeResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaApplicationsDescribeOpenArguments{Query: query}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/applications@3", Method: "DescribeOpen", Arguments: Raw(encOAApplicationsDescribeOpenArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = c.transport.ExchangeFrame(frame)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaApplicationsDescribeOpenResult
+	decoded, err = r.decodeOAApplicationsDescribeOpenResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *ApplicationsClient) Commands(query oaImported10) (result CommandsResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -14221,7 +14977,7 @@ func (c *ApplicationsClient) Commands(query oaImported9) (result CommandsResult,
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) Call(key string, call oaImported10) (result CallResult, err error) {
+func (c *ApplicationsClient) Call(key string, call oaImported11) (result CallResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -14460,7 +15216,7 @@ func (d *ApplicationsDispatcher) ServiceContract() string { return "abstraction.
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *ApplicationsDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:264945f0de6640afe052c2732aad07488b41b915aac2787d6af5a420091d1073"
+	return "sha256:465136f7353704b2cab5b9338ecc5e532d41af0f5658af7125afcfa2b2d57818"
 }
 func (d *ApplicationsDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -14502,6 +15258,10 @@ func (d *ApplicationsDispatcher) WriteFrame(frame []byte) error {
 	case "Activate":
 		return DispatchError("wrong_mode")
 	case "Describe":
+		return DispatchError("wrong_mode")
+	case "Open":
+		return DispatchError("wrong_mode")
+	case "DescribeOpen":
 		return DispatchError("wrong_mode")
 	case "Commands":
 		return DispatchError("wrong_mode")
@@ -14742,6 +15502,32 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		}
 		payload, err := d.invokeDescribe(args)
 		return serviceReply(v, payload, err)
+	case "Open":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAApplicationsOpenArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		payload, err := d.invokeOpen(args)
+		return serviceReply(v, payload, err)
+	case "DescribeOpen":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAApplicationsDescribeOpenArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		payload, err := d.invokeDescribeOpen(args)
+		return serviceReply(v, payload, err)
 	case "Commands":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
 		r.ws()
@@ -14831,6 +15617,7 @@ func (d *ApplicationsDispatcher) invokeFindAgentUpdate(args *oaApplicationsFindA
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "FindAgentUpdate", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14863,6 +15650,7 @@ func (d *ApplicationsDispatcher) invokePrepareAgentUpdate(args *oaApplicationsPr
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "PrepareAgentUpdate", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14895,6 +15683,7 @@ func (d *ApplicationsDispatcher) invokeCommitAgentUpdate(args *oaApplicationsCom
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "CommitAgentUpdate", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14927,6 +15716,7 @@ func (d *ApplicationsDispatcher) invokeSetActivation(args *oaApplicationsSetActi
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "SetActivation", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14959,6 +15749,7 @@ func (d *ApplicationsDispatcher) invokeReconcileActivation(args *oaApplicationsR
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "ReconcileActivation", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14991,6 +15782,7 @@ func (d *ApplicationsDispatcher) invokeConfirmReceiverStart(args *oaApplications
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "ConfirmReceiverStart", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15023,6 +15815,7 @@ func (d *ApplicationsDispatcher) invokeReadAgentEnrollment(args *oaApplicationsR
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "ReadAgentEnrollment", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15055,6 +15848,7 @@ func (d *ApplicationsDispatcher) invokeSetAgentEnrollment(args *oaApplicationsSe
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "SetAgentEnrollment", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15087,6 +15881,7 @@ func (d *ApplicationsDispatcher) invokeRegister(args *oaApplicationsRegisterArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Register", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15119,6 +15914,7 @@ func (d *ApplicationsDispatcher) invokeAskConfirmation(args *oaApplicationsAskCo
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "AskConfirmation", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15151,6 +15947,7 @@ func (d *ApplicationsDispatcher) invokeRemove(args *oaApplicationsRemoveArgument
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Remove", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15183,6 +15980,7 @@ func (d *ApplicationsDispatcher) invokeAnnounce(args *oaApplicationsAnnounceArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Announce", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15215,6 +16013,7 @@ func (d *ApplicationsDispatcher) invokeWithdraw(args *oaApplicationsWithdrawArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Withdraw", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15247,6 +16046,7 @@ func (d *ApplicationsDispatcher) invokeObserve(args *oaApplicationsObserveArgume
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Observe", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15279,6 +16079,7 @@ func (d *ApplicationsDispatcher) invokeActivate(args *oaApplicationsActivateArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Activate", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15311,6 +16112,7 @@ func (d *ApplicationsDispatcher) invokeDescribe(args *oaApplicationsDescribeArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Describe", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15336,6 +16138,72 @@ func (d *ApplicationsDispatcher) invokeDescribe(args *oaApplicationsDescribeArgu
 	}
 	return
 }
+func (d *ApplicationsDispatcher) invokeOpen(args *oaApplicationsOpenArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/applications@3", "Open", p)
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}
+	}()
+	var result OpenResult
+	result, err = d.Handler.Open(args.Key, args.Request)
+	if err != nil {
+		return
+	}
+	value := oaApplicationsOpenResult{Value: result}
+	payload = Raw(encOAApplicationsOpenResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOAApplicationsOpenResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *ApplicationsDispatcher) invokeDescribeOpen(args *oaApplicationsDescribeOpenArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/applications@3", "DescribeOpen", p)
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}
+	}()
+	var result DescribeResult
+	result, err = d.Handler.DescribeOpen(args.Query)
+	if err != nil {
+		return
+	}
+	value := oaApplicationsDescribeOpenResult{Value: result}
+	payload = Raw(encOAApplicationsDescribeOpenResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOAApplicationsDescribeOpenResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
 func (d *ApplicationsDispatcher) invokeCommands(args *oaApplicationsCommandsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -15343,6 +16211,7 @@ func (d *ApplicationsDispatcher) invokeCommands(args *oaApplicationsCommandsArgu
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Commands", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15375,6 +16244,7 @@ func (d *ApplicationsDispatcher) invokeCall(args *oaApplicationsCallArguments) (
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "Call", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15407,6 +16277,7 @@ func (d *ApplicationsDispatcher) invokeReadSignInStart(args *oaApplicationsReadS
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "ReadSignInStart", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15439,6 +16310,7 @@ func (d *ApplicationsDispatcher) invokeRequestSetup(args *oaApplicationsRequestS
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "RequestSetup", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15471,6 +16343,7 @@ func (d *ApplicationsDispatcher) invokeReceiveSetupRequest(args *oaApplicationsR
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "ReceiveSetupRequest", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15503,6 +16376,7 @@ func (d *ApplicationsDispatcher) invokeReportSetupStep(args *oaApplicationsRepor
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/applications@3", "ReportSetupStep", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15688,6 +16562,7 @@ func (d *ApplicationsOperatorDispatcher) invokeExpectConnect(args *oaApplication
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.applications/operator@1", "ExpectConnect", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -15720,8 +16595,11 @@ func(r *reader)decodeOAImported0()(*oaImported0,error){v,n,e:=oa_dependency_regi
 func encOAImported1(out []byte,v *oaImported1,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeApplicationListingAt(v,depth)...)}
 func(r *reader)decodeOAImported1()(*oaImported1,error){v,n,e:=oa_dependency_appmodel.DecodeApplicationListingAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported10(out []byte,v *oaImported10,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeGatewayCallAt(v,depth)...)}
-func(r *reader)decodeOAImported10()(*oaImported10,error){v,n,e:=oa_dependency_appmodel.DecodeGatewayCallAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported10(out []byte,v *oaImported10,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandsQueryAt(v,depth)...)}
+func(r *reader)decodeOAImported10()(*oaImported10,error){v,n,e:=oa_dependency_appmodel.DecodeCommandsQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+
+func encOAImported11(out []byte,v *oaImported11,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeGatewayCallAt(v,depth)...)}
+func(r *reader)decodeOAImported11()(*oaImported11,error){v,n,e:=oa_dependency_appmodel.DecodeGatewayCallAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
 func encOAImported2(out []byte,v *oaImported2,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandListingAt(v,depth)...)}
 func(r *reader)decodeOAImported2()(*oaImported2,error){v,n,e:=oa_dependency_appmodel.DecodeCommandListingAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
@@ -15744,8 +16622,8 @@ func(r *reader)decodeOAImported7()(*oaImported7,error){v,n,e:=oa_dependency_faca
 func encOAImported8(out []byte,v *oaImported8,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeApplicationsQueryAt(v,depth)...)}
 func(r *reader)decodeOAImported8()(*oaImported8,error){v,n,e:=oa_dependency_appmodel.DecodeApplicationsQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported9(out []byte,v *oaImported9,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandsQueryAt(v,depth)...)}
-func(r *reader)decodeOAImported9()(*oaImported9,error){v,n,e:=oa_dependency_appmodel.DecodeCommandsQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported9(out []byte,v *oaImported9,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeOpenHandleQueryAt(v,depth)...)}
+func(r *reader)decodeOAImported9()(*oaImported9,error){v,n,e:=oa_dependency_appmodel.DecodeOpenHandleQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
 func DecodeNamedApplicationTargetAt(in []byte,depth,limit int)(*NamedApplicationTarget,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeNamedApplicationTarget();return v,r.pos,e}
 func EncodeNamedApplicationTargetAt(v *NamedApplicationTarget,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encNamedApplicationTarget(nil,v,depth);if _,_,e:=DecodeNamedApplicationTargetAt(out,depth,1000);e!=nil{panic(e)};return out}
@@ -15876,6 +16754,16 @@ func DecodeActivationResultAt(in []byte,depth,limit int)(*ActivationResult,int,e
 func EncodeActivationResultAt(v *ActivationResult,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encActivationResult(nil,v,depth);if _,_,e:=DecodeActivationResultAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeActivationResult(v *ActivationResult)[]byte{return append(EncodeActivationResultAt(v,0),"\n"...)}
 func DecodeActivationResult(in []byte)(*ActivationResult,error){v,n,e:=DecodeActivationResultAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOpenRequestAt(in []byte,depth,limit int)(*OpenRequest,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOpenRequest();return v,r.pos,e}
+func EncodeOpenRequestAt(v *OpenRequest,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOpenRequest(nil,v,depth);if _,_,e:=DecodeOpenRequestAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOpenRequest(v *OpenRequest)[]byte{return append(EncodeOpenRequestAt(v,0),"\n"...)}
+func DecodeOpenRequest(in []byte)(*OpenRequest,error){v,n,e:=DecodeOpenRequestAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOpenResultAt(in []byte,depth,limit int)(*OpenResult,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOpenResult();return v,r.pos,e}
+func EncodeOpenResultAt(v *OpenResult,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOpenResult(nil,v,depth);if _,_,e:=DecodeOpenResultAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOpenResult(v *OpenResult)[]byte{return append(EncodeOpenResultAt(v,0),"\n"...)}
+func DecodeOpenResult(in []byte)(*OpenResult,error){v,n,e:=DecodeOpenResultAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeDescribeResultAt(in []byte,depth,limit int)(*DescribeResult,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDescribeResult();return v,r.pos,e}
 func EncodeDescribeResultAt(v *DescribeResult,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encDescribeResult(nil,v,depth);if _,_,e:=DecodeDescribeResultAt(out,depth,1000);e!=nil{panic(e)};return out}

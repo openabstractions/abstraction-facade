@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,12 +22,24 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 	options := jobOptions(t)
 	options.ConfigStore = casapi.BoundedFileStore{MaxBytes: config.MaxUserFileBytes}
 	options.ConfigUserKey = filepath.Join(t.TempDir(), "selected-state")
-	changes := make(chan struct{}, 1)
-	options.ConfigObservationSource = func(context.Context) (<-chan struct{}, func(), error) {
-		return changes, func() {}, nil
+	// The source fails to start while broken; the host retries until it starts.
+	var source struct {
+		sync.Mutex
+		changes chan struct{}
+		broken  bool
 	}
+	source.changes = make(chan struct{}, 1)
+	options.ConfigObservationSource = func(context.Context) (<-chan struct{}, func(), error) {
+		source.Lock()
+		defer source.Unlock()
+		if source.broken {
+			return nil, nil, errors.New("notification source unavailable")
+		}
+		return source.changes, func() {}, nil
+	}
+	changes := source.changes
 	_, stop := runJobRuntime(t, options)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	m := client.New(options.Endpoint)
 	observer, err := m.ResolveConfigObserver(ctx, client.Requirements{})
@@ -64,6 +77,9 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("wait budget", err)
 	}
+	source.Lock()
+	source.broken = true
+	source.Unlock()
 	close(changes)
 	for {
 		_, err = m.ResolveConfigObserver(ctx, client.Requirements{})
@@ -87,8 +103,21 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 	if _, err := m.ResolveJobs(ctx, client.Requirements{}); err != nil {
 		t.Fatal("observer failure disabled jobs", err)
 	}
+	// Once the source starts again the observer is ready without a restart.
+	source.Lock()
+	source.broken, source.changes = false, make(chan struct{}, 1)
+	source.Unlock()
+	for {
+		if _, err = m.ResolveConfigObserver(ctx, client.Requirements{}); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("restarted source left the observer not ready", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 	stop()
-	changes = make(chan struct{}, 1)
 	_, stop = runJobRuntime(t, options)
 	defer stop()
 	observer, err = m.ResolveConfigObserver(ctx, client.Requirements{})

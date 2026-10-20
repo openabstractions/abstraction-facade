@@ -5,6 +5,8 @@ import oa_dependency_rights "github.com/openabstractions/abstraction-rights/go/a
 
 import "time"
 
+import "runtime/debug"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -1930,7 +1932,11 @@ type ChatInboxChange struct {
 // inbox; queued has no live inbox and messages wait until the session opens it;
 // starts_on_question has no live inbox and a question starts or wakes the
 // session. watching keeps its meaning. reach grants no authority and proves no
-// delivery.
+// delivery. hints appear only on conflict/ambiguous_receiver choices:
+// last_exchanged marks the chat that last sent a message to, or received one
+// from, the sending chat; last_typed marks the chat the person last typed in,
+// only when that signal is established. At most one row carries each hint.
+// Hints are shown, never acted on.
 type Inbox struct {
 	Program        string
 	Context        string
@@ -1941,6 +1947,7 @@ type Inbox struct {
 	Reach          *InboxReach
 	ChatTitle      string
 	Mine           *bool
+	Hints          []string
 }
 
 // Registered agent application the kept local caller may ask the person to
@@ -3335,6 +3342,21 @@ func encInbox(out []byte, v *Inbox, depth int) []byte {
 	if n := len(v.ChatTitle); n > 800 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
+	if n := len(v.Hints); n > 8 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Hints {
+		if n := len(oaElement); n < 1 || n > 32 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Hints {
+		for i := 0; i < len(oaElement); i++ {
+			if c := oaElement[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
 	if v.Reach != nil {
 		if !(*v.Reach).Known() {
 			panic(&Refusal{Word: "bad_enum", Offset: 0})
@@ -3407,6 +3429,14 @@ func encInbox(out []byte, v *Inbox, depth int) []byte {
 		} else {
 			out = append(out, 'f', 'a', 'l', 's', 'e')
 		}
+	}
+	if len(v.Hints) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "hints")
+		out = append(out, ':', ' ')
+		out = strs(out, v.Hints, depth+1)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -8036,6 +8066,16 @@ func (r *reader) decodeInbox() (*Inbox, error) {
 					return nil, err
 				}
 				v.Mine = &x
+			case "hints":
+				if seen&512 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 512
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Hints = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -8092,6 +8132,21 @@ func (r *reader) decodeInbox() (*Inbox, error) {
 	}
 	if n := len(v.ChatTitle); n > 800 {
 		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Hints); n > 8 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Hints {
+		if n := len(oaElement); n < 1 || n > 32 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Hints {
+		for i := 0; i < len(oaElement); i++ {
+			if c := oaElement[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+				return nil, r.refuse("bad_value")
+			}
+		}
 	}
 	if v.Reach != nil {
 		if !(*v.Reach).Known() {
@@ -12811,6 +12866,23 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	return frame, nil
 }
 
+// handlerPanic writes a recovered handler panic and its stack to standard error.
+func handlerPanic(service, method string, p interface{}) {
+	value := "a value that is neither a string nor an error"
+	func() {
+		defer func() { _ = recover() }()
+		switch v := p.(type) {
+		case string:
+			value = v
+		case error:
+			value = v.Error()
+		case interface{ String() string }:
+			value = v.String()
+		}
+	}()
+	print(service, " ", method, ": handler panic: ", value, "\n", string(debug.Stack()))
+}
+
 // EndpointContract is abstraction.facade/endpoint@1, which every dispatcher
 // answers beside its own service.
 const EndpointContract = "abstraction.facade/endpoint@1"
@@ -13018,7 +13090,8 @@ func ServeEndpointRemote(frame []byte, program, version string, admit func(contr
 			return &ServiceError{Code: "forbidden", Message: "remote admission required"}
 		}
 		defer func() {
-			if recover() != nil {
+			if p := recover(); p != nil {
+				handlerPanic(v.Service, v.Method+" admission", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}()
@@ -13720,7 +13793,7 @@ func (d *MessagesDispatcher) ServiceContract() string { return "abstraction.faca
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *MessagesDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:fba47896cc20fe926397567049763140f2ab820790934699be4d06116e6c69bc"
+	return "sha256:a67a6a5fef4428a3e5ace2a8e88758ddce5f9af53be5bcdc973aadde2358f653"
 }
 func (d *MessagesDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -13956,6 +14029,7 @@ func (d *MessagesDispatcher) invokeObserveDelivery(args *oaMessagesObserveDelive
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "ObserveDelivery", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -13988,6 +14062,7 @@ func (d *MessagesDispatcher) invokeInboxesForPerson(args *oaMessagesInboxesForPe
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "InboxesForPerson", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14020,6 +14095,7 @@ func (d *MessagesDispatcher) invokeInboxOpenChat(args *oaMessagesInboxOpenChatAr
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "InboxOpenChat", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14052,6 +14128,7 @@ func (d *MessagesDispatcher) invokeSendChat(args *oaMessagesSendChatArguments) (
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "SendChat", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14084,6 +14161,7 @@ func (d *MessagesDispatcher) invokePrepare(args *oaMessagesPrepareArguments) (pa
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "Prepare", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14116,6 +14194,7 @@ func (d *MessagesDispatcher) invokeReply(args *oaMessagesReplyArguments) (payloa
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "Reply", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14148,6 +14227,7 @@ func (d *MessagesDispatcher) invokeInboxOpen(args *oaMessagesInboxOpenArguments)
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "InboxOpen", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14180,6 +14260,7 @@ func (d *MessagesDispatcher) invokeInboxesList(args *oaMessagesInboxesListArgume
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "InboxesList", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14212,6 +14293,7 @@ func (d *MessagesDispatcher) invokeSend(args *oaMessagesSendArguments) (payload 
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "Send", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14244,6 +14326,7 @@ func (d *MessagesDispatcher) invokeWait(args *oaMessagesWaitArguments) (payload 
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "Wait", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14276,6 +14359,7 @@ func (d *MessagesDispatcher) invokeReadForPerson(args *oaMessagesReadForPersonAr
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "ReadForPerson", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14308,6 +14392,7 @@ func (d *MessagesDispatcher) invokeStopForPerson(args *oaMessagesStopForPersonAr
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "StopForPerson", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}
@@ -14340,6 +14425,7 @@ func (d *MessagesDispatcher) invokeTurnWake(args *oaMessagesTurnWakeArguments) (
 			if _, ok := p.(*Refusal); ok {
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
+				handlerPanic("abstraction.facade/messages@1", "TurnWake", p)
 				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
 			}
 		}

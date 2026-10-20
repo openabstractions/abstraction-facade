@@ -131,7 +131,11 @@ export interface Header {
 // inbox; queued has no live inbox and messages wait until the session opens it;
 // starts_on_question has no live inbox and a question starts or wakes the
 // session. watching keeps its meaning. reach grants no authority and proves no
-// delivery.
+// delivery. hints appear only on conflict/ambiguous_receiver choices:
+// last_exchanged marks the chat that last sent a message to, or received one
+// from, the sending chat; last_typed marks the chat the person last typed in,
+// only when that signal is established. At most one row carries each hint.
+// Hints are shown, never acted on.
 export interface Inbox {
   program: string;
   context: string;
@@ -142,6 +146,7 @@ export interface Inbox {
   reach: InboxReach | null;
   chatTitle: string;
   mine: boolean | undefined;
+  hints: string[];
 }
 
 // opened binds one presence context to its actual retained native process. held
@@ -249,7 +254,7 @@ export declare class MessagesClient {
   inboxOpenChat(instance: string, sourceContext: string, status: string, binding: ChatBinding): Promise<ChatInboxChange>;
   /** Send under the actual retained source owner while sealing a separate current declared canonical chat return route. Ordinary Send remains unchanged. The immutable acceptance retains the source occurrence and return route separately. Header.from_context and replies use that sealed route. No body ownership, permission or automatic retry is added. A new occurrence cannot reconcile or impersonate the original source occurrence. Remote callers cannot invoke this operation. */
   sendChat(instance: string, sourceContext: string, request: ChatSendRequest): Promise<SendResult>;
-  /** Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. Without context or context_title, select the newest opened live inbox of the authorized local program, breaking equal open times by context. With no live inbox, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection. */
+  /** Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. Without context or context_title, exactly one live inbox of the authorized local program is selected; two or more return conflict/ambiguous_receiver with those live chats as choices, at most 8, most recently opened first, titles cut to 60 characters, with hints, and nothing selected. With no live inbox, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection. */
   prepare(instance: string, sourceContext: string, request: PrepareRequest): Promise<PrepareResult>;
   /** Reply through the existing native recipient/context/Send authority to one canonical incoming question. This makes no prior-body-read claim. The service derives route, sanitized subject, original expiry and paired return correlation from stored question/actor facts. Pin the first simplified request fingerprint in the existing question state before dispatch; changed body conflicts and identical calls reconcile existing custody before terminal/deadline rejection. A new occurrence cannot impersonate the original publisher; unreconcilable custody remains unknown. No second store, outbox, permission or automatic retry. Paired return delegates existing permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward this local operation. */
   reply(instance: string, sourceContext: string, messageId: string, body: string): Promise<SendResult>;

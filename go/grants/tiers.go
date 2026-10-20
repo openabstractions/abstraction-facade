@@ -20,6 +20,11 @@ const (
 	// (default-policy D5). No tier row names it, so it is sensitive.
 	RouterInventoryAction    = "abstraction.router/inventory.read"
 	ApplicationMessageAction = "abstraction.facade/application.message"
+	// ApplicationMessageFullToolsAction is the receiving agent's own rule on
+	// app:<sender>: a turn a message from that sender started may use all of
+	// the receiver's tools (S5 ruling, 2026-11-22). Without it such a turn is
+	// reply-only. Only the person sets it, on the Panel; it is never asked.
+	ApplicationMessageFullToolsAction = "abstraction.facade/application.message_full_tools"
 	// completeResourcePrefix is inference.ResourceHost's prefix: the resource
 	// of complete names one inference server.
 	completeResourcePrefix = "host:"
@@ -71,6 +76,9 @@ var FirstUseTierClasses = []TierClass{
 	{asks.TierSensitive, "ask another assistant to read any of your conversations with it and work in them with the tools and access they have, also while you are away", func(action, _ string, _ TierFacts) bool { return action == ApplicationMessageStartAction }},
 	{asks.TierSensitive, "send messages to another agent, which receives them as tasks in its own chat and can act on them, also while you are away", func(action, _ string, _ TierFacts) bool {
 		return action == ApplicationMessageAction
+	}},
+	{asks.TierSensitive, "use all of an agent's tools in a turn another agent's message started", func(action, _ string, _ TierFacts) bool {
+		return action == ApplicationMessageFullToolsAction
 	}},
 	{asks.TierAdministrative, "change what apps may do or who answers for you", func(action, _ string, _ TierFacts) bool {
 		return strings.HasPrefix(action, "abstraction.asks/") || strings.HasPrefix(action, "abstraction.rights/")
