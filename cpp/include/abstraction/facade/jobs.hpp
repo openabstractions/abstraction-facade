@@ -1,6 +1,8 @@
 #pragma once
 #include <abstraction/facade/resolution.hpp>
 #include <abstraction/job/acceptance/rec.h>
+#include <algorithm>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <ostream>
@@ -15,6 +17,20 @@ inline void validate_snapshot(const job_api::OperationSnapshot& s) {
         (s.failure && (!resolution_detail::contains({"retryable", "permanent", "unknown"}, std::string(wire_name(s.failure->classification))))) ||
         (s.failure && s.failure->classification == "permanent" && s.state != "failed"))
         throw job_api::ServiceError("invalid_observation", "invalid snapshot state or progress");
+}
+
+// send_extended sends the request through SubmitWithExtensions. A provider
+// that predates the method answers unknown_method and journals nothing; the
+// request's submission then goes once to Submit under the same identity, and
+// the kind reads its defaults (JOB-A20). Any other refusal propagates.
+template <class Extended, class Plain>
+job_api::AcceptanceResult send_extended(const job_api::SubmissionWithExtensions& request, Extended extended, Plain plain) {
+    try {
+        return extended(request);
+    } catch (const job_api::ServiceError& error) {
+        if (error.code != "unknown_method") throw;
+        return plain(request.submission);
+    }
 }
 
 inline void validate_work_observation(const job_api::WorkObservation& result, const std::string& after) {
@@ -36,7 +52,6 @@ inline void validate_work_observation(const job_api::WorkObservation& result, co
 }
 }
 
-
 // Owns a fixed endpoint, not a provider or request identity. A failed call is
 // never retried, rerouted or converted into definite nonacceptance.
 // Binding requirements are mandatory for submit and reconcile. submit merges
@@ -45,12 +60,14 @@ inline void validate_work_observation(const job_api::WorkObservation& result, co
 class JobsClient : public job_api::RecoverableAcceptance, public job_api::OperationControl {
 public:
     static constexpr std::uint32_t kMaxFrameBytes = 2u << 20;
+    // JOB-N1's bound on a FollowWork or FollowJob wait.
+    static constexpr std::int64_t kMaxFollowWaitMs = 30000;
     // expected_owner is the persisted acceptance logical owner after restart;
     // it is not the facade registration's provider identifier. Without it,
     // get_history_window or the first valid accepted receipt establishes the pin.
     explicit JobsClient(std::string endpoint, std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs,
                         std::vector<std::string> required_guarantees = {}, std::string expected_owner = {})
-        : endpoint_(std::move(endpoint)), transport_(endpoint_, timeout_ms, kMaxFrameBytes),
+        : endpoint_(std::move(endpoint)), transport_(endpoint_, timeout_ms, kMaxFrameBytes), timeout_ms_(timeout_ms),
           required_(std::move(required_guarantees)), owner_(std::make_shared<OwnerState>(std::move(expected_owner))) {
         if (!resolution_detail::distinct(required_))
             throw job_api::ServiceError("invalid_submission", "invalid binding guarantees");
@@ -60,6 +77,7 @@ public:
                std::vector<std::string> required_guarantees = {}, std::string expected_owner = {})
         : JobsClient(std::move(endpoint), ipc::kDefaultCallBudgetMs, std::move(required_guarantees), std::move(expected_owner)) {
         transport_ = ipc::FrameTransport(endpoint_, deadline, kMaxFrameBytes);
+        deadline_ = deadline;
     }
 
     // This binding's fixed endpoint for explicit restart recovery, as the Go
@@ -72,6 +90,7 @@ public:
     JobsClient with_deadline(ipc::Deadline deadline) const {
         auto scoped = *this;
         scoped.transport_ = ipc::FrameTransport(endpoint_, deadline, kMaxFrameBytes).with_cancellation(cancellation_).with_server_expectation(server_);
+        scoped.deadline_ = deadline;
         return scoped;
     }
 
@@ -93,17 +112,26 @@ public:
         return result;
     }
     job_api::AcceptanceResult submit(const job_api::Submission& submission) override {
-        validate_identity(submission.identity);
-        if (submission.kind.empty() || !resolution_detail::distinct(submission.required_guarantees))
-            throw job_api::ServiceError("invalid_submission", "invalid kind or guarantees");
+        auto outgoing = outgoing_submission(submission);
         job_api::RecoverableAcceptanceClient<ipc::FrameTransport> client(transport_);
-        auto outgoing = submission;
-        for (const auto& guarantee : required_) {
-            if (!resolution_detail::contains(outgoing.required_guarantees, guarantee))
-                outgoing.required_guarantees.push_back(guarantee);
-        }
         auto result = client.submit(outgoing);
         validate_result(result, submission.identity, outgoing.required_guarantees);
+        return result;
+    }
+    // Submit with the record extensions the kind declares (JOB-A20). The
+    // generated codec bounds their count and names; the provider bounds each
+    // value (RULINGS-2026-11-24-generated-only-2.md, 2). A request without extensions is a
+    // submit; a provider that predates the method gets one Submit of the same
+    // submission and identity.
+    job_api::AcceptanceResult submit_with_extensions(const job_api::SubmissionWithExtensions& request) override {
+        if (request.extensions.empty()) return submit(request.submission);
+        auto outgoing = request;
+        outgoing.submission = outgoing_submission(request.submission);
+        job_api::RecoverableAcceptanceClient<ipc::FrameTransport> client(transport_);
+        auto result = job_detail::send_extended(outgoing,
+            [&](const job_api::SubmissionWithExtensions& r) { return client.submit_with_extensions(r); },
+            [&](const job_api::Submission& s) { return client.submit(s); });
+        validate_result(result, request.submission.identity, outgoing.submission.required_guarantees);
         return result;
     }
     job_api::AcceptanceResult reconcile(const job_api::RequestIdentity& identity) override {
@@ -134,10 +162,30 @@ public:
     job_api::WorkObservation follow_work(const job_api::RequestIdentity& identity, const std::string& after,
                                          const std::int64_t& wait_ms) override {
         validate_identity(identity);
-        job_api::OperationControlClient<ipc::FrameTransport> client(transport_);
+        auto transport = follow_transport(wait_ms);
+        job_api::OperationControlClient<ipc::FrameTransport> client(transport);
         job_api::WorkObservation result;
         try {
             result = client.follow_work(identity, after, wait_ms);
+        } catch (const job_api::ServiceError& error) {
+            if (error.code != "unknown_method") throw;
+            result.outcome = job_api::WorkObservationOutcome::Unsupported;
+            result.mechanism = job_api::WorkObservationMechanism::Polled;
+            return result;
+        }
+        job_detail::validate_work_observation(result, after);
+        if (result.snapshot) validate_observed_snapshot(*result.snapshot, identity);
+        return result;
+    }
+    // FollowWork's form for the job's own state (JOB-N3), with the same checks.
+    job_api::WorkObservation follow_job(const job_api::RequestIdentity& identity, const std::string& after,
+                                        const std::int64_t& wait_ms) override {
+        validate_identity(identity);
+        auto transport = follow_transport(wait_ms);
+        job_api::OperationControlClient<ipc::FrameTransport> client(transport);
+        job_api::WorkObservation result;
+        try {
+            result = client.follow_job(identity, after, wait_ms);
         } catch (const job_api::ServiceError& error) {
             if (error.code != "unknown_method") throw;
             result.outcome = job_api::WorkObservationOutcome::Unsupported;
@@ -190,6 +238,49 @@ public:
         validate_result(accepted, identity, required_);
         return result;
     }
+    // Every member or none (JOB-Y2); each member carries this binding's
+    // required guarantees and each receipt is validated as submit's.
+    job_api::SetAcceptance submit_set(const job_api::JobSet& job_set) override {
+        if (job_set.members.empty())
+            throw job_api::ServiceError("invalid_submission", "a set needs at least one member");
+        auto outgoing = job_set;
+        for (auto& member : outgoing.members) {
+            validate_identity(member.submission.identity);
+            if (member.submission.kind.empty() || !resolution_detail::distinct(member.submission.required_guarantees))
+                throw job_api::ServiceError("invalid_submission", "invalid kind or guarantees");
+            for (const auto& guarantee : required_) {
+                if (!resolution_detail::contains(member.submission.required_guarantees, guarantee))
+                    member.submission.required_guarantees.push_back(guarantee);
+            }
+        }
+        job_api::RecoverableAcceptanceClient<ipc::FrameTransport> client(transport_);
+        auto result = client.submit_set(outgoing);
+        if (result.outcome != job_api::AcceptanceOutcome::Accepted) {
+            if (!result.receipts.empty() || !result.group.empty())
+                throw job_api::ServiceError("invalid_acceptance", "inconsistent set refusal");
+            return result;
+        }
+        if (result.receipts.size() != job_set.members.size() || result.group.empty() == job_set.group)
+            throw job_api::ServiceError("invalid_acceptance", "set receipts do not match its members");
+        for (std::size_t i = 0; i < result.receipts.size(); ++i) {
+            job_api::AcceptanceResult accepted; accepted.outcome = job_api::AcceptanceOutcome::Accepted; accepted.receipt = result.receipts[i];
+            validate_result(accepted, job_set.members[i].submission.identity, outgoing.members[i].submission.required_guarantees);
+        }
+        return result;
+    }
+    job_api::InventoryPage children(const job_api::RequestIdentity& parent, const std::string& cursor) override {
+        validate_identity(parent);
+        job_api::OperationControlClient<ipc::FrameTransport> client(transport_);
+        return client.children(parent, cursor);
+    }
+    job_api::WorkTree tree(const job_api::RequestIdentity& identity) override {
+        validate_identity(identity);
+        job_api::OperationControlClient<ipc::FrameTransport> client(transport_);
+        auto result = client.tree(identity);
+        if (result.outcome != job_api::ObservationOutcome::Observed && !result.nodes.empty())
+            throw job_api::ServiceError("invalid_observation", "inconsistent tree observation");
+        return result;
+    }
     struct ResultCopy {
         std::int64_t confirmed = 0;
         std::exception_ptr error;
@@ -224,6 +315,17 @@ public:
         return copy;
     }
 private:
+    job_api::Submission outgoing_submission(const job_api::Submission& submission) const {
+        validate_identity(submission.identity);
+        if (submission.kind.empty() || !resolution_detail::distinct(submission.required_guarantees))
+            throw job_api::ServiceError("invalid_submission", "invalid kind or guarantees");
+        auto outgoing = submission;
+        for (const auto& guarantee : required_) {
+            if (!resolution_detail::contains(outgoing.required_guarantees, guarantee))
+                outgoing.required_guarantees.push_back(guarantee);
+        }
+        return outgoing;
+    }
     void validate_observed_snapshot(const job_api::OperationSnapshot& snapshot, const job_api::RequestIdentity& identity) {
         job_detail::validate_snapshot(snapshot);
         job_api::AcceptanceResult accepted;
@@ -250,6 +352,14 @@ private:
             throw job_api::ServiceError("invalid_acceptance", "mismatched or insufficient receipt");
         bind_owner(r.logical_owner);
     }
+    // A follow holds the reply for up to wait_ms, so its exchange gets the
+    // call budget plus that wait. A caller's absolute deadline still caps it.
+    ipc::FrameTransport follow_transport(std::int64_t wait_ms) const {
+        const auto wait = static_cast<std::uint32_t>(std::clamp<std::int64_t>(wait_ms, 0, kMaxFollowWaitMs));
+        auto result = ipc::FrameTransport(endpoint_, timeout_ms_ + wait, kMaxFrameBytes)
+                          .with_cancellation(cancellation_).with_server_expectation(server_);
+        return deadline_ ? result.with_call_deadline(*deadline_) : result;
+    }
     void bind_owner(const std::string& owner) {
         std::lock_guard<std::mutex> lock(owner_->mutex);
         if (!owner_->value.empty() && owner_->value != owner)
@@ -258,6 +368,8 @@ private:
     }
     std::string endpoint_;
     ipc::FrameTransport transport_;
+    std::uint32_t timeout_ms_ = ipc::kDefaultCallBudgetMs;
+    std::optional<ipc::Deadline> deadline_;
     ipc::CancellationToken cancellation_;
  std::optional<ipc::ServerExpectation> server_;
     std::vector<std::string> required_;
@@ -270,51 +382,5 @@ private:
     };
     std::shared_ptr<OwnerState> owner_;
 };
-
-// This entry point links only facade_jobs, the generated job protocol and IPC.
-// Caller persists its identity/owner before submit and uses this same binding
-// for reconciliation; a new resolve_jobs call never reconciles existing work.
-inline JobsClient resolve_jobs(const ResolutionClient& resolver,
-                              std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    ResolveRequest request;
-    request.capability = "abstraction.job";
-    request.contracts = {"abstraction.job/acceptance@1"};
-    request.guarantees = std::move(guarantees);
-    request.scope = scope;
-    auto binding = resolver.bind_local(request);
-    return JobsClient(binding.endpoint, ipc::kDefaultCallBudgetMs, request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
-}
-inline JobsClient resolve_jobs(const ResolutionClient& resolver,
-                              std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    ResolveRequest request;
-    request.capability = "abstraction.job";
-    request.contracts = {"abstraction.job/acceptance@1"};
-    request.guarantees = std::move(guarantees);
-    request.scope = scope;
-    auto binding = resolver.bind_local(request, deadline);
-    return JobsClient(binding.endpoint, deadline, request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
-}
-
-// New discovery can require operation control; accepted work keeps its binding.
-inline JobsClient resolve_job_operations(const ResolutionClient& resolver,
-                              std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    ResolveRequest request;
-    request.capability = "abstraction.job";
-    request.contracts = {"abstraction.job/operations@1"};
-    request.guarantees = std::move(guarantees);
-    request.scope = scope;
-    auto binding = resolver.bind_local(request);
-    return JobsClient(binding.endpoint, ipc::kDefaultCallBudgetMs, request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
-}
-inline JobsClient resolve_job_operations(const ResolutionClient& resolver,
-                              std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    ResolveRequest request;
-    request.capability = "abstraction.job";
-    request.contracts = {"abstraction.job/operations@1"};
-    request.guarantees = std::move(guarantees);
-    request.scope = scope;
-    auto binding = resolver.bind_local(request, deadline);
-    return JobsClient(binding.endpoint, deadline, request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
-}
 
 }

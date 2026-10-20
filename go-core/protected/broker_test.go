@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/openabstractions/abstraction-facade/go-core/internal/personfolders"
+	"io"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/openabstractions/abstraction-facade/go-core/internal/personfolders"
 	identity "github.com/openabstractions/abstraction-identity"
+	"github.com/openabstractions/abstraction-identity/listen"
 )
 
 const (
@@ -308,6 +311,149 @@ func mustRegister(t *testing.T, b *Broker, id string) {
 	t.Helper()
 	if err := b.Register(id, OperationSecurityLogPage, testSubject, testRequest); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type brokerServeTestConn struct {
+	reading     chan struct{}
+	interrupted chan struct{}
+	returnRead  chan struct{}
+	closeOnce   sync.Once
+	deadline    time.Time
+	closedAt    time.Time
+}
+
+func (c *brokerServeTestConn) SetDeadline(at time.Time) error {
+	c.deadline = at
+	return nil
+}
+func (c *brokerServeTestConn) Bind() (*identity.Binding, error) {
+	return nil, identity.ErrNoBinding
+}
+func (c *brokerServeTestConn) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+func (c *brokerServeTestConn) Read([]byte) (int, error) {
+	close(c.reading)
+	<-c.interrupted
+	<-c.returnRead
+	return 0, io.ErrClosedPipe
+}
+func (c *brokerServeTestConn) Close() error {
+	c.closeOnce.Do(func() {
+		c.closedAt = time.Now()
+		close(c.interrupted)
+	})
+	return nil
+}
+
+type brokerServeTestListener struct {
+	conns       []listen.Conn
+	accepting   chan struct{}
+	failAccept  chan error
+	closing     chan struct{}
+	returnClose chan struct{}
+	closeDone   chan struct{}
+	closeError  error
+}
+
+func (l *brokerServeTestListener) Accept() (listen.Conn, error) {
+	if len(l.conns) > 0 {
+		c := l.conns[0]
+		l.conns = l.conns[1:]
+		return c, nil
+	}
+	close(l.accepting)
+	select {
+	case err := <-l.failAccept:
+		return nil, err
+	case <-l.closing:
+		return nil, io.ErrClosedPipe
+	}
+}
+
+func (l *brokerServeTestListener) Close() error {
+	close(l.closing)
+	<-l.returnClose
+	close(l.closeDone)
+	return l.closeError
+}
+
+func TestBrokerServeJoinsHandlers(t *testing.T) {
+	acceptErr := errors.New("fixture accept failed")
+	for _, tt := range []struct {
+		name string
+		err  error
+	}{
+		{name: "caller cancellation"},
+		{name: "accept error", err: acceptErr},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, b := newFake()
+			l := &brokerServeTestListener{
+				accepting:   make(chan struct{}),
+				failAccept:  make(chan error, 1),
+				closing:     make(chan struct{}),
+				returnClose: make(chan struct{}),
+				closeDone:   make(chan struct{}),
+				closeError:  errors.New("fixture close failed"),
+			}
+			allowClose := sync.OnceFunc(func() { close(l.returnClose) })
+			defer allowClose()
+			var handlers []*brokerServeTestConn
+			var allowReads []func()
+			for range 2 {
+				c := &brokerServeTestConn{
+					reading:     make(chan struct{}),
+					interrupted: make(chan struct{}),
+					returnRead:  make(chan struct{}),
+				}
+				allowRead := sync.OnceFunc(func() { close(c.returnRead) })
+				defer allowRead()
+				handlers = append(handlers, c)
+				allowReads = append(allowReads, allowRead)
+				l.conns = append(l.conns, c)
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			served := make(chan error, 1)
+			go func() { served <- b.Serve(ctx, l) }()
+			<-l.accepting
+			for _, handler := range handlers {
+				<-handler.reading
+			}
+			if tt.err != nil {
+				l.failAccept <- tt.err
+			} else {
+				cancel()
+			}
+			<-l.closing
+			for _, handler := range handlers {
+				<-handler.interrupted
+				if !handler.closedAt.Before(handler.deadline) {
+					t.Fatal("blocked frame read reached its own deadline before cancellation")
+				}
+			}
+			select {
+			case err := <-served:
+				t.Fatalf("Serve returned with listener and handlers pending: %v", err)
+			default:
+			}
+			allowClose()
+			<-l.closeDone
+			allowReads[0]()
+			select {
+			case err := <-served:
+				t.Fatalf("Serve returned with a handler pending: %v", err)
+			default:
+			}
+			allowReads[1]()
+			if err := <-served; err != tt.err {
+				t.Fatalf("Serve returned %v, want %v", err, tt.err)
+			}
+			if got := len(b.slots); got != 0 {
+				t.Fatalf("%d handler slots remained after Serve", got)
+			}
+		})
 	}
 }
 

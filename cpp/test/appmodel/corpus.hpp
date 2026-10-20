@@ -7,6 +7,17 @@
 #include <set>
 #include <chrono>
 #include <thread>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <poll.h>
+#endif
 
 // Port of the retained py/appmodel/test_shared_session.py application fixture.
 // This owns test application data/effects only. Revisions, admission, projection,
@@ -25,6 +36,16 @@ inline bool yes(const Json& v,const std::string& name) { auto p=v.get(name);retu
 inline void require(bool condition,const std::string& message) { if(!condition)throw std::runtime_error(message); }
 inline Json load(const std::filesystem::path& path) { std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("missing corpus "+path.string());std::ostringstream data;data<<in.rdbuf();return parse(data.str()); }
 inline std::string quote(const std::string& s) {return rec::core::quote(s);}
+// Waits up to ms on the core's ABI3 wait handle; true when it is signalled.
+inline bool ready_within(oa_appmodel* core,long long ms) {
+    uint64_t handle=0;if(oa_appmodel_wait_handle(core,&handle)!=OA_APPMODEL_OK)throw std::runtime_error("wait handle");
+    if(ms<0)ms=0;
+#ifdef _WIN32
+    return WaitForSingleObject(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(handle)),static_cast<DWORD>(ms))==WAIT_OBJECT_0;
+#else
+    pollfd p{static_cast<int>(handle),POLLIN,0};return poll(&p,1,static_cast<int>(ms))==1;
+#endif
+}
 
 // Port of py/appmodel/test_appmodel.py schema_check: only the JSON Schema
 // keywords emitted for this maintained corpus, as an independent test oracle.
@@ -204,7 +225,7 @@ struct NativeFlow {
     Declared& app;std::map<uint64_t,Json> replies;std::vector<std::pair<oa_appmodel_event,std::string>> held;std::vector<oa_appmodel_event> notices;
     uint64_t send(const std::string& method,const std::string& raw){auto id=oa_appmodel_request_id(app.core);ok(oa_appmodel_submit(app.core,id,span(method),span(raw),nullptr));return id;}
     void pump(bool execute=true){for(size_t n=0;n<4096;++n){oa_appmodel_event event{};oa_appmodel_buffer out{app.buffer.data(),app.buffer.size(),0};auto status=oa_appmodel_next(app.core,&event,&out,nullptr);if(status==OA_APPMODEL_EMPTY)return;ok(status);std::string raw(out.data,out.size);if(event.kind==OA_APPMODEL_REPLY)replies.emplace(event.request,parse(raw));else if(!execute&&(event.kind==OA_APPMODEL_COMMAND||event.kind==OA_APPMODEL_READ||event.kind==OA_APPMODEL_REVEAL||event.kind==OA_APPMODEL_UNDO))held.emplace_back(event,raw);else if(!app.callback(event,raw))notices.push_back(event);}throw std::runtime_error("native semantic event bound");}
-    Json receive(uint64_t id){auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);do{pump();auto found=replies.find(id);if(found!=replies.end()){auto result=found->second;replies.erase(found);return result;}std::this_thread::sleep_for(std::chrono::milliseconds(1));}while(std::chrono::steady_clock::now()<deadline);throw std::runtime_error("native semantic reply deadline");}
+    Json receive(uint64_t id){auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);do{pump();auto found=replies.find(id);if(found!=replies.end()){auto result=found->second;replies.erase(found);return result;}ready_within(app.core,std::chrono::duration_cast<std::chrono::milliseconds>(deadline-std::chrono::steady_clock::now()).count());}while(std::chrono::steady_clock::now()<deadline);throw std::runtime_error("native semantic reply deadline");}
 };
 inline Json base_application(const std::filesystem::path& directory){auto app=field(load(directory/"session.json"),"application");editable(app);return app;}
 inline void set_bound(Json& app,const std::string& name,size_t n){app.object["bounds"].object[name]=parse(std::to_string(n));}
@@ -297,6 +318,83 @@ inline void completion_case(const std::filesystem::path& directory){
     for(const auto& mode:{"apply","propose"}){Declared broken(base_application(directory));broken.callback_override=[&](const auto& event,const auto&){if(event.kind!=OA_APPMODEL_COMMAND)return false;complete(broken,event,"unknown","internal");return true;};word(broken.call("note.set_text",invocation(broken,mode,std::string(mode)=="apply"?"exception":"",std::string(mode)=="apply"?revision(broken):"")),"unknown","internal");}
     {Declared broken(base_application(directory));int runs=0;auto before=revision(broken);broken.callback_override=[&](const auto& event,const auto&){if(event.kind!=OA_APPMODEL_COMMAND)return false;++runs;broken.entity("n1").object["properties"].object["text"]=parse("\"step\"");ok(oa_appmodel_commit(broken.core,broken.context,event.call,broken.projection(),nullptr));complete(broken,event,"unavailable","busy");return true;};auto input=invocation(broken,"apply","unknown-step",before);auto result=broken.call("note.set_text",input);word(result,"unknown","internal");require(revision(broken)!=before&&field(changes(broken,before),"changes").array.size()==1,"unknown callback loses committed step");require(rec::core::equal(broken.call("note.set_text",input),result)&&runs==1,"unknown callback repeats effect");}
     {Declared broken(base_application(directory));uint64_t job=0;broken.callback_override=[&](const auto& event,const auto&){if(event.kind!=OA_APPMODEL_COMMAND)return false;oa_appmodel_buffer id{broken.buffer.data(),broken.buffer.size(),0};ok(oa_appmodel_job_start(broken.core,broken.context,&job,&id,nullptr));complete(broken,event,{}, {},0,job);return true;};auto result=broken.call("note.set_text",invocation(broken,"apply","unexpected-job",revision(broken)));word(result,"unknown","internal");require(text(result,"job").empty(),"non-long-running command exposes job");const std::string effects="{}",empty;ok(oa_appmodel_job_finish(broken.core,job,span(effects),span(empty),nullptr));ok(oa_appmodel_job_release(broken.core,job,nullptr));}
+}
+// FAC-M11: an application's cause. An app: reason passes through an
+// application's refusal, its unknown included; an unknown without an app:
+// reason stays the core's unknown/internal. The detail beside it travels in
+// the MCP answer's _meta (mcp.cpp detail_negotiation).
+inline void complete_cause(Declared& app,const oa_appmodel_event& event,const std::string& outcome,const std::string& reason,const std::string& detail){
+    oa_appmodel_completion out{};const std::string effects="{}";out.outcome=span(outcome);out.reason=span(reason);out.effects=span(effects);out.detail=span(detail);out.projection=app.projection();ok(oa_appmodel_complete(app.core,event.call,&out,nullptr));
+}
+inline void cause_case(const std::filesystem::path& directory){
+    const std::string sentence="The page threw a TypeError while editing the canvas.";
+    struct Row{std::string outcome,reason,detail,want_outcome,want_reason,want_detail;};
+    const std::vector<Row> rows={
+        {"unknown","app:page_error",sentence,"unknown","app:page_error",sentence},
+        {"invalid","app:page_error",sentence,"invalid","app:page_error",sentence},
+        {"unknown","page_error",sentence,"unknown","internal",""},
+        {"invalid","entity",sentence,"invalid","entity",""},
+        {"unknown","app:Page",sentence,"unknown","internal",""},
+        {"unknown","app:page_error","line\nbreak","unknown","app:page_error",""},
+        {"unknown","app:page_error",std::string(257,'a'),"unknown","app:page_error",""},
+        {"unknown","app:page_error","\xc2\x85","unknown","app:page_error",""},
+        {"unknown","app:page_error","\xff","unknown","app:page_error",""}};
+    int n=0;
+    for(const auto& row:rows){
+        Declared app(base_application(directory));
+        app.callback_override=[&](const auto& event,const auto&){if(event.kind!=OA_APPMODEL_COMMAND)return false;complete_cause(app,event,row.outcome,row.reason,row.detail);return true;};
+        auto answer=app.call("note.set_text",invocation(app,"apply","cause"+std::to_string(n++),revision(app)));
+        word(answer,row.want_outcome,row.want_reason);require(text(answer,"detail").empty(),"a record carries detail");
+    }
+    // A context closed with a cause reads unavailable with it, a call in
+    // flight included; a plain close keeps not_found/context.
+    {Declared app(base_application(directory));NativeFlow flow{app};auto before=revision(app);auto ref=reference(app);
+        auto held=flow.send("note.set_text",invocation(app,"apply","in-flight",before).encode());flow.pump(false);require(flow.held.size()==1,"cause callback missing");
+        oa_appmodel_error e{};const std::string cause=R"({"reason":"app:page_unresponsive","detail":"The page stopped answering while editing the canvas."})";
+        ok(oa_appmodel_context_close_cause(app.core,app.context,span(cause),nullptr));
+        require(oa_appmodel_context_close_cause(app.core,app.context,span(cause),&e)==OA_APPMODEL_INVALID,"a closed context was closed again");
+        flow.pump(false);complete(app,flow.held[0].first);
+        word(flow.receive(held),"unavailable","app:page_unresponsive");
+        word(app.call("note.set_text",invocation(app,"apply","later",before)),"unavailable","app:page_unresponsive");
+        word(parse(app.request("app_read","{\"context\":"+ref+",\"entities\":[],\"cursor\":\"\",\"limit\":10}")),"unavailable","app:page_unresponsive");
+        word(app.call("app_changes",parse("{\"context\":"+ref+",\"after_revision\":"+quote(before)+",\"wait_ms\":0}")),"unavailable","app:page_unresponsive");}
+    // The core keeps the 64 latest causes; the oldest then reads not_found.
+    {Declared app(base_application(directory));const auto first=reference(app);
+        const std::string cause=R"({"reason":"app:page_unresponsive"})";ok(oa_appmodel_context_close_cause(app.core,app.context,span(cause),nullptr));
+        std::string second;
+        for(int k=0;k<64;++k){oa_appmodel_context next=0;const std::string name="c"+std::to_string(k),title;ok(oa_appmodel_context_open(app.core,span(name),span(title),app.projection(),&next,nullptr));
+            oa_appmodel_buffer out{app.buffer.data(),app.buffer.size(),0};ok(oa_appmodel_context_ref(app.core,next,&out,nullptr));if(k==0)second=std::string(out.data,out.size);
+            ok(oa_appmodel_context_close_cause(app.core,next,span(cause),nullptr));}
+        word(parse(app.request("app_read","{\"context\":"+first+",\"entities\":[],\"cursor\":\"\",\"limit\":10}")),"not_found","context");
+        word(parse(app.request("app_read","{\"context\":"+second+",\"entities\":[],\"cursor\":\"\",\"limit\":10}")),"unavailable","app:page_unresponsive");}
+    // Fail open: a malformed detail is dropped and the context closes with
+    // the reason; a reason without app: closes it as context_close does.
+    {Declared app(base_application(directory));auto ref=reference(app);
+        const std::string cause=R"({"reason":"app:page_error","detail":")"+std::string(300,'x')+R"("})";ok(oa_appmodel_context_close_cause(app.core,app.context,span(cause),nullptr));
+        word(parse(app.request("app_read","{\"context\":"+ref+",\"entities\":[],\"cursor\":\"\",\"limit\":10}")),"unavailable","app:page_error");}
+    {Declared app(base_application(directory));auto ref=reference(app);
+        const std::string bad=R"({"reason":"page_unresponsive"})";ok(oa_appmodel_context_close_cause(app.core,app.context,span(bad),nullptr));
+        word(parse(app.request("app_read","{\"context\":"+ref+",\"entities\":[],\"cursor\":\"\",\"limit\":10}")),"not_found","context");}
+    {Declared app(base_application(directory));
+        struct InvalidCause { std::string body, error; };
+        const InvalidCause invalid[] = {
+            {R"([])", "cause"},
+            {R"({"detail":"missing reason"})", "cause"},
+            {R"({"reason":null})", "cause"},
+            {R"({"reason":"app:page_error","detail":null})", "cause"},
+            {R"({"reason":"app:page_error","other":"unknown member"})", "cause"},
+            {R"({"reason":null,"detail":"first","detail":"again"})", "duplicate_key"},
+        };
+        for (const auto& item : invalid) {
+            oa_appmodel_error error{};
+            require(oa_appmodel_context_close_cause(app.core, app.context, span(item.body), &error) == OA_APPMODEL_INVALID,
+                    "invalid close cause was accepted");
+            require(error.word && item.error == error.word, "close cause reported a different refusal");
+            word(snapshot(app), "page");
+        }
+    }
+    {Declared app(base_application(directory));auto ref=reference(app);ok(oa_appmodel_context_close(app.core,app.context,nullptr));
+        word(parse(app.request("app_read","{\"context\":"+ref+",\"entities\":[],\"cursor\":\"\",\"limit\":10}")),"not_found","context");}
 }
 inline void blind_completion_case(const std::filesystem::path& directory){
     // Q5: closing without replacement fences the late completion before projection.
@@ -440,7 +538,7 @@ inline void run_all(const std::filesystem::path& directory,const Runner& runner)
     configure_envelope_schema(directory);
     capture_cases();
     std::vector<std::string> failures;
-    std::vector<std::pair<std::string,std::function<void(const std::filesystem::path&)>>> native={{"ephemeral",ephemeral_case},{"pages",pages_case},{"unicode",unicode_case},{"waits",waits_case},{"proposals",proposal_case},{"keys",key_case},{"projection",projection_case},{"collections",collection_case},{"jobs",jobs_case},{"completion",completion_case},{"registration",registration_case},{"registration-boundaries",registration_boundaries_case},{"admission",admission_case},{"reentrant",reentrant_case},{"undo-paths",undo_paths_case},{"corpus-assertions",corpus_assertions_case},{"patch-roundtrip",patch_roundtrip_case}};
+    std::vector<std::pair<std::string,std::function<void(const std::filesystem::path&)>>> native={{"ephemeral",ephemeral_case},{"pages",pages_case},{"unicode",unicode_case},{"waits",waits_case},{"proposals",proposal_case},{"keys",key_case},{"projection",projection_case},{"collections",collection_case},{"jobs",jobs_case},{"completion",completion_case},{"registration",registration_case},{"registration-boundaries",registration_boundaries_case},{"admission",admission_case},{"reentrant",reentrant_case},{"undo-paths",undo_paths_case},{"corpus-assertions",corpus_assertions_case},{"causes",cause_case},{"patch-roundtrip",patch_roundtrip_case}};
     native.emplace_back("blind-completion",blind_completion_case);native.emplace_back("blind-bounds",blind_bounds_case);native.emplace_back("blind-result",blind_result_case);
     for(const auto& scenario:native)try{std::cerr<<"native/"<<scenario.first<<" BEGIN\n";scenario.second(directory);std::cout<<"native/"<<scenario.first<<" PASS\n";}catch(const std::exception& e){failures.push_back("native/"+scenario.first+": "+e.what());std::cerr<<failures.back()<<'\n';}
     auto run=[&](const Json& session,const std::string& name){try{runner(session,name);std::cout<<name<<" PASS\n";}catch(const std::exception& e){failures.push_back(name+": "+e.what());std::cerr<<failures.back()<<'\n';}};

@@ -1,6 +1,5 @@
 // Declarations for index.js, the pure service resolution and binding facade.
-import type { Description, RegistryClient, ResolveRequest, ResolveResult, ServiceReference } from './js/abstraction/facade/index.mjs';
-import type { MachineControlClient } from './js/abstraction/facade/machines/index.mjs';
+import type { Description, ResolveRequest, ResolveResult, ServiceReference } from './js/abstraction/facade/index.mjs';
 
 /** Waiting and frame bounds a machine or binding applies to each call. */
 export interface WaitingOptions {
@@ -24,6 +23,7 @@ export interface ServerExpectation {
 /** A frame transport as a connector returns it. */
 export interface FrameTransport {
   exchangeFrame(frame: Uint8Array): Promise<Uint8Array>;
+  exchangeFrameTimed?(frame: Uint8Array, timedHead: Uint8Array, timedTail: Uint8Array): Promise<Uint8Array>;
   writeFrame(frame: Uint8Array): Promise<void>;
 }
 
@@ -94,6 +94,7 @@ export declare class Binding implements FrameTransport {
   readonly waiting: Readonly<WaitingOptions>;
   readonly reference: Readonly<ServiceReference> | null;
   exchangeFrame(frame: Uint8Array): Promise<Uint8Array>;
+  exchangeFrameTimed?(frame: Uint8Array, timedHead: Uint8Array, timedTail: Uint8Array): Promise<Uint8Array>;
   writeFrame(frame: Uint8Array): Promise<void>;
   /** One budget frozen for several calls. */
   callScope(): Binding;
@@ -114,15 +115,12 @@ export declare class Machine {
   /**
    * Select one provider for a contract such as `abstraction.job/acceptance@1`. Rejects with ResolutionError
    * when the runtime is absent, unreachable or refuses; the caller's own cancellation rejects with the connector's error.
+   * waitMs is the longest wait one call of the service takes; each call's budget is the call budget plus waitMs.
    */
   resolveService(
     contract: string,
-    options?: { guarantees?: string[]; scope?: Scope; maxFrame?: number }
+    options?: { guarantees?: string[]; scope?: Scope; maxFrame?: number; waitMs?: number }
   ): Promise<Binding>;
-  /** The runtime's provider declarations, abstraction.facade/registry@1; each call is decided as provider.manage. */
-  resolveRegistry(options?: { guarantees?: string[]; scope?: Scope }): Promise<RegistryClient>;
-  /** Native local pairing control; invitation possession grants no rights. */
-  resolveMachineControl(options?: { guarantees?: string[]; scope?: Scope }): Promise<MachineControlClient>;
   /** abstraction.facade/endpoint@1 Describe on one local endpoint; its program is the provider's own claim. */
   describeEndpoint(endpoint: string): Promise<Description>;
   /** One explicit budget covering resolution and all calls derived from the scope. */

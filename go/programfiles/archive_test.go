@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +19,76 @@ import (
 
 	identity "github.com/openabstractions/abstraction-identity"
 )
+
+func TestRefuseElevatedArchiveInstallerPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name, platform string
+		user           identity.User
+		readErr        error
+		refuse         bool
+	}{
+		{name: "windows standard or limited", platform: "windows", user: identity.User{Integrity: "medium"}},
+		{name: "windows low", platform: "windows", user: identity.User{Integrity: "low"}},
+		{name: "windows untrusted", platform: "windows", user: identity.User{Integrity: "untrusted"}},
+		{name: "windows full or elevated default", platform: "windows", user: identity.User{Elevated: true, Integrity: "high"}, refuse: true},
+		{name: "windows high regardless of elevation field", platform: "windows", user: identity.User{Integrity: "high"}, refuse: true},
+		{name: "windows service", platform: "windows", user: identity.User{Integrity: "system"}, refuse: true},
+		{name: "windows elevated flag", platform: "windows", user: identity.User{Elevated: true, Integrity: "medium"}, refuse: true},
+		{name: "windows unreadable integrity", platform: "windows", readErr: identity.ErrNotProven, refuse: true},
+		{name: "linux ordinary", platform: "linux", user: identity.User{UID: 1000}},
+		{name: "linux root", platform: "linux", user: identity.User{UID: 0}, refuse: true},
+		{name: "darwin ordinary", platform: "darwin", user: identity.User{UID: 501}},
+		{name: "darwin root", platform: "darwin", user: identity.User{UID: 0}, refuse: true},
+		{name: "darwin unreadable", platform: "darwin", readErr: identity.ErrNotProven, refuse: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := refuseElevated(tc.platform, tc.user, tc.readErr)
+			if tc.refuse && !errors.Is(err, ErrArchive) || !tc.refuse && err != nil {
+				t.Fatalf("archive refusal %v, want refusal %v", err, tc.refuse)
+			}
+		})
+	}
+}
+
+func TestArchiveInstallChecksItsOwnProcessBeforeEffects(t *testing.T) {
+	base := archiveTestDir(t)
+	in := ArchiveInstall{
+		Archive: PinnedArchive{Path: filepath.Join(base, "missing.zip"), Size: 1, SHA256: digest("x")},
+		Tree: Tree{Name: "fixture", Root: filepath.Join(base, "engine"), Record: filepath.Join(base, "state", "engine.files"),
+			Manifest: pinnedFiles(map[string]string{"engine.exe": "inert"})},
+	}
+	want := RefuseElevated()
+	files := NewVerifier(Options{})
+	for _, tc := range []struct {
+		name    string
+		install func(context.Context, ArchiveInstall) (Manifest, error)
+		refusal error
+	}{
+		{"archive", files.InstallFromArchive, nil},
+		{"absent archive", files.InstallAbsentFromArchive, absentArchiveSupported()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := tc.install(t.Context(), in)
+			switch {
+			case tc.refusal != nil:
+				if err == nil || err.Error() != tc.refusal.Error() {
+					t.Fatalf("platform refusal = %v, want %v", err, tc.refusal)
+				}
+			case want != nil:
+				if !errors.Is(err, ErrArchive) || err.Error() != want.Error() || len(files.installs) != 0 {
+					t.Fatalf("archive installer = %v, want %v before creating a tree lock", err, want)
+				}
+			default:
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("ordinary process did not reach missing archive: %v", err)
+				}
+			}
+			if got := names(t, base); got != "" {
+				t.Fatalf("archive install changed the fixture folder: %q", got)
+			}
+		})
+	}
+}
 
 // zipEntry is one archive entry; dir marks a folder entry.
 type zipEntry struct {
@@ -76,9 +148,18 @@ func pinnedFiles(files map[string]string) Manifest {
 
 var llamaKept = map[string]string{"llama-server.exe": "server", "ggml.dll": "ggml", "version.txt": "b1\n"}
 
+func archiveTestDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func llamaInstall(t *testing.T, a PinnedArchive) (ArchiveInstall, string) {
 	t.Helper()
-	base := t.TempDir()
+	base := archiveTestDir(t)
 	root := filepath.Join(base, "bin", "vulkan")
 	return ArchiveInstall{
 		Archive:  a,
@@ -211,7 +292,7 @@ func TestInstallFromArchiveRefusals(t *testing.T) {
 
 // A non-empty folder that proves against the pin is kept without reading
 // the archive; one that does not is refused, or replaced under Replace with
-// the old folder set aside as .previous until the new tree is installed.
+// the whole old folder kept under a new name.
 func TestInstallFromArchiveKeepsOrReplacesAnExistingFolder(t *testing.T) {
 	a := writeArchive(t, llamaLike...)
 	in, root := llamaInstall(t, a)
@@ -227,6 +308,9 @@ func TestInstallFromArchiveKeepsOrReplacesAnExistingFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "version.txt"), []byte("b0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "personal.txt"), []byte("person's fixture bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := v.InstallFromArchive(t.Context(), in); err == nil || !strings.Contains(err.Error(), "not empty") {
 		t.Fatalf("another build was replaced without Replace: %v", err)
 	}
@@ -234,13 +318,86 @@ func TestInstallFromArchiveKeepsOrReplacesAnExistingFolder(t *testing.T) {
 		t.Fatal("a refused install changed the folder")
 	}
 	in.Replace = true
-	if _, err := v.InstallFromArchive(t.Context(), in); err != nil {
+	_, err := v.InstallFromArchive(t.Context(), in)
+	if runtime.GOOS != "windows" {
+		if !errors.Is(err, ErrArchive) || !strings.Contains(err.Error(), "cannot be replaced") {
+			t.Fatalf("an existing Unix tree was accepted for replacement: %v", err)
+		}
+		if got := names(t, filepath.Dir(root)); got != filepath.Base(root) {
+			t.Fatalf("the refused replacement changed the parent: %s", got)
+		}
+		if data, err := os.ReadFile(filepath.Join(root, "personal.txt")); err != nil || string(data) != "person's fixture bytes" {
+			t.Fatalf("the refused replacement changed the earlier file: %q, %v", data, err)
+		}
+		return
+	}
+	if err != nil {
 		t.Fatalf("Replace: %v", err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "version.txt")); string(data) != "b1\n" {
 		t.Fatal("the folder was not replaced")
 	}
+	old := onlyArchiveSibling(t, root+".kept-*")
+	if data, err := os.ReadFile(filepath.Join(old, "version.txt")); err != nil || string(data) != "b0\n" {
+		t.Fatalf("the old folder was not kept: %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(old, "personal.txt")); err != nil || string(data) != "person's fixture bytes" {
+		t.Fatalf("an extra old file was not kept: %q, %v", data, err)
+	}
 	absent(t, root+".previous", root+".partial")
+}
+
+func TestArchiveSpaceIsCheckedBeforeAnyStage(t *testing.T) {
+	a := writeArchive(t, llamaLike...)
+	in, root := llamaInstall(t, a)
+	previous := freeBytes
+	t.Cleanup(func() { freeBytes = previous })
+	freeBytes = func(string) (uint64, error) { return 0, nil }
+	var required int64 = 64 << 20
+	for _, file := range in.Tree.Manifest.Files {
+		required += file.Size
+	}
+	v := NewVerifier(Options{ACL: newFakeACL()})
+	if _, err := v.InstallFromArchive(t.Context(), in); err == nil ||
+		!strings.Contains(err.Error(), fmt.Sprintf("%d bytes", required)) {
+		t.Fatalf("the insufficient-space result did not name the bytes required: %v", err)
+	}
+	absent(t, filepath.Dir(root), in.Tree.Record)
+	freeBytes = func(string) (uint64, error) { return 0, errors.New("free space unavailable") }
+	if _, err := v.InstallFromArchive(t.Context(), in); err != nil {
+		t.Fatalf("an unknown capacity blocked a valid install: %v", err)
+	}
+}
+
+func TestInstallFromArchiveKeepsAnEmptyDestinationFolder(t *testing.T) {
+	in, root := llamaInstall(t, writeArchive(t, llamaLike...))
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), in)
+	if runtime.GOOS != "windows" {
+		if !errors.Is(err, ErrArchive) || names(t, root) != "" || names(t, filepath.Dir(root)) != filepath.Base(root) {
+			t.Fatalf("an existing empty Unix tree was changed or accepted: %v", err)
+		}
+		absent(t, in.Tree.Record)
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := onlyArchiveSibling(t, root+".kept-*")
+	if got := names(t, kept); got != "" {
+		t.Fatalf("the earlier empty folder changed: %s", got)
+	}
+}
+
+func onlyArchiveSibling(t *testing.T, pattern string) string {
+	t.Helper()
+	found, err := filepath.Glob(pattern)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("archive siblings for %q: %v, %v", pattern, found, err)
+	}
+	return found[0]
 }
 
 // failingACL refuses to restrict, so Install fails after the new tree moved
@@ -251,8 +408,11 @@ func (failingACL) Restrict([]string) error     { return errors.New("restrict ref
 func (failingACL) Check(string, *Handle) error { return nil }
 
 // A replacement whose install fails returns the old folder to its place,
-// and a .previous left by a killed replacement refuses the next install.
+// and keeps the failed tree. Old leftovers do not block another install.
 func TestInstallFromArchiveRollsBackAFailedReplacement(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows stages a replacement for an existing tree")
+	}
 	a := writeArchive(t, llamaLike...)
 	in, root := llamaInstall(t, a)
 	if err := os.MkdirAll(root, 0o755); err != nil {
@@ -268,12 +428,25 @@ func TestInstallFromArchiveRollsBackAFailedReplacement(t *testing.T) {
 	if got := names(t, root); got != "version.txt" {
 		t.Fatalf("the old folder was not restored: %s", got)
 	}
-	absent(t, root+".previous", root+".partial")
-	if err := os.Mkdir(root+".previous", 0o755); err != nil {
-		t.Fatal(err)
+	failed := onlyArchiveSibling(t, root+".kept-*")
+	if data, err := os.ReadFile(filepath.Join(failed, "llama-server.exe")); err != nil || string(data) != "server" {
+		t.Fatalf("the failed folder was not kept: %q, %v", data, err)
 	}
-	if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), in); !errors.Is(err, ErrArchive) || !strings.Contains(err.Error(), "did not finish") {
-		t.Fatalf("a leftover .previous did not refuse: %v", err)
+	for _, path := range []string{root + ".previous", root + ".partial"} {
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "old.txt"), []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), in); err != nil {
+		t.Fatalf("an earlier kept or legacy folder blocked another install: %v", err)
+	}
+	for _, path := range []string{root + ".previous", root + ".partial"} {
+		if data, err := os.ReadFile(filepath.Join(path, "old.txt")); err != nil || string(data) != "keep" {
+			t.Fatalf("the older folder changed: %q, %v", data, err)
+		}
 	}
 }
 
@@ -285,7 +458,7 @@ func TestInstallFromArchiveDerivesTheManifest(t *testing.T) {
 		zipEntry{name: "./", dir: true}, zipEntry{name: "./Lib/", dir: true},
 		zipEntry{name: "./thenoise.bat", content: "@echo off\r\n"},
 		zipEntry{name: "./Lib/a.py", content: "print(1)\n"})
-	base := t.TempDir()
+	base := archiveTestDir(t)
 	root := filepath.Join(base, "e")
 	want := pinnedFiles(map[string]string{"thenoise.bat": "@echo off\r\n", "Lib/a.py": "print(1)\n"})
 	in := ArchiveInstall{Archive: a, Prefix: "./", Tree: Tree{Root: root, Record: filepath.Join(base, "e.files")}}
@@ -349,29 +522,142 @@ func TestProgressHasATotalWhileTheArchiveIsHashed(t *testing.T) {
 	}
 }
 
-// A caller's stage must be an empty folder beside the tree, and is removed
+// A caller's stage must be an empty folder beside the tree, and is moved
 // after the install.
 func TestInstallFromArchiveUsesTheCallersStage(t *testing.T) {
 	a := writeArchive(t, llamaLike...)
-	in, root := llamaInstall(t, a)
-	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
-		t.Fatal(err)
+	for _, suffix := range []string{"-custom", ".previous", ".partial", ".partial-" + strings.Repeat("a", 32), ".kept-" + strings.Repeat("b", 32)} {
+		t.Run(suffix, func(t *testing.T) {
+			in, root := llamaInstall(t, a)
+			in.Stage = root + suffix
+			if err := os.MkdirAll(in.Stage, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), in); err != nil {
+				t.Fatal(err)
+			}
+			absent(t, in.Stage)
+			if data, err := os.ReadFile(filepath.Join(root, "version.txt")); err != nil || string(data) != "b1\n" {
+				t.Fatalf("the exact supplied stage was not published: %q, %v", data, err)
+			}
+		})
 	}
-	stage, err := os.MkdirTemp(filepath.Dir(root), ".vulkan-stage-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	in.Stage = stage
-	if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), in); err != nil {
-		t.Fatal(err)
-	}
-	absent(t, stage)
 	other, root2 := llamaInstall(t, a)
-	other.Stage = t.TempDir()
+	other.Stage = archiveTestDir(t)
 	if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), other); err == nil || !strings.Contains(err.Error(), "beside") {
-		t.Fatalf("a stage elsewhere was used: %v", err)
+		t.Fatalf("a stage elsewhere was used with no live parent: %v", err)
+	}
+	if err := os.Mkdir(filepath.Dir(root2), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), other); err == nil || !strings.Contains(err.Error(), "beside") {
+		t.Fatalf("a stage with an unrelated parent was used: %v", err)
 	}
 	absent(t, root2)
+}
+
+func TestInstallFromArchiveRefusesANonemptyCallerStage(t *testing.T) {
+	in, root := llamaInstall(t, writeArchive(t, llamaLike...))
+	in.Stage = root + ".previous"
+	if err := os.MkdirAll(in.Stage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(in.Stage, "owner.txt")
+	if err := os.WriteFile(path, []byte("keep this"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), in); err == nil {
+		t.Fatal("an occupied caller stage was accepted")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "keep this" || names(t, in.Stage) != "owner.txt" {
+		t.Fatalf("the occupied caller stage was changed: %q, %v", got, err)
+	}
+	absent(t, root, in.Tree.Record)
+}
+
+func TestInstallFromArchiveRefusesARedirectedCallerStage(t *testing.T) {
+	in, root := llamaInstall(t, writeArchive(t, llamaLike...))
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ordinary := t.TempDir()
+	in.Stage = filepath.Join(filepath.Dir(root), ".caller-stage")
+	redirectArchiveFixtureDir(t, in.Stage, ordinary)
+	if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(t.Context(), in); err == nil {
+		t.Fatal("a redirected caller stage was admitted")
+	}
+	if got := names(t, ordinary); got != "" {
+		t.Fatalf("the refused stage changed its target: %s", got)
+	}
+	absent(t, root, in.Tree.Record)
+}
+
+func TestInstallFromArchiveWorksThroughALinkedParent(t *testing.T) {
+	for _, variant := range []string{"first and matching", "caller stage", "replacement"} {
+		t.Run(variant, func(t *testing.T) {
+			if variant == "replacement" && runtime.GOOS != "windows" {
+				t.Skip("only Windows stages a replacement for an existing tree")
+			}
+			in, _ := llamaInstall(t, writeArchive(t, llamaLike...))
+			target := archiveTestDir(t)
+			linked := filepath.Join(archiveTestDir(t), "linked")
+			redirectArchiveFixtureDir(t, linked, target)
+			in.Tree.Root = filepath.Join(linked, "nested", "engine")
+			actual := filepath.Join(target, "nested", "engine")
+			spaceChecked := false
+			if variant == "first and matching" {
+				before := freeBytes
+				t.Cleanup(func() { freeBytes = before })
+				freeBytes = func(dir string) (uint64, error) {
+					spaceChecked = true
+					checked, err := os.Stat(dir)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, err := os.Stat(target)
+					if err != nil || !os.SameFile(checked, want) {
+						t.Fatalf("the space check did not reach the linked parent: %v", err)
+					}
+					return before(dir)
+				}
+			}
+			if variant == "caller stage" {
+				in.Stage = in.Tree.Root + ".previous"
+				if err := os.MkdirAll(in.Stage, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v := NewVerifier(Options{ACL: newFakeACL()})
+			if _, err := v.InstallFromArchive(t.Context(), in); err != nil {
+				t.Fatal(err)
+			}
+			want := "b1\n"
+			switch variant {
+			case "first and matching":
+				if !spaceChecked {
+					t.Fatal("the missing parent bypassed the space check")
+				}
+				in.Archive.Path = filepath.Join(target, "absent.zip")
+				if _, err := v.InstallFromArchive(t.Context(), in); err != nil {
+					t.Fatalf("the matching tree needed the original archive: %v", err)
+				}
+			case "caller stage":
+				absent(t, in.Stage)
+			case "replacement":
+				want = "b2\n"
+				if _, err := v.InstallFromArchive(t.Context(), replacing(in, want)); err != nil {
+					t.Fatal(err)
+				}
+				kept := onlyArchiveSibling(t, actual+".kept-*")
+				if data, err := os.ReadFile(filepath.Join(kept, "version.txt")); err != nil || string(data) != "b1\n" {
+					t.Fatalf("the previous tree was not kept: %q, %v", data, err)
+				}
+			}
+			if data, err := os.ReadFile(filepath.Join(actual, "version.txt")); err != nil || string(data) != want {
+				t.Fatalf("the linked tree did not publish the pinned bytes: %q, %v", data, err)
+			}
+		})
+	}
 }
 
 // Unlock returns full control of root and its subfolders: the fake forgets
@@ -419,9 +705,12 @@ func failRename(t *testing.T, match func(src, dst string) bool) {
 // could not move aside or the new one could not move in, and the old tree
 // launches again.
 func TestAFailedReplacementKeepsTheTreeReadOnly(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows stages a replacement for an existing tree")
+	}
 	for name, match := range map[string]func(src, dst string) bool{
-		"old tree stays":     func(src, dst string) bool { return strings.HasSuffix(dst, ".previous") },
-		"new tree stays out": func(src, dst string) bool { return strings.HasSuffix(src, ".partial") },
+		"old tree stays":     func(src, dst string) bool { return strings.Contains(filepath.Base(dst), ".kept-") },
+		"new tree stays out": func(src, dst string) bool { return strings.Contains(filepath.Base(src), ".partial-") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := writeArchive(t, llamaLike...)
@@ -438,13 +727,56 @@ func TestAFailedReplacementKeepsTheTreeReadOnly(t *testing.T) {
 			if !acl.restricted[root] {
 				t.Fatal("the old tree lost its read-only folder ACL")
 			}
-			absent(t, root+".previous", root+".partial")
+			stage := onlyArchiveSibling(t, root+".partial-*")
+			if data, err := os.ReadFile(filepath.Join(stage, "version.txt")); err != nil || string(data) != "b2\n" {
+				t.Fatalf("the refused stage was not kept: %q, %v", data, err)
+			}
 			h, err := v.Launch(t.Context(), in.Tree)
 			if err != nil {
 				t.Fatalf("the old tree does not launch: %v", err)
 			}
 			h.Release()
 		})
+	}
+}
+
+func TestArchiveRollbackKeepsTheTreesWhenTheLiveNameIsOccupied(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows stages a replacement for an existing tree")
+	}
+	in, root := llamaInstall(t, writeArchive(t, llamaLike...))
+	v := NewVerifier(Options{ACL: newFakeACL()})
+	if _, err := v.InstallFromArchive(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	publicationStopped := errors.New("publication stopped")
+	real := rename
+	t.Cleanup(func() { rename = real })
+	rename = func(from, to string) error {
+		if !strings.Contains(filepath.Base(from), ".partial-") {
+			return real(from, to)
+		}
+		if err := os.Mkdir(to, 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(to, "other.txt"), []byte("other work"), 0o600); err != nil {
+			return err
+		}
+		return publicationStopped
+	}
+	if _, err := v.InstallFromArchive(t.Context(), replacing(in, "b2\n")); !errors.Is(err, publicationStopped) || !strings.Contains(err.Error(), "could not return") {
+		t.Fatalf("the failed publication did not report retained rollback: %v", err)
+	}
+	kept := onlyArchiveSibling(t, root+".kept-*")
+	stage := onlyArchiveSibling(t, root+".partial-*")
+	for path, want := range map[string]string{
+		filepath.Join(root, "other.txt"):    "other work",
+		filepath.Join(kept, "version.txt"):  "b1\n",
+		filepath.Join(stage, "version.txt"): "b2\n",
+	} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != want {
+			t.Fatalf("a retained fixture changed: %q, %v", data, err)
+		}
 	}
 }
 
@@ -491,4 +823,26 @@ func TestInstallFromArchiveStopsWhenCancelled(t *testing.T) {
 		t.Fatalf("a cancelled install: %v", err)
 	}
 	absent(t, root, root+".partial")
+}
+
+func TestArchiveCancellationKeepsTheStartedStage(t *testing.T) {
+	a := writeArchive(t, llamaLike...)
+	in, root := llamaInstall(t, a)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	in.Progress = func(done, _ int64) error {
+		if done > a.Size {
+			cancel()
+			return ctx.Err()
+		}
+		return nil
+	}
+	if _, err := NewVerifier(Options{ACL: newFakeACL()}).InstallFromArchive(ctx, in); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled unpack reported %v", err)
+	}
+	stage := onlyArchiveSibling(t, root+".partial-*")
+	if data, err := os.ReadFile(filepath.Join(stage, "llama-server.exe")); err != nil || string(data) != "server" {
+		t.Fatalf("the started archive stage was changed: %q, %v", data, err)
+	}
+	absent(t, root, in.Tree.Record)
 }

@@ -364,23 +364,17 @@ BoundService<Service, ipc::FrameTransport> resolve_service(
     return {std::move(reference), std::move(transport)};
 }
 
+// wait_ms is the longest wait one call of the service takes; each call's
+// budget is the resolver's call budget plus wait_ms.
 template<class Service>
 BoundService<Service, ipc::FrameTransport> resolve_service(
         const ResolutionClient& resolver, const std::vector<std::string>& guarantees = {},
-        Scope scope = Scope::Any) {
+        Scope scope = Scope::Any, std::uint32_t wait_ms = 0) {
     auto request = service_request<Service>(guarantees, scope);
     auto reference = resolver.bind_local(request);
-    auto transport = ipc::FrameTransport(reference.endpoint, resolver.timeout(), ipc::kClientMaxFrame)
+    auto transport = ipc::FrameTransport(reference.endpoint, resolver.timeout() + wait_ms, ipc::kClientMaxFrame)
         .with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
     return {std::move(reference), std::move(transport)};
-}
-
-// The runtime's provider declarations, abstraction.facade/registry@1: an
-// operator tool, whose every call the runtime decides as provider.manage.
-inline BoundService<RegistryService, ipc::FrameTransport> resolve_registry(
-        const ResolutionClient& resolver, const std::vector<std::string>& guarantees = {},
-        Scope scope = Scope::Any) {
-    return resolve_service<RegistryService>(resolver, guarantees, scope);
 }
 
 // abstraction.facade/endpoint@1 Describe on one local endpoint: the services it
@@ -393,5 +387,30 @@ inline Description describe_endpoint(const std::string& endpoint, std::uint32_t 
     EndpointClient<ipc::FrameTransport> client(transport);
     return client.describe();
 }
+
+namespace detail {
+// The binding core under the generated Machine (client.hpp): one resolver with
+// its server expectation and cancellation, which every typed resolver uses.
+template<class Derived>
+class MachineCore {
+public:
+    MachineCore() = default;
+    explicit MachineCore(std::string endpoint) : resolver_(std::move(endpoint)) {}
+    // One shared waiting token follows resolution into every resulting client.
+    Derived with_server_expectation(std::optional<ipc::ServerExpectation> server) const {
+        Derived copy = static_cast<const Derived&>(*this);
+        static_cast<MachineCore&>(copy).resolver_ = resolver_.with_server_expectation(std::move(server));
+        return copy;
+    }
+    Derived with_cancellation(ipc::CancellationToken token) const {
+        Derived copy = static_cast<const Derived&>(*this);
+        static_cast<MachineCore&>(copy).resolver_ = resolver_.with_cancellation(std::move(token));
+        return copy;
+    }
+    const ResolutionClient& resolver() const { return resolver_; }
+private:
+    ResolutionClient resolver_;
+};
+}  // namespace detail
 
 }

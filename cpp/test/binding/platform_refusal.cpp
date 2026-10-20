@@ -25,7 +25,7 @@ int main() {
         require(f::unsupported_platform() == "android", "declared platform");
         bool refused = false;
         try {
-            f::Machine{}.resolve_log();
+            f::Machine{}.resolve_logging_sink();
         } catch (const f::ResolutionError& e) {
             refused = true;
             require(e.status == f::kRuntimeUnavailable, "status");

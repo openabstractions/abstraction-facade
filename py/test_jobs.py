@@ -5,9 +5,24 @@ from unittest.mock import patch
 from abstraction.ipc import Cancellation, FrameTransport, FrameError, ServerExpectation, TIMEOUT, CANCELLED
 import unittest
 from types import SimpleNamespace
-from abstraction.facade.jobs import Jobs, Inventory, JobError, ResultCopyError
+from abstraction.facade.jobs import Jobs, Inventory, JobError, ResultCopyError, observe_account_inventory
 from abstraction.facade.client import Binding
 from abstraction.job.acceptance import _codec as w
+
+def caller_wait():
+    """Seconds a wait for an event this test caused may take.
+
+    The bound is what remains of the invoking runner's deadline
+    (OA_CHECK_TEST_DEADLINE), or five minutes without one. A loaded machine
+    delays the event, and the wait ends when the event arrives.
+    """
+    import os
+    import time
+    deadline = os.environ.get("OA_CHECK_TEST_DEADLINE")
+    if deadline is None:
+        return 300.0
+    return max(float(deadline) - time.time(), 0.0)
+
 
 class ResultTransport:
     """Immediate deterministic transport implementing composite-call scoping."""
@@ -99,6 +114,45 @@ class ClientControls(unittest.TestCase):
         self.assertEqual(sent[0].required_guarantees,["promise"])
         self.assertEqual(sent[0].label,"host · model.bin")
 
+    def test_extensions_fall_back_on_an_older_provider(self):
+        import json
+        from abstraction.download.request import SCHEDULE_CLASSES, SUBMIT_EXTENSIONS
+        def download_class(cls):
+            # An app writes the schedule extension from the generated constants (DL-R52).
+            return {SUBMIT_EXTENSIONS[0]: json.dumps({"class": SCHEDULE_CLASSES[SCHEDULE_CLASSES.index(cls)]}, separators=(",", ":"))}
+        sent = []
+        def older(request):
+            sent.append(("SubmitWithExtensions", request.submission.identity, dict(request.extensions)))
+            raise w.ServiceError("unknown_method")
+        def submit(s):
+            sent.append(("Submit", s.identity, None))
+            return w.AcceptanceResult(outcome="unknown")
+        self.jobs._acceptance = SimpleNamespace(submit=submit, submit_with_extensions=older)
+        submission = w.Submission(identity=self.id, kind="download", spec=b"request")
+        request = w.SubmissionWithExtensions(submission=submission, extensions=download_class("interactive"))
+        self.assertEqual(self.jobs.submit_with_extensions(request).outcome, "unknown")
+        self.assertEqual(sent, [("SubmitWithExtensions", self.id, {"abstraction.download/schedule@1": '{"class":"interactive"}'}),
+                                ("Submit", self.id, None)])
+        self.assertTrue(request.extensions)
+        # A submission without extensions sends Submit alone.
+        sent.clear()
+        self.jobs.submit_with_extensions(w.SubmissionWithExtensions(submission=submission))
+        self.assertEqual(sent, [("Submit", self.id, None)])
+        # Any other refusal is the caller's.
+        def refuse(request):
+            raise w.ServiceError("forbidden")
+        self.jobs._acceptance = SimpleNamespace(submit=submit, submit_with_extensions=refuse)
+        sent.clear()
+        with self.assertRaises(w.ServiceError):
+            self.jobs.submit_with_extensions(request)
+        self.assertEqual(sent, [])
+        # A set member's extensions travel in SetMember.extensions.
+        sets = []
+        self.jobs._acceptance = SimpleNamespace(submit_set=lambda j: sets.append(j) or w.SetAcceptance(outcome="unknown"))
+        member = w.SetMember(submission=submission, extensions=download_class("background"))
+        self.jobs.submit_set(w.JobSet(members=[member]))
+        self.assertEqual(sets[0].members[0].extensions, {"abstraction.download/schedule@1": '{"class":"background"}'})
+
     def set_reader(self, read):
         self.jobs = Jobs(ResultTransport(read), expected_owner="owner", required_guarantees=["promise"])
 
@@ -145,7 +199,7 @@ class ClientControls(unittest.TestCase):
         transport = FrameTransport(library, "fixed", timeout=5, cancellation=token)
         jobs = Jobs(transport, expected_owner="owner", required_guarantees=["promise"])
         observed = []
-        def call(t, frame, expects_reply):
+        def call(t, frame, expects_reply, timed=None):
             observed.append((t.deadline, t.cancellation, t.endpoint))
             remaining = t.timeout if t.deadline is None else t.deadline-clock[0]
             clock[0] += min(3, remaining)
@@ -185,7 +239,7 @@ class ClientControls(unittest.TestCase):
 
         def read(identity, offset, limit):
             if offset == 65536:
-                self.assertTrue(third_started.wait(2))
+                self.assertTrue(third_started.wait(caller_wait()))
             if offset == 131072:
                 third_started.set()
             n = 16384 if offset == 0 else min(limit, len(body) - offset)
@@ -194,7 +248,7 @@ class ClientControls(unittest.TestCase):
                 receipt=self.receipt, offset=offset, total=len(body), data=data,
                 eof=offset+len(data) == len(body)))
 
-        def call(t, frame, reply):
+        def call(t, frame, reply, timed=None):
             seen.append((t.deadline, t.cancellation, t.server, t.endpoint))
             return ResultTransport(read).exchange_frame(frame)
 
@@ -216,15 +270,15 @@ class ClientControls(unittest.TestCase):
                     expected_owner="owner", required_guarantees=["promise"])
         third_started = threading.Event()
 
-        def call(t, frame, reply):
+        def call(t, frame, reply, timed=None):
             request = w._service_decode(w._read_oa_service_frame, frame)
             args = w._service_decode(w._read_oa_operation_control_read_result_arguments, request.arguments, 1)
             if args.offset == 131072:
                 third_started.set()
-                self.assertTrue(native.events[t.cancellation._handle.value].wait(2))
+                self.assertTrue(native.events[t.cancellation._handle.value].wait(caller_wait()))
                 raise FrameError(CANCELLED, "read cancelled")
             if args.offset == 65536:
-                self.assertTrue(third_started.wait(2))
+                self.assertTrue(third_started.wait(caller_wait()))
             receipt = w.Receipt(**vars(self.receipt))
             if args.offset == 65536:
                 receipt.operation_id = "other-operation"
@@ -255,12 +309,12 @@ class ClientControls(unittest.TestCase):
         outcomes = []
         out = io.BytesIO()
 
-        def call(t, frame, reply):
+        def call(t, frame, reply, timed=None):
             request = w._service_decode(w._read_oa_service_frame, frame)
             args = w._service_decode(w._read_oa_operation_control_read_result_arguments, request.arguments, 1)
             if args.offset == 65536:
                 started.set()
-                self.assertTrue(native.events[t.cancellation._handle.value].wait(2))
+                self.assertTrue(native.events[t.cancellation._handle.value].wait(caller_wait()))
                 raise FrameError(CANCELLED, "caller cancelled")
             data = body[:65536]
             return ResultTransport(lambda *_: w.ResultRead(outcome="data", chunk=w.ResultChunk(
@@ -275,9 +329,9 @@ class ClientControls(unittest.TestCase):
         with patch.object(FrameTransport, "_call", call):
             worker = threading.Thread(target=copy)
             worker.start()
-            self.assertTrue(started.wait(2))
+            self.assertTrue(started.wait(caller_wait()))
             parent.signal()
-            worker.join(2)
+            worker.join(caller_wait())
         self.assertFalse(worker.is_alive())
         self.assertEqual(len(outcomes), 1)
         self.assertEqual(outcomes[0].confirmed, 65536)
@@ -304,7 +358,7 @@ class ClientControls(unittest.TestCase):
             return w.ResultRead(outcome="data", chunk=w.ResultChunk(
                 receipt=self.receipt, offset=offset, total=len(body), data=data,
                 eof=offset+len(data) == len(body)))
-        with patch.object(FrameTransport, "_call", lambda t, frame, reply: ResultTransport(read).exchange_frame(frame)):
+        with patch.object(FrameTransport, "_call", lambda t, frame, reply, timed=None: ResultTransport(read).exchange_frame(frame)):
             with self.assertRaises(ResultCopyError) as caught:
                 jobs.copy_result(self.id, writer, max_readers=4)
         self.assertEqual(caught.exception.code, "short_write")
@@ -324,7 +378,7 @@ class ClientControls(unittest.TestCase):
         def read(_, offset, limit):
             seen.append(offset)
             if offset == 65536:
-                self.assertTrue(later_failed.wait(2))
+                self.assertTrue(later_failed.wait(caller_wait()))
             if offset == 131072:
                 later_failed.set()
                 raise JobError("unavailable", "later range failed")
@@ -332,7 +386,7 @@ class ClientControls(unittest.TestCase):
             return w.ResultRead(outcome="data", chunk=w.ResultChunk(
                 receipt=self.receipt, offset=offset, total=len(body), data=data,
                 eof=offset+len(data) == len(body)))
-        with patch.object(FrameTransport, "_call", lambda t, frame, reply: ResultTransport(read).exchange_frame(frame)):
+        with patch.object(FrameTransport, "_call", lambda t, frame, reply, timed=None: ResultTransport(read).exchange_frame(frame)):
             out = io.BytesIO()
             with self.assertRaises(ResultCopyError) as caught:
                 jobs.copy_result(self.id, out, max_readers=2)
@@ -373,7 +427,7 @@ class ClientControls(unittest.TestCase):
             return w.ResultRead(outcome="data", chunk=w.ResultChunk(
                 receipt=self.receipt, offset=offset, total=len(body), data=data,
                 eof=offset+len(data) == len(body)))
-        def call(t, frame, reply):
+        def call(t, frame, reply, timed=None):
             observed.append((type(t), t.server, t.deadline, t.cancellation))
             return ResultTransport(read).exchange_frame(frame)
         with patch.object(FrameTransport, "_call", call):
@@ -403,5 +457,189 @@ class ClientControls(unittest.TestCase):
         self.assertEqual(inventory.owner,"owner")
         page.next="same"
         with self.assertRaises(JobError):inventory.list_work("same",2)
+
+
+class SetsAndTrees(unittest.TestCase):
+    """SubmitSet, Children and Tree (abstraction-job JOB-Y2, JOB-Y6, JOB-Y7)."""
+
+    def setUp(self):
+        self.ids = [w.RequestIdentity(key="k%d" % i, history_epoch="epoch") for i in (1, 2)]
+        self.receipts = [w.Receipt(identity=i, logical_owner="owner", operation_id="op-" + i.key,
+                                   accepted_guarantees=["mine", "promise"], history_retention_ms=1) for i in self.ids]
+        self.set = w.JobSet(group=True, members=[
+            w.SetMember(submission=w.Submission(identity=self.ids[0], kind="download", spec=b"{}",
+                                                required_guarantees=["mine"], label="first")),
+            w.SetMember(submission=w.Submission(identity=self.ids[1], kind="download", spec=b"{}",
+                                                required_guarantees=["mine"]), parent="member:1")])
+
+    def frames(self, reply):
+        """A transport answering one method through the generated codec."""
+        seen = []
+        class Transport:
+            def exchange_frame(_, frame):
+                request = w._service_decode(w._read_oa_service_frame, frame)
+                seen.append(request)
+                if request.method == "SubmitSet":
+                    seen.append(w._service_decode(w._read_oa_recoverable_acceptance_submit_set_arguments, request.arguments, 1).job_set)
+                    payload = w._service_encode(w._write_oa_recoverable_acceptance_submit_set_result,
+                                                w._RecoverableAcceptanceSubmitSetResult(value=reply), 1)
+                else:
+                    payload = w._service_encode(w._write_oa_operation_control_tree_result,
+                                                w._OperationControlTreeResult(value=reply), 1)
+                return w._service_encode(w._write_oa_service_reply, w._ServiceReply(
+                    version=1, service=request.service, method=request.method, ok=True, payload=payload), 0)
+        return Transport(), seen
+
+    def test_submit_set_sends_every_member_with_the_binding_guarantees(self):
+        transport, seen = self.frames(w.SetAcceptance(outcome="accepted", receipts=self.receipts, group="g1"))
+        jobs = Jobs(transport, expected_owner="owner", required_guarantees=["promise"])
+        result = jobs.submit_set(self.set)
+        self.assertEqual((result.group, [r.operation_id for r in result.receipts]), ("g1", ["op-k1", "op-k2"]))
+        request, sent = seen
+        self.assertEqual((request.service, request.method), ("abstraction.job/acceptance@1", "SubmitSet"))
+        self.assertTrue(sent.group)
+        self.assertEqual([m.submission.required_guarantees for m in sent.members], [["mine", "promise"]] * 2)
+        self.assertEqual([m.parent for m in sent.members], ["", "member:1"])
+        self.assertEqual(sent.members[0].submission.label, "first")
+        self.assertEqual(self.set.members[0].submission.required_guarantees, ["mine"])
+
+    def test_submit_set_refuses_inconsistent_answers(self):
+        weak = w.Receipt(**vars(self.receipts[1]))
+        weak.accepted_guarantees = ["mine"]
+        for reply in (w.SetAcceptance(outcome="accepted", receipts=self.receipts[:1], group="g1"),
+                      w.SetAcceptance(outcome="accepted", receipts=self.receipts),
+                      w.SetAcceptance(outcome="accepted", receipts=[self.receipts[0], weak], group="g1"),
+                      w.SetAcceptance(outcome="accepted", receipts=list(reversed(self.receipts)), group="g1"),
+                      w.SetAcceptance(outcome="invalid", receipts=self.receipts),
+                      w.SetAcceptance(outcome="key_conflict", group="g1")):
+            jobs = Jobs(self.frames(reply)[0], expected_owner="owner", required_guarantees=["promise"])
+            with self.assertRaises(JobError):
+                jobs.submit_set(self.set)
+        jobs = Jobs(self.frames(w.SetAcceptance(outcome="key_conflict", reason="taken"))[0], expected_owner="owner")
+        self.assertEqual(jobs.submit_set(self.set).outcome, "key_conflict")
+        with self.assertRaises(JobError):
+            jobs.submit_set(w.JobSet(members=[]))
+
+    def test_tree_checks_its_root_and_refusals(self):
+        def node(i, parent=""):
+            return w.TreeNode(snapshot=w.OperationSnapshot(receipt=self.receipts[i], state="running",
+                                                           progress=w.WorkProgress(done=1, total=4)), parent=parent, group="g1")
+        tree = w.WorkTree(outcome="observed", progress=w.WorkProgress(done=2, total=8),
+                          nodes=[node(0), node(1, "op-k1")], complete=True)
+        transport, seen = self.frames(tree)
+        jobs = Jobs(transport, expected_owner="owner", required_guarantees=["promise"])
+        self.assertEqual(jobs.tree(self.ids[0]).progress.total, 8)
+        self.assertEqual((seen[0].service, seen[0].method), ("abstraction.job/operations@1", "Tree"))
+        with self.assertRaises(JobError):
+            jobs.tree(self.ids[1])
+        for reply in (w.WorkTree(outcome="forbidden", nodes=[node(0)]), w.WorkTree(outcome="observed")):
+            with self.assertRaises(JobError):
+                Jobs(self.frames(reply)[0], expected_owner="owner").tree(self.ids[0])
+        self.assertEqual(Jobs(self.frames(w.WorkTree(outcome="forbidden"))[0]).tree(self.ids[0]).outcome, "forbidden")
+
+
+class Follows(unittest.TestCase):
+    def setUp(self):
+        self.id = w.RequestIdentity(key="key", history_epoch="epoch")
+        self.receipt = w.Receipt(identity=self.id, logical_owner="owner", operation_id="op",
+                                 accepted_guarantees=["promise"], history_retention_ms=1)
+
+    def answering(self, method, reply=None, error=None):
+        """A transport answering one follow method through the generated codec."""
+        seen = []
+        class Transport:
+            def exchange_frame(_, frame):
+                request = w._service_decode(w._read_oa_service_frame, frame)
+                seen.append(request.method)
+                if error is not None:
+                    return w._service_reply(request, b"", w.ServiceError(error, "no such method"))
+                writer, wrap = ((w._write_oa_operation_control_follow_job_result, w._OperationControlFollowJobResult)
+                                if method == "FollowJob" else
+                                (w._write_oa_operation_control_follow_work_result, w._OperationControlFollowWorkResult))
+                payload = w._service_encode(writer, wrap(value=reply), 1)
+                return w._service_encode(w._write_oa_service_reply, w._ServiceReply(
+                    version=1, service=request.service, method=request.method, ok=True, payload=payload), 0)
+        return Transport(), seen
+
+    def test_follow_job_validates_and_maps_an_earlier_provider(self):
+        snapshot = w.OperationSnapshot(receipt=self.receipt, state="running", progress=w.WorkProgress(done=0, total=1))
+        changed = w.WorkObservation(outcome="changed", next="c2", snapshot=snapshot, mechanism="native")
+        transport, seen = self.answering("FollowJob", changed)
+        jobs = Jobs(transport, expected_owner="owner", required_guarantees=["promise"])
+        self.assertEqual(jobs.follow_job(self.id, "c1", 0).next, "c2")
+        self.assertEqual(seen, ["FollowJob"])
+        for bad in (w.WorkObservation(outcome="changed", next="c1", snapshot=snapshot, mechanism="native"),
+                    w.WorkObservation(outcome="unchanged", next="c2", mechanism="native"),
+                    w.WorkObservation(outcome="forbidden", next="c1", mechanism="native")):
+            with self.assertRaises(JobError):
+                Jobs(self.answering("FollowJob", bad)[0], expected_owner="owner").follow_job(self.id, "c1", 0)
+        quiet = w.WorkObservation(outcome="unchanged", next="c1", mechanism="polled")
+        self.assertEqual(Jobs(self.answering("FollowWork", quiet)[0]).follow_work(self.id, "c1", 0).outcome, "unchanged")
+        older = Jobs(self.answering("FollowJob", error="unknown_method")[0]).follow_job(self.id, "c1", 0)
+        self.assertEqual((older.outcome, older.next, older.snapshot), ("unsupported", "", None))
+
+    def test_follow_exchange_lasts_the_budget_plus_the_wait(self):
+        quiet = w.WorkObservation(outcome="unchanged", next="c1", mechanism="native")
+        reply, _ = self.answering("FollowJob", quiet)
+        library = object()
+        jobs = Jobs(FrameTransport(library, "fixed", timeout=5), expected_owner="owner")
+        budgets = []
+        def call(t, frame, expects_reply, timed=None):
+            budgets.append((t.timeout, t.deadline))
+            return reply.exchange_frame(frame)
+        with patch.object(FrameTransport, "_call", call):
+            jobs.follow_job(self.id, "c1", 20000)
+            jobs.with_waiting(deadline=1e9).follow_job(self.id, "c1", 20000)
+        self.assertEqual(budgets, [(25.0, None), (5, 1e9)])
+
+
+class InventoryObservations(unittest.TestCase):
+    def answering(self, reply=None, error=None):
+        """A transport answering one inventory observation through the generated codec."""
+        class Transport:
+            def exchange_frame(_, frame):
+                request = w._service_decode(w._read_oa_service_frame, frame)
+                if error is not None:
+                    return w._service_reply(request, b"", w.ServiceError(error, "no such method"))
+                writer, wrap = ((w._write_oa_job_inventory_observe_inventory_result, w._JobInventoryObserveInventoryResult)
+                                if request.method == "ObserveInventory" else
+                                (w._write_oa_job_operator_observe_account_inventory_result, w._JobOperatorObserveAccountInventoryResult))
+                payload = w._service_encode(writer, wrap(value=reply), 1)
+                return w._service_encode(w._write_oa_service_reply, w._ServiceReply(
+                    version=1, service=request.service, method=request.method, ok=True, payload=payload), 0)
+        return Transport()
+
+    def test_observations_validate_and_map_an_earlier_provider(self):
+        changed = w.InventoryObservation(outcome="changed", next="c2")
+        self.assertEqual(Inventory(self.answering(changed)).observe_inventory("c1", 0).next, "c2")
+        operator = w.JobOperatorClient(self.answering(changed))
+        self.assertEqual(observe_account_inventory(operator, "", 0).next, "c2")
+        for bad in (w.InventoryObservation(outcome="changed", next="c1"),
+                    w.InventoryObservation(outcome="unchanged", next="c2"),
+                    w.InventoryObservation(outcome="forbidden", next="c1")):
+            with self.assertRaises(JobError):
+                Inventory(self.answering(bad)).observe_inventory("c1", 0)
+            with self.assertRaises(JobError):
+                observe_account_inventory(w.JobOperatorClient(self.answering(bad)), "c1", 0)
+        with self.assertRaises(JobError):
+            Inventory(self.answering(changed)).observe_inventory("c1", 30001)
+        for observe in (lambda t: Inventory(t).observe_inventory("c1", 0),
+                        lambda t: observe_account_inventory(w.JobOperatorClient(t), "c1", 0)):
+            with self.assertRaises(JobError) as raised:
+                observe(self.answering(error="unknown_method"))
+            self.assertEqual(raised.exception.code, "unsupported")
+
+    def test_observation_exchange_lasts_the_budget_plus_the_wait(self):
+        reply = self.answering(w.InventoryObservation(outcome="unchanged", next="c1"))
+        inventory = Inventory(FrameTransport(object(), "fixed", timeout=5))
+        budgets = []
+        def call(t, frame, expects_reply, timed=None):
+            budgets.append((t.timeout, t.deadline))
+            return reply.exchange_frame(frame)
+        with patch.object(FrameTransport, "_call", call):
+            inventory.observe_inventory("c1", 20000)
+            inventory.with_waiting(deadline=1e9).observe_inventory("c1", 20000)
+        self.assertEqual(budgets, [(25.0, None), (5, 1e9)])
+
 
 if __name__ == "__main__":unittest.main()

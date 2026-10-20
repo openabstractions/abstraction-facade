@@ -10,6 +10,10 @@ import "time"
 
 import "runtime/debug"
 
+import "log/slog"
+
+import "context"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -193,18 +197,20 @@ func parseOAImported0(word string) (oaImported0, bool) {
 	return oa_dependency_facade.ParseServiceReadiness(word)
 }
 
-type oaImported3 = oa_dependency_appmodel.CommandClass
+type oaImported5 = oa_dependency_appmodel.CommandClass
 
-func oaImported3Values() []oaImported3 { return oa_dependency_appmodel.CommandClassValues() }
-func parseOAImported3(word string) (oaImported3, bool) {
+func oaImported5Values() []oaImported5 { return oa_dependency_appmodel.CommandClassValues() }
+func parseOAImported5(word string) (oaImported5, bool) {
 	return oa_dependency_appmodel.ParseCommandClass(word)
 }
 
 type oaImported1 = oa_dependency_rights.RefusalDetail
-type oaImported2 = oa_dependency_facade.DeclarationCeiling
-type oaImported4 = oa_dependency_request.Request
-type oaImported5 = oa_dependency_appmodel.CommandDeclaration
-type oaImported6 = oa_dependency_facade.ApplicationInstance
+type oaImported2 = oa_dependency_request.Artifact
+type oaImported3 = oa_dependency_request.Source
+type oaImported4 = oa_dependency_facade.DeclarationCeiling
+type oaImported6 = oa_dependency_request.Request
+type oaImported7 = oa_dependency_appmodel.CommandDeclaration
+type oaImported8 = oa_dependency_facade.ApplicationInstance
 
 // Source is a closed vocabulary. Its numeric values are private implementation
 // tags; String and ParseSource preserve the exact wire words.
@@ -1204,6 +1210,95 @@ func (v DescriptionOutcome) Known() bool {
 	return ok
 }
 
+// SettingKind is an open vocabulary: a reader keeps a word it has never heard, so
+// a value may be none of the constants below. SettingKind(word) and string(v)
+// convert between the raw word and the vocabulary.
+type SettingKind string
+
+const (
+	SettingKindBoolean  SettingKind = "boolean"
+	SettingKindInteger  SettingKind = "integer"
+	SettingKindBytes    SettingKind = "bytes"
+	SettingKindDuration SettingKind = "duration"
+	SettingKindText     SettingKind = "text"
+	SettingKindChoice   SettingKind = "choice"
+)
+
+// SettingKindValues returns every member of SettingKind in declaration order, in a new slice.
+func SettingKindValues() []SettingKind {
+	return []SettingKind{SettingKindBoolean, SettingKindInteger, SettingKindBytes, SettingKindDuration, SettingKindText, SettingKindChoice}
+}
+
+// IsKnown reports whether v is a declared member of SettingKind.
+func (v SettingKind) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of SettingKind.
+func (v SettingKind) Known() bool {
+	switch v {
+	case SettingKindBoolean, SettingKindInteger, SettingKindBytes, SettingKindDuration, SettingKindText, SettingKindChoice:
+		return true
+	}
+	return false
+}
+
+// PanelSectionKind is an open vocabulary: a reader keeps a word it has never heard, so
+// a value may be none of the constants below. PanelSectionKind(word) and string(v)
+// convert between the raw word and the vocabulary.
+type PanelSectionKind string
+
+const (
+	PanelSectionKindStatus   PanelSectionKind = "status"
+	PanelSectionKindCommands PanelSectionKind = "commands"
+	PanelSectionKindSettings PanelSectionKind = "settings"
+	PanelSectionKindFolders  PanelSectionKind = "folders"
+	PanelSectionKindPane     PanelSectionKind = "pane"
+	PanelSectionKindAgent    PanelSectionKind = "agent"
+)
+
+// PanelSectionKindValues returns every member of PanelSectionKind in declaration order, in a new slice.
+func PanelSectionKindValues() []PanelSectionKind {
+	return []PanelSectionKind{PanelSectionKindStatus, PanelSectionKindCommands, PanelSectionKindSettings, PanelSectionKindFolders, PanelSectionKindPane, PanelSectionKindAgent}
+}
+
+// IsKnown reports whether v is a declared member of PanelSectionKind.
+func (v PanelSectionKind) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of PanelSectionKind.
+func (v PanelSectionKind) Known() bool {
+	switch v {
+	case PanelSectionKindStatus, PanelSectionKindCommands, PanelSectionKindSettings, PanelSectionKindFolders, PanelSectionKindPane, PanelSectionKindAgent:
+		return true
+	}
+	return false
+}
+
+// PanelInputSource is an open vocabulary: a reader keeps a word it has never heard, so
+// a value may be none of the constants below. PanelInputSource(word) and string(v)
+// convert between the raw word and the vocabulary.
+type PanelInputSource string
+
+const (
+	PanelInputSourceEntity PanelInputSource = "entity"
+	PanelInputSourceFolder PanelInputSource = "folder"
+)
+
+// PanelInputSourceValues returns every member of PanelInputSource in declaration order, in a new slice.
+func PanelInputSourceValues() []PanelInputSource {
+	return []PanelInputSource{PanelInputSourceEntity, PanelInputSourceFolder}
+}
+
+// IsKnown reports whether v is a declared member of PanelInputSource.
+func (v PanelInputSource) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of PanelInputSource.
+func (v PanelInputSource) Known() bool {
+	switch v {
+	case PanelInputSourceEntity, PanelInputSourceFolder:
+		return true
+	}
+	return false
+}
+
 // CleanupState is a closed vocabulary. Its numeric values are private implementation
 // tags; String and ParseCleanupState preserve the exact wire words.
 type CleanupState uint32
@@ -1460,11 +1555,12 @@ const (
 	ServiceErrorCodeUnknownService ServiceErrorCode = "unknown_service"
 	ServiceErrorCodeUnknownMethod  ServiceErrorCode = "unknown_method"
 	ServiceErrorCodeWrongMode      ServiceErrorCode = "wrong_mode"
+	ServiceErrorCodeInternal       ServiceErrorCode = "internal"
 )
 
 // ServiceErrorCodeValues returns every member of ServiceErrorCode in declaration order, in a new slice.
 func ServiceErrorCodeValues() []ServiceErrorCode {
-	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode}
+	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode, ServiceErrorCodeInternal}
 }
 
 // IsKnown reports whether v is a declared member of ServiceErrorCode.
@@ -1473,7 +1569,7 @@ func (v ServiceErrorCode) IsKnown() bool { return v.Known() }
 // Known reports whether v is a member of ServiceErrorCode.
 func (v ServiceErrorCode) Known() bool {
 	switch v {
-	case ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode:
+	case ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode, ServiceErrorCodeInternal:
 		return true
 	}
 	return false
@@ -2141,6 +2237,37 @@ type ModelRecipe struct {
 	Objects    []RecipeObject
 }
 
+// One file of a model offer. role is the model part's role, name is for
+// display, and artifact fixes the digest and positive size. sources are the
+// exact ordered sources of its Download request.
+type OfferFile struct {
+	Role     string
+	Name     string
+	Artifact oaImported2
+	Sources  []oaImported3
+}
+
+// A model offered by a declared engine. model uses the name its recipe uses
+// when installed, title is display text, engine names its EngineFact, and
+// modalities name its uses. license is an SPDX identifier or the terms' name.
+// terms is the licence URL when the licence is not an SPDX identifier. Every
+// file is required. An offer conveys no readiness or download authority.
+type ModelOffer struct {
+	Model      string
+	Title      string
+	Engine     string
+	Modalities []string
+	License    string
+	Terms      string
+	Files      []OfferFile
+}
+
+// Complete model offers decoded from models.json in an admitted provider
+// package. It does not assert readiness or download authority.
+type ModelOffers struct {
+	Offers []ModelOffer
+}
+
 // A typed modality/model pair. Colons in model names are literal and need no
 // escaping; old profile:model packing exists only in published compatibility
 // projections.
@@ -2191,7 +2318,7 @@ type ServerFacet struct {
 	Hosted     bool
 	Modalities []string
 	Credential string
-	Ceiling    *oaImported2
+	Ceiling    *oaImported4
 }
 
 // Paired remote facet. Pin is64 lowercase hex SPKI SHA256; endpoint/server name
@@ -2227,7 +2354,7 @@ type HostRecipe struct {
 // HostActivationResult is the dedicated host delivery answer.
 type ActivationVerb struct {
 	Name        string
-	Class       oaImported3
+	Class       oaImported5
 	InputSchema Raw
 }
 
@@ -2268,7 +2395,7 @@ type ModelNeed struct {
 // unknown. Provider owns its sink. Unsupported sources or unavailable owners
 // leave the need unmet; no implicit download or credential permission.
 type Needs struct {
-	Files  []oaImported4
+	Files  []oaImported6
 	Models []ModelNeed
 }
 
@@ -2287,6 +2414,132 @@ type Chooser struct {
 // separately reviewed migration.
 type Choosers struct {
 	Entries []Chooser
+}
+
+// One configuration key the app owns (ruling 2026-11-27 panel-declarations item
+// 1). key is <manifest name>.<setting> with setting [a-z][a-z0-9_]{0,31}, at
+// most 64 bytes, and never a config catalogue key or under a catalogue key's
+// prefix. description is the Panel's label, 1..512 bytes. minimum and maximum
+// bound integer, bytes and duration (milliseconds) values; both or neither,
+// minimum at most maximum. choices lists 1..16 unique words for choice and is
+// empty otherwise. lockable lets a trusted machine setting lock it. The default
+// is default_boolean for boolean (absent is false), default_number for integer,
+// bytes and duration, and default_text for text and choice, where it is one of
+// choices; a number or text default is required for its kinds, a default member
+// of another kind refuses, and a default outside its bounds or choices refuses.
+// config serves it as a KeyDescriptor in the app's group with live apply, user
+// as its lowest location and that default.
+type SettingDeclaration struct {
+	Key            string
+	Kind           SettingKind
+	Description    string
+	Minimum        *int64
+	Maximum        *int64
+	Choices        []string
+	Lockable       bool
+	DefaultBoolean bool
+	DefaultNumber  *int64
+	DefaultText    string
+}
+
+// One input member a commands section fills for one command. command is a
+// <kind>.<verb> the manifest's offers declare, of a class other than propose,
+// at most once per section. member matches [a-z][a-z0-9_]{0,63}, and the
+// command's live input_schema must hold it as a required string. entity
+// requires the section's context. The call keeps its class, rights, Asks and
+// by_person rules.
+type PanelInput struct {
+	Command string
+	Member  string
+	Source  PanelInputSource
+}
+
+// A pane section's bundle: a clean relative path beside the manifest, its
+// lowercase hex SHA-256 and the host API it declares (pane-host@1).
+// Registration checks the spelling and opens no file. A Panel without pane
+// support hides the section with one log line.
+type PanelPane struct {
+	Bundle string
+	SHA256 string
+	API    string
+}
+
+// One Panel section an app declares. id and context match [a-z][a-z0-9_]{0,63};
+// ids are unique in the manifest. title is untrusted app text shown escaped.
+// status requires context; commands takes context optionally as the call's
+// context, and inputs and commands optionally. commands lists offered
+// <kind>.<verb> names, each once, none of class propose, in display order, and
+// includes every inputs command; absent shows every fillable command. settings
+// requires 1..16 keys, each declared in the manifest's settings. pane requires
+// pane. agent takes none of context, keys, pane and inputs. A member its kind
+// does not use refuses registration. setup also shows the section in Setup's
+// card for the app. A declaration grants nothing; reads and calls keep their
+// own rights.
+type PanelSection struct {
+	ID       string
+	Title    string
+	Kind     PanelSectionKind
+	Context  string
+	Keys     []string
+	Setup    bool
+	Pane     *PanelPane
+	Inputs   []PanelInput
+	Commands []string
+}
+
+// The Panel sections an app's signed manifest declares, at most 16, rendered
+// generically on the app's page.
+type PanelDeclaration struct {
+	Sections []PanelSection
+}
+
+// An adopter's host pin. program is a clean relative path under the account's
+// local application data. signer is the vendor's P-06 Authenticode key,
+// authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
+// names the vendor's per-user uninstall entry. Reading a declaration grants
+// nothing.
+type AgentHost struct {
+	Program      string
+	Signer       string
+	UninstallKey string
+}
+
+// An adopter box's ancestor-attributes or write-attributes widening and the
+// reason for it. Reading a declaration grants nothing.
+type BoxWidening struct {
+	Kind   string
+	Reason string
+}
+
+// An adopter's box declaration. Widening kinds are unique. A box the person
+// chose receives no adopter widening. host is the program a box runs, read,
+// held and verified as agent_host is; its signer may differ from agent_host's.
+// A box without host has no program and answers unavailable with no_box_program
+// (ruling 2026-12-04 A5-HOSTS).
+type BoxDeclaration struct {
+	Widenings []BoxWidening
+	Host      *AgentHost
+}
+
+// The Panel manifest: a second signed document beside the application manifest
+// (ruling 2026-11-27 panel-declarations ruling 0), the RCDATA resource
+// OA_PANEL_MANIFEST on Windows and Contents/Resources/OA_PANEL_MANIFEST.json on
+// macOS, read from the same held verified image. name equals the application
+// manifest's name. settings declares the app's own configuration keys; panel
+// declares its Panel sections. agent_host and box are adopter declarations from
+// ruling 2026-11-28 items 2.3 and 2.4. agent_host is the program the person
+// runs, which enrollment registers; box.host is the program a box runs.
+// ReadPanel omits these declarations without current held OA release signer
+// proof. An agent_host declaration also requires an agent section. Keep covers
+// both documents, and a change to either is a manifest change. An image without
+// it declares none of these members. A member a runtime does not know is
+// ignored with one log line and grants nothing.
+type PanelManifest struct {
+	Name      string
+	Settings  []SettingDeclaration
+	Panel     *PanelDeclaration
+	AgentHost *AgentHost
+	Box       *BoxDeclaration
 }
 
 // choosers absent preserves legacy chooser conventions; present empty declares
@@ -2311,7 +2564,7 @@ type Manifest struct {
 	Name        string
 	Title       string
 	Description string
-	Offers      oaImported5
+	Offers      oaImported7
 	Host        HostRecipe
 	ScriptHost  bool
 	Requests    []RequestedPermission
@@ -2366,7 +2619,7 @@ type Publisher struct {
 type ApplicationReading struct {
 	Name           string
 	ManifestDigest string
-	Instances      []oaImported6
+	Instances      []oaImported8
 	OwnedInstances []string
 }
 
@@ -2464,6 +2717,23 @@ type Page struct {
 	Removals      []RemovalReceipt
 	Reason        string
 	Refusal       *oaImported1
+}
+
+// The complete model offers for one provider's current kept registration.
+type ProviderOffers struct {
+	Provider string
+	Offers   []ModelOffer
+}
+
+// A page of complete provider offer lists. Only page carries providers and
+// next. next is empty at the end and otherwise carries a continuation bound to
+// the reading and caller. A foreign, expired or changed-reading cursor answers
+// gap, and the reader starts again from an empty cursor. Every other outcome
+// carries no providers and an empty next.
+type OffersPage struct {
+	Outcome   Outcome
+	Providers []ProviderOffers
+	Next      string
 }
 
 // The one refusal record every OA service carries beside a refusing outcome
@@ -2574,11 +2844,21 @@ type oaRegistryV3ObserveArguments struct {
 	WaitMs int64
 }
 
+type oaRegistryV3DeclareOffersArguments struct {
+	Provider string
+	Offers   []ModelOffer
+}
+
+type oaRegistryV3ListOffersArguments struct {
+	Cursor string
+}
+
 type oaServiceFrame struct {
 	Version   int32
 	Service   string
 	Method    string
 	Arguments Raw
+	TimeoutMs *int64
 }
 
 type oaServiceReply struct {
@@ -2620,6 +2900,14 @@ type oaRegistryV3SetEnabledResult struct {
 
 type oaRegistryV3ObserveResult struct {
 	Value Page
+}
+
+type oaRegistryV3DeclareOffersResult struct {
+	Value Change
+}
+
+type oaRegistryV3ListOffersResult struct {
+	Value OffersPage
 }
 
 func encProducerCheck(out []byte, v *ProducerCheck, depth int) []byte {
@@ -3040,6 +3328,178 @@ func encModelRecipe(out []byte, v *ModelRecipe, depth int) []byte {
 	return append(out, '}')
 }
 
+func encOfferFile(out []byte, v *OfferFile, depth int) []byte {
+	if n := len(v.Role); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Role {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Name); n < 1 || n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Sources); n < 1 || n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "role")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Role)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "name")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Name)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "artifact")
+	out = append(out, ':', ' ')
+	out = encOAImported2(out, &v.Artifact, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "sources")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Sources, depth+1, encOAImported3)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encModelOffer(out []byte, v *ModelOffer, depth int) []byte {
+	if n := len(v.Model); n < 1 || n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Model {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Title); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Title {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Engine); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Engine {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Modalities); n < 1 || n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Modalities {
+		if n := len(oaElement); n < 1 || n > 128 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Modalities {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	if n := len(v.License); n < 1 || n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.License {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Terms); n != 0 && (n < 1 || n > 4096) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Terms {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Files); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "model")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Model)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "title")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Title)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "engine")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Engine)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "modalities")
+	out = append(out, ':', ' ')
+	out = strs(out, v.Modalities, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "license")
+	out = append(out, ':', ' ')
+	out = esc(out, v.License)
+	if v.Terms != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "terms")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Terms)
+	}
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "files")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Files, depth+1, encOfferFile)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encModelOffers(out []byte, v *ModelOffers, depth int) []byte {
+	if n := len(v.Offers); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "offers")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Offers, depth+1, encModelOffer)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encScopedModel(out []byte, v *ScopedModel, depth int) []byte {
 	if n := len(v.Modality); n < 1 || n > 128 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
@@ -3403,7 +3863,7 @@ func encServerFacet(out []byte, v *ServerFacet, depth int) []byte {
 		out = pad(out, depth+1)
 		out = esc(out, "ceiling")
 		out = append(out, ':', ' ')
-		out = encOAImported2(out, v.Ceiling, depth+1)
+		out = encOAImported4(out, v.Ceiling, depth+1)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -3717,7 +4177,7 @@ func encNeeds(out []byte, v *Needs, depth int) []byte {
 	out = pad(out, depth+1)
 	out = esc(out, "files")
 	out = append(out, ':', ' ')
-	out = encList(out, v.Files, depth+1, encOAImported4)
+	out = encList(out, v.Files, depth+1, encOAImported6)
 	out = append(out, ',')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -3776,6 +4236,539 @@ func encChoosers(out []byte, v *Choosers, depth int) []byte {
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
+}
+
+func encSettingDeclaration(out []byte, v *SettingDeclaration, depth int) []byte {
+	if n := len(v.Key); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for i := 0; i < len(v.Key); i++ {
+		if c := v.Key[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Description); n > 512 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Description {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Choices); n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Choices {
+		if n := len(oaElement); n < 1 || n > 64 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Choices {
+		for i := 0; i < len(oaElement); i++ {
+			if c := oaElement[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	if n := len(v.DefaultText); n > 4096 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.DefaultText {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "key")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Key)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "kind")
+	out = append(out, ':', ' ')
+	out = esc(out, string(v.Kind))
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "description")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Description)
+	if v.Minimum != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "minimum")
+		out = append(out, ':', ' ')
+		out = num(out, *v.Minimum)
+	}
+	if v.Maximum != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "maximum")
+		out = append(out, ':', ' ')
+		out = num(out, *v.Maximum)
+	}
+	if len(v.Choices) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "choices")
+		out = append(out, ':', ' ')
+		out = strs(out, v.Choices, depth+1)
+	}
+	if v.Lockable {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "lockable")
+		out = append(out, ':', ' ')
+		if v.Lockable {
+			out = append(out, 't', 'r', 'u', 'e')
+		} else {
+			out = append(out, 'f', 'a', 'l', 's', 'e')
+		}
+	}
+	if v.DefaultBoolean {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "default_boolean")
+		out = append(out, ':', ' ')
+		if v.DefaultBoolean {
+			out = append(out, 't', 'r', 'u', 'e')
+		} else {
+			out = append(out, 'f', 'a', 'l', 's', 'e')
+		}
+	}
+	if v.DefaultNumber != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "default_number")
+		out = append(out, ':', ' ')
+		out = num(out, *v.DefaultNumber)
+	}
+	if v.DefaultText != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "default_text")
+		out = append(out, ':', ' ')
+		out = esc(out, v.DefaultText)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encPanelInput(out []byte, v *PanelInput, depth int) []byte {
+	if n := len(v.Command); n < 3 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Command {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Member); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Member {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "command")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Command)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "member")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Member)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "source")
+	out = append(out, ':', ' ')
+	out = esc(out, string(v.Source))
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encPanelPane(out []byte, v *PanelPane, depth int) []byte {
+	if n := len(v.Bundle); n < 1 || n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Bundle {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.SHA256); n < 64 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.SHA256 {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.API); n < 1 || n > 32 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.API {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "bundle")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Bundle)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "sha256")
+	out = append(out, ':', ' ')
+	out = esc(out, v.SHA256)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "api")
+	out = append(out, ':', ' ')
+	out = esc(out, v.API)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encPanelSection(out []byte, v *PanelSection, depth int) []byte {
+	if n := len(v.ID); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.ID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Title); n < 1 || n > 80 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Title {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Context); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Context {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Keys); n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Keys {
+		if n := len(oaElement); n < 1 || n > 64 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Keys {
+		for i := 0; i < len(oaElement); i++ {
+			if c := oaElement[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	if n := len(v.Inputs); n > 4 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Commands); n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Commands {
+		if n := len(oaElement); n < 3 || n > 128 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Commands {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "id")
+	out = append(out, ':', ' ')
+	out = esc(out, v.ID)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "title")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Title)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "kind")
+	out = append(out, ':', ' ')
+	out = esc(out, string(v.Kind))
+	if v.Context != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "context")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Context)
+	}
+	if len(v.Keys) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "keys")
+		out = append(out, ':', ' ')
+		out = strs(out, v.Keys, depth+1)
+	}
+	if v.Setup {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "setup")
+		out = append(out, ':', ' ')
+		if v.Setup {
+			out = append(out, 't', 'r', 'u', 'e')
+		} else {
+			out = append(out, 'f', 'a', 'l', 's', 'e')
+		}
+	}
+	if v.Pane != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "pane")
+		out = append(out, ':', ' ')
+		out = encPanelPane(out, v.Pane, depth+1)
+	}
+	if len(v.Inputs) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "inputs")
+		out = append(out, ':', ' ')
+		out = encList(out, v.Inputs, depth+1, encPanelInput)
+	}
+	if len(v.Commands) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "commands")
+		out = append(out, ':', ' ')
+		out = strs(out, v.Commands, depth+1)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encPanelDeclaration(out []byte, v *PanelDeclaration, depth int) []byte {
+	if n := len(v.Sections); n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "sections")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Sections, depth+1, encPanelSection)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encAgentHost(out []byte, v *AgentHost, depth int) []byte {
+	if n := len(v.Program); n < 1 || n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Program {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Signer); n < 1 || n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Signer {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.UninstallKey); n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.UninstallKey {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "program")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Program)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "signer")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Signer)
+	if v.UninstallKey != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "uninstall_key")
+		out = append(out, ':', ' ')
+		out = esc(out, v.UninstallKey)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encBoxWidening(out []byte, v *BoxWidening, depth int) []byte {
+	if n := len(v.Kind); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Kind {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Reason); n < 1 || n > 512 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "kind")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Kind)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "reason")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Reason)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encBoxDeclaration(out []byte, v *BoxDeclaration, depth int) []byte {
+	if n := len(v.Widenings); n > 8 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "widenings")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Widenings, depth+1, encBoxWidening)
+	if v.Host != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "host")
+		out = append(out, ':', ' ')
+		out = encAgentHost(out, v.Host, depth+1)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encPanelManifest(out []byte, v *PanelManifest, depth int) []byte {
+	encodedCounter := compactEncodedCounter{start: len(out), pos: len(out)}
+	if n := len(v.Name); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Settings); n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "name")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Name)
+	encodedCounter.check(out, 65536)
+	if len(v.Settings) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "settings")
+		out = append(out, ':', ' ')
+		out = encList(out, v.Settings, depth+1, encSettingDeclaration)
+	}
+	encodedCounter.check(out, 65536)
+	if v.Panel != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "panel")
+		out = append(out, ':', ' ')
+		out = encPanelDeclaration(out, v.Panel, depth+1)
+	}
+	encodedCounter.check(out, 65536)
+	if v.AgentHost != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "agent_host")
+		out = append(out, ':', ' ')
+		out = encAgentHost(out, v.AgentHost, depth+1)
+	}
+	encodedCounter.check(out, 65536)
+	if v.Box != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "box")
+		out = append(out, ':', ' ')
+		out = encBoxDeclaration(out, v.Box, depth+1)
+	}
+	encodedCounter.check(out, 65536)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	out = append(out, '}')
+	encodedCounter.check(out, 65536)
+	return out
 }
 
 func encManifest(out []byte, v *Manifest, depth int) []byte {
@@ -3844,7 +4837,7 @@ func encManifest(out []byte, v *Manifest, depth int) []byte {
 	out = pad(out, depth+1)
 	out = esc(out, "offers")
 	out = append(out, ':', ' ')
-	out = encOAImported5(out, &v.Offers, depth+1)
+	out = encOAImported7(out, &v.Offers, depth+1)
 	encodedCounter.check(out, 262177)
 	out = append(out, ',')
 	out = append(out, '\n')
@@ -4101,7 +5094,7 @@ func encApplicationReading(out []byte, v *ApplicationReading, depth int) []byte 
 	out = pad(out, depth+1)
 	out = esc(out, "instances")
 	out = append(out, ':', ' ')
-	out = encList(out, v.Instances, depth+1, encOAImported6)
+	out = encList(out, v.Instances, depth+1, encOAImported8)
 	out = append(out, ',')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -4589,6 +5582,79 @@ func encPage(out []byte, v *Page, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = encOAImported1(out, v.Refusal, depth+1)
 	}
+	encodedCounter.check(out, 1048576)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	out = append(out, '}')
+	encodedCounter.check(out, 1048576)
+	return out
+}
+
+func encProviderOffers(out []byte, v *ProviderOffers, depth int) []byte {
+	if n := len(v.Provider); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Provider {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Offers); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "provider")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Provider)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "offers")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Offers, depth+1, encModelOffer)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOffersPage(out []byte, v *OffersPage, depth int) []byte {
+	encodedCounter := compactEncodedCounter{start: len(out), pos: len(out)}
+	if n := len(v.Providers); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Next); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Next {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	encodedCounter.check(out, 1048576)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "providers")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Providers, depth+1, encProviderOffers)
+	encodedCounter.check(out, 1048576)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "next")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Next)
 	encodedCounter.check(out, 1048576)
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -5110,6 +6176,55 @@ func encOARegistryV3ObserveArguments(out []byte, v *oaRegistryV3ObserveArguments
 	return append(out, '}')
 }
 
+func encOARegistryV3DeclareOffersArguments(out []byte, v *oaRegistryV3DeclareOffersArguments, depth int) []byte {
+	if n := len(v.Provider); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Provider {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Offers); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "provider")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Provider)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "offers")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Offers, depth+1, encModelOffer)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV3ListOffersArguments(out []byte, v *oaRegistryV3ListOffersArguments, depth int) []byte {
+	if n := len(v.Cursor); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "cursor")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Cursor)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOAServiceFrame(out []byte, v *oaServiceFrame, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -5135,6 +6250,14 @@ func encOAServiceFrame(out []byte, v *oaServiceFrame, depth int) []byte {
 	out = esc(out, "arguments")
 	out = append(out, ':', ' ')
 	out = append(out, v.Arguments...)
+	if v.TimeoutMs != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "timeout_ms")
+		out = append(out, ':', ' ')
+		out = num(out, *v.TimeoutMs)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -5277,6 +6400,30 @@ func encOARegistryV3ObserveResult(out []byte, v *oaRegistryV3ObserveResult, dept
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
 	out = encPage(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV3DeclareOffersResult(out []byte, v *oaRegistryV3DeclareOffersResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encChange(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV3ListOffersResult(out []byte, v *oaRegistryV3ListOffersResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encOffersPage(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6918,6 +8065,353 @@ func (r *reader) decodeModelRecipe() (*ModelRecipe, error) {
 	return v, nil
 }
 
+func (r *reader) decodeOfferFile() (*OfferFile, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OfferFile{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "role":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Role = x
+			case "name":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Name = x
+			case "artifact":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.decodeOAImported2()
+				if err != nil {
+					return nil, err
+				}
+				v.Artifact = *x
+			case "sources":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := decodeList(r, (*reader).decodeOAImported3)
+				if err != nil {
+					return nil, err
+				}
+				v.Sources = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&15 != 15 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Role); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Role {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Name); n < 1 || n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Sources); n < 1 || n > 16 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeModelOffer() (*ModelOffer, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ModelOffer{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "model":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Model = x
+			case "title":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Title = x
+			case "engine":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Engine = x
+			case "modalities":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Modalities = x
+			case "license":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.License = x
+			case "terms":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Terms = x
+			case "files":
+				if seen&64 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 64
+				x, err := decodeList(r, (*reader).decodeOfferFile)
+				if err != nil {
+					return nil, err
+				}
+				v.Files = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&95 != 95 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Model); n < 1 || n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Model {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Title); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Title {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Engine); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Engine {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Modalities); n < 1 || n > 16 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Modalities {
+		if n := len(oaElement); n < 1 || n > 128 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Modalities {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	if n := len(v.License); n < 1 || n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.License {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Terms); n != 0 && (n < 1 || n > 4096) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Terms {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Files); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeModelOffers() (*ModelOffers, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ModelOffers{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "offers":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := decodeList(r, (*reader).decodeModelOffer)
+				if err != nil {
+					return nil, err
+				}
+				v.Offers = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Offers); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeScopedModel() (*ScopedModel, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -7463,7 +8957,7 @@ func (r *reader) decodeServerFacet() (*ServerFacet, error) {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 64
-				x, err := r.decodeOAImported2()
+				x, err := r.decodeOAImported4()
 				if err != nil {
 					return nil, err
 				}
@@ -7831,7 +9325,7 @@ func (r *reader) decodeActivationVerb() (*ActivationVerb, error) {
 				if err != nil {
 					return nil, err
 				}
-				word, ok := parseOAImported3(x)
+				word, ok := parseOAImported5(x)
 				if !ok {
 					return nil, r.refuse("bad_enum")
 				}
@@ -8210,7 +9704,7 @@ func (r *reader) decodeNeeds() (*Needs, error) {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := decodeList(r, (*reader).decodeOAImported4)
+				x, err := decodeList(r, (*reader).decodeOAImported6)
 				if err != nil {
 					return nil, err
 				}
@@ -8399,6 +9893,1113 @@ func (r *reader) decodeChoosers() (*Choosers, error) {
 	return v, nil
 }
 
+func (r *reader) decodeSettingDeclaration() (*SettingDeclaration, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &SettingDeclaration{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "key":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Key = x
+			case "kind":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Kind = SettingKind(x)
+			case "description":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Description = x
+			case "minimum":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.Minimum = &x
+			case "maximum":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.Maximum = &x
+			case "choices":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Choices = x
+			case "lockable":
+				if seen&64 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 64
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.Lockable = x
+			case "default_boolean":
+				if seen&128 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 128
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.DefaultBoolean = x
+			case "default_number":
+				if seen&256 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 256
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.DefaultNumber = &x
+			case "default_text":
+				if seen&512 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 512
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.DefaultText = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Key); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for i := 0; i < len(v.Key); i++ {
+		if c := v.Key[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Description); n > 512 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Description {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Choices); n > 16 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Choices {
+		if n := len(oaElement); n < 1 || n > 64 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Choices {
+		for i := 0; i < len(oaElement); i++ {
+			if c := oaElement[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	if n := len(v.DefaultText); n > 4096 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.DefaultText {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodePanelInput() (*PanelInput, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PanelInput{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "command":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Command = x
+			case "member":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Member = x
+			case "source":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Source = PanelInputSource(x)
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Command); n < 3 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Command {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Member); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Member {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodePanelPane() (*PanelPane, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PanelPane{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "bundle":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Bundle = x
+			case "sha256":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.SHA256 = x
+			case "api":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.API = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Bundle); n < 1 || n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Bundle {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.SHA256); n < 64 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.SHA256 {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.API); n < 1 || n > 32 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.API {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodePanelSection() (*PanelSection, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PanelSection{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "id":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.ID = x
+			case "title":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Title = x
+			case "kind":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Kind = PanelSectionKind(x)
+			case "context":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Context = x
+			case "keys":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Keys = x
+			case "setup":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.Setup = x
+			case "pane":
+				if seen&64 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 64
+				x, err := r.decodePanelPane()
+				if err != nil {
+					return nil, err
+				}
+				v.Pane = x
+			case "inputs":
+				if seen&128 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 128
+				x, err := decodeList(r, (*reader).decodePanelInput)
+				if err != nil {
+					return nil, err
+				}
+				v.Inputs = x
+			case "commands":
+				if seen&256 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 256
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Commands = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.ID); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.ID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Title); n < 1 || n > 80 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Title {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Context); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Context {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Keys); n > 16 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Keys {
+		if n := len(oaElement); n < 1 || n > 64 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Keys {
+		for i := 0; i < len(oaElement); i++ {
+			if c := oaElement[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	if n := len(v.Inputs); n > 4 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Commands); n > 16 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Commands {
+		if n := len(oaElement); n < 3 || n > 128 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Commands {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodePanelDeclaration() (*PanelDeclaration, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PanelDeclaration{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "sections":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := decodeList(r, (*reader).decodePanelSection)
+				if err != nil {
+					return nil, err
+				}
+				v.Sections = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Sections); n > 16 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeAgentHost() (*AgentHost, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &AgentHost{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "program":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Program = x
+			case "signer":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Signer = x
+			case "uninstall_key":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.UninstallKey = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Program); n < 1 || n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Program {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Signer); n < 1 || n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Signer {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.UninstallKey); n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.UninstallKey {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeBoxWidening() (*BoxWidening, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &BoxWidening{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "kind":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Kind = x
+			case "reason":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Kind); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Kind {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Reason); n < 1 || n > 512 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeBoxDeclaration() (*BoxDeclaration, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &BoxDeclaration{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "widenings":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := decodeList(r, (*reader).decodeBoxWidening)
+				if err != nil {
+					return nil, err
+				}
+				v.Widenings = x
+			case "host":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.decodeAgentHost()
+				if err != nil {
+					return nil, err
+				}
+				v.Host = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Widenings); n > 8 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodePanelManifest() (*PanelManifest, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.checkEncodedSize(65536); err != nil {
+		return nil, err
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PanelManifest{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "name":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Name = x
+			case "settings":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeSettingDeclaration)
+				if err != nil {
+					return nil, err
+				}
+				v.Settings = x
+			case "panel":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.decodePanelDeclaration()
+				if err != nil {
+					return nil, err
+				}
+				v.Panel = x
+			case "agent_host":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.decodeAgentHost()
+				if err != nil {
+					return nil, err
+				}
+				v.AgentHost = x
+			case "box":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.decodeBoxDeclaration()
+				if err != nil {
+					return nil, err
+				}
+				v.Box = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Name); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Settings); n > 16 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeManifest() (*Manifest, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -8475,7 +11076,7 @@ func (r *reader) decodeManifest() (*Manifest, error) {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 16
-				x, err := r.decodeOAImported5()
+				x, err := r.decodeOAImported7()
 				if err != nil {
 					return nil, err
 				}
@@ -8967,7 +11568,7 @@ func (r *reader) decodeApplicationReading() (*ApplicationReading, error) {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 4
-				x, err := decodeList(r, (*reader).decodeOAImported6)
+				x, err := decodeList(r, (*reader).decodeOAImported8)
 				if err != nil {
 					return nil, err
 				}
@@ -9924,6 +12525,186 @@ func (r *reader) decodePage() (*Page, error) {
 		return nil, r.refuse("bad_value")
 	}
 	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeProviderOffers() (*ProviderOffers, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ProviderOffers{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "provider":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Provider = x
+			case "offers":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeModelOffer)
+				if err != nil {
+					return nil, err
+				}
+				v.Offers = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Provider); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Provider {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Offers); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOffersPage() (*OffersPage, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.checkEncodedSize(1048576); err != nil {
+		return nil, err
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OffersPage{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "providers":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeProviderOffers)
+				if err != nil {
+					return nil, err
+				}
+				v.Providers = x
+			case "next":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Next = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Providers); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Next); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Next {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
 			return nil, r.refuse("bad_value")
 		}
@@ -11130,6 +13911,153 @@ func (r *reader) decodeOARegistryV3ObserveArguments() (*oaRegistryV3ObserveArgum
 	return v, nil
 }
 
+func (r *reader) decodeOARegistryV3DeclareOffersArguments() (*oaRegistryV3DeclareOffersArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV3DeclareOffersArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "provider":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Provider = x
+			case "offers":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeModelOffer)
+				if err != nil {
+					return nil, err
+				}
+				v.Offers = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Provider); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Provider {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Offers); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV3ListOffersArguments() (*oaRegistryV3ListOffersArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV3ListOffersArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "cursor":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cursor = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Cursor); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAServiceFrame() (*oaServiceFrame, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -11198,6 +14126,16 @@ func (r *reader) decodeOAServiceFrame() (*oaServiceFrame, error) {
 					return nil, err
 				}
 				v.Arguments = x
+			case "timeout_ms":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.TimeoutMs = &x
 			default:
 				return nil, r.refuse("unknown_field")
 			}
@@ -11800,6 +14738,124 @@ func (r *reader) decodeOARegistryV3ObserveResult() (*oaRegistryV3ObserveResult, 
 	return v, nil
 }
 
+func (r *reader) decodeOARegistryV3DeclareOffersResult() (*oaRegistryV3DeclareOffersResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV3DeclareOffersResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeChange()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV3ListOffersResult() (*oaRegistryV3ListOffersResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV3ListOffersResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeOffersPage()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func Decode(in []byte) (*Manifest, error) {
 	r := &reader{buf: in}
 	r.ws()
@@ -11870,6 +14926,27 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encModelRecipe(nil, v, 0), nil
+	case OfferFile:
+		return encOfferFile(nil, &v, 0), nil
+	case *OfferFile:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOfferFile(nil, v, 0), nil
+	case ModelOffer:
+		return encModelOffer(nil, &v, 0), nil
+	case *ModelOffer:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encModelOffer(nil, v, 0), nil
+	case ModelOffers:
+		return encModelOffers(nil, &v, 0), nil
+	case *ModelOffers:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encModelOffers(nil, v, 0), nil
 	case ScopedModel:
 		return encScopedModel(nil, &v, 0), nil
 	case *ScopedModel:
@@ -11961,6 +15038,69 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encChoosers(nil, v, 0), nil
+	case SettingDeclaration:
+		return encSettingDeclaration(nil, &v, 0), nil
+	case *SettingDeclaration:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encSettingDeclaration(nil, v, 0), nil
+	case PanelInput:
+		return encPanelInput(nil, &v, 0), nil
+	case *PanelInput:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPanelInput(nil, v, 0), nil
+	case PanelPane:
+		return encPanelPane(nil, &v, 0), nil
+	case *PanelPane:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPanelPane(nil, v, 0), nil
+	case PanelSection:
+		return encPanelSection(nil, &v, 0), nil
+	case *PanelSection:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPanelSection(nil, v, 0), nil
+	case PanelDeclaration:
+		return encPanelDeclaration(nil, &v, 0), nil
+	case *PanelDeclaration:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPanelDeclaration(nil, v, 0), nil
+	case AgentHost:
+		return encAgentHost(nil, &v, 0), nil
+	case *AgentHost:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encAgentHost(nil, v, 0), nil
+	case BoxWidening:
+		return encBoxWidening(nil, &v, 0), nil
+	case *BoxWidening:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encBoxWidening(nil, v, 0), nil
+	case BoxDeclaration:
+		return encBoxDeclaration(nil, &v, 0), nil
+	case *BoxDeclaration:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encBoxDeclaration(nil, v, 0), nil
+	case PanelManifest:
+		return encPanelManifest(nil, &v, 0), nil
+	case *PanelManifest:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPanelManifest(nil, v, 0), nil
 	case Manifest:
 		return encManifest(nil, &v, 0), nil
 	case *Manifest:
@@ -12038,6 +15178,20 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encPage(nil, v, 0), nil
+	case ProviderOffers:
+		return encProviderOffers(nil, &v, 0), nil
+	case *ProviderOffers:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encProviderOffers(nil, v, 0), nil
+	case OffersPage:
+		return encOffersPage(nil, &v, 0), nil
+	case *OffersPage:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOffersPage(nil, v, 0), nil
 	case EndpointRefusalDetail:
 		return encEndpointRefusalDetail(nil, &v, 0), nil
 	case *EndpointRefusalDetail:
@@ -12158,6 +15312,48 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeModelRecipe()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OfferFile:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOfferFile()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ModelOffer:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeModelOffer()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ModelOffers:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeModelOffers()
 		if err != nil {
 			return err
 		}
@@ -12349,6 +15545,132 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *SettingDeclaration:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeSettingDeclaration()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PanelInput:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePanelInput()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PanelPane:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePanelPane()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PanelSection:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePanelSection()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PanelDeclaration:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePanelDeclaration()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *AgentHost:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeAgentHost()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *BoxWidening:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeBoxWidening()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *BoxDeclaration:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeBoxDeclaration()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PanelManifest:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePanelManifest()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *Manifest:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -12503,6 +15825,34 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *ProviderOffers:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeProviderOffers()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OffersPage:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOffersPage()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *EndpointRefusalDetail:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -12612,6 +15962,93 @@ func servicePayload(frame []byte) (*oaServiceFrame, error) {
 	return v, nil
 }
 
+// CallContext is the context a handler of frame runs under: parent, the
+// transport's call context, which ends when the caller's connection closes,
+// ending also when the caller's remaining time the envelope carries runs out
+// (timeout_ms, abstraction-ipc IPC-A1). A frame without timeout_ms keeps
+// parent's own deadline, the server's documented default.
+func CallContext(parent context.Context, frame []byte) (context.Context, context.CancelFunc) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return context.WithCancel(parent)
+	}
+	return callContext(parent, v)
+}
+
+// maxTimeoutMs is 100 years: a timeout_ms above it reads as absent (IPC-A1).
+const maxTimeoutMs = int64(100 * 365 * 24 * 3600 * 1000)
+
+func callContext(parent context.Context, v *oaServiceFrame) (context.Context, context.CancelFunc) {
+	if v.TimeoutMs == nil || *v.TimeoutMs > maxTimeoutMs {
+		return context.WithCancel(parent)
+	}
+	ms := *v.TimeoutMs
+	if ms < 0 {
+		ms = 0
+	}
+	return context.WithTimeout(parent, time.Duration(ms)*time.Millisecond)
+}
+
+// RetimedFrame is frame with its timeout_ms set to timeoutMs, or removed when
+// timeoutMs is nil, for a relay that forwards a frame it received
+// (abstraction-ipc IPC-D2): the remainder to a peer that reads it, nothing to
+// one that did not advertise it (IPC-S6).
+func RetimedFrame(frame []byte, timeoutMs *int64) (out []byte, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				out = nil
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	v, err := servicePayload(frame)
+	if err != nil {
+		return nil, err
+	}
+	v.TimeoutMs = timeoutMs
+	out = encOAServiceFrame(nil, v, 0)
+	if _, err = servicePayload(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// exchangeTimed sends a client's frame. A transport whose peer reads
+// timeout_ms (IPC-S6) has it rebuilt with the call's remaining milliseconds
+// when it writes; any other transport sends frame as it is.
+func exchangeTimed(t interface{}, frame []byte, v oaServiceFrame) ([]byte, error) {
+	if x, ok := t.(interface {
+		ExchangeFrameTimed([]byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return x.ExchangeFrameTimed(frame, func(ms int64) (out []byte, err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					if e, ok := p.(*Refusal); ok {
+						out = nil
+						err = e
+					} else {
+						panic(p)
+					}
+				}
+			}()
+			v.TimeoutMs = &ms
+			out = encOAServiceFrame(nil, &v, 0)
+			if _, err = servicePayload(out); err != nil {
+				return nil, err
+			}
+			return out, nil
+		})
+	}
+	x, ok := t.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return x.ExchangeFrame(frame)
+}
+
 // ServiceName validates the request envelope and version for routing. The chosen
 // generated dispatcher validates service, method and typed arguments before use.
 func ServiceName(frame []byte) (string, error) {
@@ -12700,13 +16137,13 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	}()
 	reply := oaServiceReply{Version: 1, Service: v.Service, Method: v.Method, Ok: err == nil, Payload: payload}
 	if err != nil {
-		e := oaServiceError{Code: string(ServiceErrorCodeHandlerError), Message: "handler failed"}
+		e := oaServiceError{Code: string(ServiceErrorCodeInternal), Message: "handler failed"}
 		switch x := err.(type) {
 		case *ServiceError:
 			if x.Code != "" {
 				e.Code = string(x.Code)
+				e.Message = x.Message
 			}
-			e.Message = x.Message
 		case DispatchError:
 			e.Code = string(x)
 			e.Message = ""
@@ -12726,7 +16163,12 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	return frame, nil
 }
 
-// handlerPanic writes a recovered handler panic and its stack to standard error.
+// handlerPanicSlog is log/slog's handler as this package found it; a program
+// that replaces it receives handler panics (logging LOG-S18).
+var handlerPanicSlog = slog.Default().Handler()
+
+// handlerPanic writes a recovered handler panic and its stack to standard
+// error, and to the program's own slog handler when it installed one.
 func handlerPanic(service, method string, p interface{}) {
 	value := "a value that is neither a string nor an error"
 	func() {
@@ -12740,7 +16182,14 @@ func handlerPanic(service, method string, p interface{}) {
 			value = v.String()
 		}
 	}()
-	print(service, " ", method, ": handler panic: ", value, "\n", string(debug.Stack()))
+	stack := string(debug.Stack())
+	print(service, " ", method, ": handler panic: ", value, "\n", stack)
+	go func() {
+		defer func() { _ = recover() }()
+		if slog.Default().Handler() != handlerPanicSlog {
+			slog.Error("handler panic", "crash.kind", "panic", "crash.source", "dispatcher", "crash.service", service, "crash.method", method, "crash.value", value, "crash.stack", stack)
+		}
+	}()
 }
 
 // EndpointContract is abstraction.facade/endpoint@1, which every dispatcher
@@ -12858,6 +16307,18 @@ func ServeEndpoint(frame []byte, program, version string, services ...ServedServ
 
 // ServeEndpointWithChecks supplies one program-level observation list.
 func ServeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
+	return serveEndpoint(context.Background(), frame, program, version, checks, services...)
+}
+
+// ServeEndpointContext is ServeEndpoint under the transport's call context,
+// which ends when the caller's connection closes. Each service answers
+// through its ExchangeFrameContext, whose handler runs under ctx ending also
+// at the caller's timeout_ms.
+func ServeEndpointContext(ctx context.Context, frame []byte, program, version string, services ...ServedService) ([]byte, error) {
+	return serveEndpoint(ctx, frame, program, version, nil, services...)
+}
+
+func serveEndpoint(ctx context.Context, frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -12872,6 +16333,11 @@ func ServeEndpointWithChecks(frame []byte, program, version string, checks []End
 	for _, service := range services {
 		if service.ServiceContract() != v.Service {
 			continue
+		}
+		if exchanger, ok := service.(interface {
+			ExchangeFrameContext(context.Context, []byte) ([]byte, error)
+		}); ok {
+			return exchanger.ExchangeFrameContext(ctx, frame)
 		}
 		if exchanger, ok := service.(interface{ ExchangeFrame([]byte) ([]byte, error) }); ok {
 			return exchanger.ExchangeFrame(frame)
@@ -12952,7 +16418,7 @@ func ServeEndpointRemote(frame []byte, program, version string, admit func(contr
 		defer func() {
 			if p := recover(); p != nil {
 				handlerPanic(v.Service, v.Method+" admission", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}()
 		return admit(v.Service, v.Method, profile)
@@ -13017,6 +16483,63 @@ func RemoteMethodProfile(service interface{}, contract, method string) string {
 	return "local"
 }
 
+// contextTransport sends each frame under one context. A context already done
+// sends nothing; otherwise the frame goes through the transport's
+// ExchangeFrameContext or WriteFrameContext when it has them, as
+// listen.FrameClient does, or its ExchangeFrame or WriteFrame.
+type contextTransport struct {
+	transport interface{}
+	ctx       context.Context
+}
+
+func withContext(transport interface{}, ctx context.Context) contextTransport {
+	if c, ok := transport.(contextTransport); ok {
+		transport = c.transport
+	}
+	return contextTransport{transport: transport, ctx: ctx}
+}
+func (c contextTransport) ExchangeFrame(frame []byte) ([]byte, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameContext(context.Context, []byte) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameContext(c.ctx, frame)
+	}
+	t, ok := c.transport.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return t.ExchangeFrame(frame)
+}
+func (c contextTransport) ExchangeFrameTimed(frame []byte, timed func(int64) ([]byte, error)) ([]byte, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameTimedContext(context.Context, []byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameTimedContext(c.ctx, frame, timed)
+	}
+	return c.ExchangeFrame(frame)
+}
+func (c contextTransport) WriteFrame(frame []byte) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	if t, ok := c.transport.(interface {
+		WriteFrameContext(context.Context, []byte) error
+	}); ok {
+		return t.WriteFrameContext(c.ctx, frame)
+	}
+	t, ok := c.transport.(interface{ WriteFrame([]byte) error })
+	if !ok {
+		return DispatchError("wrong_mode")
+	}
+	return t.WriteFrame(frame)
+}
+
 type EndpointV2 interface {
 	Describe() (Description, error)
 }
@@ -13029,8 +16552,26 @@ func NewEndpointV2Client(t EndpointV2Transport) *EndpointV2Client {
 	return &EndpointV2Client{transport: t}
 }
 
-type EndpointV2Dispatcher struct{ Handler EndpointV2 }
+type EndpointV2Dispatcher struct {
+	Handler EndpointV2
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) EndpointV2
+}
 
+func (d *EndpointV2Dispatcher) handler(ctx context.Context, v *oaServiceFrame) (EndpointV2, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *EndpointV2Client) WithContext(ctx context.Context) *EndpointV2Client {
+	return &EndpointV2Client{transport: withContext(c.transport, ctx)}
+}
 func (d *EndpointV2Dispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -13061,7 +16602,7 @@ func (c *EndpointV2Client) Describe() (result Description, err error) {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -13132,7 +16673,16 @@ func (d *EndpointV2Dispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *EndpointV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *EndpointV2Dispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -13155,13 +16705,15 @@ func (d *EndpointV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDescribe(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDescribe(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *EndpointV2Dispatcher) invokeDescribe(args *oaEndpointV2DescribeArguments) (payload Raw, err error) {
+func (d *EndpointV2Dispatcher) invokeDescribe(h EndpointV2, args *oaEndpointV2DescribeArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -13169,12 +16721,12 @@ func (d *EndpointV2Dispatcher) invokeDescribe(args *oaEndpointV2DescribeArgument
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/endpoint@2", "Describe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Description
-	result, err = d.Handler.Describe()
+	result, err = h.Describe()
 	if err != nil {
 		return
 	}
@@ -13202,6 +16754,8 @@ type RegistryV3 interface {
 	Remove(expectedRevision string, facet FacetReference) (Change, error)
 	SetEnabled(expectedRevision string, facet FacetReference, enabled bool) (Change, error)
 	Observe(cursor string, waitMs int64) (Page, error)
+	DeclareOffers(provider string, offers []ModelOffer) (Change, error)
+	ListOffers(cursor string) (OffersPage, error)
 }
 type RegistryV3Transport interface {
 	FrameExchanger
@@ -13212,8 +16766,26 @@ func NewRegistryV3Client(t RegistryV3Transport) *RegistryV3Client {
 	return &RegistryV3Client{transport: t}
 }
 
-type RegistryV3Dispatcher struct{ Handler RegistryV3 }
+type RegistryV3Dispatcher struct {
+	Handler RegistryV3
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) RegistryV3
+}
 
+func (d *RegistryV3Dispatcher) handler(ctx context.Context, v *oaServiceFrame) (RegistryV3, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *RegistryV3Client) WithContext(ctx context.Context) *RegistryV3Client {
+	return &RegistryV3Client{transport: withContext(c.transport, ctx)}
+}
 func (d *RegistryV3Dispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -13237,6 +16809,10 @@ func (d *RegistryV3Dispatcher) RemoteMethodProfile(contract, method string) (str
 		return "local", true
 	case "Observe":
 		return "local", true
+	case "DeclareOffers":
+		return "local", true
+	case "ListOffers":
+		return "local", true
 	}
 	return "local", false
 }
@@ -13257,7 +16833,7 @@ func (c *RegistryV3Client) Registrations(cursor string, limit int64) (result Pag
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -13299,7 +16875,7 @@ func (c *RegistryV3Client) Register(registration RegistrationSpec) (result Chang
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -13341,7 +16917,7 @@ func (c *RegistryV3Client) Replace(expectedRevision string, registration Registr
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -13383,7 +16959,7 @@ func (c *RegistryV3Client) Remove(expectedRevision string, facet FacetReference)
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -13425,7 +17001,7 @@ func (c *RegistryV3Client) SetEnabled(expectedRevision string, facet FacetRefere
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -13467,7 +17043,7 @@ func (c *RegistryV3Client) Observe(cursor string, waitMs int64) (result Page, er
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -13480,6 +17056,90 @@ func (c *RegistryV3Client) Observe(cursor string, waitMs int64) (result Page, er
 	r.ws()
 	var decoded *oaRegistryV3ObserveResult
 	decoded, err = r.decodeOARegistryV3ObserveResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *RegistryV3Client) DeclareOffers(provider string, offers []ModelOffer) (result Change, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaRegistryV3DeclareOffersArguments{Provider: provider, Offers: offers}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/registry@3", Method: "DeclareOffers", Arguments: Raw(encOARegistryV3DeclareOffersArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaRegistryV3DeclareOffersResult
+	decoded, err = r.decodeOARegistryV3DeclareOffersResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *RegistryV3Client) ListOffers(cursor string) (result OffersPage, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaRegistryV3ListOffersArguments{Cursor: cursor}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/registry@3", Method: "ListOffers", Arguments: Raw(encOARegistryV3ListOffersArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaRegistryV3ListOffersResult
+	decoded, err = r.decodeOARegistryV3ListOffersResult()
 	if err != nil {
 		return
 	}
@@ -13521,7 +17181,7 @@ func (d *RegistryV3Dispatcher) ServiceContract() string { return "abstraction.fa
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *RegistryV3Dispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:76e85bd99a783f095e6cf3ee0d4733e7a93a9ce70aa0ef21168d51d2927be6e1"
+	return "sha256:878f5fb3e102e19aabfd3cad3d5e65e93397ab6d5d1b873e00dcf4429592de2e"
 }
 func (d *RegistryV3Dispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -13544,11 +17204,24 @@ func (d *RegistryV3Dispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("wrong_mode")
 	case "Observe":
 		return DispatchError("wrong_mode")
+	case "DeclareOffers":
+		return DispatchError("wrong_mode")
+	case "ListOffers":
+		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *RegistryV3Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *RegistryV3Dispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -13574,7 +17247,9 @@ func (d *RegistryV3Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRegistrations(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRegistrations(h, args)
 		return serviceReply(v, payload, err)
 	case "Register":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -13587,7 +17262,9 @@ func (d *RegistryV3Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRegister(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRegister(h, args)
 		return serviceReply(v, payload, err)
 	case "Replace":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -13600,7 +17277,9 @@ func (d *RegistryV3Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReplace(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReplace(h, args)
 		return serviceReply(v, payload, err)
 	case "Remove":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -13613,7 +17292,9 @@ func (d *RegistryV3Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRemove(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRemove(h, args)
 		return serviceReply(v, payload, err)
 	case "SetEnabled":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -13626,7 +17307,9 @@ func (d *RegistryV3Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeSetEnabled(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeSetEnabled(h, args)
 		return serviceReply(v, payload, err)
 	case "Observe":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -13639,13 +17322,45 @@ func (d *RegistryV3Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
+		return serviceReply(v, payload, err)
+	case "DeclareOffers":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOARegistryV3DeclareOffersArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDeclareOffers(h, args)
+		return serviceReply(v, payload, err)
+	case "ListOffers":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOARegistryV3ListOffersArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListOffers(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *RegistryV3Dispatcher) invokeRegistrations(args *oaRegistryV3RegistrationsArguments) (payload Raw, err error) {
+func (d *RegistryV3Dispatcher) invokeRegistrations(h RegistryV3, args *oaRegistryV3RegistrationsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -13653,12 +17368,12 @@ func (d *RegistryV3Dispatcher) invokeRegistrations(args *oaRegistryV3Registratio
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@3", "Registrations", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Page
-	result, err = d.Handler.Registrations(args.Cursor, args.Limit)
+	result, err = h.Registrations(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -13678,7 +17393,7 @@ func (d *RegistryV3Dispatcher) invokeRegistrations(args *oaRegistryV3Registratio
 	}
 	return
 }
-func (d *RegistryV3Dispatcher) invokeRegister(args *oaRegistryV3RegisterArguments) (payload Raw, err error) {
+func (d *RegistryV3Dispatcher) invokeRegister(h RegistryV3, args *oaRegistryV3RegisterArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -13686,12 +17401,12 @@ func (d *RegistryV3Dispatcher) invokeRegister(args *oaRegistryV3RegisterArgument
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@3", "Register", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Change
-	result, err = d.Handler.Register(args.Registration)
+	result, err = h.Register(args.Registration)
 	if err != nil {
 		return
 	}
@@ -13711,7 +17426,7 @@ func (d *RegistryV3Dispatcher) invokeRegister(args *oaRegistryV3RegisterArgument
 	}
 	return
 }
-func (d *RegistryV3Dispatcher) invokeReplace(args *oaRegistryV3ReplaceArguments) (payload Raw, err error) {
+func (d *RegistryV3Dispatcher) invokeReplace(h RegistryV3, args *oaRegistryV3ReplaceArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -13719,12 +17434,12 @@ func (d *RegistryV3Dispatcher) invokeReplace(args *oaRegistryV3ReplaceArguments)
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@3", "Replace", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Change
-	result, err = d.Handler.Replace(args.ExpectedRevision, args.Registration)
+	result, err = h.Replace(args.ExpectedRevision, args.Registration)
 	if err != nil {
 		return
 	}
@@ -13744,7 +17459,7 @@ func (d *RegistryV3Dispatcher) invokeReplace(args *oaRegistryV3ReplaceArguments)
 	}
 	return
 }
-func (d *RegistryV3Dispatcher) invokeRemove(args *oaRegistryV3RemoveArguments) (payload Raw, err error) {
+func (d *RegistryV3Dispatcher) invokeRemove(h RegistryV3, args *oaRegistryV3RemoveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -13752,12 +17467,12 @@ func (d *RegistryV3Dispatcher) invokeRemove(args *oaRegistryV3RemoveArguments) (
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@3", "Remove", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Change
-	result, err = d.Handler.Remove(args.ExpectedRevision, args.Facet)
+	result, err = h.Remove(args.ExpectedRevision, args.Facet)
 	if err != nil {
 		return
 	}
@@ -13777,7 +17492,7 @@ func (d *RegistryV3Dispatcher) invokeRemove(args *oaRegistryV3RemoveArguments) (
 	}
 	return
 }
-func (d *RegistryV3Dispatcher) invokeSetEnabled(args *oaRegistryV3SetEnabledArguments) (payload Raw, err error) {
+func (d *RegistryV3Dispatcher) invokeSetEnabled(h RegistryV3, args *oaRegistryV3SetEnabledArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -13785,12 +17500,12 @@ func (d *RegistryV3Dispatcher) invokeSetEnabled(args *oaRegistryV3SetEnabledArgu
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@3", "SetEnabled", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Change
-	result, err = d.Handler.SetEnabled(args.ExpectedRevision, args.Facet, args.Enabled)
+	result, err = h.SetEnabled(args.ExpectedRevision, args.Facet, args.Enabled)
 	if err != nil {
 		return
 	}
@@ -13810,7 +17525,7 @@ func (d *RegistryV3Dispatcher) invokeSetEnabled(args *oaRegistryV3SetEnabledArgu
 	}
 	return
 }
-func (d *RegistryV3Dispatcher) invokeObserve(args *oaRegistryV3ObserveArguments) (payload Raw, err error) {
+func (d *RegistryV3Dispatcher) invokeObserve(h RegistryV3, args *oaRegistryV3ObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -13818,12 +17533,12 @@ func (d *RegistryV3Dispatcher) invokeObserve(args *oaRegistryV3ObserveArguments)
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@3", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Page
-	result, err = d.Handler.Observe(args.Cursor, args.WaitMs)
+	result, err = h.Observe(args.Cursor, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -13843,21 +17558,93 @@ func (d *RegistryV3Dispatcher) invokeObserve(args *oaRegistryV3ObserveArguments)
 	}
 	return
 }
+func (d *RegistryV3Dispatcher) invokeDeclareOffers(h RegistryV3, args *oaRegistryV3DeclareOffersArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/registry@3", "DeclareOffers", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result Change
+	result, err = h.DeclareOffers(args.Provider, args.Offers)
+	if err != nil {
+		return
+	}
+	value := oaRegistryV3DeclareOffersResult{Value: result}
+	payload = Raw(encOARegistryV3DeclareOffersResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOARegistryV3DeclareOffersResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *RegistryV3Dispatcher) invokeListOffers(h RegistryV3, args *oaRegistryV3ListOffersArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/registry@3", "ListOffers", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result OffersPage
+	result, err = h.ListOffers(args.Cursor)
+	if err != nil {
+		return
+	}
+	value := oaRegistryV3ListOffersResult{Value: result}
+	payload = Raw(encOARegistryV3ListOffersResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOARegistryV3ListOffersResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
 
 func encOAImported1(out []byte,v *oaImported1,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_rights.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_rights.EncodeRefusalDetailAt(v,depth)...)}
 func(r *reader)decodeOAImported1()(*oaImported1,error){v,n,e:=oa_dependency_rights.DecodeRefusalDetailAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_rights.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported2(out []byte,v *oaImported2,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeDeclarationCeilingAt(v,depth)...)}
-func(r *reader)decodeOAImported2()(*oaImported2,error){v,n,e:=oa_dependency_facade.DecodeDeclarationCeilingAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported2(out []byte,v *oaImported2,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_request.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_request.EncodeArtifactAt(v,depth)...)}
+func(r *reader)decodeOAImported2()(*oaImported2,error){v,n,e:=oa_dependency_request.DecodeArtifactAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_request.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported4(out []byte,v *oaImported4,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_request.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_request.EncodeRequestAt(v,depth)...)}
-func(r *reader)decodeOAImported4()(*oaImported4,error){v,n,e:=oa_dependency_request.DecodeRequestAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_request.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported3(out []byte,v *oaImported3,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_request.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_request.EncodeSourceAt(v,depth)...)}
+func(r *reader)decodeOAImported3()(*oaImported3,error){v,n,e:=oa_dependency_request.DecodeSourceAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_request.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported5(out []byte,v *oaImported5,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandDeclarationAt(v,depth)...)}
-func(r *reader)decodeOAImported5()(*oaImported5,error){v,n,e:=oa_dependency_appmodel.DecodeCommandDeclarationAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported4(out []byte,v *oaImported4,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeDeclarationCeilingAt(v,depth)...)}
+func(r *reader)decodeOAImported4()(*oaImported4,error){v,n,e:=oa_dependency_facade.DecodeDeclarationCeilingAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported6(out []byte,v *oaImported6,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationInstanceAt(v,depth)...)}
-func(r *reader)decodeOAImported6()(*oaImported6,error){v,n,e:=oa_dependency_facade.DecodeApplicationInstanceAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported6(out []byte,v *oaImported6,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_request.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_request.EncodeRequestAt(v,depth)...)}
+func(r *reader)decodeOAImported6()(*oaImported6,error){v,n,e:=oa_dependency_request.DecodeRequestAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_request.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+
+func encOAImported7(out []byte,v *oaImported7,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandDeclarationAt(v,depth)...)}
+func(r *reader)decodeOAImported7()(*oaImported7,error){v,n,e:=oa_dependency_appmodel.DecodeCommandDeclarationAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+
+func encOAImported8(out []byte,v *oaImported8,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationInstanceAt(v,depth)...)}
+func(r *reader)decodeOAImported8()(*oaImported8,error){v,n,e:=oa_dependency_facade.DecodeApplicationInstanceAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
 func DecodeProducerCheckAt(in []byte,depth,limit int)(*ProducerCheck,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeProducerCheck();return v,r.pos,e}
 func EncodeProducerCheckAt(v *ProducerCheck,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encProducerCheck(nil,v,depth);if _,_,e:=DecodeProducerCheckAt(out,depth,1000);e!=nil{panic(e)};return out}
@@ -13888,6 +17675,21 @@ func DecodeModelRecipeAt(in []byte,depth,limit int)(*ModelRecipe,int,error){r:=&
 func EncodeModelRecipeAt(v *ModelRecipe,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encModelRecipe(nil,v,depth);if _,_,e:=DecodeModelRecipeAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeModelRecipe(v *ModelRecipe)[]byte{return append(EncodeModelRecipeAt(v,0),"\n"...)}
 func DecodeModelRecipe(in []byte)(*ModelRecipe,error){v,n,e:=DecodeModelRecipeAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOfferFileAt(in []byte,depth,limit int)(*OfferFile,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOfferFile();return v,r.pos,e}
+func EncodeOfferFileAt(v *OfferFile,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOfferFile(nil,v,depth);if _,_,e:=DecodeOfferFileAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOfferFile(v *OfferFile)[]byte{return append(EncodeOfferFileAt(v,0),"\n"...)}
+func DecodeOfferFile(in []byte)(*OfferFile,error){v,n,e:=DecodeOfferFileAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeModelOfferAt(in []byte,depth,limit int)(*ModelOffer,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeModelOffer();return v,r.pos,e}
+func EncodeModelOfferAt(v *ModelOffer,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encModelOffer(nil,v,depth);if _,_,e:=DecodeModelOfferAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeModelOffer(v *ModelOffer)[]byte{return append(EncodeModelOfferAt(v,0),"\n"...)}
+func DecodeModelOffer(in []byte)(*ModelOffer,error){v,n,e:=DecodeModelOfferAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeModelOffersAt(in []byte,depth,limit int)(*ModelOffers,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeModelOffers();return v,r.pos,e}
+func EncodeModelOffersAt(v *ModelOffers,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encModelOffers(nil,v,depth);if _,_,e:=DecodeModelOffersAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeModelOffers(v *ModelOffers)[]byte{return append(EncodeModelOffersAt(v,0),"\n"...)}
+func DecodeModelOffers(in []byte)(*ModelOffers,error){v,n,e:=DecodeModelOffersAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeScopedModelAt(in []byte,depth,limit int)(*ScopedModel,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeScopedModel();return v,r.pos,e}
 func EncodeScopedModelAt(v *ScopedModel,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encScopedModel(nil,v,depth);if _,_,e:=DecodeScopedModelAt(out,depth,1000);e!=nil{panic(e)};return out}
@@ -13954,6 +17756,51 @@ func EncodeChoosersAt(v *Choosers,depth int)[]byte{if depth<0||depth>=1000{panic
 func EncodeChoosers(v *Choosers)[]byte{return append(EncodeChoosersAt(v,0),"\n"...)}
 func DecodeChoosers(in []byte)(*Choosers,error){v,n,e:=DecodeChoosersAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
+func DecodeSettingDeclarationAt(in []byte,depth,limit int)(*SettingDeclaration,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeSettingDeclaration();return v,r.pos,e}
+func EncodeSettingDeclarationAt(v *SettingDeclaration,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encSettingDeclaration(nil,v,depth);if _,_,e:=DecodeSettingDeclarationAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeSettingDeclaration(v *SettingDeclaration)[]byte{return append(EncodeSettingDeclarationAt(v,0),"\n"...)}
+func DecodeSettingDeclaration(in []byte)(*SettingDeclaration,error){v,n,e:=DecodeSettingDeclarationAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePanelInputAt(in []byte,depth,limit int)(*PanelInput,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePanelInput();return v,r.pos,e}
+func EncodePanelInputAt(v *PanelInput,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encPanelInput(nil,v,depth);if _,_,e:=DecodePanelInputAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodePanelInput(v *PanelInput)[]byte{return append(EncodePanelInputAt(v,0),"\n"...)}
+func DecodePanelInput(in []byte)(*PanelInput,error){v,n,e:=DecodePanelInputAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePanelPaneAt(in []byte,depth,limit int)(*PanelPane,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePanelPane();return v,r.pos,e}
+func EncodePanelPaneAt(v *PanelPane,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encPanelPane(nil,v,depth);if _,_,e:=DecodePanelPaneAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodePanelPane(v *PanelPane)[]byte{return append(EncodePanelPaneAt(v,0),"\n"...)}
+func DecodePanelPane(in []byte)(*PanelPane,error){v,n,e:=DecodePanelPaneAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePanelSectionAt(in []byte,depth,limit int)(*PanelSection,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePanelSection();return v,r.pos,e}
+func EncodePanelSectionAt(v *PanelSection,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encPanelSection(nil,v,depth);if _,_,e:=DecodePanelSectionAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodePanelSection(v *PanelSection)[]byte{return append(EncodePanelSectionAt(v,0),"\n"...)}
+func DecodePanelSection(in []byte)(*PanelSection,error){v,n,e:=DecodePanelSectionAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePanelDeclarationAt(in []byte,depth,limit int)(*PanelDeclaration,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePanelDeclaration();return v,r.pos,e}
+func EncodePanelDeclarationAt(v *PanelDeclaration,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encPanelDeclaration(nil,v,depth);if _,_,e:=DecodePanelDeclarationAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodePanelDeclaration(v *PanelDeclaration)[]byte{return append(EncodePanelDeclarationAt(v,0),"\n"...)}
+func DecodePanelDeclaration(in []byte)(*PanelDeclaration,error){v,n,e:=DecodePanelDeclarationAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeAgentHostAt(in []byte,depth,limit int)(*AgentHost,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeAgentHost();return v,r.pos,e}
+func EncodeAgentHostAt(v *AgentHost,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encAgentHost(nil,v,depth);if _,_,e:=DecodeAgentHostAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeAgentHost(v *AgentHost)[]byte{return append(EncodeAgentHostAt(v,0),"\n"...)}
+func DecodeAgentHost(in []byte)(*AgentHost,error){v,n,e:=DecodeAgentHostAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeBoxWideningAt(in []byte,depth,limit int)(*BoxWidening,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeBoxWidening();return v,r.pos,e}
+func EncodeBoxWideningAt(v *BoxWidening,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxWidening(nil,v,depth);if _,_,e:=DecodeBoxWideningAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeBoxWidening(v *BoxWidening)[]byte{return append(EncodeBoxWideningAt(v,0),"\n"...)}
+func DecodeBoxWidening(in []byte)(*BoxWidening,error){v,n,e:=DecodeBoxWideningAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeBoxDeclarationAt(in []byte,depth,limit int)(*BoxDeclaration,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeBoxDeclaration();return v,r.pos,e}
+func EncodeBoxDeclarationAt(v *BoxDeclaration,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxDeclaration(nil,v,depth);if _,_,e:=DecodeBoxDeclarationAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeBoxDeclaration(v *BoxDeclaration)[]byte{return append(EncodeBoxDeclarationAt(v,0),"\n"...)}
+func DecodeBoxDeclaration(in []byte)(*BoxDeclaration,error){v,n,e:=DecodeBoxDeclarationAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePanelManifestAt(in []byte,depth,limit int)(*PanelManifest,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePanelManifest();return v,r.pos,e}
+func EncodePanelManifestAt(v *PanelManifest,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encPanelManifest(nil,v,depth);if _,_,e:=DecodePanelManifestAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodePanelManifest(v *PanelManifest)[]byte{return append(EncodePanelManifestAt(v,0),"\n"...)}
+func DecodePanelManifest(in []byte)(*PanelManifest,error){v,n,e:=DecodePanelManifestAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
 func DecodeManifestAt(in []byte,depth,limit int)(*Manifest,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeManifest();return v,r.pos,e}
 func EncodeManifestAt(v *Manifest,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encManifest(nil,v,depth);if _,_,e:=DecodeManifestAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeManifest(v *Manifest)[]byte{return append(EncodeManifestAt(v,0),"\n"...)}
@@ -14008,3 +17855,13 @@ func DecodePageAt(in []byte,depth,limit int)(*Page,int,error){r:=&reader{buf:in,
 func EncodePageAt(v *Page,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encPage(nil,v,depth);if _,_,e:=DecodePageAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodePage(v *Page)[]byte{return append(EncodePageAt(v,0),"\n"...)}
 func DecodePage(in []byte)(*Page,error){v,n,e:=DecodePageAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeProviderOffersAt(in []byte,depth,limit int)(*ProviderOffers,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeProviderOffers();return v,r.pos,e}
+func EncodeProviderOffersAt(v *ProviderOffers,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encProviderOffers(nil,v,depth);if _,_,e:=DecodeProviderOffersAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeProviderOffers(v *ProviderOffers)[]byte{return append(EncodeProviderOffersAt(v,0),"\n"...)}
+func DecodeProviderOffers(in []byte)(*ProviderOffers,error){v,n,e:=DecodeProviderOffersAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOffersPageAt(in []byte,depth,limit int)(*OffersPage,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOffersPage();return v,r.pos,e}
+func EncodeOffersPageAt(v *OffersPage,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOffersPage(nil,v,depth);if _,_,e:=DecodeOffersPageAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOffersPage(v *OffersPage)[]byte{return append(EncodeOffersPageAt(v,0),"\n"...)}
+func DecodeOffersPage(in []byte)(*OffersPage,error){v,n,e:=DecodeOffersPageAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}

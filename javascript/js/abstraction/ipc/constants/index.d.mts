@@ -4,7 +4,7 @@
 
 export declare class Refusal extends Error {
   constructor(word: string, offset: number);
-  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "trailing_bytes";
+  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "bad_value" | "trailing_bytes";
   offset: number;
 }
 
@@ -13,5 +13,7 @@ export declare const ipcClientMaxFrame: number;
 export declare const ipcDefaultCallBudgetMs: number;
 
 export declare const ipcDefaultMaxFrame: number;
+
+export declare const ipcInvalidArgument: number;
 
 export {};

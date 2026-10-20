@@ -994,7 +994,7 @@ func (v OpenHandleState) Known() bool {
 
 var Versions = []string{"appmodel@1"}
 
-var Extensions = []string{"collection_delta", "undo", "proposal", "async"}
+var Extensions = []string{"collection_delta", "undo", "proposal", "async", "by_person", "detail"}
 
 var BindingTools = []string{"app_describe", "app_contexts", "app_read", "app_changes", "app_reveal", "app_undo", "app_job"}
 
@@ -1480,10 +1480,17 @@ type CommandListing struct {
 // ReadRequest, app_changes a ChangesRequest, app_reveal a Reveal, app_undo an
 // UndoRequest and app_job a JobRequest; for app_describe and app_contexts the
 // empty object. Members 5 to 9 are empty for a binding tool.
-// require_read_permit is accepted only for app_read. When true it requires a
-// current read permit at authorization and dispatch without admitting a consent
-// question. Only the opaque members inside arguments stay unread. Every
-// instance a ContextRef or JobRequest in arguments names equals instance.
+// require_read_permit is accepted on the binding tools of class read:
+// app_describe, app_contexts, app_read, app_changes and app_job; a command,
+// app_reveal and app_undo answer invalid with reason require_read_permit. When
+// true it requires a current read permit at authorization and again at reply
+// without admitting a consent question; a permit withdrawn while app_changes
+// waits answers not_permitted and releases no ChangeBatch. Only the opaque
+// members inside arguments stay unread. Every instance a ContextRef or
+// JobRequest in arguments names equals instance. A kept agent's apply of an
+// edit command carries its own expected_revision and otherwise reads invalid
+// with reason expected_revision; the kept manifest's class decides it
+// (architect rulings 2026-11-22 review item 2 and 2026-11-24 item 37).
 type GatewayCall struct {
 	Application       string
 	Instance          string
@@ -1495,6 +1502,17 @@ type GatewayCall struct {
 	Context           string
 	Proposal          string
 	RequireReadPermit *bool
+}
+
+// The cause of a context the application closed with context_close_cause
+// (FAC-M11). reason is app:<word>, where word is 1..64 bytes of a-z 0-9 _
+// starting with a letter. detail is the application's one sentence, at most 256
+// bytes of UTF-8 with no control characters, from its own fixed wording. For
+// the rest of the context's epoch the core answers a call naming that context
+// unavailable with this reason and detail.
+type ApplicationCause struct {
+	Reason string
+	Detail string
 }
 
 // One record per call of oa_applications_command_call (FAC-M24). subject is the
@@ -2840,6 +2858,42 @@ func encGatewayCall(out []byte, v *GatewayCall, depth int) []byte {
 		} else {
 			out = append(out, 'f', 'a', 'l', 's', 'e')
 		}
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encApplicationCause(out []byte, v *ApplicationCause, depth int) []byte {
+	if n := len(v.Reason); n < 5 || n > 68 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for i := 0; i < len(v.Reason); i++ {
+		if c := v.Reason[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == ':' || c == '_' || c == '.' || c == '-') {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Detail); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Detail {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "reason")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Reason)
+	if v.Detail != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "detail")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Detail)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -7123,6 +7177,91 @@ func (r *reader) decodeGatewayCall() (*GatewayCall, error) {
 	return v, nil
 }
 
+func (r *reader) decodeApplicationCause() (*ApplicationCause, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ApplicationCause{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "reason":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
+			case "detail":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Detail = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Reason); n < 5 || n > 68 {
+		return nil, r.refuse("bad_value")
+	}
+	for i := 0; i < len(v.Reason); i++ {
+		if c := v.Reason[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == ':' || c == '_' || c == '.' || c == '-') {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Detail); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Detail {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeCallRecord() (*CallRecord, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -7558,6 +7697,65 @@ func Decode(in []byte) (*Envelope, error) {
 	if r.pos < len(r.buf) {
 		return nil, r.refuse("trailing_bytes")
 	}
+	present := 0
+	if v.Description != nil {
+		present++
+	}
+	if v.Contexts != nil {
+		present++
+	}
+	if v.Read != nil {
+		present++
+	}
+	if v.Snapshot != nil {
+		present++
+	}
+	if v.ChangesRequest != nil {
+		present++
+	}
+	if v.Changes != nil {
+		present++
+	}
+	if v.Invocation != nil {
+		present++
+	}
+	if v.Result != nil {
+		present++
+	}
+	if v.Reveal != nil {
+		present++
+	}
+	if v.Undo != nil {
+		present++
+	}
+	if v.Job != nil {
+		present++
+	}
+	if v.Declaration != nil {
+		present++
+	}
+	if v.Record != nil {
+		present++
+	}
+	if v.ApplicationsQuery != nil {
+		present++
+	}
+	if v.Applications != nil {
+		present++
+	}
+	if v.CommandsQuery != nil {
+		present++
+	}
+	if v.Commands != nil {
+		present++
+	}
+	if v.Call != nil {
+		present++
+	}
+	if present != 1 {
+		r.pos = 0
+		return nil, r.refuse("member_count")
+	}
 	return v, nil
 }
 
@@ -7820,6 +8018,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encGatewayCall(nil, v, 0), nil
+	case ApplicationCause:
+		return encApplicationCause(nil, &v, 0), nil
+	case *ApplicationCause:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationCause(nil, v, 0), nil
 	case CallRecord:
 		return encCallRecord(nil, &v, 0), nil
 	case *CallRecord:
@@ -8334,6 +8539,20 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *ApplicationCause:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationCause()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *CallRecord:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -8360,6 +8579,65 @@ func FromJSON(data []byte, v any) error {
 		if r.pos < len(r.buf) {
 			return r.refuse("trailing_bytes")
 		}
+		present := 0
+		if x.Description != nil {
+			present++
+		}
+		if x.Contexts != nil {
+			present++
+		}
+		if x.Read != nil {
+			present++
+		}
+		if x.Snapshot != nil {
+			present++
+		}
+		if x.ChangesRequest != nil {
+			present++
+		}
+		if x.Changes != nil {
+			present++
+		}
+		if x.Invocation != nil {
+			present++
+		}
+		if x.Result != nil {
+			present++
+		}
+		if x.Reveal != nil {
+			present++
+		}
+		if x.Undo != nil {
+			present++
+		}
+		if x.Job != nil {
+			present++
+		}
+		if x.Declaration != nil {
+			present++
+		}
+		if x.Record != nil {
+			present++
+		}
+		if x.ApplicationsQuery != nil {
+			present++
+		}
+		if x.Applications != nil {
+			present++
+		}
+		if x.CommandsQuery != nil {
+			present++
+		}
+		if x.Commands != nil {
+			present++
+		}
+		if x.Call != nil {
+			present++
+		}
+		if present != 1 {
+			r.pos = 0
+			return r.refuse("member_count")
+		}
 		*p = *x
 		return nil
 	}
@@ -8368,7 +8646,7 @@ func FromJSON(data []byte, v any) error {
 
 // refusals is in the order two of them are chosen between.
 
-var refusals = []string{"malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "encoded_size", "trailing_bytes"}
+var refusals = []string{"malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "encoded_size", "trailing_bytes", "member_count"}
 
 func refusalRank(word string) int {
 	for i, w := range refusals {
@@ -8554,6 +8832,11 @@ func EncodeGatewayCallAt(v *GatewayCall,depth int)[]byte{if depth<0||depth>=1000
 func EncodeGatewayCall(v *GatewayCall)[]byte{return append(EncodeGatewayCallAt(v,0),"\n"...)}
 func DecodeGatewayCall(in []byte)(*GatewayCall,error){v,n,e:=DecodeGatewayCallAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
+func DecodeApplicationCauseAt(in []byte,depth,limit int)(*ApplicationCause,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationCause();return v,r.pos,e}
+func EncodeApplicationCauseAt(v *ApplicationCause,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationCause(nil,v,depth);if _,_,e:=DecodeApplicationCauseAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeApplicationCause(v *ApplicationCause)[]byte{return append(EncodeApplicationCauseAt(v,0),"\n"...)}
+func DecodeApplicationCause(in []byte)(*ApplicationCause,error){v,n,e:=DecodeApplicationCauseAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
 func DecodeCallRecordAt(in []byte,depth,limit int)(*CallRecord,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeCallRecord();return v,r.pos,e}
 func EncodeCallRecordAt(v *CallRecord,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encCallRecord(nil,v,depth);if _,_,e:=DecodeCallRecordAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeCallRecord(v *CallRecord)[]byte{return append(EncodeCallRecordAt(v,0),"\n"...)}
@@ -8562,4 +8845,63 @@ func DecodeCallRecord(in []byte)(*CallRecord,error){v,n,e:=DecodeCallRecordAt(in
 func DecodeEnvelopeAt(in []byte,depth,limit int)(*Envelope,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeEnvelope();return v,r.pos,e}
 func EncodeEnvelopeAt(v *Envelope,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encEnvelope(nil,v,depth);if _,_,e:=DecodeEnvelopeAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeEnvelope(v *Envelope)[]byte{return append(EncodeEnvelopeAt(v,0),"\n"...)}
-func DecodeEnvelope(in []byte)(*Envelope,error){v,n,e:=DecodeEnvelopeAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+func DecodeEnvelope(in []byte)(*Envelope,error){v,n,e:=DecodeEnvelopeAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};	present := 0
+	if v.Description != nil {
+		present++
+	}
+	if v.Contexts != nil {
+		present++
+	}
+	if v.Read != nil {
+		present++
+	}
+	if v.Snapshot != nil {
+		present++
+	}
+	if v.ChangesRequest != nil {
+		present++
+	}
+	if v.Changes != nil {
+		present++
+	}
+	if v.Invocation != nil {
+		present++
+	}
+	if v.Result != nil {
+		present++
+	}
+	if v.Reveal != nil {
+		present++
+	}
+	if v.Undo != nil {
+		present++
+	}
+	if v.Job != nil {
+		present++
+	}
+	if v.Declaration != nil {
+		present++
+	}
+	if v.Record != nil {
+		present++
+	}
+	if v.ApplicationsQuery != nil {
+		present++
+	}
+	if v.Applications != nil {
+		present++
+	}
+	if v.CommandsQuery != nil {
+		present++
+	}
+	if v.Commands != nil {
+		present++
+	}
+	if v.Call != nil {
+		present++
+	}
+	if present != 1 {
+		r.pos = 0
+		return nil, r.refuse("member_count")
+	}
+return v,nil}

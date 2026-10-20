@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/openabstractions/abstraction-identity/listen"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 	storage "github.com/openabstractions/abstraction-storage/go"
 	storageclient "github.com/openabstractions/abstraction-storage/go/client"
 )
@@ -73,7 +73,7 @@ func objectDigests(objects []storageclient.ListedObject) map[string]bool {
 }
 
 func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	root := t.TempDir()
@@ -91,18 +91,17 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 	subjects := make(chan rightsclient.Subject, 64)
 	start := func() (*Host, func(), *client.Machine) {
 		o := jobOptions(t)
-		o.RightsPolicy, o.RightsEndpoint = policy, o.JobEndpoint+"-rights"
+		o.RightsPolicy, o.RightsEndpoint = policy, fixtureSibling(t, o.JobEndpoint, "-rights")
 		o.RightsEnforcer = func(ctx context.Context, peer *identity.Peer, a, r string) bool {
 			process, e := peer.Process.AtLeast(listen.Program.Process)
 			return e == nil && process.PID == os.Getpid() && (a == readAction || a == writeAction || a == observeAction)
 		}
-		decisions := rightsclient.New(o.RightsEndpoint)
-		observe := ContentPolicyFromRights(decisions, observeAction)
-		o.Storage, o.StorageEndpoint = provider, o.JobEndpoint+"-storage"
-		o.StoragePolicy = ContentPolicyFromRights(decisions, readAction)
-		o.StorageWritePolicy, o.StorageWriteLimit, o.StorageWriteRecordPath = ContentPolicyFromRights(decisions, writeAction), 1<<20, records
+		observe := ContentPolicyFromRights(newIPCDecider(o.RightsEndpoint), observeAction)
+		o.Storage, o.StorageEndpoint = provider, fixtureSibling(t, o.JobEndpoint, "-storage")
+		o.StoragePolicy = ContentPolicyFromRights(newIPCDecider(o.RightsEndpoint), readAction)
+		o.StorageWritePolicy, o.StorageWriteLimit, o.StorageWriteRecordPath = ContentPolicyFromRights(newIPCDecider(o.RightsEndpoint), writeAction), 1<<20, records
 		o.StorageChangesPolicy = func(ctx context.Context, peer *identity.Peer, resource string) error {
-			if subject, e := rightsclient.SubjectFromPeer(peer); e == nil {
+			if subject, e := enforce.SubjectFromPeer(peer); e == nil {
 				select {
 				case subjects <- subject:
 				default:
@@ -112,7 +111,7 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 		}
 		o.StorageChangesInterval, o.StorageChangesCapacity = 25*time.Millisecond, 4
 		h, stop := runJobRuntime(t, o)
-		return h, stop, client.New(o.Endpoint)
+		return h, stop, fixtureMachine(t, o.Endpoint)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

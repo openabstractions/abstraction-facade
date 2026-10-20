@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	identity "github.com/openabstractions/abstraction-identity"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	rightsenforce "github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 // outageOn is a Decider whose decision on one resource cannot be obtained;
@@ -90,15 +90,13 @@ func (d *outageOn) seen() ([]string, []string) {
 // Only a submission with no contract-wide rule asks the person anything. A
 // kind no rule can name is decided on the contract-wide rule alone.
 func TestSubmitPrecedenceOfTheContractAndTheKindRule(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current Program proof limitation")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	eachDecider(t, []string{JobSubmitAction}, func(t *testing.T, f deciderFixture, o Options) {
 		decider := &outageOn{base: f.decider, out: map[string]bool{}}
 		enforce := JobPolicyFromRights(decider, JobRightsActions)
 		subjects := make(chan rightsclient.Subject, 64)
 		o.JobMethodPolicy = func(ctx context.Context, peer *identity.Peer, service, method string) error {
-			if subject, e := rightsclient.SubjectFromPeer(peer); e == nil {
+			if subject, e := rightsenforce.SubjectFromPeer(peer); e == nil {
 				select {
 				case subjects <- subject:
 				default:
@@ -110,7 +108,7 @@ func TestSubmitPrecedenceOfTheContractAndTheKindRule(t *testing.T) {
 		defer stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		jobs, err := client.New(o.Endpoint).ResolveJobs(ctx, client.Requirements{})
+		jobs, err := fixtureMachine(t, o.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}

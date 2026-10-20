@@ -115,9 +115,9 @@ func (v *Verifier) recordMatches(t Tree, pin string, id rootID, metas []meta) bo
 
 // remember writes the record after a full hash, stamped with the time, and
 // clears a broken mark the hash has just disproved.
-func (v *Verifier) remember(t Tree, pin string, id rootID, metas []meta) error {
+func (v *Verifier) remember(ctx context.Context, t Tree, pin string, id rootID, metas []meta) error {
 	state, rel := v.stateFor(t.Record)
-	if err := state.write(rel, encodeRecord(recordBody(t, pin, id, metas), time.Now())); err != nil {
+	if err := state.write(ctx, rel, encodeRecord(recordBody(t, pin, id, metas), time.Now())); err != nil {
 		return fmt.Errorf("enginefiles: %s: writing the metadata record: %w", t.Name, err)
 	}
 	if err := state.remove(rel + brokenSuffix); err != nil {
@@ -152,6 +152,19 @@ type Recheck struct {
 	// while its metadata is unchanged, as the record names it; empty when
 	// none.
 	Broken string
+}
+
+// RecordProved is when the files record proves were last hashed in full,
+// and false when there is no readable record. A re-hash of the record is
+// due once that time is older than RecheckRecord's olderThan.
+func (v *Verifier) RecordProved(record string) (time.Time, bool) {
+	state, rel := v.stateFor(record)
+	data, err := state.read(rel)
+	if err != nil {
+		return time.Time{}, false
+	}
+	proved, _, ok := parseRecord(data)
+	return proved, ok
 }
 
 // RecheckRecord re-hashes the files a record proves, an engine tree's or
@@ -224,12 +237,12 @@ func (v *Verifier) RecheckRecord(ctx context.Context, record string, olderThan t
 	}
 	if broken != "" {
 		mark := append([]byte("broken\t"+broken+"\n"), body...)
-		if err := state.write(rel+brokenSuffix, mark); err != nil {
+		if err := state.write(ctx, rel+brokenSuffix, mark); err != nil {
 			return Recheck{Checked: true, Broken: broken}, err
 		}
 		return Recheck{Checked: true, Broken: broken}, state.remove(rel)
 	}
-	return Recheck{Checked: true}, state.write(rel, encodeRecord(body, time.Now()))
+	return Recheck{Checked: true}, state.write(ctx, rel, encodeRecord(body, time.Now()))
 }
 
 // recordLine is one file line of a record.

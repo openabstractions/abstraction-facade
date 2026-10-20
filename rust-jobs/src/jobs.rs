@@ -4,7 +4,7 @@ use std::{
     io::Write,
     sync::{Arc, Mutex},
 };
-use wire::{JobInventory, OperationControl, RecoverableAcceptance};
+use wire::{JobInventory, JobOperator, OperationControl, RecoverableAcceptance};
 #[derive(Debug)]
 pub enum Error<E> {
     Call(wire::CallError<E>),
@@ -18,6 +18,13 @@ pub struct CopyError<E> {
     pub confirmed: u64,
     pub cause: Error<E>,
 }
+fn distinct(values: &[String]) -> bool {
+    values
+        .iter()
+        .enumerate()
+        .all(|(i, v)| !v.is_empty() && !values[..i].contains(v))
+}
+
 fn require<E>(ok: bool, reason: &'static str) -> Result<(), Error<E>> {
     if ok {
         Ok(())
@@ -50,7 +57,7 @@ impl<T: wire::FrameTransport + Clone> Jobs<T> {
         expected_owner: String,
         required: Vec<String>,
     ) -> Result<Self, Error<T::Error>> {
-        require(super::distinct(&required), "required guarantees")?;
+        require(distinct(&required), "required guarantees")?;
         Ok(Self {
             transport,
             owner: Arc::new(Mutex::new(expected_owner)),
@@ -83,7 +90,7 @@ impl<T: wire::FrameTransport + Clone> Jobs<T> {
                 && !r.operation_id.is_empty()
                 && !r.logical_owner.is_empty()
                 && r.history_retention_ms > 0
-                && super::distinct(&r.accepted_guarantees)
+                && distinct(&r.accepted_guarantees)
                 && required.iter().all(|g| r.accepted_guarantees.contains(g)),
             "receipt",
         )
@@ -128,13 +135,13 @@ impl<T: wire::FrameTransport + Clone> Jobs<T> {
         self.pin(&r.logical_owner)?;
         Ok(r)
     }
-    pub fn submit(
+    fn outgoing(
         &self,
         mut submission: wire::Submission,
-    ) -> Result<wire::AcceptanceResult, Error<T::Error>> {
+    ) -> Result<wire::Submission, Error<T::Error>> {
         identity(&submission.identity)?;
         require(
-            !submission.kind.is_empty() && super::distinct(&submission.required_guarantees),
+            !submission.kind.is_empty() && distinct(&submission.required_guarantees),
             "submission",
         )?;
         for g in &self.required {
@@ -142,11 +149,47 @@ impl<T: wire::FrameTransport + Clone> Jobs<T> {
                 submission.required_guarantees.push(g.clone());
             }
         }
+        Ok(submission)
+    }
+    pub fn submit(
+        &self,
+        submission: wire::Submission,
+    ) -> Result<wire::AcceptanceResult, Error<T::Error>> {
+        let submission = self.outgoing(submission)?;
         let wanted = id(&submission.identity);
         let required = submission.required_guarantees.clone();
         let r = wire::RecoverableAcceptanceClient::new(self.transport.clone())
             .submit(submission)
             .map_err(Error::Call)?;
+        self.acceptance(r, &wanted, &required)
+    }
+    /// Submits with the record extensions the kind declares settable at
+    /// submission, such as a download's schedule (abstraction-job JOB-A20). A
+    /// request without extensions is a `submit`. A provider older than
+    /// SubmitWithExtensions answers unknown_method and journals nothing; the
+    /// same submission then goes once to Submit under the same identity, and
+    /// the kind reads its defaults.
+    pub fn submit_with_extensions(
+        &self,
+        request: wire::SubmissionWithExtensions,
+    ) -> Result<wire::AcceptanceResult, Error<T::Error>> {
+        if request.extensions.is_empty() {
+            return self.submit(request.submission);
+        }
+        let submission = self.outgoing(request.submission)?;
+        let wanted = id(&submission.identity);
+        let required = submission.required_guarantees.clone();
+        let client = wire::RecoverableAcceptanceClient::new(self.transport.clone());
+        let r = match client.submit_with_extensions(wire::SubmissionWithExtensions {
+            submission: submission.clone(),
+            extensions: request.extensions,
+        }) {
+            Err(wire::CallError::Service(e)) if e.code == "unknown_method" => {
+                client.submit(submission)
+            }
+            other => other,
+        }
+        .map_err(Error::Call)?;
         self.acceptance(r, &wanted, &required)
     }
     pub fn reconcile(
@@ -218,6 +261,48 @@ impl<T: wire::FrameTransport + Clone> Jobs<T> {
                 ) && r.snapshot.is_none(),
                 "observation outcome",
             )?;
+        }
+        Ok(r)
+    }
+    /// One bounded follow of the work (`job` false, JOB-N2) or of the job's
+    /// own state (`job` true, JOB-N3) through `transport`. An earlier
+    /// operations@1 provider's unknown_method reads unsupported.
+    fn follow(
+        &self,
+        transport: T,
+        job: bool,
+        wanted: &wire::RequestIdentity,
+        after: &str,
+        wait_ms: i64,
+    ) -> Result<wire::WorkObservation, Error<T::Error>> {
+        identity(wanted)?;
+        let client = wire::OperationControlClient::new(transport);
+        let answer = if job {
+            client.follow_job(id(wanted), after.into(), wait_ms)
+        } else {
+            client.follow_work(id(wanted), after.into(), wait_ms)
+        };
+        let r = match answer {
+            Err(wire::CallError::Service(e)) if e.code == "unknown_method" => {
+                return Ok(wire::WorkObservation {
+                    outcome: wire::WorkObservationOutcome::Unsupported,
+                    next: String::new(),
+                    snapshot: None,
+                    mechanism: wire::WorkObservationMechanism::Polled,
+                })
+            }
+            other => other.map_err(Error::Call)?,
+        };
+        use wire::WorkObservationOutcome as O;
+        let consistent = match r.outcome {
+            O::Changed => r.snapshot.is_some() && !r.next.is_empty() && r.next != after,
+            O::Unchanged | O::Gap => r.snapshot.is_none() && !after.is_empty() && r.next == after,
+            _ => r.snapshot.is_none() && r.next.is_empty(),
+        };
+        require(consistent, "work observation")?;
+        if let Some(s) = &r.snapshot {
+            self.snapshot(s, wanted, &self.required)?;
+            self.pin(&s.receipt.logical_owner)?;
         }
         Ok(r)
     }
@@ -321,6 +406,48 @@ impl<T: wire::FrameTransport + Clone> Jobs<T> {
         result.map_err(|cause| CopyError { confirmed, cause })
     }
 }
+/// The bounds of an inventory observation (JOB-N4): after is at most 256
+/// bytes and wait_ms 0..=30000.
+fn observe_bounds<E>(after: &str, wait_ms: i64) -> Result<(), Error<E>> {
+    require(
+        after.len() <= 256 && (0..=30000).contains(&wait_ms),
+        "inventory observation bounds",
+    )
+}
+/// Holds an InventoryObservation to its outcome's cursor rule. An earlier
+/// provider's unknown_method reads Error::Outcome("unsupported").
+fn inventory_observation<E>(
+    answer: Result<wire::InventoryObservation, wire::CallError<E>>,
+    after: &str,
+) -> Result<wire::InventoryObservation, Error<E>> {
+    let o = match answer {
+        Err(wire::CallError::Service(e)) if e.code == "unknown_method" => {
+            return Err(Error::Outcome("unsupported".into()))
+        }
+        other => other.map_err(Error::Call)?,
+    };
+    use wire::InventoryObservationOutcome as O;
+    let consistent = o.next.len() <= 256
+        && match o.outcome {
+            O::Changed => !o.next.is_empty() && o.next != after,
+            O::Unchanged | O::Gap => !after.is_empty() && o.next == after,
+            _ => o.next.is_empty(),
+        };
+    require(consistent, "inventory observation")?;
+    Ok(o)
+}
+/// One bounded wait for a change ListAccountWork or ListAccountUnits would
+/// answer differently (JOB-N4). The receiver bounds this wait. On changed the
+/// caller lists again; on gap it restarts with an empty after.
+pub fn observe_account_inventory<T: wire::FrameTransport>(
+    operator: &wire::JobOperatorClient<T>,
+    after: &str,
+    wait_ms: i64,
+) -> Result<wire::InventoryObservation, Error<T::Error>> {
+    observe_bounds(after, wait_ms)?;
+    inventory_observation(operator.observe_account_inventory(after.into(), wait_ms), after)
+}
+
 /// Inventory is a separate contract; older receipts need not carry new read guarantees.
 pub struct Inventory<T>(pub(crate) Jobs<T>);
 impl<T: wire::FrameTransport + Clone> Inventory<T> {
@@ -386,13 +513,38 @@ impl<C: super::Connector> Jobs<super::Binding<C>> {
         cancellation: Option<C::Cancellation>,
     ) -> Result<Self, Error<super::TransportError<C>>> {
         require(!owner.is_empty(), "retained owner")?;
-        let binding =
-            super::Binding::restore(connector, endpoint, deadline, cancellation, abstraction_facade_service::CLIENT_MAX_FRAME)
-                .map_err(|e| Error::Call(wire::CallError::Transport(e)))?;
+        let binding = super::Binding::restore(
+            connector,
+            endpoint,
+            deadline,
+            cancellation,
+            abstraction_facade_service::CLIENT_MAX_FRAME,
+        )
+        .map_err(|e| Error::Call(wire::CallError::Transport(e)))?;
         Self::new(binding, owner, required)
     }
     pub fn endpoint(&self) -> &str {
         self.transport.endpoint()
+    }
+    /// One bounded wait for a visible change of the work and its descendants
+    /// (JOB-N2). An earlier provider reads unsupported.
+    pub fn follow_work(
+        &self,
+        wanted: &wire::RequestIdentity,
+        after: &str,
+        wait_ms: i64,
+    ) -> Result<wire::WorkObservation, Error<super::TransportError<C>>> {
+        self.follow(self.transport.clone(), false, wanted, after, wait_ms)
+    }
+    /// FollowWork's form for the job's own state, lease owner and error
+    /// (JOB-N3), with the same checks.
+    pub fn follow_job(
+        &self,
+        wanted: &wire::RequestIdentity,
+        after: &str,
+        wait_ms: i64,
+    ) -> Result<wire::WorkObservation, Error<super::TransportError<C>>> {
+        self.follow(self.transport.clone(), true, wanted, after, wait_ms)
     }
     /// Fresh waiting policy through the shared binding; logical ownership stays pinned.
     pub fn with_waiting(
@@ -408,6 +560,43 @@ impl<C: super::Connector> Jobs<super::Binding<C>> {
         result.owner = self.owner.clone();
         Ok(result)
     }
+}
+
+/// Resolution, job and transport failures of the crate's typed resolvers.
+#[derive(Debug)]
+pub enum MachineError<E> {
+    Resolution(abstraction_facade_service::Error<E>),
+    Job(Error<E>),
+    Transport(E),
+}
+impl<E: std::fmt::Debug> std::fmt::Display for MachineError<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl<E: std::fmt::Debug> std::error::Error for MachineError<E> {}
+
+/// The client the crate's JobMachine resolvers return (idl/sdk_names.tsv):
+/// every receipt carries the guarantees resolved with, unless the binding is
+/// an inventory's.
+pub fn bind<C: super::Connector>(
+    machine: &super::Machine<C>,
+    contract: &str,
+    guarantees: Vec<String>,
+    scope: abstraction_facade_service::wire::Scope,
+    receipt_requirements: bool,
+) -> Result<Jobs<super::Binding<C>>, MachineError<super::TransportError<C>>> {
+    let binding = machine
+        .resolve_service(contract, guarantees.clone(), scope)
+        .map_err(MachineError::Resolution)?
+        .with_limit(abstraction_facade_service::CLIENT_MAX_FRAME)
+        .map_err(MachineError::Transport)?;
+    Jobs::new(
+        binding,
+        String::new(),
+        if receipt_requirements { guarantees } else { vec![] },
+    )
+    .map_err(MachineError::Job)
 }
 
 #[cfg(test)]
@@ -435,6 +624,19 @@ impl<C: super::Connector> Inventory<super::Binding<C>> {
     }
     pub fn owner(&self) -> String {
         self.0.owner()
+    }
+    /// One bounded wait for a change ListWork would answer differently for
+    /// this caller (JOB-N4), using the receiver's wait budget. On changed
+    /// the caller lists again; on gap it restarts with
+    /// an empty after. An earlier provider reads Error::Outcome("unsupported").
+    pub fn observe(
+        &self,
+        after: &str,
+        wait_ms: i64,
+    ) -> Result<wire::InventoryObservation, Error<super::TransportError<C>>> {
+        observe_bounds(after, wait_ms)?;
+        let client = wire::JobInventoryClient::new(self.0.transport.clone());
+        inventory_observation(client.observe_inventory(after.into(), wait_ms), after)
     }
     pub fn with_waiting(
         &self,

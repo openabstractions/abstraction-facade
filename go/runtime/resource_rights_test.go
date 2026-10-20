@@ -13,12 +13,12 @@ import (
 	download "github.com/openabstractions/abstraction-download/go"
 	"github.com/openabstractions/abstraction-facade/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
-	logging "github.com/openabstractions/abstraction-logging/go"
 	logwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
-	logclient "github.com/openabstractions/abstraction-logging/go/client"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	model "github.com/openabstractions/abstraction-model/go"
 	modelclient "github.com/openabstractions/abstraction-model/go/client"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 	router "github.com/openabstractions/abstraction-router/go"
 	routerclient "github.com/openabstractions/abstraction-router/go/client"
 	routerservice "github.com/openabstractions/abstraction-router/go/service"
@@ -47,9 +47,7 @@ func serviceCode(err error) string {
 }
 
 func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current Program proof limitation")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "APPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -59,7 +57,7 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 	actions := []string{LogHistoryAction, ModelLookupAction, routerservice.ActionInventory, routerservice.ActionRoute}
 	eachDecider(t, actions, func(t *testing.T, f deciderFixture, o Options) {
 		policy := f.policy
-		sink, err := logging.OpenFileSink(filepath.Join(t.TempDir(), "history.jsonl"))
+		sink, err := logstore.OpenFileSink(filepath.Join(t.TempDir(), "history.jsonl"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +65,7 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 		o.Sink = sink
 		subjects := make(chan rightsclient.Subject, 64)
 		capture := func(peer *identity.Peer) {
-			if subject, e := rightsclient.SubjectFromPeer(peer); e == nil {
+			if subject, e := enforce.SubjectFromPeer(peer); e == nil {
 				select {
 				case subjects <- subject:
 				default:
@@ -76,20 +74,20 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 		}
 		history := HistoryPolicyFromRights(f.decider)
 		o.LogHistoryPolicy = func(ctx context.Context, peer *identity.Peer) error { capture(peer); return history(ctx, peer) }
-		o.ModelRegistry, o.ModelEndpoint = model.NewServiceRegistry(rightsRegistry{}), o.JobEndpoint+"-model"
+		o.ModelRegistry, o.ModelEndpoint = model.NewServiceRegistry(rightsRegistry{}), fixtureSibling(t, o.JobEndpoint, "-model")
 		o.ModelPolicy = ModelPolicyFromRights(f.decider)
-		o.Router, o.RouterEndpoint = router.New(), o.JobEndpoint+"-router"
+		o.Router, o.RouterEndpoint = router.New(), fixtureSibling(t, o.JobEndpoint, "-router")
 		o.RouterPolicy = RouterPolicyFromRights(f.decider)
 		h, stop := runJobRuntime(t, o)
 		defer stop()
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := testContext(t)
 		defer cancel()
-		m := client.New(o.Endpoint)
-		reader, err := m.ResolveLogReader(ctx, client.Requirements{})
+		m := fixtureMachine(t, o.Endpoint)
+		reader, err := m.ResolveLoggingReader(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		lookup, err := m.ResolveModel(ctx, client.Requirements{})
+		lookup, err := m.ResolveModelResolver(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +96,7 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 			t.Fatal(err)
 		}
 		ref := modelclient.Ref{Registry: "fixture", Repo: "weights"}
-		read := func() string { _, e := reader.ReadContext(ctx, "", 16, 65536); return serviceCode(e) }
+		read := func() string { _, e := reader.WithContext(ctx).Read("", 16, 65536); return serviceCode(e) }
 		resolve := func() string {
 			r, e := lookup.ResolveContext(ctx, ref)
 			if e != nil {
@@ -154,11 +152,11 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 		if _, err := routes.PickContext(ctx, routerclient.PickRequest{Model: "other-model"}); serviceCode(err) == "forbidden" {
 			t.Fatalf("the routes rule did not cover another model: %v", err)
 		}
-		observer, err := m.ResolveLogObserver(ctx, client.Requirements{})
+		observer, err := m.ResolveLoggingObserver(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := observer.ObserveContext(ctx, "", 16, 65536, 0); serviceCode(err) != "ok" {
+		if _, err := observer.WithContext(ctx).Observe("", 16, 65536, 0); serviceCode(err) != "ok" {
 			t.Fatalf("granted observation: %v", err)
 		}
 
@@ -168,7 +166,7 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 			}
 		}
 		expect("revoked", observe(), map[string]string{"history": "forbidden", "model": "forbidden", "inventory": "forbidden", "route": "forbidden"})
-		if _, err := observer.ObserveContext(ctx, "", 16, 65536, 0); serviceCode(err) != "forbidden" {
+		if _, err := observer.WithContext(ctx).Observe("", 16, 65536, 0); serviceCode(err) != "forbidden" {
 			t.Fatalf("revoked observation: %v", err)
 		}
 		for _, r := range append(rules, [2]string{routerservice.ActionRoute, RoutesResource}) {
@@ -186,14 +184,14 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 		f.outage(t, h)
 		expect("decision outage", observe(), map[string]string{"history": "policy_unavailable", "model": "unavailable", "inventory": "unavailable", "route": "unavailable"})
 		// Open calls continue through the outage: a log write and a config read.
-		log, err := m.ResolveLog(ctx, client.Requirements{})
+		log, err := m.ResolveLoggingSink(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal("rights outage disabled logging", err)
 		}
-		if err := log.Log(0, "written during a rights outage", nil); err != nil {
+		if err := log.Write(logRecord(0, "written during a rights outage", nil)); err != nil {
 			t.Fatal("log write during a rights outage", err)
 		}
-		config, err := m.ResolveConfig(ctx, client.Requirements{})
+		config, err := m.ResolveConfigReader(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal("rights outage disabled config", err)
 		}
@@ -204,7 +202,7 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 }
 
 func TestResolvedRightsScopeNativeLogSourcesIndependently(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	sourceID := "windows/application"
@@ -215,7 +213,7 @@ func TestResolvedRightsScopeNativeLogSourcesIndependently(t *testing.T) {
 		policy := SourcePolicyFromRights(f.decider)
 		subjects := make(chan rightsclient.Subject, 32)
 		o.LogSourcePolicy = func(ctx context.Context, peer *identity.Peer, action, resource string) error {
-			if subject, e := rightsclient.SubjectFromPeer(peer); e == nil {
+			if subject, e := enforce.SubjectFromPeer(peer); e == nil {
 				select {
 				case subjects <- subject:
 				default:
@@ -227,21 +225,21 @@ func TestResolvedRightsScopeNativeLogSourcesIndependently(t *testing.T) {
 		defer stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		reader, err := client.New(o.Endpoint).ResolveLogSourceReader(ctx, client.Requirements{Scope: client.ScopeLocal})
+		reader, err := fixtureMachine(t, o.Endpoint).ResolveLoggingSourceReader(ctx, client.Requirements{Scope: client.ScopeLocal})
 		if err != nil {
 			t.Fatal(err)
 		}
-		catalog, err := reader.SourcesContext(ctx)
+		catalog, err := reader.WithContext(ctx).Sources()
 		if err != nil || catalog.Outcome != logwire.SourceCatalogOutcomeCatalog {
 			t.Fatalf("source catalog: %+v %v", catalog, err)
 		}
 		if sourceAvailability(catalog, sourceID) != logwire.SourceAvailabilityPermissionDenied {
 			t.Fatalf("initial source was not denied: %+v", catalog)
 		}
-		if page, err := reader.ReadContext(ctx, sourceID, "retained:cursor", 1, 512); err != nil || page.Outcome != logwire.HistoryPageOutcomeNotPermitted || len(page.Records) != 0 || page.Next != "retained:cursor" {
+		if page, err := reader.WithContext(ctx).Read(sourceID, "retained:cursor", 1, 512); err != nil || page.Outcome != logwire.HistoryPageOutcomeNotPermitted || len(page.Records) != 0 || page.Next != "retained:cursor" {
 			t.Fatalf("ungranted source read: %+v %v", page, err)
 		}
-		if page, err := reader.StartAtEndContext(ctx, sourceID); err != nil || page.Outcome != logwire.HistoryPageOutcomeNotPermitted || len(page.Records) != 0 || page.Next != "" {
+		if page, err := reader.WithContext(ctx).StartAtEnd(sourceID); err != nil || page.Outcome != logwire.HistoryPageOutcomeNotPermitted || len(page.Records) != 0 || page.Next != "" {
 			t.Fatalf("ungranted source baseline: %+v %v", page, err)
 		}
 		var subject rightsclient.Subject
@@ -257,7 +255,7 @@ func TestResolvedRightsScopeNativeLogSourcesIndependently(t *testing.T) {
 		if err := f.policy.Set(subject, LogSourceAction, resource, true); err != nil {
 			t.Fatal(err)
 		}
-		catalog, err = reader.SourcesContext(ctx)
+		catalog, err = reader.WithContext(ctx).Sources()
 		if err != nil || catalog.Outcome != logwire.SourceCatalogOutcomeCatalog {
 			t.Fatalf("granted source catalog: %+v %v", catalog, err)
 		}
@@ -275,17 +273,17 @@ func TestResolvedRightsScopeNativeLogSourcesIndependently(t *testing.T) {
 		if err := f.policy.Revoke(subject, LogSourceAction, resource); err != nil {
 			t.Fatal(err)
 		}
-		catalog, err = reader.SourcesContext(ctx)
+		catalog, err = reader.WithContext(ctx).Sources()
 		if err != nil || catalog.Outcome != logwire.SourceCatalogOutcomeCatalog || sourceAvailability(catalog, sourceID) != logwire.SourceAvailabilityPermissionDenied {
 			t.Fatalf("revoked source right returned %+v, %v", catalog, err)
 		}
-		if page, err := reader.ReadContext(ctx, sourceID, "retained:cursor", 1, 512); err != nil || page.Outcome != logwire.HistoryPageOutcomeNotPermitted || len(page.Records) != 0 || page.Next != "retained:cursor" {
+		if page, err := reader.WithContext(ctx).Read(sourceID, "retained:cursor", 1, 512); err != nil || page.Outcome != logwire.HistoryPageOutcomeNotPermitted || len(page.Records) != 0 || page.Next != "retained:cursor" {
 			t.Fatalf("revoked source read: %+v %v", page, err)
 		}
 	})
 }
 
-func sourceAvailability(catalog logclient.SourceCatalog, id string) logwire.SourceAvailability {
+func sourceAvailability(catalog logwire.SourceCatalog, id string) logwire.SourceAvailability {
 	for _, descriptor := range catalog.Sources {
 		if descriptor.ID == id {
 			return descriptor.Availability

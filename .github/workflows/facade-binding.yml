@@ -1,7 +1,11 @@
 name: C++ installed bindings
 on:
+  # A release branch requires sibling versions that are tagged only at publish.
+  # The facade's own module tag is pushed after its siblings' tags, so the
+  # release's binding run starts from that tag.
   push:
-    branches: [main, 'release/**']
+    branches: [main]
+    tags: ['go/v*']
   pull_request:
   workflow_dispatch:
 permissions:

@@ -23,23 +23,22 @@ import logging
 from abstraction.facade.client import Machine
 from abstraction.logging.handler import ServiceHandler
 
-handler = ServiceHandler(Machine().resolve_log(), program="my-app")
+handler = ServiceHandler(Machine().resolve_logging_sink(), program="my-app")
 logging.getLogger().addHandler(handler)
 logging.getLogger("my-app").warning("disk %s nearly full", "D:")
 ```
 
-`resolve_log` checks the returned capability, exact contract, requested guarantees
+`resolve_logging_sink` checks the returned capability, exact contract, requested guarantees
 (a guarantee is a contract-specific promise; see the [reference vocabulary](https://openabstractions.org/reference.html#vocabulary)),
 scope, endpoint and transport before binding. Every resolve call that yields no
 service raises `ResolutionError`. Its `status` is the resolver's refusal, a
 validation refusal, or `runtime_unavailable` when no runtime could be selected or
 reached. `capability`, `contract` and `looked_for` (the installed runtime or the
 explicit endpoint) name the request, and `__cause__` holds the transport error.
-The caller's own cancellation remains a `FrameError`. There is no fallback
-provider. Only local `oa-framed-local@1` references are supported. A selected
-client keeps its endpoint and waiting policy; failed calls are not reselected or
-replayed. write completion confirms local transport submission, not durable log
-storage. Provider errors on a one-way call remain service-side diagnostics.
+The caller's own cancellation remains a `FrameError`. Only local
+`oa-framed-local@1` references are supported. A selected client keeps its
+endpoint and waiting policy, and a failed call is neither reselected nor
+replayed. Write completion confirms local transport submission.
 
 For a development runtime, `select_development(program, endpoint="", library=None)`
 pairs the explicit endpoint (or `ABSTRACTION_RUNTIME_ENDPOINT`) with the absolute
@@ -58,7 +57,7 @@ import abstraction.inference.api as api
 from abstraction.facade.client import Machine
 
 machine = Machine(deadline=time.monotonic() + 30)
-chat = machine.resolve_inference()
+chat = machine.resolve_inference_chat()
 reply = chat.complete(api.Request(
     model=sys.argv[1],  # the model to ask
     messages=[api.Message(role=api.Role.USER, parts=[
@@ -105,7 +104,7 @@ Default resolution may request cold-runtime activation only after native
 Other I/O failures, including zero confirmed payload bytes, never authorize
 activation or replay. Older native libraries supply no open-phase proof.
 
-`machine.resolve_applications()` binds the experimental local application
+`machine.resolve_applications_v2()` binds the experimental local application
 directory using the same verified transport. Its generated client provides
 `observe`, `announce`, `withdraw` and explicit `activate` calls. The operator
 must register the application and grant the relevant actions first. Announcements
@@ -148,18 +147,22 @@ On Linux and macOS, the client needs the native IPC library built from
 `abstraction-identity/cpp`. Point `ABSTRACTION_IPC_PREFIX` or
 `ABSTRACTION_IPC_LIBRARY` at the built library.
 
-`resolve_config` and `resolve_config_editor` bind the generated ConfigReader and
+`resolve_config_reader` and `resolve_config_editor` bind the generated ConfigReader and
 ConfigEditor. They preserve the same resolver validation, fixed endpoint and
 waiting policy. See the config layer's [Python README](https://github.com/openabstractions/abstraction-config/blob/main/py/README.md) for explicit run overrides and
-revision conflicts. Existing file records remain behind the service provider;
-application code does not follow provenance paths to perform storage work.
+revision conflicts.
 
-Durable work uses `resolve_jobs`, `resolve_job_operations` and the separate
+Durable work uses `resolve_job_acceptance`, `resolve_job_operations` and the separate
 `resolve_job_inventory` binding. See the job layer's [Python README](https://github.com/openabstractions/abstraction-job/blob/main/py/README.md) for caller-retained
 recovery information, validated receipts, copy_result partial failures and
 with_waiting policy. These clients never rediscover accepted work automatically.
-`Jobs.restore_installed(endpoint, owner, ...)` verifies retained work against the
+`restore_jobs(machine, endpoint, owner, required_guarantees=...)` verifies retained work against the
 current installed runtime and its persisted logical owner. Explicit restoration
-uses `Jobs.restore(..., server=expectation)`. In Go this operation is
-`RestoreJobs`; in C++ it is client reconstruction; in Rust it is `Jobs::restore()`.
-Waiting-policy copies retain trust.
+uses `Jobs.restore(..., server=expectation)`. Waiting-policy copies retain trust.
+
+`Jobs.submit_set(job_set)` admits every member of a set or none, each member
+carrying the binding's required guarantees, and validates one receipt per
+member (abstraction-job JOB-Y2). `Jobs.children(parent, cursor)` lists an
+operation's direct children, and `Jobs.tree(identity)` observes an operation
+with its descendants and their rolled-up progress (JOB-Y6, JOB-Y7). An older
+runtime answers these with `unknown_method`.

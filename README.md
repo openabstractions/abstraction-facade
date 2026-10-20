@@ -4,27 +4,20 @@
 describes.*
 
 The facade is the OA client library, the entry point an application adds to
-reach OA services.
+reach OA services. It finds an allowed service for each capability and returns
+a typed client. The application's code stays the same whichever provider or
+machine does the work. The service keeps its data, credentials and execution
+state.
 
-**What's new here:** One client library finds the allowed service for each
-capability and returns a typed client, so the application's code stays the same
-whichever provider or machine does the work.
-
-Ask this computer to keep work running, call a model, read shared content, write
-an event, ask a person, or find a supported application that is open. The facade
-finds an allowed service that can do the job and returns the matching client.
-The service keeps its data, credentials and execution state.
-
-The same application code can use a built-in service or an operator's existing
-downloader, model engine or remote provider. The application states the behavior
-it requires; selection and failures stay explicit.
-
-The example is in [Go](#go).
+An application can keep work running, call a model, read shared content, write
+an event, ask a person or find an open application. It states the service and
+guarantees it requires, and selection and failures stay explicit. The same code
+works with a built-in service or an operator's existing downloader, model engine
+or remote provider.
 
 The [permission journey](https://github.com/openabstractions/abstractions/blob/main/examples/rights-playground/README.md)
 follows a resolved service from missing access through native consent, a saved
-rule and a real credential-bearing operation. It explains the ownership
-boundaries and distinguishes current source evidence from the pending human demo.
+rule and a real credential-bearing operation.
 
 ## Start here
 
@@ -39,41 +32,34 @@ Choose a narrow language package when dependency size matters:
 | Rust | `abstraction_facade_native::Machine` plus a capability trait | `rust-native` |
 | JavaScript | `new Machine(null, {connector})` plus a generated client | `@openabstractions/ipc` |
 
-The language section below each starting point shows one working call; the
-table already names its connector and entry point.
-
 Give every resolution and call a finite budget. Ask for the exact service,
 placement and guarantees the operation needs. Keep a durable job's binding and
 request identity before submitting it. A resolution error carries the stage and
 typed status needed to present an unavailable, forbidden or incompatible
 service accurately.
 
-Operators can add an existing provider with `openabstractions provider add`,
-inspect it with `provider list`, and remove it from future selection with
-`provider remove`. Work already accepted continues with the same provider.
-Applications can find or open visible programs through `openabstractions
-applications`; the [application directory
-section](#application-directory-and-activation) describes the client and its
-safety checks.
+Operators add an existing provider with `openabstractions provider add`,
+inspect providers with `provider list`, and remove one from future selection
+with `provider remove`. Work already accepted continues with the same provider.
+`openabstractions applications` finds or opens visible programs; see
+[Application directory and activation](#application-directory-and-activation).
 
 ## Resolution
 
-The additive `abstraction.facade/resolver@1` interface is declared in
-[facade.thrift](facade.thrift) and its selection and refusal semantics are in
-[RESOLUTION.md](RESOLUTION.md). An application names a capability, one or more
+The `abstraction.facade/resolver@1` interface is declared in
+[facade.thrift](facade.thrift), and [RESOLUTION.md](RESOLUTION.md) owns its
+selection and refusal semantics. An application names a capability, one or more
 exact acceptable service identities, required guarantees and a placement
-(`local`, `remote` or `any`); the resolver selects the first ready, authorized,
+(`local`, `remote` or `any`). The resolver selects the first ready, authorized,
 compatible candidate in policy order, or fails at the first unsatisfied stage
 (`unavailable`, `forbidden`, `incompatible`, `unmet_requirements`, `not_ready`).
-A resolved reference is a candidate binding, not proof of a successful call;
-the service boundary rechecks authority on every use.
+A resolved reference is a candidate binding. The service boundary rechecks
+authority on every call.
 
-`Discover()` (Go), `Machine()` (Python), `Machine machine;` (C++),
-`abstraction_facade_native::discover()` (Rust) and `new Machine(null, {connector})`
-(JavaScript) resolve through the installed runtime. Each `Resolve*`/`resolve_*` accessor checks the
-returned capability, exact service, requested guarantees, placement, endpoint and
-transport before creating the typed client. Storage resolution names a
-resource without verifying it; hash assembled bytes yourself.
+Each language's default machine resolves through the installed runtime. Each
+accessor checks the returned capability, exact service, requested guarantees,
+placement, endpoint and transport before creating the typed client. Storage
+resolution names a resource without verifying it; hash assembled bytes yourself.
 
 ## Go
 
@@ -88,43 +74,36 @@ import (
     "time"
 
     facade "github.com/openabstractions/abstraction-facade/go"
+    logging "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
 )
 
 func main() {
     ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
     defer cancel()
-    events, err := facade.Discover().ResolveLog(ctx, facade.Requirements{})
+    events, err := facade.Discover().ResolveLoggingSink(ctx, facade.Requirements{})
     if err != nil {
         log.Fatal(err)
     }
-    if err := events.LogContext(ctx, 0, "worker started", map[string]string{"component": "worker"}); err != nil {
+    record := logging.Record{Schema: 1, Time: logging.FormatTimestamp(time.Now()), Msg: "worker started",
+        Attrs: map[string]string{"component": "worker"}}
+    if err := events.WithContext(ctx).Write(record); err != nil {
         log.Fatal(err)
     }
 }
 ```
 
-`facade.Discover()` returns `*Machine` (an alias for `client.Machine`).
-`client.Machine` in `github.com/openabstractions/abstraction-facade/go/client`
-includes `ResolveLog`, `ResolveLogReader`, `ResolveLogObserver`,
-`ResolveLogSourceReader`, `ResolveConfig`,
-`ResolveConfigEditor`, `ResolveConfigObserver`, `ResolveRouter`, `ResolveModel`,
-`ResolveInference`, `ResolveEmbeddings`, `ResolveInferenceOperator`,
-`ResolveJobs`, `ResolveJobOperations`, `ResolveJobInventory`, `RestoreJobs`,
-`ResolveStorage`, `ResolveStorageWriter`, `ResolveStorageChanges`,
-`ResolveAsks`, `ResolveAsksOperator`, `ResolveCredentials`,
-`ResolveCredentialsApplier`, `ResolveRights`, `ResolveRightsOperator`,
-`ResolveResourceTable`, `ResolveResourceLeases`,
-`ResolveApplications`, and `Observe` (a point-in-time diagnostic scan over
-several requests at once). The [package
+`facade.Discover()` returns `*Machine`, an alias for `client.Machine` in
+`github.com/openabstractions/abstraction-facade/go/client`. Each `Resolve*`
+method binds one service, named from its wire name: `ResolveLoggingSink` binds
+`abstraction.logging/sink@1`. `Observe` scans several requests at once for
+diagnostics. The [package
 reference](https://pkg.go.dev/github.com/openabstractions/abstraction-facade/go/client)
-lists every method.
-`RestoreJobs` rebinds a saved `JobsBinding` after a restart without resolving
-again. `NewVerified`/`WithProviderTrust` bind an explicit endpoint and
-independent server trust for a deliberately supplied provider. The
-endpoint-only compatibility constructors `New`/`NewUnverified` remain
-unverified; use them only as a deliberate compatibility choice.
+lists every method. `RestoreJobs` rebinds a saved `JobsBinding` after a restart
+without resolving again. `NewVerified` and `WithProviderTrust` bind an explicit
+endpoint with independent server trust. `New` and `NewUnverified` bind an
+endpoint without server trust.
 
-`ResolveInference` binds `abstraction.inference/chat@1` the same way:
+`ResolveInferenceChat` binds `abstraction.inference/chat@1` the same way:
 
 ```go
 package main
@@ -142,7 +121,7 @@ func main() {
     ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
     defer cancel()
 
-    _, err := facade.Discover().ResolveInference(ctx, facade.Requirements{})
+    _, err := facade.Discover().ResolveInferenceChat(ctx, facade.Requirements{})
     if err != nil {
         var resolveErr *facade.ResolutionError
         if errors.As(err, &resolveErr) {
@@ -160,36 +139,32 @@ func main() {
 }
 ```
 
-`resolveErr.Status` above carries three of the resolver's own refusal words
-from the [resolution error table](#when-resolution-yields-no-service) below.
-`forbidden` here is the resolution boundary's own peer check, refused before
-any capability-specific rule is read. A missing per-server `complete` grant is
-decided later, inside the call itself, and surfaces as `reply.Outcome`
-`not_permitted` on the reply (abstraction-inference's [contract
+`resolveErr.Status` carries the resolver's refusal words from
+[When resolution yields no service](#when-resolution-yields-no-service).
+`forbidden` comes from the resolution boundary's own peer check. A missing
+per-server `complete` grant is decided inside the call and arrives as
+`reply.Outcome` `not_permitted` (abstraction-inference's [contract
 page](https://github.com/openabstractions/abstraction-inference/blob/main/CONTRACT.md)
-INF-A2), not as a resolution error.
+INF-A2). The inference [chat example](https://github.com/openabstractions/abstraction-inference/blob/main/README.md#chat-with-a-model)
+is the full program.
 
-Build the application before granting it rights: `rights grant` binds to the
+Build the application before granting it rights. `rights grant` binds to the
 built binary's absolute path, and `go run` starts a fresh temporary binary on
-every run, which never matches a grant.
+every run.
 
-See abstraction-inference's [chat example](https://github.com/openabstractions/abstraction-inference/blob/main/README.md#chat-with-a-model)
-for the full program, sending the request and reading `reply.Outcome`
-including `not_permitted`, and the section after it for listing this
-machine's servable models through the router.
-
-Create an application module and add the 0.8.0 facade and inference modules:
+Create an application module and add the facade and inference modules:
 
 ```sh
 go mod init example.com/my-app
-go get github.com/openabstractions/abstraction-facade/go@v0.8.0 github.com/openabstractions/abstraction-inference/go@v0.8.0
+go get github.com/openabstractions/abstraction-facade/go@latest github.com/openabstractions/abstraction-inference/go@latest
 go build -o app.exe .
 ```
 
-For coordinated development checkouts, use a Go workspace containing the
-public modules; this tests source compatibility, not release availability.
+The example uses the typed accessor names that publish with 0.9.0. In the
+published v0.8.0 modules the `chat@1` accessor is `ResolveInference`.
+
 Job recovery, request identity and the scope a submission is filed under are
-covered in [go/client/README.md](go/client/README.md).
+in [go/client/README.md](go/client/README.md).
 
 ## C++17
 
@@ -203,13 +178,14 @@ target_link_libraries(my_app PRIVATE abstraction::facade_client)
 
 ```cpp
 #include <abstraction/facade/client.hpp>
+#include <abstraction/logging/async_handler.hpp>
 #include <iostream>
 
 int main() {
     try {
         abstraction::facade::Machine machine;
-        auto events = machine.log();
-        events.log(0, "worker started", {{"component", "worker"}});
+        auto events = abstraction::logging::make_async_handler(machine.resolve_logging_sink());
+        events->log(0, "worker started", {{"component", "worker"}});
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
@@ -217,20 +193,11 @@ int main() {
 }
 ```
 
-`Machine::log()`, `config()` and `router()` are convenience accessors over
-`resolve_log`, `resolve_config` and `resolve_router` with no required
-guarantees and placement `any`; each `resolve_*` form takes explicit guarantees, a
-placement and an optional absolute deadline. These convenience accessors kept
-their spelling across the move to resolution and can throw a resolution
-error. The aggregate client also exposes
-`resolve_config_editor`, `resolve_jobs`/`resolve_job_operations` and
-`observe()`. Optional packages (`ABSTRACTION_FACADE_BUILD_AGGREGATE=OFF` plus a
-`BUILD_*` flag) install narrower targets: `abstraction::facade_jobs`,
-`abstraction::facade_storage`, `abstraction::facade_asks`,
-`abstraction::facade_rights`, `abstraction::facade_logging` and the dependency-free
-`abstraction::facade_resolution`/`abstraction::facade_protocol`; the latter is
-not yet the installed runtime's resolver client. Full build,
-install and job-recovery detail: [cpp/README.md](cpp/README.md).
+The generated `client.hpp` declares one resolver per service, named from its
+wire name, as a free function `abstraction::facade::resolve_<words>` and a
+`Machine` member of the same name. `abstraction::facade_client` links every
+capability client those resolvers return. Build, install, narrow packages and
+job recovery: [cpp/README.md](cpp/README.md).
 
 ## Python
 
@@ -239,51 +206,45 @@ import logging
 from abstraction.facade.client import Machine
 from abstraction.logging.handler import ServiceHandler
 
-handler = ServiceHandler(Machine().resolve_log(), program="my-app")
+handler = ServiceHandler(Machine().resolve_logging_sink(), program="my-app")
 logging.getLogger().addHandler(handler)
 logging.getLogger("my-app").warning("disk %s nearly full", "D:")
 ```
 
 `Machine` selects the installed runtime's identity on first use. Its
-accessors include `resolve_storage`,
-`resolve_storage_writer`, `resolve_storage_changes`, `resolve_log`,
-`resolve_log_reader`, `resolve_log_observer`, `resolve_config`,
-`resolve_config_editor`, `resolve_config_observer`, `resolve_asks`,
-`resolve_asks_operator`, `resolve_asks_choices`, `resolve_asks_notifications`,
-`resolve_credentials`, `resolve_credentials_applier`,
-`resolve_model`, `resolve_router`,
-`resolve_inference`, `resolve_inference_operator`, `resolve_jobs`,
-`resolve_job_operations`, `resolve_job_inventory`, `resolve_rights`,
-`resolve_rights_operator`, `resolve_resource_table` and
-`resolve_resource_leases`, plus `resolve_applications` for the application
-directory. Install: [py/README.md](py/README.md).
+`resolve_<words>` accessors follow the same wire-name rule as C++.
+Install: [py/README.md](py/README.md).
 
 ## Rust
 
-`Machine<C>` in the `abstraction-facade-service` crate (`rust/`) is
-transport-independent: it needs a `Connector` and offers only the generic
-`resolve_service`. Each capability is an independently selected crate adding an
-extension trait:
+`Machine<C>` in the `abstraction-facade-service` crate (`rust/`) needs a
+`Connector` and offers the generic `resolve_service`. Each capability is a
+separate crate adding an extension trait whose `resolve_<words>` methods follow
+the wire-name rule:
 
-| crate | trait | adds |
-| --- | --- | --- |
-| `rust-config` | `ConfigMachine` | `resolve_config`, `resolve_config_editor`, `resolve_config_observer` |
-| `rust-logging` | `LoggingMachine` | `resolve_log`, `resolve_log_reader`, `resolve_log_observer` |
-| `rust-jobs` | `JobsMachine` | `resolve_jobs`, `resolve_job_operations`, `resolve_job_inventory` |
-| `rust-storage` | `StorageMachine` | `resolve_storage`, `resolve_storage_writer`, `resolve_storage_changes` |
-| `rust-asks` | `AsksMachine` | `resolve_asks`, `resolve_asks_operator` |
-| `rust-rights` | `RightsMachine` | `resolve_rights`, `resolve_rights_operator` |
-| `rust-credentials` | `CredentialsMachine` | `resolve_credentials`, `resolve_credentials_applier` |
-| `rust-resource` | `ResourceMachine` | `resolve_resource_table`, `resolve_resource_leases` |
-| `rust-router` | `RouterMachine` | `resolve_router`, then `models`, `hosts`, `pick` on the returned client |
-| `rust-model` | `ModelMachine` | `resolve_model`, then `resolve` on the returned client, over `abstraction.model/resolver@1` |
-| `rust-inference` | `InferenceMachine` | `resolve_inference`, then `start`, `observe`, `cancel`, `stream` and `complete` on the returned `Chat` client, over `abstraction.inference/chat@1` |
+| crate | trait |
+| --- | --- |
+| `rust-config` | `ConfigMachine` |
+| `rust-logging` | `LoggingMachine` |
+| `rust-jobs` | `JobMachine` |
+| `rust-storage` | `StorageMachine` |
+| `rust-asks` | `AsksMachine` |
+| `rust-rights` | `RightsMachine` |
+| `rust-credentials` | `CredentialsMachine` |
+| `rust-resource` | `ResourceMachine` |
+| `rust-router` | `RouterMachine` |
+| `rust-model` | `ModelMachine` |
+| `rust-inference` | `InferenceMachine` |
 
-`rust-native` supplies `NativeConnector`, the installed shared IPC connector;
-without it, supply another `Connector` implementation. `discover()` selects the
-installed runtime's identity through the shared C ABI selector, as the Go, C++
-and Python defaults do, and requires it on the resolver and provider connections. Package detail:
-[rust/README.md](rust/README.md), [rust-config/README.md](rust-config/README.md).
+`rust-log-over-abstraction-logging` is the `log-over-abstraction-logging`
+crate. Its `start` starts `rust-logging`'s adoption and carries the `log`
+crate's macros into it. It is the one OpenAbstractions crate that depends on a
+crate from crates.io.
+
+`rust-native` supplies `NativeConnector`, the installed shared IPC connector.
+Its `discover()` selects the installed runtime's identity through the shared C
+ABI selector and requires it on the resolver and provider connections. Package
+detail: [rust/README.md](rust/README.md).
 
 ## JavaScript
 
@@ -297,19 +258,18 @@ const binding = await machine.resolveService('abstraction.logging/sink@1');
 const log = binding.client(SinkClient);
 ```
 
-The JavaScript package has one generic `resolveService(contract)` method, not
-a named accessor per capability; a connector supplies `supports(scope,
-transport)` and `connect`. `new Machine(null, {connector})` selects the
-installed runtime through `connector.runtimeEndpoint()` at each resolution.
-Like Rust, the JavaScript connector needs explicit server-trust configuration.
-Detail: [javascript/README.md](javascript/README.md).
+The JavaScript package has one generic `resolveService(contract)` method. A
+connector supplies `supports(scope, transport)` and `connect`.
+`new Machine(null, {connector})` selects the installed runtime through
+`connector.runtimeEndpoint()` at each resolution. The connector needs explicit
+server-trust configuration. Detail: [javascript/README.md](javascript/README.md).
 
 ## When resolution yields no service
 
-Every accessor above reports a failed resolution as one error type carrying a
-status, the requested capability and contract, what was looked for, and a
-cause. Full table and per-language error shape:
-[RESOLUTION.md, "When resolution yields no service"](RESOLUTION.md#when-resolution-yields-no-service).
+Every accessor reports a failed resolution as one error type carrying a status,
+the requested capability and contract, what was looked for, and a cause.
+[RESOLUTION.md](RESOLUTION.md#when-resolution-yields-no-service) holds the full
+table and each language's error shape.
 
 | status | meaning |
 | --- | --- |
@@ -317,47 +277,44 @@ cause. Full table and per-language error shape:
 | `invalid_resolution` | The resolver answered, and the answer failed validation. |
 | `unsupported_transport` | The resolver selected a reference whose placement or transport this binding cannot use. |
 | `invalid_request` | The request was refused before it was sent. |
-| the resolver's own refusal | `unavailable`, `forbidden`, `incompatible`, `unmet_requirements` or `not_ready`, from the resolution stage table above. |
+| the resolver's own refusal | `unavailable`, `forbidden`, `incompatible`, `unmet_requirements` or `not_ready`, from [Resolution](#resolution). |
 
 The caller's own cancellation, and a waiting budget already spent when
-resolution starts, stay the transport error (Python and JavaScript report a
-pre-spent budget as `runtime_unavailable`).
+resolution starts, stay the transport error. Python and JavaScript report a
+pre-spent budget as `runtime_unavailable`.
 
 On Android, resolving through the installed runtime reports `runtime_unavailable`
 with the platform named in the error and its message, before any selection.
 [RESOLUTION.md, "Unsupported platforms"](RESOLUTION.md#unsupported-platforms)
 lists how each language detects it and shows how to read a refusal.
 
-macOS source builds proceed through the shared native installed-runtime selector
-and fixed XPC bootstrap name. This enables integration testing; the published
-runtime remains unqualified until the end-to-end macOS acceptance work passes.
+On macOS the facade selects the installed runtime through the LaunchAgent's
+fixed XPC endpoint. The release ships a signed macOS package.
 
 ## Runtime
 
 The runtime is one program, `openabstractions serve runtime`. Installed, a
-platform supervisor starts it as the background service; run directly, the
-same command starts it in the foreground for development. It composes logging,
-configuration and job hosts by default;
-routing requires a separately registered routing provider. `--jobs-root` and
-`--jobs-owner` enable recoverable job admission over the existing job provider.
-An installed runtime is driven with `openabstractions start`/`status`; a
-foreground host needs an explicit endpoint and independent server expectation
-in the client. On Windows the default bootstrap endpoint is
-`\\.\pipe\openabstractions-user-<process-token SID>-runtime-v1`; an endpoint
-environment variable supplies an address, never installation trust. An absent
-resolver or unavailable capability is an error — no accessor falls back to a
-local provider. Installed-runtime activation exists for the supported Windows
-client paths; a source or explicit-endpoint client manages its own host
-lifecycle instead. The Go `runtime` package
-(`github.com/openabstractions/abstraction-facade/go/runtime`) is a
-user-runtime composition permitting only its own service-account principal.
+platform supervisor starts it as the background service. Run directly, the same
+command starts it in the foreground for development. It composes logging,
+configuration and job hosts by default. Routing requires a separately registered
+routing provider. `--jobs-root` and `--jobs-owner` enable recoverable job
+admission over the existing job provider. `openabstractions start` and `status`
+drive an installed runtime. A client of a foreground host needs an explicit
+endpoint and an independent server expectation.
 
-Accepted job work stays with its original owner: persist the request identity
-and binding, and reconcile an uncertain outcome against it rather than
-resolving again. Cancelling a wait ends only the caller's wait;
-`CancelWork`/`cancel_work` requests cancellation of accepted work separately.
-Release packaging, complete server trust on every connector, and a waiting
-budget shared across subsequent capability calls remain unfinished; see
+On Windows the default bootstrap endpoint is
+`\\.\pipe\openabstractions-user-<process-token SID>-runtime-v1`. An endpoint
+environment variable supplies an address and never installation trust. An
+absent resolver or unavailable capability is an error, and no accessor falls
+back to a local provider. The Go `runtime` package
+(`github.com/openabstractions/abstraction-facade/go/runtime`) is a user-runtime
+composition permitting only its own service-account principal.
+
+Accepted job work stays with its original owner. Persist the request identity
+and binding, and reconcile an uncertain outcome against them. Cancelling a wait
+ends only the caller's wait; `CancelWork`/`cancel_work` requests cancellation of
+accepted work. Server trust on every connector and a waiting budget shared
+across subsequent capability calls are not built; see
 [RESOLUTION.md](RESOLUTION.md).
 
 ## Where it sits
@@ -388,36 +345,27 @@ JavaScript package. Windows integration and CTest runs are exercised most;
 RESOLUTION.md's Windows runtime test is the one described end to end.
 [Agent adoption and contribution checks](CONTRIBUTING.md).
 
-## Status
-
-**Development API**: this page describes the source at this revision; release
-qualification is tracked separately.
-
 ## Licence
 
 Apache-2.0. See [LICENSE](LICENSE).
 
 ## [Application directory](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc) and activation
 
-The development runtime includes a permission-filtered directory of registered
-applications and their leased live instances. An operator registers an exact
-application manifest. That program announces its workspaces and supported
-interfaces. Closing an instance leaves the registered application available in
-the directory. Each caller sees the applications it is allowed to read.
+The runtime keeps a permission-filtered directory of registered applications
+and their leased live instances. An operator registers an exact application
+manifest. That program announces its workspaces and supported interfaces.
+Closing an instance leaves the registered application in the directory. Each
+caller sees the applications it is allowed to read.
 
-[`ResolveApplications`](https://openabstractions.github.io/reference.html#concept-facade.applications-client) binds `abstraction.facade/applications@2` in Go. Its
-schema generates clients and dispatchers for all supported languages. The
-current runtime serves local announcements with native program identity;
-macOS source uses XPC for [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need) proof, while the published 0.2.0 runtime
-retains the documented caller-identity limitation. Interface
-descriptions carry metadata. `Activate` is a separately authorized request for
-the runtime to start the registered program and wait for its announcement.
-Application-specific interface calls use their own contract and authorization;
-the directory does not provide a generic invocation channel. See
-[APPLICATIONS.md](APPLICATIONS.md) for the contract and limits.
-
-Operators and users can inspect their permission-filtered view or request the
-separately authorized activation through the generated client or CLI:
+[`ResolveApplicationsV2`](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc)
+binds `abstraction.facade/applications@2` in Go, and its schema generates
+clients and dispatchers for every supported language. The runtime serves local
+announcements with native program identity; macOS source uses XPC for
+[Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need)
+proof. `Activate` is a separately authorized request for the runtime to start
+the registered program and wait for its announcement. Application-specific
+calls use their own contract and authorization. [APPLICATIONS.md](APPLICATIONS.md)
+holds the contract and limits.
 
 ```console
 openabstractions applications list --json
@@ -428,30 +376,14 @@ The listing omits executable paths, start guidance and activation recipes.
 
 ### Native agent message consent
 
-The exact One `abstraction.facade/named-agent-message@1` profile lets a kept
-native agent request directional access through the existing caller-bound
-`abstraction.asks/permission@1 Request`, before it can discover a receiver's
-inbox context. Its generated `NamedApplicationTarget` contains only the
-registered receiver name. Facade prepares `AgentMessageResource`, retaining
-both parties' `CapturedAgentApplication` image keys and enrollment revisions.
-Only the person can answer this consent; both current native captures are
-revalidated before applying Allow.
-
-The compiled projection checks, applies and undoes the existing exact
-`application.message` rule on `app:<receiver>` through Rights' receipt owner.
-Its name-slot lifetime, legacy rules, typed/legacy block precedence and
-registration invalidation remain intact. Captured resources bind the consent
-occurrence; they create no additional image-specific grant or All scope.
-Inbox metadata remains permission-filtered, and normal Send keeps its required
-destination context. The first local `InboxesList` page also carries
-`InboxPage.needs_permission`: only the program and sanitized registration title
-of current enrolled agent applications the kept caller may ask the person to
-message. Denied, permitted and own-image targets are excluded. Remote and paired
-listings omit this field. Roster and Rights decision changes invalidate a
-continuation cursor; a Rights outage returns no names or inboxes.
-See [the consent contract](CONTRACT.md#native-agent-message-consent-experimental)
-and the compiled profile in [RIGHTS.json](RIGHTS.json). Native source receiving
-is distinct from installed connection, model-delivery and wake qualification.
+A kept native agent asks the person for directional access to message another
+registered agent through `abstraction.asks/permission@1 Request`, using the
+`abstraction.facade/named-agent-message@1` profile. Only the person can answer.
+Allow applies the existing exact `application.message` rule on
+`app:<receiver>`. The first local `InboxesList` page carries
+`InboxPage.needs_permission`: the agents the caller may ask the person to
+message. [The consent contract](CONTRACT.md#native-agent-message-consent-experimental)
+and the compiled profile in [RIGHTS.json](RIGHTS.json) hold the rules.
 
 <!-- BEGIN GENERATED PERMISSION DEFINITIONS -->
 
@@ -470,19 +402,34 @@ The Applications directory and its receiving operations are experimental.
 | `abstraction.facade/application.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register`, `abstraction.facade/applications@2#Remove`, `abstraction.facade/applications@3#SetActivation` | `none` | served in compiled context |
 | `abstraction.facade/application.message` | `abstraction.facade/named-agent-message@1` | `abstraction.facade/messages@1#Send` | One | served in compiled context |
 | `abstraction.facade/application.message` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/application.message_full_tools` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Wait` | `none` | served in compiled context |
+| `abstraction.facade/application.message_retain` | `abstraction.rights/legacy-exact-string@1` | `openabstractions.opencode/session-messages@1#Open`, `openabstractions.opencode/session-messages@1#RetainChats` | `none` | served in compiled context |
 | `abstraction.facade/application.message_start` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Observe` | `none` | served in compiled context |
 | `abstraction.facade/application.register_self` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register` | `none` | served in compiled context |
+| `abstraction.facade/command.commit` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.commit` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.destroy` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.destroy` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
 | `abstraction.facade/command.edit` | `abstraction.facade/kept-application-class@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
+| `abstraction.facade/command.edit` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.edit` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.propose` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.propose` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.read` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate`, `abstraction.facade/applications@3#Describe`, `abstraction.facade/applications@3#Commands` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.reveal` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.reveal` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.send` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.send` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.spend` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.spend` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
 | `abstraction.facade/provider.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/registry@1#Declarations`, `abstraction.facade/registry@1#Declare`, `abstraction.facade/registry@1#Withdraw`, `abstraction.facade/registry@1#Observe`, `abstraction.facade/registry@2#Declarations`, `abstraction.facade/registry@2#Declare`, `abstraction.facade/registry@2#Withdraw`, `abstraction.facade/registry@2#Observe`, `abstraction.facade/registry@2#DeclarationsPinned`, `abstraction.facade/registry@2#DeclarePinned`, `abstraction.facade/registry@2#ReplacePinned`, `abstraction.facade/registry@2#ObservePinned` | `none` | served in compiled context |
 | `abstraction.facade/remote.serve` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/endpoint@1#Describe`, `abstraction.router/router@1#Models`, `abstraction.router/router@1#Hosts`, `abstraction.inference/chat@1#Start`, `abstraction.inference/chat@1#Observe`, `abstraction.inference/chat@1#Cancel`, `abstraction.inference/embed@1#Embed` | `none` | served in compiled context |
 
 <!-- END GENERATED PERMISSION DEFINITIONS -->
+
+## Status
+
+**Development API**: this page describes the source at this revision; release
+qualification is tracked separately.

@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,7 +15,7 @@ import (
 )
 
 func TestRuntimeJobFollowsLeaveSubmitAndControlCapacity(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof refusal remains covered at connection boundary")
 	}
 	options := jobOptions(t)
@@ -33,7 +32,7 @@ func TestRuntimeJobFollowsLeaveSubmitAndControlCapacity(t *testing.T) {
 	if cap(h.jobs.slots) != 64 || cap(h.jobs.followSlots) != watch.DefaultWaiters {
 		t.Fatal("job handler/follow bounds changed")
 	}
-	transport := listen.FrameClient{Endpoint: options.JobEndpoint, Timeout: 2 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
+	transport := listen.FrameClient{Endpoint: options.JobEndpoint, Server: fixtureServer(options.JobEndpoint), Timeout: 2 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
 	client := api.NewRecoverableAcceptanceClient(transport)
 	window, err := client.GetHistoryWindow()
 	if err != nil {
@@ -64,7 +63,7 @@ func TestRuntimeJobFollowsLeaveSubmitAndControlCapacity(t *testing.T) {
 	}()
 	for n := 0; n < 64; n++ {
 		go func() {
-			frames := listen.FrameClient{Endpoint: options.JobEndpoint, Timeout: 35 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
+			frames := listen.FrameClient{Endpoint: options.JobEndpoint, Server: fixtureServer(options.JobEndpoint), Timeout: 35 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
 			page, err := api.NewOperationControlClient(frames.WithContext(ctx)).FollowWork(original.Identity, "", 30000)
 			done <- answer{page, err}
 		}()
@@ -130,7 +129,7 @@ func awaitJobFollowRelease(t *testing.T, host *jobHost) {
 }
 
 func TestRuntimeJobFollowCapacityReturnsAfterPolicyAndCancellation(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof refusal remains covered at connection boundary")
 	}
 	for _, action := range []string{"denied", "unavailable", "cancel"} {
@@ -155,7 +154,7 @@ func TestRuntimeJobFollowCapacityReturnsAfterPolicyAndCancellation(t *testing.T)
 				return nil
 			}
 			h, _ := runJobRuntime(t, options)
-			transport := listen.FrameClient{Endpoint: options.JobEndpoint, Timeout: 2 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
+			transport := listen.FrameClient{Endpoint: options.JobEndpoint, Server: fixtureServer(options.JobEndpoint), Timeout: 2 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
 			client := api.NewRecoverableAcceptanceClient(transport)
 			window, err := client.GetHistoryWindow()
 			if err != nil {

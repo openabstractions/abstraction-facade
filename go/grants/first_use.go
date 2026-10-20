@@ -3,6 +3,7 @@ package grants
 import (
 	"context"
 	"errors"
+	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	"slices"
 	"strings"
 	"time"
@@ -192,7 +193,7 @@ func firstUseRulesState(ctx context.Context, policy RuleReader, rules []rights.P
 // place of RuleNotWritten. A failed details read reports unavailable; retry
 // independently reads the pinned target again before writing.
 func ListedFirstUseRuleState(ctx context.Context, questions QuestionReader, policy RuleReader, account string, record askclient.RecordMetadata) string {
-	detailsReader, ok := questions.(askclient.DetailsReader)
+	detailsReader, ok := questions.(typedpermission.DetailsReader)
 	if !ok {
 		return "unavailable"
 	}
@@ -252,7 +253,7 @@ func AnswerQuestion(ctx context.Context, questions QuestionOperator, policy Rule
 	if result.Decision.Record.Key != asks.FirstUseKey {
 		return result, nil
 	}
-	detailsReader, ok := questions.(askclient.DetailsReader)
+	detailsReader, ok := questions.(typedpermission.DetailsReader)
 	if !ok {
 		return result, errors.New("asks: structured question reader unavailable")
 	}
@@ -271,7 +272,7 @@ func AnswerQuestion(ctx context.Context, questions QuestionOperator, policy Rule
 
 // firstUseAllowReleased reads, after an Allow's rule did not save, whether
 // its owner released the answer.
-func firstUseAllowReleased(ctx context.Context, questions askclient.DetailsReader, account, id string, result Answered, err error) bool {
+func firstUseAllowReleased(ctx context.Context, questions typedpermission.DetailsReader, account, id string, result Answered, err error) bool {
 	if result.Decision.Record == nil || result.Decision.Record.Option != "allow" || result.Rule == nil || result.RuleOutcome == RuleCompleted ||
 		err == nil && result.Edit != nil && result.Edit.Outcome == rights.PolicyEditOutcomeApplied {
 		return false
@@ -290,7 +291,7 @@ func firstUseAllowReleased(ctx context.Context, questions askclient.DetailsReade
 // conflict at the freshly listed revision is RuleCompleted. Other conflicts
 // relist within three attempts, without recording another answer.
 func RetryFirstUseRule(ctx context.Context, questions QuestionReader, policy RuleOperator, account, id string) (Answered, error) {
-	detailsReader, ok := questions.(askclient.DetailsReader)
+	detailsReader, ok := questions.(typedpermission.DetailsReader)
 	if !ok {
 		return Answered{}, errors.New("asks: structured question reader unavailable")
 	}

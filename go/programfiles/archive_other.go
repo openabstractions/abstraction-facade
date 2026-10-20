@@ -4,6 +4,10 @@ package programfiles
 
 import "os"
 
+const archiveCanReplace = false
+
+func renameArchive(from, to string) error { return os.Rename(from, to) }
+
 // openArchive opens the archive for reading. Outside Windows the open
 // descriptor blocks no writer; the hash and every entry's own SHA-256 are
 // the guarantee there (INF-F5, INF-F6).

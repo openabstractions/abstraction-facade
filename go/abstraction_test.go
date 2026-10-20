@@ -21,13 +21,15 @@ func TestPrimaryFacadeAbsenceCreatesNoProviders(t *testing.T) {
 	}
 	t.Setenv("ABSTRACTION_RUNTIME_ENDPOINT", endpoint)
 	t.Setenv("ABSTRACTION_STORE", filepath.Join(root, "store"))
-	t.Setenv("ABSTRACTION_NAS_STORE", filepath.Join(root, "nas"))
 	t.Setenv("ABSTRACTION_LOG", filepath.Join(root, "logs"))
 	m := abstraction.Discover()
 	for name, call := range map[string]func(context.Context) error{
-		"logging": func(ctx context.Context) error { _, err := m.ResolveLog(ctx, abstraction.Requirements{}); return err },
+		"logging": func(ctx context.Context) error {
+			_, err := m.ResolveLoggingSink(ctx, abstraction.Requirements{})
+			return err
+		},
 		"config": func(ctx context.Context) error {
-			_, err := m.ResolveConfig(ctx, abstraction.Requirements{})
+			_, err := m.ResolveConfigReader(ctx, abstraction.Requirements{})
 			return err
 		},
 		"config editor": func(ctx context.Context) error {
@@ -38,7 +40,10 @@ func TestPrimaryFacadeAbsenceCreatesNoProviders(t *testing.T) {
 			_, err := m.ResolveRouter(ctx, abstraction.Requirements{})
 			return err
 		},
-		"jobs": func(ctx context.Context) error { _, err := m.ResolveJobs(ctx, abstraction.Requirements{}); return err },
+		"jobs": func(ctx context.Context) error {
+			_, err := m.ResolveJobAcceptance(ctx, abstraction.Requirements{})
+			return err
+		},
 		"operations": func(ctx context.Context) error {
 			_, err := m.ResolveJobOperations(ctx, abstraction.Requirements{})
 			return err

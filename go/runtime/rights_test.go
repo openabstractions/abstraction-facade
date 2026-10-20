@@ -6,19 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
-	"time"
 
 	"github.com/openabstractions/abstraction-facade/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	rightsenforce "github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 func TestResolvedRightsEnforceStorage(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current Program proof limitation")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	const action = "abstraction.storage/content.read"
 	body := []byte("a decision governs each read")
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(body))
@@ -29,11 +26,11 @@ func TestResolvedRightsEnforceStorage(t *testing.T) {
 	eachDecider(t, []string{action}, func(t *testing.T, f deciderFixture, o Options) {
 		policy := f.policy
 		o.Storage = &contentFixture{path: path, digest: digest, size: int64(len(body))}
-		o.StorageEndpoint = o.JobEndpoint + "-storage"
+		o.StorageEndpoint = fixtureSibling(t, o.JobEndpoint, "-storage")
 		enforce := ContentPolicyFromRights(f.decider, action)
 		subjects := make(chan rightsclient.Subject, 8)
 		o.StoragePolicy = func(ctx context.Context, peer *identity.Peer, resource string) error {
-			subject, e := rightsclient.SubjectFromPeer(peer)
+			subject, e := rightsenforce.SubjectFromPeer(peer)
 			if e != nil {
 				return e
 			}
@@ -45,9 +42,9 @@ func TestResolvedRightsEnforceStorage(t *testing.T) {
 		}
 		h, stop := runJobRuntime(t, o)
 		defer stop()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := testContext(t)
 		defer cancel()
-		m := client.New(o.Endpoint)
+		m := fixtureMachine(t, o.Endpoint)
 		content, err := m.ResolveStorage(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
@@ -65,7 +62,7 @@ func TestResolvedRightsEnforceStorage(t *testing.T) {
 		if err := policy.Set(subject, action, digest, true); err != nil {
 			t.Fatal(err)
 		}
-		decisions, err := m.ResolveRights(ctx, client.Requirements{})
+		decisions, err := m.ResolveRightsAuthorization(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +99,7 @@ func TestResolvedRightsEnforceStorage(t *testing.T) {
 		if err != nil || closed.Outcome.String() != "closed" {
 			t.Fatalf("release during outage %+v %v", closed, err)
 		}
-		if _, err := m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+		if _, err := m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 			t.Fatal("rights failure disabled config", err)
 		}
 	})

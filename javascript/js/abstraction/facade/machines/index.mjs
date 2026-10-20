@@ -18,6 +18,7 @@ export {
   decode,
   encode,
   fromJson,
+  machinesContract,
   newMachineAgreement,
   newMachineCancellation,
   newMachineDirection,
@@ -29,5 +30,6 @@ export {
   newMachineRemoval,
   newMachineRequestIdentity,
   newMachineStart,
+  resolveMachines,
   toJson,
 } from "./internal.mjs";

@@ -2,6 +2,14 @@
 name="abstraction-facade-logging"
 version="0.0.0"
 edition="2021"
+[features]
+default=["native"]
+# start(): one-line adoption through the installed runtime's native connector.
+# A crate with its own connector sets default-features = false.
+native=["dep:abstraction-facade-native","dep:abstraction-ipc"]
 [dependencies]
 abstraction-facade-service={path="../rust"}
 abstraction-logging-api={path="../../abstraction-logging/rust"}
+abstraction-facade-native={path="../rust-native",optional=true}
+# The native transport's status codes, to know a frame it refused as too large.
+abstraction-ipc={path="../../abstraction-identity/rust",optional=true}

@@ -62,7 +62,9 @@ typedef struct {
  * for apply, or one of FAC-M11's five refusal words and a reason. undo is an
  * application-owned reference, returned later in an UNDO/RELEASE event.
  * Supplying the current projection performs the handler's final commit even
- * after a refusal. Separate person commits pass call=0 to commit(). */
+ * after a refusal. Separate person commits pass call=0 to commit().
+ * ABI3: a refusal whose reason is app:<word> may also be unknown, and detail
+ * carries the application's one sentence beside it (FAC-M11). */
 typedef struct {
     oa_appmodel_bytes outcome;
     oa_appmodel_bytes reason;
@@ -71,6 +73,7 @@ typedef struct {
     uint64_t undo;
     uint64_t job;
     oa_appmodel_projection projection;
+    oa_appmodel_bytes detail;
 } oa_appmodel_completion;
 
 OA_APPMODEL_API uint32_t oa_appmodel_abi_version(void);
@@ -137,6 +140,16 @@ OA_APPMODEL_API oa_appmodel_status oa_appmodel_select(
     oa_appmodel *, oa_appmodel_context, oa_appmodel_bytes generated_selection, oa_appmodel_error *);
 OA_APPMODEL_API oa_appmodel_status oa_appmodel_context_close(
     oa_appmodel *, oa_appmodel_context, oa_appmodel_error *);
+/* ABI3: close with the application's cause, one ApplicationCause record
+ * (reason app:<word>, optional detail). For the rest of the context's epoch a
+ * call naming it reads unavailable with that reason and detail; the core keeps
+ * the 64 latest such contexts, and an older one reads not_found/context. */
+OA_APPMODEL_API oa_appmodel_status oa_appmodel_context_close_cause(
+    oa_appmodel *, oa_appmodel_context, oa_appmodel_bytes cause, oa_appmodel_error *);
+/* ABI3: *by_person is 1 when the gateway marked this command call as the
+ * person's (tools/call _meta org.openabstractions/appmodel by_person), else 0. */
+OA_APPMODEL_API oa_appmodel_status oa_appmodel_call_by_person(
+    oa_appmodel *, oa_appmodel_call, int *by_person, oa_appmodel_error *);
 /* Release the caller's closed-context handle. Issued calls and accepted jobs
  * retain their own context lifetime; a released handle is no longer queried. */
 OA_APPMODEL_API oa_appmodel_status oa_appmodel_context_release(
@@ -163,6 +176,12 @@ OA_APPMODEL_API oa_appmodel_status oa_appmodel_resource(
     oa_appmodel_bytes entity, oa_appmodel_error *);
 OA_APPMODEL_API oa_appmodel_status oa_appmodel_next(
     oa_appmodel *, oa_appmodel_event *, oa_appmodel_buffer *, oa_appmodel_error *);
+/* ABI3: a waitable OS handle, signalled while next() has work: an event is
+ * queued, or an app_changes wait is due. Windows: a manual-reset event HANDLE.
+ * POSIX: a file descriptor that polls readable. The model owns it until
+ * destroy; the caller only waits on it and never closes, sets or reads it.
+ * The signal is level-triggered: a host drains next() until EMPTY, then waits. */
+OA_APPMODEL_API oa_appmodel_status oa_appmodel_wait_handle(oa_appmodel *, uint64_t *handle);
 OA_APPMODEL_API oa_appmodel_status oa_appmodel_complete(
     oa_appmodel *, oa_appmodel_call, const oa_appmodel_completion *, oa_appmodel_error *);
 OA_APPMODEL_API oa_appmodel_status oa_appmodel_complete_activation(

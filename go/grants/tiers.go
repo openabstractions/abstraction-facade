@@ -16,10 +16,17 @@ const (
 	ModelLookupAction = "abstraction.model/lookup"
 	JobSubmitAction   = "abstraction.job/acceptance.submit"
 	LendAction        = "abstraction.storage/lend"
+	// ContentRemoveAction is the Panel's removal of content and OA's model
+	// files, asked once on ContentRemoveAccount (storage STO-W16). No tier
+	// row names it, so it is sensitive.
+	ContentRemoveAction  = "abstraction.storage/content.remove"
+	ContentRemoveAccount = "account"
 	// RouterInventoryAction is the router's inventory read, asked at first use
 	// (default-policy D5). No tier row names it, so it is sensitive.
 	RouterInventoryAction    = "abstraction.router/inventory.read"
 	ApplicationMessageAction = "abstraction.facade/application.message"
+	// ApplicationMessageRetainAction keeps a proven boxed app's own chat roster.
+	ApplicationMessageRetainAction = "abstraction.facade/application.message_retain"
 	// ApplicationMessageFullToolsAction is the receiving agent's own rule on
 	// app:<sender>: a turn a message from that sender started may use all of
 	// the receiver's tools (S5 ruling, 2026-11-22). Without it such a turn is

@@ -33,6 +33,7 @@ export {
   ServiceError,
   ServiceErrorCode,
   ServiceReadiness,
+  applicationsV2Contract,
   declarationResourceKinds,
   decode,
   decodeApplicationActivationRecipe,
@@ -165,5 +166,10 @@ export {
   newServiceReference,
   newServiceState,
   registryActions,
+  registryContract,
+  registryV2Contract,
+  resolveApplicationsV2,
+  resolveRegistry,
+  resolveRegistryV2,
   toJson,
 } from "./internal.mjs";

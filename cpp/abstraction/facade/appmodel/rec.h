@@ -10,6 +10,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#pragma push_macro("interface")
+#undef interface
 
 namespace abstraction::facade::appmodel {
 
@@ -311,7 +313,7 @@ inline constexpr std::string_view kOpenHandleStateRefused = "refused";
 
 inline const std::vector<std::string> kVersions = {"appmodel@1"};
 
-inline const std::vector<std::string> kExtensions = {"collection_delta", "undo", "proposal", "async"};
+inline const std::vector<std::string> kExtensions = {"collection_delta", "undo", "proposal", "async", "by_person", "detail"};
 
 inline const std::vector<std::string> kBindingTools = {"app_describe", "app_contexts", "app_read", "app_changes", "app_reveal", "app_undo", "app_job"};
 
@@ -797,10 +799,17 @@ struct CommandListing {
 // ReadRequest, app_changes a ChangesRequest, app_reveal a Reveal, app_undo an
 // UndoRequest and app_job a JobRequest; for app_describe and app_contexts the
 // empty object. Members 5 to 9 are empty for a binding tool.
-// require_read_permit is accepted only for app_read. When true it requires a
-// current read permit at authorization and dispatch without admitting a consent
-// question. Only the opaque members inside arguments stay unread. Every
-// instance a ContextRef or JobRequest in arguments names equals instance.
+// require_read_permit is accepted on the binding tools of class read:
+// app_describe, app_contexts, app_read, app_changes and app_job; a command,
+// app_reveal and app_undo answer invalid with reason require_read_permit. When
+// true it requires a current read permit at authorization and again at reply
+// without admitting a consent question; a permit withdrawn while app_changes
+// waits answers not_permitted and releases no ChangeBatch. Only the opaque
+// members inside arguments stay unread. Every instance a ContextRef or
+// JobRequest in arguments names equals instance. A kept agent's apply of an
+// edit command carries its own expected_revision and otherwise reads invalid
+// with reason expected_revision; the kept manifest's class decides it
+// (architect rulings 2026-11-22 review item 2 and 2026-11-24 item 37).
 struct GatewayCall {
     std::string application;
     std::string instance;
@@ -812,6 +821,17 @@ struct GatewayCall {
     std::string context;
     std::string proposal;
     std::optional<bool> require_read_permit;
+};
+
+// The cause of a context the application closed with context_close_cause
+// (FAC-M11). reason is app:<word>, where word is 1..64 bytes of a-z 0-9 _
+// starting with a letter. detail is the application's one sentence, at most 256
+// bytes of UTF-8 with no control characters, from its own fixed wording. For
+// the rest of the context's epoch the core answers a call naming that context
+// unavailable with this reason and detail.
+struct ApplicationCause {
+    std::string reason;
+    std::string detail;
 };
 
 // One record per call of oa_applications_command_call (FAC-M24). subject is the
@@ -1031,6 +1051,7 @@ inline void enc_application_listing(std::string&, const ApplicationListing&, int
 inline void enc_commands_query(std::string&, const CommandsQuery&, int);
 inline void enc_command_listing(std::string&, const CommandListing&, int);
 inline void enc_gateway_call(std::string&, const GatewayCall&, int);
+inline void enc_application_cause(std::string&, const ApplicationCause&, int);
 inline void enc_call_record(std::string&, const CallRecord&, int);
 inline void enc_envelope(std::string&, const Envelope&, int);
 
@@ -2196,6 +2217,30 @@ inline void enc_gateway_call(std::string& out, const GatewayCall& v, int depth) 
     out += '}';
 }
 
+inline void enc_application_cause(std::string& out, const ApplicationCause& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n < 5ULL || n > 68ULL) throw Refusal("bad_value",0);
+    for (const char ch : v.reason) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ':' || c == '_' || c == '.' || c == '-')) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.detail.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.detail.size(); ++i) { const auto c = static_cast<unsigned char>(v.detail[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.detail.size() && static_cast<unsigned char>(v.detail[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out += ": ";
+    esc(out, v.reason);
+    if (!v.detail.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "detail");
+        out += ": ";
+        esc(out, v.detail);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_call_record(std::string& out, const CallRecord& v, int depth) {
     if (v.class_.has_value() && wire_name(*v.class_).empty()) throw Refusal("bad_enum", 0);
     out += '{';
@@ -2831,6 +2876,7 @@ inline ApplicationListing decode_application_listing(Reader& r);
 inline CommandsQuery decode_commands_query(Reader& r);
 inline CommandListing decode_command_listing(Reader& r);
 inline GatewayCall decode_gateway_call(Reader& r);
+inline ApplicationCause decode_application_cause(Reader& r);
 inline CallRecord decode_call_record(Reader& r);
 inline Envelope decode_envelope(Reader& r);
 
@@ -4598,6 +4644,49 @@ inline GatewayCall decode_gateway_call(Reader& r) {
     return v;
 }
 
+inline ApplicationCause decode_application_cause(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    ApplicationCause v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "reason") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.reason = r.str();
+            } else if (key == "detail") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.detail = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n < 5ULL || n > 68ULL) r.refuse("bad_value");
+    for (const char ch : v.reason) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ':' || c == '_' || c == '.' || c == '-')) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.detail.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.detail.size(); ++i) { const auto c = static_cast<unsigned char>(v.detail[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.detail.size() && static_cast<unsigned char>(v.detail[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline CallRecord decode_call_record(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -4808,6 +4897,7 @@ inline Envelope decode(std::string_view data) {
     Envelope v = detail::decode_envelope(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    if ((v.description ? 1 : 0) + (v.contexts ? 1 : 0) + (v.read ? 1 : 0) + (v.snapshot ? 1 : 0) + (v.changes_request ? 1 : 0) + (v.changes ? 1 : 0) + (v.invocation ? 1 : 0) + (v.result ? 1 : 0) + (v.reveal ? 1 : 0) + (v.undo ? 1 : 0) + (v.job ? 1 : 0) + (v.declaration ? 1 : 0) + (v.record ? 1 : 0) + (v.applications_query ? 1 : 0) + (v.applications ? 1 : 0) + (v.commands_query ? 1 : 0) + (v.commands ? 1 : 0) + (v.call ? 1 : 0) != 1) { r.pos = 0; r.refuse("member_count"); }
     return v;
 }
 
@@ -5341,6 +5431,21 @@ template <> inline GatewayCall from_json<GatewayCall>(std::string_view data) {
     return v;
 }
 
+inline std::string to_json(const ApplicationCause& v) {
+    std::string out;
+    detail::enc_application_cause(out, v, 0);
+    return out;
+}
+
+template <> inline ApplicationCause from_json<ApplicationCause>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    ApplicationCause v = detail::decode_application_cause(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const CallRecord& v) {
     std::string out;
     detail::enc_call_record(out, v, 0);
@@ -5368,12 +5473,13 @@ template <> inline Envelope from_json<Envelope>(std::string_view data) {
     Envelope v = detail::decode_envelope(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    if ((v.description ? 1 : 0) + (v.contexts ? 1 : 0) + (v.read ? 1 : 0) + (v.snapshot ? 1 : 0) + (v.changes_request ? 1 : 0) + (v.changes ? 1 : 0) + (v.invocation ? 1 : 0) + (v.result ? 1 : 0) + (v.reveal ? 1 : 0) + (v.undo ? 1 : 0) + (v.job ? 1 : 0) + (v.declaration ? 1 : 0) + (v.record ? 1 : 0) + (v.applications_query ? 1 : 0) + (v.applications ? 1 : 0) + (v.commands_query ? 1 : 0) + (v.commands ? 1 : 0) + (v.call ? 1 : 0) != 1) { r.pos = 0; r.refuse("member_count"); }
     return v;
 }
 
 namespace detail {
 // kRefusals is in the order two of them are chosen between.
-inline const std::vector<std::string> kRefusals = {"malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "encoded_size", "trailing_bytes"};
+inline const std::vector<std::string> kRefusals = {"malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "encoded_size", "trailing_bytes", "member_count"};
 
 inline int refusal_rank(std::string_view word) {
     for (std::size_t i = 0; i < kRefusals.size(); ++i)
@@ -5628,6 +5734,13 @@ inline std::string encode_gateway_call(const GatewayCall& v){return detail::enco
 inline GatewayCall decode_gateway_call(std::string_view in){std::size_t n=0;auto v=detail::decode_gateway_call_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
+inline ApplicationCause decode_application_cause_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_application_cause(r);consumed=r.pos;return v;}
+inline std::string encode_application_cause_at(const ApplicationCause& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_application_cause(out,v,depth);std::size_t n=0;decode_application_cause_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_application_cause(const ApplicationCause& v){return detail::encode_application_cause_at(v,0)+"\n";}
+inline ApplicationCause decode_application_cause(std::string_view in){std::size_t n=0;auto v=detail::decode_application_cause_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
 inline CallRecord decode_call_record_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_call_record(r);consumed=r.pos;return v;}
 inline std::string encode_call_record_at(const CallRecord& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_call_record(out,v,depth);std::size_t n=0;decode_call_record_at(out,depth,1000,n);return out;}
 }  // namespace detail
@@ -5639,6 +5752,8 @@ inline Envelope decode_envelope_at(std::string_view in,int depth,int limit,std::
 inline std::string encode_envelope_at(const Envelope& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_envelope(out,v,depth);std::size_t n=0;decode_envelope_at(out,depth,1000,n);return out;}
 }  // namespace detail
 inline std::string encode_envelope(const Envelope& v){return detail::encode_envelope_at(v,0)+"\n";}
-inline Envelope decode_envelope(std::string_view in){std::size_t n=0;auto v=detail::decode_envelope_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+inline Envelope decode_envelope(std::string_view in){std::size_t n=0;auto v=detail::decode_envelope_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");    if ((v.description ? 1 : 0) + (v.contexts ? 1 : 0) + (v.read ? 1 : 0) + (v.snapshot ? 1 : 0) + (v.changes_request ? 1 : 0) + (v.changes ? 1 : 0) + (v.invocation ? 1 : 0) + (v.result ? 1 : 0) + (v.reveal ? 1 : 0) + (v.undo ? 1 : 0) + (v.job ? 1 : 0) + (v.declaration ? 1 : 0) + (v.record ? 1 : 0) + (v.applications_query ? 1 : 0) + (v.applications ? 1 : 0) + (v.commands_query ? 1 : 0) + (v.commands ? 1 : 0) + (v.call ? 1 : 0) != 1) { r.pos = 0; r.refuse("member_count"); }
+return v;}
 
 }  // namespace abstraction::facade::appmodel
+#pragma pop_macro("interface")

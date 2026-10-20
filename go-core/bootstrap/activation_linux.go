@@ -82,16 +82,7 @@ func activateLinuxWith(ctx context.Context, selection Selection, env linuxActiva
 	if err != nil {
 		return fmt.Errorf("bootstrap: run selected runtime start: %w", err)
 	}
-	detail := strings.Join(strings.Fields(output), " ")
-	switch code {
-	case 0:
-		return nil
-	case 3:
-		return fmt.Errorf("%w: %s", ErrUpgradeInProgress, detail)
-	case 4:
-		return fmt.Errorf("%w: %s", ErrActivationRefused, detail)
-	}
-	return fmt.Errorf("bootstrap: selected runtime start exited %d: %s", code, detail)
+	return startOutcome(code, strings.Join(strings.Fields(output), " "), "selected runtime")
 }
 
 func runLinuxActivationCommand(ctx context.Context, program string, args ...string) (string, int, error) {

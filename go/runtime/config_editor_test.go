@@ -1,10 +1,8 @@
 package runtime
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -13,9 +11,7 @@ import (
 )
 
 func TestResolvedConfigEditorSharesServiceOwnership(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("successful Program-bound IPC remains unproven on macOS")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "APPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -24,9 +20,9 @@ func TestResolvedConfigEditorSharesServiceOwnership(t *testing.T) {
 	t.Setenv("ABSTRACTION_STORE", "host-run-value")
 	o := jobOptions(t)
 	h, _ := runJobRuntime(t, o)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := testContext(t)
 	defer cancel()
-	machine := client.New(o.Endpoint)
+	machine := fixtureMachine(t, o.Endpoint)
 	editor, err := machine.ResolveConfigEditor(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +45,7 @@ func TestResolvedConfigEditorSharesServiceOwnership(t *testing.T) {
 	if err != nil || conflict.Outcome != configwire.UserReplaceOutcomeConflict {
 		t.Fatalf("stale editor overwrote newer state: %+v %v", conflict, err)
 	}
-	reader, err := machine.ResolveConfig(ctx, client.Requirements{})
+	reader, err := machine.ResolveConfigReader(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,10 +69,10 @@ func TestResolvedConfigEditorSharesServiceOwnership(t *testing.T) {
 	if _, err := editor.ReadUserContext(ctx); err == nil {
 		t.Fatal("stale binding still called stopped config host")
 	}
-	if _, err := machine.ResolveConfig(ctx, client.Requirements{}); err == nil {
+	if _, err := machine.ResolveConfigReader(ctx, client.Requirements{}); err == nil {
 		t.Fatal("reader outlived shared config listener")
 	}
-	if _, err := machine.ResolveJobs(ctx, client.Requirements{}); err != nil {
+	if _, err := machine.ResolveJobAcceptance(ctx, client.Requirements{}); err != nil {
 		t.Fatalf("config shutdown disabled jobs: %v", err)
 	}
 }

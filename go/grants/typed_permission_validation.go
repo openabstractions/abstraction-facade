@@ -13,11 +13,13 @@ func readTypedPermissionDetails(ctx context.Context, reader typedpermission.Perm
 	return typedpermission.ReadPermissionDetailsContext(ctx, reader, account, id, typedpermission.Validators{PackagedProgramPrefix: identity.PackagedProgramPrefix,
 		RemoteProgram: remote.ValidSubjectProgram,
 		NativeProgram: fileid.ValidSubjectProgram,
+		AskerProgram:  fileid.ValidOneBoxSubject,
+		BoxTarget:     fileid.ValidBoxAppSubject,
 	})
 }
 
 func typedPermissionValidators() typedpermission.Validators {
-	return typedpermission.Validators{NativeProgram: fileid.ValidSubjectProgram, RemoteProgram: remote.ValidSubjectProgram, PackagedProgramPrefix: identity.PackagedProgramPrefix}
+	return typedpermission.Validators{NativeProgram: fileid.ValidSubjectProgram, RemoteProgram: remote.ValidSubjectProgram, PackagedProgramPrefix: identity.PackagedProgramPrefix, AskerProgram: fileid.ValidOneBoxSubject, BoxTarget: fileid.ValidBoxAppSubject}
 }
 
 func readQuestionDetails(ctx context.Context, reader typedpermission.DetailsReader, account, id string) (wire.QuestionDetails, error) {

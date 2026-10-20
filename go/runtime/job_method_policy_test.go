@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,7 +36,7 @@ func policyFiles(t *testing.T, root string) map[string]string {
 	return files
 }
 func TestRuntimeJobMethodPolicy(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof refusal remains covered at connection boundary")
 	}
 	options := jobOptions(t)
@@ -61,7 +60,7 @@ func TestRuntimeJobMethodPolicy(t *testing.T) {
 	}
 	_, stop := runJobRuntime(t, options)
 	defer stop()
-	transport := listen.FrameClient{Endpoint: options.JobEndpoint, Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
+	transport := listen.FrameClient{Endpoint: options.JobEndpoint, Server: fixtureServer(options.JobEndpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
 	client := api.NewRecoverableAcceptanceClient(transport)
 	window, err := client.GetHistoryWindow()
 	if err != nil {

@@ -256,6 +256,7 @@ class ServiceErrorCode(_StrEnum):
     UNKNOWN_SERVICE = "unknown_service"
     UNKNOWN_METHOD = "unknown_method"
     WRONG_MODE = "wrong_mode"
+    INTERNAL = "internal"
 
 
 DECLARATION_RESOURCE_KINDS = ["store", "host", "profile", "card"]
@@ -937,6 +938,12 @@ class _RegistryWithdrawArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _RegistryTurnOnDeclarationArguments:
+    name: str = ""
+    revision: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class _RegistryObserveArguments:
     cursor: str = ""
     wait_ms: int = 0
@@ -1042,6 +1049,7 @@ class _ServiceFrame:
     service: str = ""
     method: str = ""
     arguments: bytes | str = ""
+    timeout_ms: int | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1091,6 +1099,11 @@ class _RegistryDeclareResult:
 
 @dataclasses.dataclass(kw_only=True)
 class _RegistryWithdrawResult:
+    value: DeclarationChange = dataclasses.field(default_factory=DeclarationChange)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryTurnOnDeclarationResult:
     value: DeclarationChange = dataclasses.field(default_factory=DeclarationChange)
 
 
@@ -2640,6 +2653,32 @@ def _write_oa_registry_withdraw_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_registry_turn_on_declaration_arguments(out, v, depth):
+    if isinstance(v.name, str):
+        _size = len(v.name.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.name, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str):
+        _size = len(v.revision.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "name")
+    out += b": "
+    _esc(out, v.name)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "revision")
+    out += b": "
+    _esc(out, v.revision)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_registry_observe_arguments(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -2908,6 +2947,8 @@ def _write_oa_applications_list_starts_arguments(out, v, depth):
 
 
 def _write_oa_service_frame(out, v, depth):
+    if v.timeout_ms is not None and type(v.timeout_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.timeout_ms is not None and not (-9223372036854775808 <= v.timeout_ms <= 9223372036854775807): raise Refusal("number_spelling", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2932,6 +2973,13 @@ def _write_oa_service_frame(out, v, depth):
     _esc(out, "arguments")
     out += b": "
     out += v.arguments.encode("utf-8") if isinstance(v.arguments, str) else v.arguments
+    if v.timeout_ms is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "timeout_ms")
+        out += b": "
+        _num(out, v.timeout_ms)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -3064,6 +3112,18 @@ def _write_oa_registry_declare_result(out, v, depth):
 
 
 def _write_oa_registry_withdraw_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_declaration_change(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_turn_on_declaration_result(out, v, depth):
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -6344,6 +6404,56 @@ def _read_oa_registry_withdraw_arguments(r):
     return v
 
 
+def _read_oa_registry_turn_on_declaration_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryTurnOnDeclarationArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "name":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.name = r.string()
+            elif key == "revision":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.revision = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.name.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise r.refuse("bad_value")
+    _size = len(v.revision.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_registry_observe_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -7129,6 +7239,11 @@ def _read_oa_service_frame(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.arguments = r.raw_value()
+            elif key == "timeout_ms":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.timeout_ms = r.integer(-9223372036854775808, 9223372036854775807)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -7487,6 +7602,45 @@ def _read_oa_registry_withdraw_result(r):
     r.enter()
     r.pos += 1
     v = _RegistryWithdrawResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_declaration_change(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_registry_turn_on_declaration_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryTurnOnDeclarationResult()
     seen = 0
     r.ws()
     if r.at() != _RBRACE:
@@ -8342,11 +8496,30 @@ def _service_encode(encoder, value, depth):
     return bytes(out)
 
 
-def _service_request(service, method, arguments):
-    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments)
+def _service_payload(frame):
+    value = _service_decode(_read_oa_service_frame, frame)
+    if value.version != 1:
+        raise DispatchError("unknown_version")
+    return value
+
+
+def _service_request(service, method, arguments, timeout_ms=None):
+    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments, timeout_ms=timeout_ms)
     frame = _service_encode(_write_oa_service_frame, v, 0)
     _service_decode(_read_oa_service_frame, frame)
     return frame
+
+
+def _service_exchange(transport, service, method, arguments):
+    frame = _service_request(service, method, arguments)
+    exchange = getattr(transport, "_exchange_frame_timed", None)
+    if exchange is None:
+        return transport.exchange_frame(frame)
+    timed = _service_request(service, method, arguments, timeout_ms=0)
+    # The encoder writes timeout_ms last. Split its known final zero only.
+    if not timed.endswith(b'"timeout_ms": 0\n}'):
+        raise Refusal("missing_field", 0)
+    return exchange(frame, timed[:-3], timed[-2:])
 
 
 def _service_check(kind, value, depth=0):
@@ -8423,6 +8596,180 @@ def _service_response(frame, service, method):
         raise ServiceError(error.code, error.message)
     return reply.payload
 
+
+import contextvars as _contextvars
+
+
+class CallContext:
+    """The context a handler call runs under (abstraction-ipc IPC-A1, IPC-D5).
+
+    deadline is a time.monotonic() value, the caller's remaining time the frame
+    carried as timeout_ms, or None when it carried none. closed is a
+    threading.Event the receiver sets when the caller's connection closes."""
+
+    def __init__(self, deadline=None, closed=None):
+        import threading
+        self.deadline = deadline
+        self.closed = closed if closed is not None else threading.Event()
+
+    def remaining(self):
+        """Seconds until the deadline, never below zero, or None without one."""
+        if self.deadline is None:
+            return None
+        import time
+        return max(0.0, self.deadline - time.monotonic())
+
+    def done(self):
+        """Whether the caller's deadline passed or its connection closed."""
+        left = self.remaining()
+        return self.closed.is_set() or (left is not None and left <= 0)
+
+    def wait(self, timeout=None):
+        """Blocks until done() or timeout seconds pass, and answers done()."""
+        import threading
+        left = self.remaining()
+        if left is not None and (timeout is None or left < timeout):
+            timeout = left
+        if timeout is not None:
+            timeout = min(timeout, threading.TIMEOUT_MAX)
+        self.closed.wait(timeout)
+        return self.done()
+
+
+_CALL = _contextvars.ContextVar("call")
+
+
+def call_context():
+    """The CallContext of the handler call running now; outside one, a context
+    with no deadline that never closes."""
+    return _CALL.get(None) or CallContext()
+
+
+def _call_context(request, closed):
+    # A timeout_ms above 100 years reads as absent (abstraction-ipc IPC-A1).
+    deadline = None
+    if request.timeout_ms is not None and request.timeout_ms <= 100 * 365 * 24 * 3600 * 1000:
+        import time
+        deadline = time.monotonic() + max(0, request.timeout_ms) / 1000.0
+    return CallContext(deadline, closed)
+
+
+def _service_reply(request, payload, error=None):
+    # The reply to request: payload on success, else error's code. Even an
+    # error's diagnostic is validated before it reaches the wire.
+    reply = _ServiceReply(version=1, service=request.service, method=request.method,
+                          ok=error is None, payload=payload)
+    if error is not None:
+        if isinstance(error, ServiceError):
+            if error.code:
+                failure = _ServiceError(code=error.code, message=error.message or "")
+            else:
+                failure = _ServiceError(code="internal", message="handler failed")
+        elif isinstance(error, Refusal):
+            failure = _ServiceError(code=error.word)
+        else:
+            failure = _ServiceError(code=error.code)
+        reply.payload = _service_encode(_write_oa_service_error, failure, 1)
+    frame = _service_encode(_write_oa_service_reply, reply, 0)
+    _service_decode(_read_oa_service_reply, frame)
+    return frame
+
+
+def _service_result(cls, writer, reader, kind, result):
+    # A handler's result as the reply payload; a result the contract refuses
+    # reads invalid_result.
+    try:
+        if kind is None:
+            value = cls()
+        else:
+            _service_check(kind, result)
+            value = cls(value=result)
+        payload = _service_encode(writer, value, 1)
+        _service_decode(reader, payload, 1)
+    except Exception:
+        raise ServiceError("invalid_result", "") from None
+    return payload
+
+
+def _handler_failed(service, method):
+    # The reply stays internal; the exception goes to standard error,
+    # which the runtime keeps as the process log.
+    import sys
+    import traceback
+    try:
+        sys.stderr.write("%s %s: handler failed\n%s" % (service, method, traceback.format_exc()))
+    except Exception:
+        pass
+
+
+def _describe_endpoint(request, program, version, services):
+    if request.method != "Describe":
+        return _service_reply(request, "", DispatchError("unknown_method"))
+    arguments = request.arguments.encode("utf-8") if isinstance(request.arguments, str) else bytes(request.arguments)
+    inner = arguments.strip(bytes(_WS))
+    if inner[:1] != b"{" or inner[-1:] != b"}" or inner[1:-1].strip(bytes(_WS)):
+        return _service_reply(request, "", Refusal("unknown_field", 0))
+    out = bytearray(b'{"value":{"outcome":"described","program":')
+    _esc(out, program)
+    out += b',"version":'
+    _esc(out, version)
+    out += b',"services":['
+    for i, service in enumerate(services):
+        contract, ready, why = service.describe_service()
+        guarantees, capabilities = service.describe_service_metadata()
+        if i:
+            out += b","
+        out += b'{"contract":'
+        _esc(out, contract)
+        out += b',"readiness":"ready","why":' if ready else b',"readiness":"not_ready","why":'
+        _esc(out, "" if ready else why)
+        out += b',"guarantees":['
+        for j, guarantee in enumerate(guarantees or []):
+            if j:
+                out += b","
+            _esc(out, guarantee)
+        out += b'],"capabilities":{'
+        for j, key in enumerate(sorted(capabilities or {}, key=lambda k: k.encode("utf-8"))):
+            if j:
+                out += b","
+            _esc(out, key)
+            out += b":"
+            _esc(out, capabilities[key])
+        out += b"}}"
+    out += b"]}}"
+    return _service_reply(request, bytes(out))
+
+
+def serve_endpoint(frame, program, version, *services, closed=None):
+    """Answer one request-response frame for an endpoint hosting services,
+    each a generated dispatcher of any package. An abstraction.facade/endpoint@1
+    Describe frame lists them in the order given, with program and version as
+    the provider's own display name and version, never authority. Any other
+    frame goes to the dispatcher of the service it names; a frame naming none
+    reads unknown_service, and a service that takes only one-way frames reads
+    wrong_mode. A malformed envelope raises Refusal or DispatchError. closed,
+    a threading.Event the receiver sets when the caller's connection closes,
+    reaches each dispatcher that takes it (CallContext)."""
+    request = _service_payload(frame)
+    if request.service == "abstraction.facade/endpoint@1":
+        return _describe_endpoint(request, program, version, services)
+    for service in services:
+        if service.service_contract() != request.service:
+            continue
+        exchange = getattr(service, "exchange_frame", None)
+        if exchange is None:
+            return _service_reply(request, "", DispatchError("wrong_mode"))
+        if closed is not None:
+            import inspect
+            try:
+                takes = "closed" in inspect.signature(exchange).parameters
+            except (TypeError, ValueError):
+                takes = False
+            if takes:
+                return exchange(frame, closed=closed)
+        return exchange(frame)
+    return _service_reply(request, "", DispatchError("unknown_service"))
+
 _SERVICE_RECORDS = {
     "ResolveRequest": (ResolveRequest, [("capability", "string", "never"), ("contracts", "list<string>", "never"), ("guarantees", "list<string>", "never"), ("scope", "enum", "never"), ]),
     "ServiceReference": (ServiceReference, [("provider", "string", "never"), ("capability", "string", "never"), ("contract", "string", "never"), ("guarantees", "list<string>", "never"), ("scope", "enum", "never"), ("transport", "string", "never"), ("endpoint", "string", "never"), ]),
@@ -8473,6 +8820,7 @@ _SERVICE_RECORDS = {
     "OARegistryDeclarationsArguments": (_RegistryDeclarationsArguments, []),
     "OARegistryDeclareArguments": (_RegistryDeclareArguments, [("expected_revision", "string", "never"), ("declaration", "Declaration", "never"), ]),
     "OARegistryWithdrawArguments": (_RegistryWithdrawArguments, [("expected_revision", "string", "never"), ("name", "string", "never"), ]),
+    "OARegistryTurnOnDeclarationArguments": (_RegistryTurnOnDeclarationArguments, [("name", "string", "never"), ("revision", "string", "never"), ]),
     "OARegistryObserveArguments": (_RegistryObserveArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OARegistryV2DeclarationsArguments": (_RegistryV2DeclarationsArguments, []),
     "OARegistryV2DeclareArguments": (_RegistryV2DeclareArguments, [("expected_revision", "string", "never"), ("declaration", "DeclarationWithExtensions", "never"), ]),
@@ -8491,7 +8839,7 @@ _SERVICE_RECORDS = {
     "OAApplicationsObserveArguments": (_ApplicationsObserveArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OAApplicationsActivateArguments": (_ApplicationsActivateArguments, [("application", "string", "never"), ]),
     "OAApplicationsListStartsArguments": (_ApplicationsListStartsArguments, [("cursor", "string", "never"), ("limit", "i64", "never"), ]),
-    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ]),
+    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ("timeout_ms", "i64", "absent"), ]),
     "OAServiceReply": (_ServiceReply, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("ok", "bool", "never"), ("payload", "json", "never"), ]),
     "OAServiceError": (_ServiceError, [("code", "string", "never"), ("message", "string", "never"), ]),
     "OAResolverResolveResult": (_ResolverResolveResult, [("value", "ResolveResult", "never"), ]),
@@ -8501,6 +8849,7 @@ _SERVICE_RECORDS = {
     "OARegistryDeclarationsResult": (_RegistryDeclarationsResult, [("value", "DeclarationList", "never"), ]),
     "OARegistryDeclareResult": (_RegistryDeclareResult, [("value", "DeclarationChange", "never"), ]),
     "OARegistryWithdrawResult": (_RegistryWithdrawResult, [("value", "DeclarationChange", "never"), ]),
+    "OARegistryTurnOnDeclarationResult": (_RegistryTurnOnDeclarationResult, [("value", "DeclarationChange", "never"), ]),
     "OARegistryObserveResult": (_RegistryObserveResult, [("value", "DeclarationObservation", "never"), ]),
     "OARegistryV2DeclarationsResult": (_RegistryV2DeclarationsResult, [("value", "DeclarationListV2", "never"), ]),
     "OARegistryV2DeclareResult": (_RegistryV2DeclareResult, [("value", "DeclarationChange", "never"), ]),
@@ -8554,8 +8903,7 @@ class ResolverClient(Resolver):
         _args.request = request
         _arguments = _service_encode(_write_oa_resolver_resolve_arguments, _args, 1)
         _service_decode(_read_oa_resolver_resolve_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/resolver@1", "Resolve", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/resolver@1", "Resolve")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/resolver@1", "Resolve", _arguments), "abstraction.facade/resolver@1", "Resolve")
         _result = _service_decode(_read_oa_resolver_resolve_result, _payload, 1)
         return _result.value
 
@@ -8567,10 +8915,97 @@ class ResolverClient(Resolver):
         _args.binding_name = binding_name
         _arguments = _service_encode(_write_oa_resolver_resolve_on_machine_arguments, _args, 1)
         _service_decode(_read_oa_resolver_resolve_on_machine_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/resolver@1", "ResolveOnMachine", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/resolver@1", "ResolveOnMachine")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/resolver@1", "ResolveOnMachine", _arguments), "abstraction.facade/resolver@1", "ResolveOnMachine")
         _result = _service_decode(_read_oa_resolver_resolve_on_machine_result, _payload, 1)
         return _result.value
+
+
+class ResolverDispatcher:
+    """Answers abstraction.facade/resolver@1 frames with handler, an object with Resolver's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/resolver@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/resolver@1", True, ""
+        ok, why = ready()
+        return "abstraction.facade/resolver@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/resolver@1":
+            raise DispatchError("unknown_service")
+        if request.method == "Resolve":
+            raise DispatchError("wrong_mode")
+        if request.method == "ResolveOnMachine":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/resolver@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Resolve":
+                args = _service_decode(_read_oa_resolver_resolve_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_resolve(args))
+            if request.method == "ResolveOnMachine":
+                args = _service_decode(_read_oa_resolver_resolve_on_machine_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_resolve_on_machine(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_resolve(self, args):
+        try:
+            result = self.handler.resolve(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/resolver@1", "Resolve")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ResolverResolveResult, _write_oa_resolver_resolve_result, _read_oa_resolver_resolve_result, "ResolveResult", result)
+        return payload
+
+    def _invoke_resolve_on_machine(self, args):
+        try:
+            result = self.handler.resolve_on_machine(args.request, args.binding_name)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/resolver@1", "ResolveOnMachine")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ResolverResolveOnMachineResult, _write_oa_resolver_resolve_on_machine_result, _read_oa_resolver_resolve_on_machine_result, "ResolveResult", result)
+        return payload
 
 
 class Caller:
@@ -8599,10 +9034,81 @@ class CallerClient(Caller):
         _args = _CallerObserveArguments()
         _arguments = _service_encode(_write_oa_caller_observe_arguments, _args, 1)
         _service_decode(_read_oa_caller_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/caller@1", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/caller@1", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/caller@1", "Observe", _arguments), "abstraction.facade/caller@1", "Observe")
         _result = _service_decode(_read_oa_caller_observe_result, _payload, 1)
         return _result.value
+
+
+class CallerDispatcher:
+    """Answers abstraction.facade/caller@1 frames with handler, an object with Caller's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/caller@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/caller@1", True, ""
+        ok, why = ready()
+        return "abstraction.facade/caller@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/caller@1":
+            raise DispatchError("unknown_service")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/caller@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_caller_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/caller@1", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_CallerObserveResult, _write_oa_caller_observe_result, _read_oa_caller_observe_result, "CallerObservation", result)
+        return payload
 
 
 class Endpoint:
@@ -8627,10 +9133,81 @@ class EndpointClient(Endpoint):
         _args = _EndpointDescribeArguments()
         _arguments = _service_encode(_write_oa_endpoint_describe_arguments, _args, 1)
         _service_decode(_read_oa_endpoint_describe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/endpoint@1", "Describe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/endpoint@1", "Describe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/endpoint@1", "Describe", _arguments), "abstraction.facade/endpoint@1", "Describe")
         _result = _service_decode(_read_oa_endpoint_describe_result, _payload, 1)
         return _result.value
+
+
+class EndpointDispatcher:
+    """Answers abstraction.facade/endpoint@1 frames with handler, an object with Endpoint's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/endpoint@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/endpoint@1", True, ""
+        ok, why = ready()
+        return "abstraction.facade/endpoint@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/endpoint@1":
+            raise DispatchError("unknown_service")
+        if request.method == "Describe":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/endpoint@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Describe":
+                args = _service_decode(_read_oa_endpoint_describe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_describe(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_describe(self, args):
+        try:
+            result = self.handler.describe()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/endpoint@1", "Describe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_EndpointDescribeResult, _write_oa_endpoint_describe_result, _read_oa_endpoint_describe_result, "Description", result)
+        return payload
 
 
 class Registry:
@@ -8664,8 +9241,17 @@ class Registry:
         candidates and hosts and ends a launched child. Gated by
         provider.manage. A declaration the installation or a product declared is
         disabled by name instead of removed, so a reinstall or a later probe
-        does not resurrect it, and a later Declare of that name enables it
-        again. Rules are left as they are."""
+        does not resurrect it. A later Declare re-enables the name only for the
+        person; for other callers it reports disabled. Rules are left as they
+        are."""
+        raise NotImplementedError
+
+    def turn_on_declaration(self, name: str, revision: str) -> DeclarationChange:
+        """The person's native Panel, under provider.manage, clears an off-list
+        name with no registration record. A current revision is required.
+        Applied carries the current revision, including when the name was
+        already on. A registration record uses registry@3 SetEnabled instead.
+        Program verification and approval still gate the engine."""
         raise NotImplementedError
 
     def observe(self, cursor: str, wait_ms: int) -> DeclarationObservation:
@@ -8685,8 +9271,7 @@ class RegistryClient(Registry):
         _args = _RegistryDeclarationsArguments()
         _arguments = _service_encode(_write_oa_registry_declarations_arguments, _args, 1)
         _service_decode(_read_oa_registry_declarations_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@1", "Declarations", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@1", "Declarations")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@1", "Declarations", _arguments), "abstraction.facade/registry@1", "Declarations")
         _result = _service_decode(_read_oa_registry_declarations_result, _payload, 1)
         return _result.value
 
@@ -8698,8 +9283,7 @@ class RegistryClient(Registry):
         _args.declaration = declaration
         _arguments = _service_encode(_write_oa_registry_declare_arguments, _args, 1)
         _service_decode(_read_oa_registry_declare_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@1", "Declare", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@1", "Declare")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@1", "Declare", _arguments), "abstraction.facade/registry@1", "Declare")
         _result = _service_decode(_read_oa_registry_declare_result, _payload, 1)
         return _result.value
 
@@ -8711,9 +9295,20 @@ class RegistryClient(Registry):
         _args.name = name
         _arguments = _service_encode(_write_oa_registry_withdraw_arguments, _args, 1)
         _service_decode(_read_oa_registry_withdraw_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@1", "Withdraw", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@1", "Withdraw")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@1", "Withdraw", _arguments), "abstraction.facade/registry@1", "Withdraw")
         _result = _service_decode(_read_oa_registry_withdraw_result, _payload, 1)
+        return _result.value
+
+    def turn_on_declaration(self, name: str, revision: str) -> DeclarationChange:
+        _service_check("string", name)
+        _service_check("string", revision)
+        _args = _RegistryTurnOnDeclarationArguments()
+        _args.name = name
+        _args.revision = revision
+        _arguments = _service_encode(_write_oa_registry_turn_on_declaration_arguments, _args, 1)
+        _service_decode(_read_oa_registry_turn_on_declaration_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@1", "TurnOnDeclaration", _arguments), "abstraction.facade/registry@1", "TurnOnDeclaration")
+        _result = _service_decode(_read_oa_registry_turn_on_declaration_result, _payload, 1)
         return _result.value
 
     def observe(self, cursor: str, wait_ms: int) -> DeclarationObservation:
@@ -8724,10 +9319,145 @@ class RegistryClient(Registry):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_registry_observe_arguments, _args, 1)
         _service_decode(_read_oa_registry_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@1", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@1", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@1", "Observe", _arguments), "abstraction.facade/registry@1", "Observe")
         _result = _service_decode(_read_oa_registry_observe_result, _payload, 1)
         return _result.value
+
+
+class RegistryDispatcher:
+    """Answers abstraction.facade/registry@1 frames with handler, an object with Registry's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/registry@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/registry@1", True, ""
+        ok, why = ready()
+        return "abstraction.facade/registry@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/registry@1":
+            raise DispatchError("unknown_service")
+        if request.method == "Declarations":
+            raise DispatchError("wrong_mode")
+        if request.method == "Declare":
+            raise DispatchError("wrong_mode")
+        if request.method == "Withdraw":
+            raise DispatchError("wrong_mode")
+        if request.method == "TurnOnDeclaration":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/registry@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Declarations":
+                args = _service_decode(_read_oa_registry_declarations_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_declarations(args))
+            if request.method == "Declare":
+                args = _service_decode(_read_oa_registry_declare_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_declare(args))
+            if request.method == "Withdraw":
+                args = _service_decode(_read_oa_registry_withdraw_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_withdraw(args))
+            if request.method == "TurnOnDeclaration":
+                args = _service_decode(_read_oa_registry_turn_on_declaration_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_turn_on_declaration(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_registry_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_declarations(self, args):
+        try:
+            result = self.handler.declarations()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@1", "Declarations")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryDeclarationsResult, _write_oa_registry_declarations_result, _read_oa_registry_declarations_result, "DeclarationList", result)
+        return payload
+
+    def _invoke_declare(self, args):
+        try:
+            result = self.handler.declare(args.expected_revision, args.declaration)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@1", "Declare")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryDeclareResult, _write_oa_registry_declare_result, _read_oa_registry_declare_result, "DeclarationChange", result)
+        return payload
+
+    def _invoke_withdraw(self, args):
+        try:
+            result = self.handler.withdraw(args.expected_revision, args.name)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@1", "Withdraw")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryWithdrawResult, _write_oa_registry_withdraw_result, _read_oa_registry_withdraw_result, "DeclarationChange", result)
+        return payload
+
+    def _invoke_turn_on_declaration(self, args):
+        try:
+            result = self.handler.turn_on_declaration(args.name, args.revision)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@1", "TurnOnDeclaration")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryTurnOnDeclarationResult, _write_oa_registry_turn_on_declaration_result, _read_oa_registry_turn_on_declaration_result, "DeclarationChange", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@1", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryObserveResult, _write_oa_registry_observe_result, _read_oa_registry_observe_result, "DeclarationObservation", result)
+        return payload
 
 
 class RegistryV2:
@@ -8802,8 +9532,7 @@ class RegistryV2Client(RegistryV2):
         _args = _RegistryV2DeclarationsArguments()
         _arguments = _service_encode(_write_oa_registry_v2_declarations_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_declarations_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "Declarations", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "Declarations")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "Declarations", _arguments), "abstraction.facade/registry@2", "Declarations")
         _result = _service_decode(_read_oa_registry_v2_declarations_result, _payload, 1)
         return _result.value
 
@@ -8815,8 +9544,7 @@ class RegistryV2Client(RegistryV2):
         _args.declaration = declaration
         _arguments = _service_encode(_write_oa_registry_v2_declare_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_declare_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "Declare", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "Declare")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "Declare", _arguments), "abstraction.facade/registry@2", "Declare")
         _result = _service_decode(_read_oa_registry_v2_declare_result, _payload, 1)
         return _result.value
 
@@ -8828,8 +9556,7 @@ class RegistryV2Client(RegistryV2):
         _args.name = name
         _arguments = _service_encode(_write_oa_registry_v2_withdraw_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_withdraw_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "Withdraw", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "Withdraw")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "Withdraw", _arguments), "abstraction.facade/registry@2", "Withdraw")
         _result = _service_decode(_read_oa_registry_v2_withdraw_result, _payload, 1)
         return _result.value
 
@@ -8841,8 +9568,7 @@ class RegistryV2Client(RegistryV2):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_registry_v2_observe_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "Observe", _arguments), "abstraction.facade/registry@2", "Observe")
         _result = _service_decode(_read_oa_registry_v2_observe_result, _payload, 1)
         return _result.value
 
@@ -8850,8 +9576,7 @@ class RegistryV2Client(RegistryV2):
         _args = _RegistryV2DeclarationsPinnedArguments()
         _arguments = _service_encode(_write_oa_registry_v2_declarations_pinned_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_declarations_pinned_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "DeclarationsPinned", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "DeclarationsPinned")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "DeclarationsPinned", _arguments), "abstraction.facade/registry@2", "DeclarationsPinned")
         _result = _service_decode(_read_oa_registry_v2_declarations_pinned_result, _payload, 1)
         return _result.value
 
@@ -8863,8 +9588,7 @@ class RegistryV2Client(RegistryV2):
         _args.declaration = declaration
         _arguments = _service_encode(_write_oa_registry_v2_declare_pinned_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_declare_pinned_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "DeclarePinned", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "DeclarePinned")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "DeclarePinned", _arguments), "abstraction.facade/registry@2", "DeclarePinned")
         _result = _service_decode(_read_oa_registry_v2_declare_pinned_result, _payload, 1)
         return _result.value
 
@@ -8876,8 +9600,7 @@ class RegistryV2Client(RegistryV2):
         _args.declaration = declaration
         _arguments = _service_encode(_write_oa_registry_v2_replace_pinned_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_replace_pinned_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "ReplacePinned", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "ReplacePinned")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "ReplacePinned", _arguments), "abstraction.facade/registry@2", "ReplacePinned")
         _result = _service_decode(_read_oa_registry_v2_replace_pinned_result, _payload, 1)
         return _result.value
 
@@ -8889,8 +9612,7 @@ class RegistryV2Client(RegistryV2):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_registry_v2_observe_pinned_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_observe_pinned_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "ObservePinned", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "ObservePinned")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "ObservePinned", _arguments), "abstraction.facade/registry@2", "ObservePinned")
         _result = _service_decode(_read_oa_registry_v2_observe_pinned_result, _payload, 1)
         return _result.value
 
@@ -8898,10 +9620,209 @@ class RegistryV2Client(RegistryV2):
         _args = _RegistryV2StandingsArguments()
         _arguments = _service_encode(_write_oa_registry_v2_standings_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_standings_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@2", "Standings", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "Standings")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "Standings", _arguments), "abstraction.facade/registry@2", "Standings")
         _result = _service_decode(_read_oa_registry_v2_standings_result, _payload, 1)
         return _result.value
+
+
+class RegistryV2Dispatcher:
+    """Answers abstraction.facade/registry@2 frames with handler, an object with RegistryV2's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/registry@2"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/registry@2", True, ""
+        ok, why = ready()
+        return "abstraction.facade/registry@2", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/registry@2":
+            raise DispatchError("unknown_service")
+        if request.method == "Declarations":
+            raise DispatchError("wrong_mode")
+        if request.method == "Declare":
+            raise DispatchError("wrong_mode")
+        if request.method == "Withdraw":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        if request.method == "DeclarationsPinned":
+            raise DispatchError("wrong_mode")
+        if request.method == "DeclarePinned":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReplacePinned":
+            raise DispatchError("wrong_mode")
+        if request.method == "ObservePinned":
+            raise DispatchError("wrong_mode")
+        if request.method == "Standings":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/registry@2":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Declarations":
+                args = _service_decode(_read_oa_registry_v2_declarations_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_declarations(args))
+            if request.method == "Declare":
+                args = _service_decode(_read_oa_registry_v2_declare_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_declare(args))
+            if request.method == "Withdraw":
+                args = _service_decode(_read_oa_registry_v2_withdraw_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_withdraw(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_registry_v2_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            if request.method == "DeclarationsPinned":
+                args = _service_decode(_read_oa_registry_v2_declarations_pinned_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_declarations_pinned(args))
+            if request.method == "DeclarePinned":
+                args = _service_decode(_read_oa_registry_v2_declare_pinned_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_declare_pinned(args))
+            if request.method == "ReplacePinned":
+                args = _service_decode(_read_oa_registry_v2_replace_pinned_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_replace_pinned(args))
+            if request.method == "ObservePinned":
+                args = _service_decode(_read_oa_registry_v2_observe_pinned_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe_pinned(args))
+            if request.method == "Standings":
+                args = _service_decode(_read_oa_registry_v2_standings_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_standings(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_declarations(self, args):
+        try:
+            result = self.handler.declarations()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "Declarations")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2DeclarationsResult, _write_oa_registry_v2_declarations_result, _read_oa_registry_v2_declarations_result, "DeclarationListV2", result)
+        return payload
+
+    def _invoke_declare(self, args):
+        try:
+            result = self.handler.declare(args.expected_revision, args.declaration)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "Declare")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2DeclareResult, _write_oa_registry_v2_declare_result, _read_oa_registry_v2_declare_result, "DeclarationChange", result)
+        return payload
+
+    def _invoke_withdraw(self, args):
+        try:
+            result = self.handler.withdraw(args.expected_revision, args.name)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "Withdraw")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2WithdrawResult, _write_oa_registry_v2_withdraw_result, _read_oa_registry_v2_withdraw_result, "DeclarationChange", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2ObserveResult, _write_oa_registry_v2_observe_result, _read_oa_registry_v2_observe_result, "DeclarationObservationV2", result)
+        return payload
+
+    def _invoke_declarations_pinned(self, args):
+        try:
+            result = self.handler.declarations_pinned()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "DeclarationsPinned")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2DeclarationsPinnedResult, _write_oa_registry_v2_declarations_pinned_result, _read_oa_registry_v2_declarations_pinned_result, "PinnedDeclarationList", result)
+        return payload
+
+    def _invoke_declare_pinned(self, args):
+        try:
+            result = self.handler.declare_pinned(args.expected_revision, args.declaration)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "DeclarePinned")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2DeclarePinnedResult, _write_oa_registry_v2_declare_pinned_result, _read_oa_registry_v2_declare_pinned_result, "DeclarationChange", result)
+        return payload
+
+    def _invoke_replace_pinned(self, args):
+        try:
+            result = self.handler.replace_pinned(args.expected_revision, args.declaration)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "ReplacePinned")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2ReplacePinnedResult, _write_oa_registry_v2_replace_pinned_result, _read_oa_registry_v2_replace_pinned_result, "DeclarationChange", result)
+        return payload
+
+    def _invoke_observe_pinned(self, args):
+        try:
+            result = self.handler.observe_pinned(args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "ObservePinned")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2ObservePinnedResult, _write_oa_registry_v2_observe_pinned_result, _read_oa_registry_v2_observe_pinned_result, "PinnedDeclarationObservation", result)
+        return payload
+
+    def _invoke_standings(self, args):
+        try:
+            result = self.handler.standings()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@2", "Standings")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV2StandingsResult, _write_oa_registry_v2_standings_result, _read_oa_registry_v2_standings_result, "ProviderStandingList", result)
+        return payload
 
 
 class Applications:
@@ -8991,8 +9912,7 @@ class ApplicationsClient(Applications):
         _args.descriptor = descriptor
         _arguments = _service_encode(_write_oa_applications_register_arguments, _args, 1)
         _service_decode(_read_oa_applications_register_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@2", "Register", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "Register")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "Register", _arguments), "abstraction.facade/applications@2", "Register")
         _result = _service_decode(_read_oa_applications_register_result, _payload, 1)
         return _result.value
 
@@ -9002,8 +9922,7 @@ class ApplicationsClient(Applications):
         _args.application = application
         _arguments = _service_encode(_write_oa_applications_ask_confirmation_arguments, _args, 1)
         _service_decode(_read_oa_applications_ask_confirmation_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@2", "AskConfirmation", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "AskConfirmation")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "AskConfirmation", _arguments), "abstraction.facade/applications@2", "AskConfirmation")
         _result = _service_decode(_read_oa_applications_ask_confirmation_result, _payload, 1)
         return _result.value
 
@@ -9013,8 +9932,7 @@ class ApplicationsClient(Applications):
         _args.application = application
         _arguments = _service_encode(_write_oa_applications_remove_arguments, _args, 1)
         _service_decode(_read_oa_applications_remove_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@2", "Remove", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "Remove")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "Remove", _arguments), "abstraction.facade/applications@2", "Remove")
         _result = _service_decode(_read_oa_applications_remove_result, _payload, 1)
         return _result.value
 
@@ -9024,8 +9942,7 @@ class ApplicationsClient(Applications):
         _args.presence = presence
         _arguments = _service_encode(_write_oa_applications_announce_arguments, _args, 1)
         _service_decode(_read_oa_applications_announce_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@2", "Announce", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "Announce")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "Announce", _arguments), "abstraction.facade/applications@2", "Announce")
         _result = _service_decode(_read_oa_applications_announce_result, _payload, 1)
         return _result.value
 
@@ -9037,8 +9954,7 @@ class ApplicationsClient(Applications):
         _args.instance = instance
         _arguments = _service_encode(_write_oa_applications_withdraw_arguments, _args, 1)
         _service_decode(_read_oa_applications_withdraw_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@2", "Withdraw", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "Withdraw")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "Withdraw", _arguments), "abstraction.facade/applications@2", "Withdraw")
         _result = _service_decode(_read_oa_applications_withdraw_result, _payload, 1)
         return _result.value
 
@@ -9050,8 +9966,7 @@ class ApplicationsClient(Applications):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_applications_observe_arguments, _args, 1)
         _service_decode(_read_oa_applications_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@2", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "Observe", _arguments), "abstraction.facade/applications@2", "Observe")
         _result = _service_decode(_read_oa_applications_observe_result, _payload, 1)
         return _result.value
 
@@ -9061,8 +9976,7 @@ class ApplicationsClient(Applications):
         _args.application = application
         _arguments = _service_encode(_write_oa_applications_activate_arguments, _args, 1)
         _service_decode(_read_oa_applications_activate_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@2", "Activate", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "Activate")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "Activate", _arguments), "abstraction.facade/applications@2", "Activate")
         _result = _service_decode(_read_oa_applications_activate_result, _payload, 1)
         return _result.value
 
@@ -9074,10 +9988,193 @@ class ApplicationsClient(Applications):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_applications_list_starts_arguments, _args, 1)
         _service_decode(_read_oa_applications_list_starts_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@2", "ListStarts", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "ListStarts")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "ListStarts", _arguments), "abstraction.facade/applications@2", "ListStarts")
         _result = _service_decode(_read_oa_applications_list_starts_result, _payload, 1)
         return _result.value
+
+
+class ApplicationsDispatcher:
+    """Answers abstraction.facade/applications@2 frames with handler, an object with Applications's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/applications@2"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/applications@2", True, ""
+        ok, why = ready()
+        return "abstraction.facade/applications@2", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/applications@2":
+            raise DispatchError("unknown_service")
+        if request.method == "Register":
+            raise DispatchError("wrong_mode")
+        if request.method == "AskConfirmation":
+            raise DispatchError("wrong_mode")
+        if request.method == "Remove":
+            raise DispatchError("wrong_mode")
+        if request.method == "Announce":
+            raise DispatchError("wrong_mode")
+        if request.method == "Withdraw":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        if request.method == "Activate":
+            raise DispatchError("wrong_mode")
+        if request.method == "ListStarts":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/applications@2":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Register":
+                args = _service_decode(_read_oa_applications_register_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_register(args))
+            if request.method == "AskConfirmation":
+                args = _service_decode(_read_oa_applications_ask_confirmation_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_ask_confirmation(args))
+            if request.method == "Remove":
+                args = _service_decode(_read_oa_applications_remove_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_remove(args))
+            if request.method == "Announce":
+                args = _service_decode(_read_oa_applications_announce_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_announce(args))
+            if request.method == "Withdraw":
+                args = _service_decode(_read_oa_applications_withdraw_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_withdraw(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_applications_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            if request.method == "Activate":
+                args = _service_decode(_read_oa_applications_activate_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_activate(args))
+            if request.method == "ListStarts":
+                args = _service_decode(_read_oa_applications_list_starts_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_starts(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_register(self, args):
+        try:
+            result = self.handler.register(args.descriptor)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@2", "Register")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsRegisterResult, _write_oa_applications_register_result, _read_oa_applications_register_result, "ApplicationChange", result)
+        return payload
+
+    def _invoke_ask_confirmation(self, args):
+        try:
+            result = self.handler.ask_confirmation(args.application)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@2", "AskConfirmation")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsAskConfirmationResult, _write_oa_applications_ask_confirmation_result, _read_oa_applications_ask_confirmation_result, "ApplicationChange", result)
+        return payload
+
+    def _invoke_remove(self, args):
+        try:
+            result = self.handler.remove(args.application)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@2", "Remove")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsRemoveResult, _write_oa_applications_remove_result, _read_oa_applications_remove_result, "ApplicationChange", result)
+        return payload
+
+    def _invoke_announce(self, args):
+        try:
+            result = self.handler.announce(args.presence)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@2", "Announce")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsAnnounceResult, _write_oa_applications_announce_result, _read_oa_applications_announce_result, "ApplicationChange", result)
+        return payload
+
+    def _invoke_withdraw(self, args):
+        try:
+            result = self.handler.withdraw(args.application, args.instance)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@2", "Withdraw")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsWithdrawResult, _write_oa_applications_withdraw_result, _read_oa_applications_withdraw_result, "ApplicationChange", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@2", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsObserveResult, _write_oa_applications_observe_result, _read_oa_applications_observe_result, "ApplicationPage", result)
+        return payload
+
+    def _invoke_activate(self, args):
+        try:
+            result = self.handler.activate(args.application)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@2", "Activate")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsActivateResult, _write_oa_applications_activate_result, _read_oa_applications_activate_result, "ApplicationActivationResult", result)
+        return payload
+
+    def _invoke_list_starts(self, args):
+        try:
+            result = self.handler.list_starts(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@2", "ListStarts")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsListStartsResult, _write_oa_applications_list_starts_result, _read_oa_applications_list_starts_result, "ApplicationStartPage", result)
+        return payload
 
 
 _NAMED_IMPORTED = {}

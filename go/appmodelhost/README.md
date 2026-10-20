@@ -1,24 +1,28 @@
-# Empty native owned host
+# Go App Model binding
 
-`ServeEmpty` is Windows amd64/arm64 transport glue to the application-local
-Facade AppModel ABI2 DLL. It creates one native core and MCP session, pumps
-complete bounded stdio frames and native events, and retires both on EOF or
-cancellation. C++ owns all MCP parsing, tools, refusal and lifecycle semantics.
-The caller transfers both closable streams and supplies an absolute DLL path
-and its native directory's service-issued instance. Closing the supplied
-streams must interrupt blocked I/O; native Windows pipes satisfy this contract.
+`appmodelhost` is the Go binding of the application-local App Model core. It
+is generated from the `abi` block of `appmodel.thrift` (idl/LANGUAGE.md DEF-C1)
+by `scripts/generate.sh`. Changes go to the definition or to `idl/gen`.
 
-`ServeOwned` wraps this transport with the selected native applications@3
-owner's announcement, bounded lease renewal and withdrawal. A refused or lost
-first reply fails startup without substituting a local instance or replaying
-the announcement. Lease failure retires the host. It performs no registration.
+`Open` loads an absolute application-local ABI3 library and creates one core
+for an instance. `Registry.Kind`, `Registry.Command` and `Registry.Context`
+declare the application's kinds, commands and contexts; a command handler
+returns its effects, or its summary in mode propose, and `Refuse` refuses a
+call. `Context.Commit`, `Replace` and `Close` record the application's own
+steps. `Registry.Serve` carries the core's MCP session over caller-owned stdio
+and runs the handlers outside every native call. C++ owns MCP parsing, tools,
+revisions, refusal and lifecycle semantics. Undo, jobs and activation are
+absent from the Go binding in 0.9.0.
 
-This minimum binding registers no application callbacks, kinds, commands or
-contexts. Its served description is empty. It grants no OA authority and performs
-no registration. Other platforms refuse host mode; ordinary application builds
-remain supported. `panel_review.ps1 -Examples` builds the actual Windows x64
-example images and their ABI2 DLL, embedding their applications@3 manifests.
-Signed source and actual person-kept registration remain separate prerequisites.
-Actual development receiving covers Windows x64; Windows arm64 execution remains
-unproven. Generated application profiles are explicitly empty because these
-examples consume no selection policy or model.
+`ServeEmpty` serves a core that declares nothing. `ServeOwned` announces
+through the caller-selected native applications@3 owner, uses its
+service-issued instance, renews the lease every 10 s and withdraws on exit; its
+`declare` argument, when not nil, declares the core's kinds, commands and
+contexts before it serves. A refused or lost first reply fails startup. Lease
+failure retires the host. `ServeOwned` performs no registration and grants no
+OA authority.
+
+The binding runs on Windows amd64. On every other platform, Windows arm64
+included, `Open` returns an error until an arm64 test of the binding passes on
+arm64 hardware. `panel_review.ps1 -Examples` builds the Windows x64 example
+images and their ABI3 DLL, embedding their applications@3 manifests.

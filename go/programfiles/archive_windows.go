@@ -5,9 +5,54 @@ package programfiles
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/windows"
 )
+
+const archiveCanReplace = true
+
+// archiveWindowsName gives ordinary paths their Win32 spelling before
+// extending them. A caller's already-extended name keeps its literal spelling.
+func archiveWindowsName(path string) (*uint16, error) {
+	if strings.HasPrefix(path, `\\?\`) {
+		return windows.UTF16PtrFromString(path)
+	}
+	if path == "" {
+		return nil, windows.ERROR_INVALID_NAME
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(abs) || strings.HasPrefix(abs, `\\.\`) || strings.ContainsAny(abs, `?*"<>|`) {
+		return nil, windows.ERROR_INVALID_NAME
+	}
+	return windows.UTF16PtrFromString(extended(abs))
+}
+
+func renameArchive(from, to string) error {
+	source, err := archiveWindowsName(from)
+	if err != nil {
+		return err
+	}
+	target, err := archiveWindowsName(to)
+	if err != nil {
+		return err
+	}
+	return windows.MoveFileEx(source, target, 0)
+}
+
+func archiveFreeBytes(dir string) (uint64, error) {
+	name, err := archiveWindowsName(dir)
+	if err != nil {
+		return 0, err
+	}
+	var available uint64
+	err = windows.GetDiskFreeSpaceEx(name, &available, nil, nil)
+	return available, err
+}
 
 // openArchive opens the archive for reading with FILE_SHARE_READ alone, so
 // no process can write, rename or delete it between the hash and the last

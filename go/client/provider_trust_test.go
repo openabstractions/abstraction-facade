@@ -11,6 +11,7 @@ import (
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
+	logwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
 	"io"
 	"os"
 	"os/exec"
@@ -132,11 +133,11 @@ func TestResolvedProviderRetainsIndependentTrust(t *testing.T) {
 					return configured, nil
 				})
 			}
-			sink, err := machine.ResolveLog(ctx, Requirements{})
+			sink, err := machine.ResolveLoggingSink(ctx, Requirements{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = sink.LogContext(ctx, 0, "verified provider", nil)
+			err = sink.WithContext(ctx).Write(logRecord(0, "verified provider", nil))
 			refused := mode == "wrong-program" || mode == "wrong-principal"
 			if refused && !errors.Is(err, listen.ErrServerUntrusted) {
 				t.Fatalf("want trust refusal: %v", err)
@@ -264,11 +265,11 @@ func TestDefaultProviderRejectsOtherImage(t *testing.T) {
 	machine.selectInstalled = func(context.Context) (bootstrap.Selection, error) {
 		return bootstrap.Selection{Endpoint: resolverEndpoint, Server: expected}, nil
 	}
-	sink, err := machine.ResolveLog(ctx, Requirements{})
+	sink, err := machine.ResolveLoggingSink(ctx, Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = sink.LogContext(ctx, 0, "must never arrive", nil); !errors.Is(err, listen.ErrServerUntrusted) {
+	if err = sink.WithContext(ctx).Write(logRecord(0, "must never arrive", nil)); !errors.Is(err, listen.ErrServerUntrusted) {
 		t.Fatal(err)
 	}
 	if !scanner.Scan() || scanner.Text() != "PAYLOAD=0" {
@@ -308,4 +309,11 @@ func TestProviderTrustChild(t *testing.T) {
 	if n != 0 {
 		t.Fatal(strings.TrimSpace(string(buffer[:n])))
 	}
+}
+
+// logRecord is one record as a writer sends it to sink@1, with the writer's
+// unverified self claim.
+func logRecord(level int64, msg string, attrs map[string]string) logwire.Record {
+	return logwire.Record{Schema: 1, Time: logwire.FormatTimestamp(time.Now()), Level: level, Msg: msg, Attrs: attrs,
+		Identity: []logwire.Attestation{{By: "self", UID: -1, GID: -1, PID: -1}}}
 }

@@ -23,6 +23,7 @@ template<class Host=Fixture> struct McpFixture {
     Session session{fixture.core,"native-mcp-fixture","1"};
     uint64_t serial = 0;
     std::vector<std::string> notices;
+    std::string detail;  // the last tools/call answer's _meta org.openabstractions/appmodel detail
     template<class... Args> explicit McpFixture(Args&&... args):fixture(std::forward<Args>(args)...) {
         pump();
         fixture.transport=[&](const auto& method,const auto& raw,bool execute){ return invoke(method,raw,execute); };
@@ -48,10 +49,11 @@ template<class Host=Fixture> struct McpFixture {
         }while(std::chrono::steady_clock::now()<deadline);
         throw std::runtime_error("MCP reply deadline");
     }
-    std::string invoke(const std::string& method,const std::string& raw,bool execute=true) {
-        auto answer=rpc("{\"jsonrpc\":\"2.0\",\"id\":"+std::to_string(++serial)+",\"method\":\"tools/call\",\"params\":{\"name\":"+quote(method)+",\"arguments\":"+raw+"}}",execute);
+    std::string invoke(const std::string& method,const std::string& raw,bool execute=true,const std::string& meta={}) {
+        auto answer=rpc("{\"jsonrpc\":\"2.0\",\"id\":"+std::to_string(++serial)+",\"method\":\"tools/call\",\"params\":{\"name\":"+quote(method)+",\"arguments\":"+raw+(meta.empty()?"":",\"_meta\":"+meta)+"}}",execute);
         if(answer.get("error"))throw std::runtime_error("MCP error "+at(answer,"error").raw);
-        const auto& result=at(answer,"result");auto text=at(at(result,"content").array.at(0),"text").text();
+        auto result=at(answer,"result");auto text=at(at(result,"content").array.at(0),"text").text();detail.clear();
+        if(auto found=result.object.find("_meta");found!=result.object.end()){detail=at(at(found->second,"org.openabstractions/appmodel"),"detail").text();result.object.erase(found);}
         auto compact=[](const std::string& s){std::string out;bool quoted=false,escaped=false;for(char c:s){if(quoted){out+=c;if(escaped)escaped=false;else if(c=='\\')escaped=true;else if(c=='"')quoted=false;}else if(c=='"'){quoted=true;out+=c;}else if(c!=' '&&c!='\t'&&c!='\r'&&c!='\n')out+=c;}return out;};
         assert(compact(text)==compact(at(result,"structuredContent").raw));
         const std::map<std::string,std::string> kinds={{"app_describe","DescriptionResult"},{"app_contexts","ContextPage"},{"app_read","ContextSnapshot"},{"app_changes","ChangeBatch"}};
@@ -450,6 +452,74 @@ static void source_worst_records() {
     appmodel_corpus::require(failures.empty(),"FAC-M31 source worst-record failures: "+std::to_string(failures.size()));
 }
 
+// FAC-M11: a core sends detail only to a gateway whose initialize lists the
+// extension detail; the reason passes either way.
+static void detail_negotiation() {
+    for(int listed=0;listed<3;++listed){
+        McpFixture f;
+        if(listed==1)f.rpc(R"({"jsonrpc":"2.0","id":90,"method":"initialize","params":{"protocolVersion":"2025-06-18","_meta":{"org.openabstractions/appmodel":{"extensions":["detail"]}}}})");
+        if(listed==2)f.rpc(R"({"jsonrpc":"2.0","id":90,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})");
+        auto ref=rec::to_json(f.fixture.ref());
+        const std::string cause=R"({"reason":"app:page_unresponsive","detail":"The page stopped answering."})";
+        ok(oa_appmodel_context_close_cause(f.fixture.core,f.fixture.context,span(cause),nullptr));
+        auto text=f.invoke("app_read","{\"context\":"+ref+",\"entities\":[],\"cursor\":\"\",\"limit\":10}");
+        auto read=rec::from_json<rec::ContextSnapshot>(text);
+        assert(read.outcome==rec::ReadingOutcome::Unavailable&&read.reason=="app:page_unresponsive");
+        assert(f.detail==(listed==1?"The page stopped answering.":""));
+        auto call=rec::from_json<rec::CommandResult>(f.invoke("node.set_widget",rec::to_json(rec::Invocation{rec::from_json<rec::ContextRef>(ref),R"({"node":"object:1","value":20})",rec::InvokeMode::Apply,"r1","k",""})));
+        assert(call.outcome==rec::CommandOutcome::Unavailable&&call.reason=="app:page_unresponsive");
+        assert(f.detail==(listed==1?"The page stopped answering.":""));
+    }
+    struct CloseDetail { std::string cause, want; };
+    const CloseDetail close_details[] = {
+        {R"({"reason":"app:page_error","detail":"Escap\u0065d text."})", "Escaped text."},
+        {R"({"reason":"app:page_error","detail":"Control\u0085character."})", ""},
+    };
+    for (const auto& row : close_details) {
+        McpFixture f;
+        f.rpc(R"({"jsonrpc":"2.0","id":90,"method":"initialize","params":{"protocolVersion":"2025-06-18","_meta":{"org.openabstractions/appmodel":{"extensions":["detail"]}}}})");
+        auto ref = rec::to_json(f.fixture.ref());
+        ok(oa_appmodel_context_close_cause(f.fixture.core, f.fixture.context, span(row.cause), nullptr));
+        auto text = f.invoke("app_read", "{\"context\":" + ref + ",\"entities\":[],\"cursor\":\"\",\"limit\":10}");
+        auto read = rec::from_json<rec::ContextSnapshot>(text);
+        appmodel_corpus::require(read.outcome == rec::ReadingOutcome::Unavailable && read.reason == "app:page_error",
+                                  "close detail changed the reason or failed to close the context");
+        appmodel_corpus::require(f.detail == row.want, "close detail was not decoded and filtered");
+    }
+    // An application's refusal: its app: sentence passes; a sentence beside
+    // another reason, or a malformed one, is dropped (FAC-M11).
+    const std::string sentence="The page threw a TypeError while editing the canvas.";
+    struct Row{std::string outcome,reason,detail,want;};
+    for(const auto& row:std::vector<Row>{{"unknown","app:page_error",sentence,sentence},{"invalid","app:page_error",sentence,sentence},
+            {"unknown","page_error",sentence,""},{"invalid","entity",sentence,""},{"unknown","app:page_error","line\nbreak",""},
+            {"unknown","app:page_error",std::string(257,'a'),""},{"unknown","app:page_error","\xc2\x85",""},{"unknown","app:page_error","\xff",""}}){
+        McpFixture f;f.rpc(R"({"jsonrpc":"2.0","id":90,"method":"initialize","params":{"protocolVersion":"2025-06-18","_meta":{"org.openabstractions/appmodel":{"extensions":["detail"]}}}})");
+        f.session.receive("{\"jsonrpc\":\"2.0\",\"id\":91,\"method\":\"tools/call\",\"params\":{\"name\":\"node.set_widget\",\"arguments\":"+rec::to_json(f.input("row"))+"}}");
+        auto event=f.callback_event();const std::string effects="{}";oa_appmodel_completion out{};out.outcome=span(row.outcome);out.reason=span(row.reason);out.effects=span(effects);out.detail=span(row.detail);out.projection=f.fixture.projection();
+        ok(oa_appmodel_complete(f.fixture.core,event.first.call,&out,nullptr));f.pump();auto wire=f.session.next_frame();assert(wire);
+        auto result=at(Json::parse(*wire),"result");auto meta=result.object.find("_meta");
+        assert((meta==result.object.end()?std::string():at(at(meta->second,"org.openabstractions/appmodel"),"detail").text())==row.want);
+    }
+    std::cout<<"MCP detail negotiation PASS\n";
+}
+
+// FAC-M9: the gateway's by_person mark in a tools/call's _meta reaches the
+// application as a property of the call, and a repeat that differs in it is
+// a repeat with different arguments.
+static void person_mark() {
+    McpFixture f;int n=0;
+    auto marked=[&](const std::string& key,bool person){
+        auto meta=person?std::string(R"(,"_meta":{"org.openabstractions/appmodel":{"by_person":true}})"):std::string();
+        f.session.receive("{\"jsonrpc\":\"2.0\",\"id\":"+std::to_string(100+n++)+",\"method\":\"tools/call\",\"params\":{\"name\":\"node.set_widget\",\"arguments\":"+rec::to_json(f.input(key))+meta+"}}");
+        auto event=f.callback_event();int seen=-1;oa_appmodel_error e{};ok(oa_appmodel_call_by_person(f.fixture.core,event.first.call,&seen,&e));
+        assert(f.fixture.callback(event.first,event.second,true));f.pump();assert(f.session.next_frame());return seen;
+    };
+    assert(marked("person",true)==1);assert(marked("agent",false)==0);
+    auto repeat=rec::from_json<rec::CommandResult>(f.invoke("node.set_widget",rec::to_json(f.input("person"))));
+    assert(repeat.outcome==rec::CommandOutcome::Invalid&&repeat.reason=="idempotency_key");
+    std::cout<<"MCP person mark PASS\n";
+}
+
 int main(int argc,char** argv) {
     auto group=argc>1?std::string(argv[1]):"all";
     if(group=="all"||group=="callback"||group=="name-boundary"){McpFixture host;command_name_boundary_cases(host.fixture);}
@@ -458,7 +528,7 @@ int main(int argc,char** argv) {
     if(group=="all"||group=="versions"){versions_subscriptions_and_resources();std::cerr<<"dynamic notifications BEGIN\n";dynamic_notifications();std::cerr<<"encoded resources BEGIN\n";encoded_resources();numeric_id_cancellation();}
     if(group=="all"||group=="retirement"){cancellation_and_retirement();host_tickets();session_activation_catalogues();callback_fault_projection();}
     if(group=="all"||group=="callback"){McpFixture shared;callback_slice(shared.fixture);std::cout<<"shared native MCP callback slice PASS\n";}
-    if(group=="all"||group=="refusals"){exact_numeric_projection();opaque_snapshot_resources();}
+    if(group=="all"||group=="refusals"){exact_numeric_projection();opaque_snapshot_resources();detail_negotiation();person_mark();}
     if(group=="corpus"){
         if(argc!=3)throw std::runtime_error("corpus directory required");
         appmodel_corpus::configure_envelope_schema(argv[2]);

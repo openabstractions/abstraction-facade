@@ -2,29 +2,96 @@ package runtime
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/openabstractions/abstraction-facade/go/resolution"
+	watch "github.com/openabstractions/abstraction-watch/go"
 )
 
-// rightsStateInterval is how often a served decision point's state is read for
-// readiness (research/rights-defaults/DECISION.md §3: during an outage the
-// rights candidate reports not ready).
-var rightsStateInterval = time.Second
-
-// watchRightsState reads the decision state every rightsStateInterval until ctx
-// ends and sets the authorization and operator candidates ready only while the
-// state reads.
+// watchRightsState publishes the rights candidates' readiness until ctx ends:
+// ready only while the decision state reads (research/rights-defaults/
+// DECISION.md §3: during an outage the rights candidate reports not ready).
+// It reads the state again on each change the folder of RightsStatePath
+// reports and on each change the policy commits. A watch that cannot be
+// opened, or that ends, is reported, and it is opened again at the next read.
+// While the state cannot be read, an outage that changes nothing in the
+// folder (a scanner holding the file past the read budget, a folder not yet
+// made) is read again after rightsOutageFirst, doubling to rightsOutageLast,
+// until it reads.
 func (h *Host) watchRightsState(ctx context.Context) {
-	ticker := time.NewTicker(rightsStateInterval)
-	defer ticker.Stop()
+	outage := time.NewTimer(time.Hour)
+	outage.Stop()
+	defer outage.Stop()
+	wait := rightsOutageFirst
+	committed := make(chan struct{}, 1)
+	remove := h.rightsPolicy.OnChange(func() {
+		select {
+		case committed <- struct{}{}:
+		default:
+		}
+	})
+	defer remove()
+	var source *watch.DirSource
+	defer func() {
+		if source != nil {
+			//unchecked: DirSource.Close always returns nil
+			source.Close()
+		}
+	}()
 	for {
+		if source == nil && h.rightsStatePath != "" {
+			opened, err := watch.NewDirSource([]string{filepath.Dir(h.rightsStatePath)}, []string{h.rightsStatePath}, 0)
+			if err != nil {
+				h.reportRights(fmt.Errorf("rights readiness: watching %s: %w", h.rightsStatePath, err))
+			} else {
+				source = opened
+			}
+		}
+		// The watch is armed before this read, so a change after it is seen.
+		readable := h.rightsPolicy.CheckState(ctx) == nil
+		h.refreshRights(readable)
+		outage.Stop()
+		var reread <-chan time.Time
+		if readable {
+			wait = rightsOutageFirst
+		} else {
+			outage.Reset(wait)
+			reread = outage.C
+			wait = min(2*wait, rightsOutageLast)
+		}
+		var changes <-chan struct{}
+		if source != nil {
+			changes = source.Changes()
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-committed:
+		case <-reread:
+		case _, open := <-changes:
+			if !open {
+				err := source.Err()
+				//unchecked: DirSource.Close always returns nil
+				source.Close()
+				source = nil
+				h.reportRights(fmt.Errorf("rights readiness: the watch of %s ended: %v", h.rightsStatePath, err))
+			}
 		}
-		h.refreshRights(h.rightsPolicy.CheckState(ctx) == nil)
+	}
+}
+
+// rightsOutageFirst and rightsOutageLast bound how soon an unreadable
+// decision state is read again when nothing reports a change.
+const (
+	rightsOutageFirst = time.Second
+	rightsOutageLast  = 30 * time.Second
+)
+
+func (h *Host) reportRights(err error) {
+	if h.onError != nil {
+		h.onError(err)
 	}
 }
 

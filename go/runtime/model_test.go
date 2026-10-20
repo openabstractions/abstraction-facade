@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"testing"
 	"time"
 
@@ -35,7 +34,7 @@ func (r fixedModel) Resolve(ctx context.Context, ref model.Ref) (download.Spec, 
 }
 
 func TestResolvedModelToDurableDownload(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	body := []byte("portable model result")
@@ -43,14 +42,14 @@ func TestResolvedModelToDurableDownload(t *testing.T) {
 	defer source.Close()
 	o := jobOptions(t)
 	o.JobExecutor = downloadserve.HTTPExecution{}
-	o.ModelEndpoint = o.JobEndpoint + "-model"
+	o.ModelEndpoint = fixtureSibling(t, o.JobEndpoint, "-model")
 	o.ModelRegistry = model.NewServiceRegistry(fixedModel{source.URL, fmt.Sprintf("sha256:%x", sha256.Sum256(body)), int64(len(body))})
 	h, stop := runJobRuntime(t, o)
 	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	m := client.New(o.Endpoint)
-	lookup, err := m.ResolveModel(ctx, client.Requirements{})
+	m := fixtureMachine(t, o.Endpoint)
+	lookup, err := m.ResolveModelResolver(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +61,7 @@ func TestResolvedModelToDurableDownload(t *testing.T) {
 	if err != nil || private.Outcome.String() != "unsupported_mapping" || private.Request != nil {
 		t.Fatalf("private mapping %+v %v", private, err)
 	}
-	jobs, err := m.ResolveJobs(ctx, client.Requirements{})
+	jobs, err := m.ResolveJobAcceptance(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +94,7 @@ func TestResolvedModelToDurableDownload(t *testing.T) {
 	}
 	h.model.Close()
 	for {
-		_, err = m.ResolveModel(ctx, client.Requirements{})
+		_, err = m.ResolveModelResolver(ctx, client.Requirements{})
 		if err != nil {
 			break
 		}

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,7 +44,7 @@ func TestStorageRequiresExplicitPolicy(t *testing.T) {
 }
 
 func TestResolvedStorageAuthorizationAndLifetime(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	body := bytes.Repeat([]byte("bounded-content"), 10000)
@@ -58,7 +57,7 @@ func TestResolvedStorageAuthorizationAndLifetime(t *testing.T) {
 	var allowed atomic.Bool
 	var policyOnline atomic.Bool
 	o := jobOptions(t)
-	o.Storage, o.StorageEndpoint = provider, o.JobEndpoint+"-storage"
+	o.Storage, o.StorageEndpoint = provider, fixtureSibling(t, o.JobEndpoint, "-storage")
 	o.StoragePolicy = func(ctx context.Context, peer *identity.Peer, key string) error {
 		if !policyOnline.Load() {
 			return fmt.Errorf("decision lookup: %w", storageservice.ErrPolicyUnavailable)
@@ -70,9 +69,9 @@ func TestResolvedStorageAuthorizationAndLifetime(t *testing.T) {
 	}
 	h, stop := runJobRuntime(t, o)
 	defer stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := testContext(t)
 	defer cancel()
-	m := client.New(o.Endpoint)
+	m := fixtureMachine(t, o.Endpoint)
 	c, err := m.ResolveStorage(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +144,7 @@ func TestResolvedStorageAuthorizationAndLifetime(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Status != "not_ready" {
 		t.Fatalf("stopped storage %v", err)
 	}
-	if _, err := m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+	if _, err := m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 		t.Fatal("storage failure disabled config", err)
 	}
 }

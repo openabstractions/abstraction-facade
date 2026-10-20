@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	"net"
 	"os"
 	"os/exec"
@@ -22,10 +23,23 @@ import (
 	"github.com/openabstractions/abstraction-identity/listen"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
-	logging "github.com/openabstractions/abstraction-logging/go"
 )
 
+// jobOptions selects the job runtime fixture. On macOS it uses the isolated
+// XPC names xpctest.Main owns, where a caller is proven to program level.
 func jobOptions(t *testing.T) Options {
+	t.Helper()
+	return newJobOptions(t, true)
+}
+
+// socketJobOptions selects the same fixture on the platform's stream
+// transport, for a test that drives raw connections. On macOS that is AF_UNIX.
+func socketJobOptions(t *testing.T) Options {
+	t.Helper()
+	return newJobOptions(t, false)
+}
+
+func newJobOptions(t *testing.T, xpc bool) Options {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "oa-")
 	if err != nil {
@@ -37,24 +51,27 @@ func jobOptions(t *testing.T) Options {
 		}
 	})
 	endpoint := func(name string) string {
+		if endpoint, ok := xpcFixtureEndpoint(name); ok && xpc {
+			return endpoint
+		}
 		if runtime.GOOS == "windows" {
 			return fmt.Sprintf(`\\.\pipe\oa-jobs-runtime-%d-%s`, time.Now().UnixNano(), name)
 		}
 		return filepath.Join(dir, name+".sock")
 	}
-	return Options{Endpoint: endpoint("runtime"), LogEndpoint: endpoint("log"), ConfigEndpoint: endpoint("config"), JobEndpoint: endpoint("job"), JobRoot: filepath.Join(dir, "private"), JobOwner: "test-runtime-owner", Sink: sink{records: make(chan logging.Record, 8)}}
+	return Options{Endpoint: endpoint("runtime"), LogEndpoint: endpoint("log"), ConfigEndpoint: endpoint("config"), JobEndpoint: endpoint("job"), JobRoot: filepath.Join(dir, "private"), JobOwner: "test-runtime-owner", Sink: sink{records: make(chan logstore.Record, 8)}}
 }
 
 func TestJobConstructorEnablesCanonicalSubjectsUnderRetainedHost(t *testing.T) {
 	o := jobOptions(t)
+	t.Logf("job endpoint %s", o.JobEndpoint)
 	h, err := listenJobs(o.JobEndpoint, o.JobRoot, o.JobOwner, "test-account", nil, nil, false)
-	if runtime.GOOS == "darwin" {
+	if afUnixOnDarwin(o.JobEndpoint) {
 		if h != nil {
 			h.Close()
+			t.Fatal("an AF_UNIX job listener started on macOS")
 		}
-		if h != nil || !errors.Is(err, identity.ErrNotProven) {
-			t.Fatal(h, err)
-		}
+		assertPIDRefusal(t, err)
 		lease, err := acceptanceprovider.AcquireHost(o.JobRoot)
 		if err != nil {
 			t.Fatal("refused listener leaked its host lease", err)
@@ -144,7 +161,7 @@ func TestRuntimeJobCallerChild(t *testing.T) {
 	if resolved.Status != wire.ResolutionStatusResolved {
 		t.Fatal(resolved)
 	}
-	c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: resolved.Reference.Endpoint, Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
+	c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: resolved.Reference.Endpoint, Server: fixtureServer(resolved.Reference.Endpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
 	v, err := c.Reconcile(api.RequestIdentity{Key: os.Getenv("OA_JOB_KEY"), HistoryEpoch: os.Getenv("OA_JOB_EPOCH")})
 	if err != nil || v.Outcome.String() != "accepted" || v.Receipt == nil || v.Receipt.OperationID != os.Getenv("OA_JOB_OPERATION") {
 		t.Fatalf("restarted caller: %+v %v", v, err)
@@ -152,9 +169,7 @@ func TestRuntimeJobCallerChild(t *testing.T) {
 }
 
 func TestRuntimeResolvedJobRestart(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current shared transport lacks Program proof; provider connection tests assert refusal")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	o := jobOptions(t)
 	_, stop := runJobRuntime(t, o)
 	resolved := resolveJobs(t, o.Endpoint)
@@ -172,7 +187,7 @@ func TestRuntimeResolvedJobRestart(t *testing.T) {
 			t.Fatalf("missing actual guarantee %s", g)
 		}
 	}
-	transport := listen.FrameClient{Endpoint: resolved.Reference.Endpoint, Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
+	transport := listen.FrameClient{Endpoint: resolved.Reference.Endpoint, Server: fixtureServer(resolved.Reference.Endpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
 	c := api.NewRecoverableAcceptanceClient(transport)
 	window, err := c.GetHistoryWindow()
 	if err != nil {
@@ -209,9 +224,7 @@ func TestRuntimeResolvedJobRestart(t *testing.T) {
 }
 
 func TestRuntimeJobsOptionalAndDenied(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current shared transport lacks Program proof")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	for _, configured := range []bool{false, true} {
 		t.Run(fmt.Sprint(configured), func(t *testing.T) {
 			o := jobOptions(t)
@@ -232,15 +245,15 @@ func TestRuntimeJobsOptionalAndDenied(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			m := client.New(o.Endpoint)
-			if _, err := m.ResolveLog(ctx, client.Requirements{}); err != nil {
+			m := fixtureMachine(t, o.Endpoint)
+			if _, err := m.ResolveLoggingSink(ctx, client.Requirements{}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+			if _, err := m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 				t.Fatal(err)
 			}
 			if configured {
-				c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: o.JobEndpoint, Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
+				c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: o.JobEndpoint, Server: fixtureServer(o.JobEndpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
 				v, err := c.Submit(api.Submission{Identity: api.RequestIdentity{Key: "denied", HistoryEpoch: "claimed-epoch"}, Kind: "download", Spec: []byte(`{}`)})
 				if err != nil || v.Outcome.String() != "forbidden" {
 					t.Fatalf("direct denial: %+v %v", v, err)
@@ -255,9 +268,7 @@ func TestRuntimeJobsOptionalAndDenied(t *testing.T) {
 }
 
 func TestRuntimeJobsReadinessBeforeDrain(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current shared transport lacks Program proof")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	o := jobOptions(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var block atomic.Bool
@@ -279,7 +290,7 @@ func TestRuntimeJobsReadinessBeforeDrain(t *testing.T) {
 	block.Store(true)
 	done := make(chan error, 1)
 	go func() {
-		c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: o.JobEndpoint, Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
+		c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: o.JobEndpoint, Server: fixtureServer(o.JobEndpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
 		_, err := c.GetHistoryWindow()
 		done <- err
 	}()
@@ -295,7 +306,7 @@ func TestRuntimeJobsReadinessBeforeDrain(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, err := client.New(o.Endpoint).ResolveConfig(ctx, client.Requirements{}); err != nil {
+	if _, err := fixtureMachine(t, o.Endpoint).ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 		t.Fatal(err)
 	}
 	unblock()
@@ -339,7 +350,7 @@ func TestRuntimeJobLogicalOwnerReadsAlreadyOpenManagedProvider(t *testing.T) {
 }
 
 func TestRuntimeJobConnectionBoundAndClose(t *testing.T) {
-	o := jobOptions(t)
+	o := socketJobOptions(t)
 	if assertDarwinNativeSocketRefusal(t, o) {
 		return
 	}

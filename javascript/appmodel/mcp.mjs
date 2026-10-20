@@ -3,18 +3,19 @@ import {nativeComponent} from './native.mjs';
 import * as records from '../js/abstraction/facade/appmodel/index.mjs';
 import * as applications from '../js/abstraction/facade/applications/index.mjs';
 import * as registration from '../js/abstraction/facade/registration/index.mjs';
+const [$callback,$pump,$accept,$flush,$dispose]=['callback','pump','accept','flush','dispose'].map(name=>Symbol.for('@openabstractions/facade appmodel '+name)); // undeclared plumbing shared with index.mjs
 const canonical=new WeakMap();
 function view(raw){const value=JSON.parse(raw);canonical.set(value,{raw:Buffer.from(raw),snapshot:JSON.stringify(value)});return value;}
-export function wire(message){const kept=canonical.get(message);if(!kept)throw new TypeError('MCP output must come from the native component');if(JSON.stringify(message)!==kept.snapshot)throw new TypeError('native MCP output changed before serialization');return kept.raw;}
+function wire(message){const kept=canonical.get(message);if(!kept)throw new TypeError('MCP output must come from the native component');if(JSON.stringify(message)!==kept.snapshot)throw new TypeError('native MCP output changed before serialization');return kept.raw;}
 export const protocolVersions=new Proxy([], {get:(_,key)=>{const values=JSON.parse(nativeComponent().protocolVersions());const value=values[key];return typeof value==='function'?value.bind(values):value;},ownKeys:()=>Reflect.ownKeys(JSON.parse(nativeComponent().protocolVersions())),getOwnPropertyDescriptor:(_,key)=>Reflect.getOwnPropertyDescriptor(JSON.parse(nativeComponent().protocolVersions()),key)});
 export function hints(cls,idempotent=false){return JSON.parse(nativeComponent().annotations(cls,idempotent?1n:0n));}
 export function toolResult(answer){const codec=answer.kind==='HostActivationResult'?applications:records;return view(nativeComponent().toolResult(answer.kind,Buffer.from(codec.toJson(answer.kind,answer.value))));}
-export function toolList(app){const session=new McpSession(app,{name:'appmodel'});try{let answer;const ticket=app.native.requestId(app.handle);session.requests.set(ticket,{resolve:value=>{answer=value;},reject:error=>{throw error;}});app.native.sessionReceive(session.handle,ticket,Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));app.pump();if(!answer)throw new Error('native tool discovery did not complete');return answer.result.tools;}finally{session.close();session.dispose();}}
+export function toolList(app){const session=new McpSession(app,{name:'appmodel'});try{let answer;const ticket=app.native.requestId(app.handle);session.requests.set(ticket,{resolve:value=>{answer=value;},reject:error=>{throw error;}});app.native.sessionReceive(session.handle,ticket,Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));app[$pump]();if(!answer)throw new Error('native tool discovery did not complete');return answer.result.tools;}finally{session.close();session[$dispose]();}}
 export class McpSession {
   constructor(app,{name='appmodel',version='0.0.0',activation}={},send=()=>{}){
     this.app=app;this.native=app.native;this.requests=new Map();this.send=send;this.retired=false;
     this.handle=this.native.sessionCreate(app.handle,name,version);app.sessions.add(this);
-    try{if(activation){if(Object.keys(activation.handlers??{}).length!==activation.verbs.length)throw new TypeError('activation handlers differ from declarations');for(const verb of activation.verbs){const fn=activation.handlers?.[verb.name];if(typeof fn!=='function')throw new TypeError('missing activation callback');const token=app.callback(fn);try{this.native.sessionActivation(this.handle,activation.application,Buffer.from(registration.toJson('ActivationVerb',verb)),token);}catch(error){app.callbacks.delete(token);throw error;}}}}catch(error){this.close();this.dispose();app.pump();throw error;}
+    try{if(activation){if(Object.keys(activation.handlers??{}).length!==activation.verbs.length)throw new TypeError('activation handlers differ from declarations');for(const verb of activation.verbs){const fn=activation.handlers?.[verb.name];if(typeof fn!=='function')throw new TypeError('missing activation callback');const token=app[$callback](fn);try{this.native.sessionActivation(this.handle,activation.application,Buffer.from(registration.toJson('ActivationVerb',verb)),token);}catch(error){app.callbacks.delete(token);throw error;}}}}catch(error){this.close();this[$dispose]();app[$pump]();throw error;}
   }
   receive(raw){
     if(typeof raw==='string')raw=Buffer.from(raw);
@@ -22,15 +23,14 @@ export class McpSession {
     const ticket=this.native.requestId(this.app.handle);
     return new Promise((resolve,reject)=>{
       this.requests.set(ticket,{resolve,reject});
-      try {const responding=this.native.sessionReceive(this.handle,ticket,Buffer.from(raw));if(!responding){this.requests.delete(ticket);resolve(null);}this.app.pump();}
+      try {const responding=this.native.sessionReceive(this.handle,ticket,Buffer.from(raw));if(!responding){this.requests.delete(ticket);resolve(null);}this.app[$pump]();}
       catch(error){this.requests.delete(ticket);reject(error);}
     });
   }
-  accept(event){return this.native.sessionAccept(this.handle,BigInt(event.kind),event.context,event.call,event.request,event.callback,event.bytes);}
-  flush(){for(let output;(output=this.native.sessionNext(this.handle));){if(output.ticket){const pending=this.requests.get(output.ticket);if(!pending)throw new Error('unowned native MCP completion');this.requests.delete(output.ticket);pending.resolve(output.bytes.length?view(output.bytes):null);}else if(output.bytes.length)this.send(view(output.bytes));}}
-  fail(request,error){/* A native request remains owned until its real terminal event. */this.error=error;}
-  close(){if(!this.retired){this.native.sessionRetire(this.handle);this.retired=true;this.flush();}}
-  dispose(){if(this.requests.size)throw new Error('native MCP callbacks remain owned');this.native.sessionDestroy(this.handle);this.app.sessions.delete(this);}
+  [$accept](event){return this.native.sessionAccept(this.handle,BigInt(event.kind),event.context,event.call,event.request,event.callback,event.bytes);}
+  [$flush](){for(let output;(output=this.native.sessionNext(this.handle));){if(output.ticket){const pending=this.requests.get(output.ticket);if(!pending)throw new Error('unowned native MCP completion');this.requests.delete(output.ticket);pending.resolve(output.bytes.length?view(output.bytes):null);}else if(output.bytes.length)this.send(view(output.bytes));}}
+  close(){if(!this.retired){this.native.sessionRetire(this.handle);this.retired=true;this[$flush]();}}
+  [$dispose](){if(this.requests.size)throw new Error('native MCP callbacks remain owned');this.native.sessionDestroy(this.handle);this.app.sessions.delete(this);}
 }
 export function serveStdio(app,{name,version,input=process.stdin,output=process.stdout}={}){
   const session=new McpSession(app,{name,version},message=>output.write(Buffer.concat([wire(message),Buffer.from('\n')])));

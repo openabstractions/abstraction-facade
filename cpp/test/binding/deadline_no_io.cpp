@@ -1,13 +1,35 @@
 #include <abstraction/ipc/client.h>
 #include <stdexcept>
+// opens counts every native open and framed call. The defines precede every OA
+// header that reaches abstraction/ipc/frame.hpp, so the inline clients use them.
 static unsigned opens;
 static oa_ipc_status tracked_open(const char* path, size_t size, uint32_t timeout, oa_ipc_connection** connection) {
     ++opens;
     return oa_ipc_open(path,size,timeout,connection);
 }
+static oa_ipc_status tracked_call(const char* endpoint, size_t length, uint32_t timeout, oa_ipc_cancellation* token,
+        const oa_ipc_server_expectation* server, const void* frame, size_t frame_length, uint32_t limit,
+        uint32_t flags, oa_ipc_reply** reply, size_t* sent) {
+    ++opens;
+    return oa_ipc_session_call(endpoint,length,timeout,token,server,frame,frame_length,limit,flags,reply,sent);
+}
+static oa_ipc_status tracked_timed_call(const char*, size_t, uint32_t, oa_ipc_cancellation*,
+        const oa_ipc_server_expectation*, const void*, size_t, uint32_t, uint32_t,
+        oa_ipc_retime_fn, void*, oa_ipc_reply**, size_t*) {
+    ++opens;
+    return OA_IPC_INTERNAL_ERROR;
+}
+#ifndef ABSTRACTION_IPC_DETAIL_LINK_TIMED
+#define ABSTRACTION_IPC_DETAIL_LINK_TIMED
+#endif
 #define oa_ipc_open tracked_open
+#define oa_ipc_session_call tracked_call
+#define oa_ipc_session_call_timed tracked_timed_call
 #include <abstraction/facade/client.hpp>
+#include "log_record.hpp"
 #undef oa_ipc_open
+#undef oa_ipc_session_call
+#undef oa_ipc_session_call_timed
 
 template<class Fn> void expired(Fn fn) {
     try { fn(); } catch(const abstraction::ipc::FrameError& e) {
@@ -19,18 +41,18 @@ template<class Fn> void expired(Fn fn) {
 int main() {
     const auto deadline=abstraction::ipc::Clock::now()-std::chrono::seconds(1);
     abstraction::facade::Machine machine("missing-endpoint");
-    expired([&]{machine.resolve_log({},abstraction::facade::Scope::Any,deadline);});
-    expired([&]{machine.resolve_config({},abstraction::facade::Scope::Any,deadline);});
+    expired([&]{machine.resolve_logging_sink({},abstraction::facade::Scope::Any,deadline);});
+    expired([&]{machine.resolve_config_reader({},abstraction::facade::Scope::Any,deadline);});
     abstraction::logging::Logger log("missing-endpoint",deadline);auto copy=log;
-    expired([&]{copy.log(1,"must not send");});
+    expired([&]{copy.write(binding_test::record_of(1,"must not send"));});
     abstraction::config::Client config("missing-endpoint",deadline);
-    expired([&]{config.read_with_overrides({});});
+    expired([&]{config.read({});});
     expired([&]{machine.resolve_router({},abstraction::facade::Scope::Any,deadline);});
     abstraction::router::Client router("missing-endpoint",deadline);auto routerCopy=router;
     expired([&]{routerCopy.models();});
     expired([&]{routerCopy.hosts();});
     expired([&]{routerCopy.pick({});});
-    expired([&]{machine.resolve_jobs({},abstraction::facade::Scope::Any,deadline);});
+    expired([&]{machine.resolve_job_acceptance({},abstraction::facade::Scope::Any,deadline);});
     abstraction::facade::JobsClient jobs("missing-endpoint",deadline);
     abstraction::facade::job_api::Submission submission;
     submission.identity.key="key";submission.identity.history_epoch="epoch";submission.kind="test";

@@ -12,3 +12,4 @@ abstraction-frame = { path = "../../abstraction-identity/rust-frame" }
 abstraction-facade-appmodel = { path = "../rust-appmodel" }
 abstraction-facade-service = { path = "../rust" }
 abstraction-facade-registration = { path = "../rust-registration" }
+abstraction-job-api = { path = "../../abstraction-job/rust" }

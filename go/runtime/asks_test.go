@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -14,7 +13,7 @@ import (
 )
 
 func TestResolvedQuestionsKeepAdmissionAndAnswer(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	path := filepath.Join(t.TempDir(), "questions.json")
@@ -23,15 +22,15 @@ func TestResolvedQuestionsKeepAdmissionAndAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := jobOptions(t)
-	o.QuestionBook, o.QuestionEndpoint = book, o.JobEndpoint+"-asks"
+	o.QuestionBook, o.QuestionEndpoint = book, fixtureSibling(t, o.JobEndpoint, "-asks")
 	question := askclient.ApplicationQuestion{RequestKey: "permission-request", Key: "download.reach", Slots: map[string]string{"host": "example.com"}}
 	var original string
 	func() {
 		_, stop := runJobRuntime(t, o)
 		defer stop()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := testContext(t)
 		defer cancel()
-		c, err := client.New(o.Endpoint).ResolveAsks(ctx, client.Requirements{})
+		c, err := fixtureMachine(t, o.Endpoint).ResolveAsksApplication(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,10 +67,10 @@ func TestResolvedQuestionsKeepAdmissionAndAnswer(t *testing.T) {
 	o.QuestionBook = book
 	h, stop := runJobRuntime(t, o)
 	defer stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := testContext(t)
 	defer cancel()
-	m := client.New(o.Endpoint)
-	c, err := m.ResolveAsks(ctx, client.Requirements{})
+	m := fixtureMachine(t, o.Endpoint)
+	c, err := m.ResolveAsksApplication(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +87,7 @@ func TestResolvedQuestionsKeepAdmissionAndAnswer(t *testing.T) {
 	}
 	h.questions.Close()
 	for {
-		_, err = m.ResolveAsks(ctx, client.Requirements{})
+		_, err = m.ResolveAsksApplication(ctx, client.Requirements{})
 		if err != nil {
 			break
 		}
@@ -102,7 +101,7 @@ func TestResolvedQuestionsKeepAdmissionAndAnswer(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Status != "not_ready" {
 		t.Fatalf("stopped questions %v", err)
 	}
-	if _, err := m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+	if _, err := m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 		t.Fatal("questions disabled configuration", err)
 	}
 }

@@ -130,6 +130,20 @@ bool generation(const Message& message) {
     auto c = meta.find(client_capabilities); if (c == meta.end() || c->second.empty() || c->second[0] != '{') throw RpcError{-32602, "Invalid params: _meta " + client_capabilities, message.id};
     return true;
 }
+// The members of a request's _meta["org.openabstractions/appmodel"]: the
+// gateway's extensions in initialize (FAC-M1, FAC-M11) and the person's mark
+// on a tools/call (FAC-M9).
+Members model_fields(const Message& message) {
+    auto p = message.params.find("_meta"); if (p == message.params.end()) return {};
+    auto meta = members(p->second, -32602, message.id); auto model = meta.find(model_meta);
+    if (model == meta.end() || model->second.empty() || model->second[0] != '{') return {};
+    return members(model->second, -32602, message.id);
+}
+bool lists_detail(const Message& message) {
+    auto fields = model_fields(message); auto listed = fields.find("extensions"); if (listed == fields.end()) return false;
+    auto words = string_items(listed->second); return std::find(words.begin(), words.end(), "detail") != words.end();
+}
+bool by_person(const Message& message) { auto fields = model_fields(message); auto p = fields.find("by_person"); return p != fields.end() && p->second == "true"; }
 std::string percent_encode(const std::string& s) {
     static const char* hex = "0123456789ABCDEF"; std::string out;
     for (unsigned char c : s) if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~') out += char(c); else { out += '%'; out += hex[c >> 4]; out += hex[c & 15]; }
@@ -192,7 +206,7 @@ std::string tool_list(const std::map<std::string, SessionActivation>& activation
 struct McpSession::Impl {
     struct Request { std::string id, key, projection, uri; bool discovered = false, cancelled = false; uint64_t ticket = 0; };
     struct Listen { std::string id; bool tools = false, contexts = false; std::set<std::string> uris; };
-    oa_appmodel* model; std::string info; std::mutex mutex; bool initialized = false, retired = false;
+    oa_appmodel* model; std::string info; std::mutex mutex; bool initialized = false, retired = false, detail = false;
     std::set<std::string> subscribed; std::map<std::string, Listen> listens;
     std::map<std::string, SessionActivation> activations;
     struct Output { McpFrame frame; bool terminal; };
@@ -213,8 +227,8 @@ struct McpSession::Impl {
         output.push_back({{request.ticket,"{\"jsonrpc\":\"2.0\",\"id\":" + request.id + ",\"result\":" + value + '}'},true});
     }
     Request request(const Message& msg) { return {msg.id, msg.key, {}, {}, generation(msg), false, active_ticket}; }
-    void submit(const Message& msg, Request request, const std::string& name, const std::string& raw) {
-        auto id = oa_appmodel_request_id(model); oa_appmodel_error failure{};
+    void submit(const Message& msg, Request request, const std::string& name, const std::string& raw, bool person = false) {
+        auto id = oa_appmodel_request_id(model); oa_appmodel_error failure{}; if (person) core::mark_person(model, id);
         oa_appmodel_status status;
         auto activation = activations.find(name);
         if (activation != activations.end()) {
@@ -256,12 +270,12 @@ struct McpSession::Impl {
         auto version_meta = "{\"_meta\":{" + q(model_meta) + ":{\"version\":" + q(kVersions.front()) + "}}}";
         if (method == "initialize") {
             auto asked = string_value(msg.params, "protocolVersion", msg.id); if (std::find(protocols.begin()+1, protocols.end(), asked) == protocols.end()) asked = protocols[1];
-            initialized = true; version_meta.pop_back(); answer(req, "{\"protocolVersion\":" + q(asked) + ",\"capabilities\":" + capabilities + ",\"serverInfo\":" + info + ',' + version_meta.substr(1) + '}');
+            initialized = true; detail = lists_detail(msg); version_meta.pop_back(); answer(req, "{\"protocolVersion\":" + q(asked) + ",\"capabilities\":" + capabilities + ",\"serverInfo\":" + info + ',' + version_meta.substr(1) + '}');
         } else if (method == "server/discover") {
-            version_meta.pop_back(); answer(req, "{\"supportedVersions\":" + quoted_array(protocols) + ",\"capabilities\":" + capabilities + ",\"ttlMs\":0," + version_meta.substr(1) + '}');
+            detail = lists_detail(msg); version_meta.pop_back(); answer(req, "{\"supportedVersions\":" + quoted_array(protocols) + ",\"capabilities\":" + capabilities + ",\"ttlMs\":0," + version_meta.substr(1) + '}');
         } else if (method == "ping") answer(req, "{}");
         else if (method == "tools/list" || method == "resources/list") { req.projection = method; submit(msg, req, method == "tools/list" ? "app_describe" : "app_contexts", "{}"); }
-        else if (method == "tools/call") { auto name = string_value(msg.params, "name", msg.id, -32602, true); req.projection = "tool"; submit(msg, req, name, value_or(msg.params, "arguments", "{}")); }
+        else if (method == "tools/call") { auto name = string_value(msg.params, "name", msg.id, -32602, true); req.projection = "tool"; submit(msg, req, name, value_or(msg.params, "arguments", "{}"), by_person(msg)); }
         else if (method == "resources/templates/list") answer(req, R"({"resourceTemplates":[{"uriTemplate":"appmodel://{context}/entity/{id}","name":"entity","mimeType":"application/json"}]})");
         else if (method == "resources/subscribe" || method == "resources/unsubscribe") { auto uri = string_value(msg.params, "uri", msg.id); if (method == "resources/subscribe") subscribed.insert(uri); else subscribed.erase(uri); answer(req, "{}"); }
         else if (method == "subscriptions/listen") {
@@ -350,8 +364,11 @@ bool McpSession::accept(const oa_appmodel_event& event, std::string_view canonic
         if (impl_->retired || (req.cancelled && req.discovered)) { impl_->output.push_back({{req.ticket,""},true}); return true; }
         if (event.kind == OA_APPMODEL_FAULT) { impl_->error(req.id,-32603,"Internal error"); return true; }
         try {
-            auto raw = std::string(canonical); std::string value;
-            if (req.projection == "tool") value=tool_result(raw);
+            auto raw = std::string(canonical); std::string value; auto detail = core::take_detail(impl_->model, event.request);
+            if (req.projection == "tool") {
+                value = tool_result(raw);  // the detail beside an app: reason, for a gateway that listed it (FAC-M11)
+                if (impl_->detail && !detail.empty()) { value.pop_back(); value += ",\"_meta\":{" + q(model_meta) + ":{\"detail\":" + q(detail) + "}}}"; }
+            }
             else if (req.projection == "tools/list") value = tool_list(impl_->activations,raw);
             else if (req.projection == "resources/list") { auto page = decode_context_page(raw); std::vector<std::string> resources; for (const auto& entry : page.contexts) resources.push_back("{\"uri\":" + q(uri_of(entry.context.context)) + ",\"name\":" + q(entry.context.context) + ",\"title\":" + q(entry.title) + ",\"mimeType\":\"application/json\"}"); value = "{\"resources\":" + array(resources) + '}'; }
             else { auto record = core::Json::parse(raw); if (record.member_text("outcome") == "not_found" && (record.member_text("reason") == "entity" || record.member_text("reason") == "context")) { impl_->error(req.id,req.discovered ? -32602 : -32002,"Resource not found","{\"uri\":"+q(req.uri)+'}'); return true; } value = "{\"contents\":[{\"uri\":" + q(req.uri) + ",\"mimeType\":\"application/json\",\"text\":" + q(raw) + "}]}"; }

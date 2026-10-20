@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	configclient "github.com/openabstractions/abstraction-config/go/client"
 	credentials "github.com/openabstractions/abstraction-credentials/go"
 	download "github.com/openabstractions/abstraction-download/go"
 	request "github.com/openabstractions/abstraction-download/go/abstraction/download/request"
@@ -262,11 +263,11 @@ func ServiceCode(err error) string {
 var probes = []Probe{
 	{Capability: "config", Operation: "read", Contract: "abstraction.config/reader@1", Default: true,
 		run: func(ctx context.Context, m *client.Machine, _ string) (string, any, error) {
-			c, err := m.ResolveConfig(ctx, local)
+			c, err := m.ResolveConfigReader(ctx, local)
 			if err != nil {
 				return "", nil, err
 			}
-			s, err := c.ReadContext(ctx)
+			s, err := c.ReadContext(ctx, configclient.RunOverrides{})
 			return "read", map[string]any{"stamp": s.Stamp, "store_set": s.Store != "", "off": len(s.Off)}, err
 		}},
 	{Capability: "config", Operation: "user", Contract: "abstraction.config/editor@1",
@@ -351,7 +352,7 @@ var probes = []Probe{
 		run: func(ctx context.Context, m *client.Machine, reference string) (string, any, error) {
 			registry, repo, _ := strings.Cut(reference, ":")
 			repo, revision, _ := strings.Cut(repo, "@")
-			c, err := m.ResolveModel(ctx, local)
+			c, err := m.ResolveModelResolver(ctx, local)
 			if err != nil {
 				return "", nil, err
 			}
@@ -435,7 +436,7 @@ var probes = []Probe{
 		Rule: &Rule{host.JobSubmitAction, host.JobKindResource(download.Kind)},
 		Note: "WRITES: accepts a download of URL as this program; the same URL presents the same request again",
 		run: func(ctx context.Context, m *client.Machine, locator string) (string, any, error) {
-			c, err := m.ResolveJobs(ctx, local)
+			c, err := m.ResolveJobAcceptance(ctx, local)
 			if err != nil {
 				return "", nil, err
 			}
@@ -457,18 +458,18 @@ var probes = []Probe{
 	{Capability: "logging", Operation: "history", Contract: "abstraction.logging/reader@1", Default: true,
 		Rule: &Rule{host.LogHistoryAction, host.LogHistoryResource},
 		run: func(ctx context.Context, m *client.Machine, _ string) (string, any, error) {
-			c, err := m.ResolveLogReader(ctx, local)
+			c, err := m.ResolveLoggingReader(ctx, local)
 			if err != nil {
 				return "", nil, err
 			}
-			page, err := c.ReadContext(ctx, "", 16, 65536)
+			page, err := c.WithContext(ctx).Read("", 16, 65536)
 			return page.Outcome.String(), map[string]any{"records": len(page.Records), "at_end": page.AtEnd}, err
 		}},
 	{Capability: "credentials", Operation: "list", Contract: "abstraction.credentials/holder@1", Default: true,
 		Rule: &Rule{credentials.ActionRead, credentials.ResourceAccount},
 		Note: "metadata only; no probe reads a secret",
 		run: func(ctx context.Context, m *client.Machine, _ string) (string, any, error) {
-			c, err := m.ResolveCredentials(ctx, local)
+			c, err := m.ResolveCredentialsHolder(ctx, local)
 			if err != nil {
 				return "", nil, err
 			}
@@ -483,7 +484,7 @@ var probes = []Probe{
 		run: func(ctx context.Context, m *client.Machine, _ string) (string, any, error) {
 			// chat@1 has no read call: resolve it, then list the hosted hosts the
 			// router reaches for it.
-			if _, err := m.ResolveInference(ctx, local); err != nil {
+			if _, err := m.ResolveInferenceChat(ctx, local); err != nil {
 				return "", nil, err
 			}
 			hosted := []string{}
@@ -517,7 +518,7 @@ var probes = []Probe{
 		Note: "the decision for this program",
 		run: func(ctx context.Context, m *client.Machine, argument string) (string, any, error) {
 			action, resource, _ := strings.Cut(argument, " ")
-			c, err := m.ResolveRights(ctx, local)
+			c, err := m.ResolveRightsAuthorization(ctx, local)
 			if err != nil {
 				return "", nil, err
 			}

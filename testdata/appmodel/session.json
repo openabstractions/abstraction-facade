@@ -1,5 +1,5 @@
 {
-  "about": "The scripted session of FAC-M30 (UB1). The TypeScript core (U-3) and the Python core (U-4) each build the application below, run setup, then the steps in order, and compare outcomes with the outcomes list, ignoring ids. README.md in this folder states the format.",
+  "about": "The scripted session of FAC-M30 (UB1). The native App Model core's tests (cpp/) build the application below, run setup, then the steps in order, and compare outcomes with the outcomes list, ignoring ids. README.md in this folder states the format.",
   "application": {
     "instance": "i1",
     "extensions": ["collection_delta", "undo", "proposal"],

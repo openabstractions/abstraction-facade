@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -16,7 +15,7 @@ import (
 )
 
 func TestResolvedConfigObservationComposition(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	options := jobOptions(t)
@@ -41,7 +40,7 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 	_, stop := runJobRuntime(t, options)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	m := client.New(options.Endpoint)
+	m := fixtureMachine(t, options.Endpoint)
 	observer, err := m.ResolveConfigObserver(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +99,7 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 	if _, err := m.ResolveConfigEditor(ctx, client.Requirements{}); err != nil {
 		t.Fatal("observer failure disabled editing", err)
 	}
-	if _, err := m.ResolveJobs(ctx, client.Requirements{}); err != nil {
+	if _, err := m.ResolveJobAcceptance(ctx, client.Requirements{}); err != nil {
 		t.Fatal("observer failure disabled jobs", err)
 	}
 	// Once the source starts again the observer is ready without a restart.
@@ -135,7 +134,7 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 }
 
 func TestConfigRuntimeRequiresMatchingObservationSource(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	options := jobOptions(t)
@@ -145,7 +144,7 @@ func TestConfigRuntimeRequiresMatchingObservationSource(t *testing.T) {
 	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	m := client.New(options.Endpoint)
+	m := fixtureMachine(t, options.Endpoint)
 	if _, err := m.ResolveConfigObserver(ctx, client.Requirements{}); err == nil {
 		t.Fatal("custom store inherited native observation")
 	}

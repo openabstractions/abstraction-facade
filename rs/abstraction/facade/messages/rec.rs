@@ -65,6 +65,26 @@ fn esc(out: &mut ::std::vec::Vec<u8>, s: &str) {
     out.push(b'"');
 }
 
+fn strmap(out: &mut ::std::vec::Vec<u8>, m: &::std::collections::BTreeMap<::std::string::String, ::std::string::String>, depth: i32) {
+    if m.is_empty() {
+        out.extend_from_slice(b"{}");
+        return;
+    }
+    out.extend_from_slice(b"{\n");
+    for (i, (k, v)) in m.iter().enumerate() {
+        pad(out, depth + 1);
+        esc(out, k);
+        out.extend_from_slice(b": ");
+        esc(out, v);
+        if i + 1 < m.len() {
+            out.push(b',');
+        }
+        out.push(b'\n');
+    }
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_list<T>(out: &mut ::std::vec::Vec<u8>, v: &[T], depth: i32, enc: fn(&mut ::std::vec::Vec<u8>, &T, i32)) {
     if v.is_empty() {
         out.extend_from_slice(b"[]");
@@ -252,8 +272,9 @@ pub mod undelivered_reason {
     pub const PEER_REMOVED: &str = "peer_removed";
     pub const LOST: &str = "lost";
     pub const UNCONFIRMED: &str = "unconfirmed";
+    pub const RECEIVER_GONE: &str = "receiver_gone";
     /// Every name this definition declares, in declaration order.
-    pub const ALL: [&str; 7] = [EXPIRED, REFUSED, CONTEXT_CLOSED, RECEIVER_REMOVED, PEER_REMOVED, LOST, UNCONFIRMED];
+    pub const ALL: [&str; 8] = [EXPIRED, REFUSED, CONTEXT_CLOSED, RECEIVER_REMOVED, PEER_REMOVED, LOST, UNCONFIRMED, RECEIVER_GONE];
 }
 
 /// The closed vocabulary DeliveryObservationOutcome. A reader refuses a name it does not list.
@@ -486,6 +507,65 @@ impl ::std::cmp::PartialEq<&str> for InboxReach {
     }
 }
 
+/// The closed vocabulary FullToolsOutcome. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum FullToolsOutcome {
+    Allowed,
+    Pending,
+    NotAllowed,
+    Forbidden,
+    Invalid,
+    Unavailable,
+}
+
+impl FullToolsOutcome {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 6] = [Self::Allowed, Self::Pending, Self::NotAllowed, Self::Forbidden, Self::Invalid, Self::Unavailable];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Allowed => "allowed",
+            Self::Pending => "pending",
+            Self::NotAllowed => "not_allowed",
+            Self::Forbidden => "forbidden",
+            Self::Invalid => "invalid",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "allowed" => Some(Self::Allowed),
+            "pending" => Some(Self::Pending),
+            "not_allowed" => Some(Self::NotAllowed),
+            "forbidden" => Some(Self::Forbidden),
+            "invalid" => Some(Self::Invalid),
+            "unavailable" => Some(Self::Unavailable),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for FullToolsOutcome {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for FullToolsOutcome {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for FullToolsOutcome {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
 /// Names of the open vocabulary ChatOrigin. A reader keeps a name it has never heard
 /// of, so fields carry `String` and a match needs an arm for the rest.
 pub mod chat_origin {
@@ -515,8 +595,281 @@ pub mod service_error_code {
     pub const UNKNOWN_SERVICE: &str = "unknown_service";
     pub const UNKNOWN_METHOD: &str = "unknown_method";
     pub const WRONG_MODE: &str = "wrong_mode";
+    pub const INTERNAL: &str = "internal";
     /// Every name this definition declares, in declaration order.
-    pub const ALL: [&str; 6] = [HANDLER_ERROR, INVALID_RESULT, UNKNOWN_VERSION, UNKNOWN_SERVICE, UNKNOWN_METHOD, WRONG_MODE];
+    pub const ALL: [&str; 7] = [HANDLER_ERROR, INVALID_RESULT, UNKNOWN_VERSION, UNKNOWN_SERVICE, UNKNOWN_METHOD, WRONG_MODE, INTERNAL];
+}
+
+/// The closed vocabulary EndpointServiceReadiness. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EndpointServiceReadiness {
+    Ready,
+    NotReady,
+    Unknown,
+}
+
+impl EndpointServiceReadiness {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 3] = [Self::Ready, Self::NotReady, Self::Unknown];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::NotReady => "not_ready",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "ready" => Some(Self::Ready),
+            "not_ready" => Some(Self::NotReady),
+            "unknown" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for EndpointServiceReadiness {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for EndpointServiceReadiness {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for EndpointServiceReadiness {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+/// Names of the open vocabulary EndpointRefusalSource. A reader keeps a name it has never heard
+/// of, so fields carry `String` and a match needs an arm for the rest.
+pub mod endpoint_refusal_source {
+    pub const RIGHTS: &str = "rights";
+    pub const CREDENTIALS: &str = "credentials";
+    pub const LICENSE: &str = "license";
+    pub const TERMS: &str = "terms";
+    pub const IDENTITY: &str = "identity";
+    pub const OS: &str = "os";
+    /// Every name this definition declares, in declaration order.
+    pub const ALL: [&str; 6] = [RIGHTS, CREDENTIALS, LICENSE, TERMS, IDENTITY, OS];
+}
+
+/// The closed vocabulary EndpointRefusalDecision. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EndpointRefusalDecision {
+    Denied,
+    NotGranted,
+    PersonOnly,
+}
+
+impl EndpointRefusalDecision {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 3] = [Self::Denied, Self::NotGranted, Self::PersonOnly];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Denied => "denied",
+            Self::NotGranted => "not_granted",
+            Self::PersonOnly => "person_only",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "denied" => Some(Self::Denied),
+            "not_granted" => Some(Self::NotGranted),
+            "person_only" => Some(Self::PersonOnly),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for EndpointRefusalDecision {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for EndpointRefusalDecision {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for EndpointRefusalDecision {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+/// The closed vocabulary EndpointRefusalAsk. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EndpointRefusalAsk {
+    Available,
+    None,
+}
+
+impl EndpointRefusalAsk {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 2] = [Self::Available, Self::None];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::None => "none",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "available" => Some(Self::Available),
+            "none" => Some(Self::None),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for EndpointRefusalAsk {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for EndpointRefusalAsk {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for EndpointRefusalAsk {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+/// The closed vocabulary EndpointProducerCheckState. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EndpointProducerCheckState {
+    Current,
+    Repaired,
+    Stale,
+    Refused,
+    Unverified,
+}
+
+impl EndpointProducerCheckState {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 5] = [Self::Current, Self::Repaired, Self::Stale, Self::Refused, Self::Unverified];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Current => "current",
+            Self::Repaired => "repaired",
+            Self::Stale => "stale",
+            Self::Refused => "refused",
+            Self::Unverified => "unverified",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "current" => Some(Self::Current),
+            "repaired" => Some(Self::Repaired),
+            "stale" => Some(Self::Stale),
+            "refused" => Some(Self::Refused),
+            "unverified" => Some(Self::Unverified),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for EndpointProducerCheckState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for EndpointProducerCheckState {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for EndpointProducerCheckState {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+/// The closed vocabulary EndpointDescriptionOutcome. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EndpointDescriptionOutcome {
+    Described,
+    Forbidden,
+    Unavailable,
+    Invalid,
+    Unsupported,
+}
+
+impl EndpointDescriptionOutcome {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 5] = [Self::Described, Self::Forbidden, Self::Unavailable, Self::Invalid, Self::Unsupported];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Described => "described",
+            Self::Forbidden => "forbidden",
+            Self::Unavailable => "unavailable",
+            Self::Invalid => "invalid",
+            Self::Unsupported => "unsupported",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "described" => Some(Self::Described),
+            "forbidden" => Some(Self::Forbidden),
+            "unavailable" => Some(Self::Unavailable),
+            "invalid" => Some(Self::Invalid),
+            "unsupported" => Some(Self::Unsupported),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for EndpointDescriptionOutcome {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for EndpointDescriptionOutcome {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for EndpointDescriptionOutcome {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
 }
 
 /// Body-free observation of one previously accepted delivery. observed carries
@@ -585,8 +938,10 @@ pub struct InboxQuery {
 /// separators refuse. Headers sanitize remaining controls and bidi formatting.
 /// body is at most8192 UTF-8 bytes. Times are Unix milliseconds; expiry is
 /// future and at most7 days. Questions require answer_by_unix_ms no later than
-/// expiry. Reply and withdrawal references supply no authority. Text is
-/// untrusted agent content.
+/// expiry. reply_to on a reply names the question answered; on a note it names
+/// a local note addressed to the source chat, the note goes back to that note's
+/// sender chat and joins its thread. Reply and withdrawal references supply no
+/// authority. Text is untrusted agent content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SendRequest {
     pub to: ::std::string::String,
@@ -633,7 +988,9 @@ pub struct ChatSendRequest {
 /// Zero-wait observation never establishes watching; no durable lease, idle
 /// delivery or rearm is implied. A local sent result names the chat it reached:
 /// context is the receiving chat context and chat_title its listed title when
-/// known. Both are display data and grant no authority.
+/// known. Both are display data and grant no authority. loop_replies is the
+/// configured display threshold for forbidden with reason loop and is absent on
+/// other results.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SendResult {
     pub outcome: Outcome,
@@ -648,6 +1005,7 @@ pub struct SendResult {
     pub refusal: ::std::option::Option<OAImported0>,
     pub context: ::std::string::String,
     pub chat_title: ::std::string::String,
+    pub loop_replies: i64,
 }
 
 /// receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -700,6 +1058,32 @@ pub struct StopResult {
 pub struct TurnWakeResult {
     pub outcome: Outcome,
     pub reason: ::std::string::String,
+}
+
+/// sender is the exact app:<name> of a local agent whose message started a
+/// reply-only turn in the caller's chat, and sender_context its chat in that
+/// thread. ask raises the person's question when no answer stands; without ask
+/// the call only reads. The record supplies no authority.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FullToolsRequest {
+    pub sender: ::std::string::String,
+    pub sender_context: ::std::string::String,
+    pub ask: bool,
+}
+
+/// question is the open Asks question's id, set with pending, which the agent
+/// tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed
+/// means the person allowed this sender's messages full use of the caller's
+/// tools in this one thread until until_unix_ms. pending means the person's
+/// question is open. not_allowed means no answer allows it: never asked, Not
+/// now, expired or closed. forbidden means the caller does not own the chat or
+/// the two chats share no thread. The answer grants no Messages, Rights or
+/// other permission.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FullToolsResult {
+    pub outcome: FullToolsOutcome,
+    pub until_unix_ms: i64,
+    pub question: ::std::string::String,
 }
 
 /// Per-chat host correlation the native adapter supplies only from the host
@@ -804,6 +1188,55 @@ pub struct ProgramChats {
     pub chats: i32,
 }
 
+/// The current stop of one local conversation. The opaque conversation and stop
+/// generation select one exact continuation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LoopStop {
+    pub conversation: ::std::string::String,
+    pub id: ::std::string::String,
+    pub stopped_at_unix_ms: i64,
+}
+
+/// One runtime-observed local program pair. Absent replies inherits the global
+/// setting. Zero turns the loop limit off.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LoopPair {
+    pub id: ::std::string::String,
+    pub first_application: ::std::string::String,
+    pub second_application: ::std::string::String,
+    pub replies: ::std::option::Option<i32>,
+    pub stops: ::std::vec::Vec<LoopStop>,
+}
+
+/// One page of at most 256 current stops and at most 960 KiB encoded. A page
+/// carries the exact revision and private settings. A pair with stops on two
+/// pages repeats its metadata. An empty cursor ends the listing. Other outcomes
+/// carry an empty revision, cursor and pairs. Ignore replies on those outcomes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoopPage {
+    pub outcome: Outcome,
+    pub revision: ::std::string::String,
+    pub replies: i32,
+    pub pairs: ::std::vec::Vec<LoopPair>,
+    pub cursor: ::std::string::String,
+}
+
+/// Conditional global or pair edit. An empty pair selects the global value.
+/// Absent replies removes a pair override. Values are 0, 6, 12 or 24.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LoopRepliesEdit {
+    pub revision: ::std::string::String,
+    pub pair: ::std::string::String,
+    pub replies: ::std::option::Option<i32>,
+}
+
+/// Page means the edit applied. Conflict, invalid, forbidden and unavailable
+/// carry no private settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoopEditResult {
+    pub outcome: Outcome,
+}
+
 /// Permission-filtered stable snapshot pages of at most64 inboxes. The first
 /// local page also carries at most64 current enrolled agent applications this
 /// kept caller may ask the person to message, with only program and sanitized
@@ -900,16 +1333,19 @@ pub struct Message {
 /// nonrefused unexpired replies, for the exact receiving context. Notes and
 /// outgoing or terminal events contribute neither hint. Body pages omit both
 /// hints. Hints schedule expiry only. wake is the bytewise ordered opaque
-/// durable identity of the newest authorized eligible incoming record for this
-/// native actor/context, computed before header projection. Empty means no
-/// eligible record. oldest_wake is the least key from the same set, absent when
-/// empty or unsupported. Hosts persist a binding-scoped submitted high-water
-/// mark and submit only a greater current wake, rechecking at submission. ACK
-/// or completion may reveal an older wake that never exceeds a prior submitted
-/// high-water mark. Body pages omit wake. The token grants no authority,
-/// delivery or consent. Lost body replies acknowledge nothing. after
-/// acknowledges only an earlier received page for this exact native owning
-/// inbox; foreign/lost cursor is gap.
+/// durable identity of the newest authorized eligible incoming record or
+/// unacknowledged outgoing undelivered report for this native actor/context,
+/// computed before header projection; delivered reports project none. Empty
+/// means no eligible record. oldest_wake is the least key from the same set,
+/// absent when empty or unsupported. Hosts persist a binding-scoped submitted
+/// high-water mark and submit only a greater current wake, rechecking at
+/// submission. ACK or completion may reveal an older wake that never exceeds a
+/// prior submitted high-water mark. Body pages omit wake. The token grants no
+/// authority, delivery or consent. Lost body replies acknowledge nothing. after
+/// acknowledges a received page of this inbox for its current native owner,
+/// skipping expired entries; the last 8 acknowledged cursors are no-op
+/// positions; an unknown cursor answers gap with the live unacknowledged page
+/// and acknowledges nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
     pub outcome: Outcome,
@@ -928,6 +1364,86 @@ pub struct Page {
     pub oldest_wake: ::std::string::String,
 }
 
+/// The one refusal record every OA service carries beside a refusing outcome
+/// (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
+/// rights, credentials, license, terms, identity or os. decision is denied for
+/// an explicit refusal, not_granted where no rule permits, and person_only
+/// where only the person may answer the question. ask says whether asking can
+/// change the answer: available, or none. action is the exact registered
+/// <owner>/<name>; question the pending question's id; credential the
+/// credential's name; retry_after_ms the earliest useful retry in milliseconds,
+/// omitted when zero. Stop asking is denied with ask none. Current carriers
+/// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
+/// config.thrift, messages.thrift, registration.thrift and inference.thrift.
+/// Other services adopt it in their scheduled versions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndpointRefusalDetail {
+    pub source: ::std::string::String,
+    pub decision: EndpointRefusalDecision,
+    pub ask: EndpointRefusalAsk,
+    pub action: ::std::string::String,
+    pub question: ::std::string::String,
+    pub credential: ::std::string::String,
+    pub retry_after_ms: i64,
+}
+
+/// Producer assertion validated by the runtime. Kind is the governed open
+/// build-time vocabulary <owner>/<name>, not a display string or an authority
+/// claim. copy identifies one copy within the kind. reason follows D87
+/// domain:word:detail as open display text. checked is the producer's claimed
+/// check time. Custom/unknown copies are unverified; readiness remains
+/// independent. No runtime kind-registration method is introduced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndpointProducerCheck {
+    pub kind: ::std::string::String,
+    pub copy: ::std::string::String,
+    pub state: EndpointProducerCheckState,
+    pub reason: ::std::string::String,
+    pub checked: ::std::string::String,
+}
+
+/// endpoint@2 service observation. definition_hash is sha256: plus64 lowercase
+/// hex over this service version's canonical wire form (CONV-V2), verified by
+/// the definition-hash owner. reason retains readiness errors and is empty when
+/// ready. capabilities remain display-only. Program-level producer checks
+/// belong to EndpointDescription and are independent of service readiness.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndpointServiceState {
+    pub service: ::std::string::String,
+    pub readiness: EndpointServiceReadiness,
+    pub reason: ::std::string::String,
+    pub guarantees: ::std::vec::Vec<::std::string::String>,
+    pub capabilities: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
+    pub definition_hash: ::std::string::String,
+}
+
+/// Complete endpoint@2 description with each advertised service's definition
+/// hash and one program-level producer-check list. Checks are independent of
+/// service readiness; absence means unobserved, never verified.
+/// Forbidden/unavailable authority refusals carry the single Rights-owned
+/// EndpointRefusalDetail; other outcomes omit it. Unsupported carries the
+/// existing bounded reason with D87 unsupported:not_implemented words; no
+/// closed staged-reason vocabulary is frozen. Non-described replies disclose no
+/// program/version/services/checks. Endpoint@1 and its closed
+/// EndpointDescription/EndpointServiceState remain unchanged. The compact value
+/// ceiling excluding insignificant JSON whitespace is IPC-F1; an oversized
+/// whole reply is unavailable/bound:reply_bytes without truncation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndpointDescription {
+    pub outcome: EndpointDescriptionOutcome,
+    pub program: ::std::string::String,
+    pub version: ::std::string::String,
+    pub services: ::std::vec::Vec<EndpointServiceState>,
+    pub refusal: ::std::option::Option<EndpointRefusalDetail>,
+    pub reason: ::std::string::String,
+    pub checks: ::std::vec::Vec<EndpointProducerCheck>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndpointDescriptionResult {
+    pub value: EndpointDescription,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAMessagesObserveDeliveryArguments {
     reference: MessageRef,
@@ -940,11 +1456,28 @@ struct OAMessagesInboxesForPersonArguments {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAMessagesLoopsForPersonArguments {
+    cursor: ::std::string::String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAMessagesSetLoopRepliesForPersonArguments {
+    edit: LoopRepliesEdit,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAMessagesContinueLoopForPersonArguments {
+    conversation: ::std::string::String,
+    stop: ::std::string::String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAMessagesInboxOpenChatArguments {
     instance: ::std::string::String,
     source_context: ::std::string::String,
     status: ::std::string::String,
     binding: ChatBinding,
+    predecessor: ::std::string::String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1009,10 +1542,23 @@ struct OAMessagesStopForPersonArguments {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAMessagesRequestFullToolsArguments {
+    instance: ::std::string::String,
+    source_context: ::std::string::String,
+    request: FullToolsRequest,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAMessagesTurnWakeArguments {
     instance: ::std::string::String,
     source_context: ::std::string::String,
     wake: ::std::string::String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAMessagesPersonTurnArguments {
+    instance: ::std::string::String,
+    source_context: ::std::string::String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1021,6 +1567,7 @@ struct OAServiceFrame {
     service: ::std::string::String,
     method: ::std::string::String,
     arguments: Raw,
+    timeout_ms: ::std::option::Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1046,6 +1593,21 @@ struct OAMessagesObserveDeliveryResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAMessagesInboxesForPersonResult {
     value: InboxPage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAMessagesLoopsForPersonResult {
+    value: LoopPage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAMessagesSetLoopRepliesForPersonResult {
+    value: LoopEditResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAMessagesContinueLoopForPersonResult {
+    value: LoopEditResult,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1099,7 +1661,17 @@ struct OAMessagesStopForPersonResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct OAMessagesRequestFullToolsResult {
+    value: FullToolsResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct OAMessagesTurnWakeResult {
+    value: TurnWakeResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAMessagesPersonTurnResult {
     value: TurnWakeResult,
 }
 
@@ -1446,6 +2018,7 @@ fn enc_send_result(out: &mut ::std::vec::Vec<u8>, v: &SendResult, depth: i32) {
     if v.context.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     let n = v.chat_title.len();
     if n > 800 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(0..=1000).contains(&v.loop_replies) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -1529,6 +2102,14 @@ fn enc_send_result(out: &mut ::std::vec::Vec<u8>, v: &SendResult, depth: i32) {
         esc(out, "chat_title");
         out.extend_from_slice(b": ");
         esc(out, &v.chat_title);
+    }
+    if v.loop_replies != 0 {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "loop_replies");
+        out.extend_from_slice(b": ");
+        num(out, v.loop_replies);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -1706,6 +2287,68 @@ fn enc_turn_wake_result(out: &mut ::std::vec::Vec<u8>, v: &TurnWakeResult, depth
         esc(out, "reason");
         out.extend_from_slice(b": ");
         esc(out, &v.reason);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_full_tools_request(out: &mut ::std::vec::Vec<u8>, v: &FullToolsRequest, depth: i32) {
+    let n = v.sender.len();
+    if !(1..=68).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.sender.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.sender_context.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.sender_context.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "sender");
+    out.extend_from_slice(b": ");
+    esc(out, &v.sender);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "sender_context");
+    out.extend_from_slice(b": ");
+    esc(out, &v.sender_context);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "ask");
+    out.extend_from_slice(b": ");
+    out.extend_from_slice(if v.ask { b"true" } else { b"false" });
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_full_tools_result(out: &mut ::std::vec::Vec<u8>, v: &FullToolsResult, depth: i32) {
+    if !(0..=9223372036854775807).contains(&v.until_unix_ms) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.question.len();
+    if n != 0 && !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.question.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    if v.until_unix_ms != 0 {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "until_unix_ms");
+        out.extend_from_slice(b": ");
+        num(out, v.until_unix_ms);
+    }
+    if !v.question.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "question");
+        out.extend_from_slice(b": ");
+        esc(out, &v.question);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -2008,6 +2651,182 @@ fn enc_program_chats(out: &mut ::std::vec::Vec<u8>, v: &ProgramChats, depth: i32
     esc(out, "chats");
     out.extend_from_slice(b": ");
     num(out, i64::from(v.chats));
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_loop_stop(out: &mut ::std::vec::Vec<u8>, v: &LoopStop, depth: i32) {
+    let n = v.conversation.len();
+    if !(64..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.conversation.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.id.len();
+    if !(48..=48).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "conversation");
+    out.extend_from_slice(b": ");
+    esc(out, &v.conversation);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "id");
+    out.extend_from_slice(b": ");
+    esc(out, &v.id);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "stopped_at_unix_ms");
+    out.extend_from_slice(b": ");
+    num(out, v.stopped_at_unix_ms);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_loop_pair(out: &mut ::std::vec::Vec<u8>, v: &LoopPair, depth: i32) {
+    let n = v.id.len();
+    if !(64..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.first_application.len();
+    if !(1..=68).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.first_application.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.second_application.len();
+    if !(1..=68).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.second_application.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if let Some(oa_value) = v.replies {
+    if !(0..=24).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    let n = v.stops.len();
+    if n > 1024 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "id");
+    out.extend_from_slice(b": ");
+    esc(out, &v.id);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "first_application");
+    out.extend_from_slice(b": ");
+    esc(out, &v.first_application);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "second_application");
+    out.extend_from_slice(b": ");
+    esc(out, &v.second_application);
+    if let Some(value) = &v.replies {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "replies");
+        out.extend_from_slice(b": ");
+        num(out, i64::from(*value));
+    }
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "stops");
+    out.extend_from_slice(b": ");
+    enc_list(out, &v.stops, depth + 1, enc_loop_stop);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_loop_page(out: &mut ::std::vec::Vec<u8>, v: &LoopPage, depth: i32) {
+    let n = v.revision.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.revision.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(0..=24).contains(&v.replies) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.pairs.len();
+    if n > 2080 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.cursor.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.cursor.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out.extend_from_slice(b": ");
+    esc(out, &v.revision);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "replies");
+    out.extend_from_slice(b": ");
+    num(out, i64::from(v.replies));
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "pairs");
+    out.extend_from_slice(b": ");
+    enc_list(out, &v.pairs, depth + 1, enc_loop_pair);
+    if !v.cursor.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "cursor");
+        out.extend_from_slice(b": ");
+        esc(out, &v.cursor);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_loop_replies_edit(out: &mut ::std::vec::Vec<u8>, v: &LoopRepliesEdit, depth: i32) {
+    let n = v.revision.len();
+    if !(64..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.revision.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.pair.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.pair.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if let Some(oa_value) = v.replies {
+    if !(0..=24).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out.extend_from_slice(b": ");
+    esc(out, &v.revision);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "pair");
+    out.extend_from_slice(b": ");
+    esc(out, &v.pair);
+    if let Some(value) = &v.replies {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "replies");
+        out.extend_from_slice(b": ");
+        num(out, i64::from(*value));
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_loop_edit_result(out: &mut ::std::vec::Vec<u8>, v: &LoopEditResult, depth: i32) {
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -2405,6 +3224,271 @@ fn enc_page(out: &mut ::std::vec::Vec<u8>, v: &Page, depth: i32) {
     out.push(b'}');
 }
 
+fn enc_endpoint_refusal_detail(out: &mut ::std::vec::Vec<u8>, v: &EndpointRefusalDetail, depth: i32) {
+    let n = v.action.len();
+    if n != 0 && !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.question.len();
+    if n != 0 && !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.credential.len();
+    if n != 0 && !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(0..=86400000).contains(&v.retry_after_ms) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "source");
+    out.extend_from_slice(b": ");
+    esc(out, &v.source);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "decision");
+    out.extend_from_slice(b": ");
+    esc(out, v.decision.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "ask");
+    out.extend_from_slice(b": ");
+    esc(out, v.ask.as_str());
+    if !v.action.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "action");
+        out.extend_from_slice(b": ");
+        esc(out, &v.action);
+    }
+    if !v.question.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "question");
+        out.extend_from_slice(b": ");
+        esc(out, &v.question);
+    }
+    if !v.credential.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "credential");
+        out.extend_from_slice(b": ");
+        esc(out, &v.credential);
+    }
+    if v.retry_after_ms != 0 {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "retry_after_ms");
+        out.extend_from_slice(b": ");
+        num(out, v.retry_after_ms);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_endpoint_producer_check(out: &mut ::std::vec::Vec<u8>, v: &EndpointProducerCheck, depth: i32) {
+    let n = v.kind.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.kind.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.copy.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.copy.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.reason.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.reason.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "kind");
+    out.extend_from_slice(b": ");
+    esc(out, &v.kind);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "copy");
+    out.extend_from_slice(b": ");
+    esc(out, &v.copy);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "state");
+    out.extend_from_slice(b": ");
+    esc(out, v.state.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out.extend_from_slice(b": ");
+    esc(out, &v.reason);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "checked");
+    out.extend_from_slice(b": ");
+    esc(out, &write_timestamp(&v.checked));
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_endpoint_service_state(out: &mut ::std::vec::Vec<u8>, v: &EndpointServiceState, depth: i32) {
+    let n = v.service.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.service.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.reason.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.reason.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.guarantees.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    for oa_element in v.guarantees.iter() {
+    let n = oa_element.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.guarantees.iter() {
+    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    let n = v.capabilities.len();
+    if n > 32 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    for oa_element in v.capabilities.keys() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.capabilities.keys() {
+    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.capabilities.values() {
+    let n = oa_element.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    let n = v.definition_hash.len();
+    if !(71..=71).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.definition_hash.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "service");
+    out.extend_from_slice(b": ");
+    esc(out, &v.service);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "readiness");
+    out.extend_from_slice(b": ");
+    esc(out, v.readiness.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out.extend_from_slice(b": ");
+    esc(out, &v.reason);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "guarantees");
+    out.extend_from_slice(b": ");
+    strs(out, &v.guarantees, depth + 1);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "capabilities");
+    out.extend_from_slice(b": ");
+    strmap(out, &v.capabilities, depth + 1);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "definition_hash");
+    out.extend_from_slice(b": ");
+    esc(out, &v.definition_hash);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_endpoint_description(out: &mut ::std::vec::Vec<u8>, v: &EndpointDescription, depth: i32) {
+    let mut encoded_counter = CompactEncodedCounter::new(out.len());
+    let n = v.program.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.version.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.services.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.reason.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.reason.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.checks.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    encoded_counter.check(out, 1048576);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "program");
+    out.extend_from_slice(b": ");
+    esc(out, &v.program);
+    encoded_counter.check(out, 1048576);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "version");
+    out.extend_from_slice(b": ");
+    esc(out, &v.version);
+    encoded_counter.check(out, 1048576);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "services");
+    out.extend_from_slice(b": ");
+    enc_list(out, &v.services, depth + 1, enc_endpoint_service_state);
+    encoded_counter.check(out, 1048576);
+    if let Some(value) = &v.refusal {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "refusal");
+        out.extend_from_slice(b": ");
+        enc_endpoint_refusal_detail(out, value, depth + 1);
+    }
+    encoded_counter.check(out, 1048576);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out.extend_from_slice(b": ");
+    esc(out, &v.reason);
+    encoded_counter.check(out, 1048576);
+    if !v.checks.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "checks");
+        out.extend_from_slice(b": ");
+        enc_list(out, &v.checks, depth + 1, enc_endpoint_producer_check);
+    }
+    encoded_counter.check(out, 1048576);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+    encoded_counter.check(out, 1048576);
+}
+
+fn enc_endpoint_description_result(out: &mut ::std::vec::Vec<u8>, v: &EndpointDescriptionResult, depth: i32) {
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "value");
+    out.extend_from_slice(b": ");
+    enc_endpoint_description(out, &v.value, depth + 1);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_oa_messages_observe_delivery_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesObserveDeliveryArguments, depth: i32) {
     let n = v.pairing_epoch.len();
     if !(64..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -2441,6 +3525,63 @@ fn enc_oa_messages_inboxes_for_person_arguments(out: &mut ::std::vec::Vec<u8>, v
     out.push(b'}');
 }
 
+fn enc_oa_messages_loops_for_person_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesLoopsForPersonArguments, depth: i32) {
+    let n = v.cursor.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.cursor.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    let mut first = true;
+    if !v.cursor.is_empty() {
+        first = false;
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "cursor");
+        out.extend_from_slice(b": ");
+        esc(out, &v.cursor);
+    }
+    if !first {
+        out.push(b'\n');
+        pad(out, depth);
+    }
+    out.push(b'}');
+}
+
+fn enc_oa_messages_set_loop_replies_for_person_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesSetLoopRepliesForPersonArguments, depth: i32) {
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "edit");
+    out.extend_from_slice(b": ");
+    enc_loop_replies_edit(out, &v.edit, depth + 1);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_messages_continue_loop_for_person_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesContinueLoopForPersonArguments, depth: i32) {
+    let n = v.conversation.len();
+    if !(64..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.conversation.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.stop.len();
+    if !(48..=48).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.stop.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "conversation");
+    out.extend_from_slice(b": ");
+    esc(out, &v.conversation);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "stop");
+    out.extend_from_slice(b": ");
+    esc(out, &v.stop);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_oa_messages_inbox_open_chat_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesInboxOpenChatArguments, depth: i32) {
     let n = v.instance.len();
     if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -2450,6 +3591,9 @@ fn enc_oa_messages_inbox_open_chat_arguments(out: &mut ::std::vec::Vec<u8>, v: &
     if v.source_context.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     let n = v.status.len();
     if n > 800 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.predecessor.len();
+    if n != 0 && !(1..=256).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.predecessor.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -2474,6 +3618,14 @@ fn enc_oa_messages_inbox_open_chat_arguments(out: &mut ::std::vec::Vec<u8>, v: &
     esc(out, "binding");
     out.extend_from_slice(b": ");
     enc_chat_binding(out, &v.binding, depth + 1);
+    if !v.predecessor.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "predecessor");
+        out.extend_from_slice(b": ");
+        esc(out, &v.predecessor);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -2739,6 +3891,36 @@ fn enc_oa_messages_stop_for_person_arguments(out: &mut ::std::vec::Vec<u8>, v: &
     out.push(b'}');
 }
 
+fn enc_oa_messages_request_full_tools_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesRequestFullToolsArguments, depth: i32) {
+    let n = v.instance.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.instance.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.source_context.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.source_context.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "instance");
+    out.extend_from_slice(b": ");
+    esc(out, &v.instance);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "source_context");
+    out.extend_from_slice(b": ");
+    esc(out, &v.source_context);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "request");
+    out.extend_from_slice(b": ");
+    enc_full_tools_request(out, &v.request, depth + 1);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_oa_messages_turn_wake_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesTurnWakeArguments, depth: i32) {
     let n = v.instance.len();
     if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -2772,6 +3954,30 @@ fn enc_oa_messages_turn_wake_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMess
     out.push(b'}');
 }
 
+fn enc_oa_messages_person_turn_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesPersonTurnArguments, depth: i32) {
+    let n = v.instance.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.instance.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.source_context.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.source_context.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "instance");
+    out.extend_from_slice(b": ");
+    esc(out, &v.instance);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "source_context");
+    out.extend_from_slice(b": ");
+    esc(out, &v.source_context);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_oa_service_frame(out: &mut ::std::vec::Vec<u8>, v: &OAServiceFrame, depth: i32) {
     out.push(b'{');
     out.push(b'\n');
@@ -2797,6 +4003,14 @@ fn enc_oa_service_frame(out: &mut ::std::vec::Vec<u8>, v: &OAServiceFrame, depth
     esc(out, "arguments");
     out.extend_from_slice(b": ");
     out.extend_from_slice(&v.arguments);
+    if let Some(value) = &v.timeout_ms {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "timeout_ms");
+        out.extend_from_slice(b": ");
+        num(out, *value);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -3171,6 +4385,47 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn str_map(r: &mut Reader) -> ::std::result::Result<::std::collections::BTreeMap<::std::string::String, ::std::string::String>, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut out = ::std::collections::BTreeMap::new();
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let k = r.string()?;
+            if out.contains_key(&k) {
+                return r.refuse("duplicate_key");
+            }
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            let v = r.string()?;
+            out.insert(k, v);
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    Ok(out)
+}
+
 fn decode_list<T>(
     r: &mut Reader,
     elem: fn(&mut Reader) -> ::std::result::Result<T, Refusal>,
@@ -3199,6 +4454,128 @@ fn decode_list<T>(
     r.pos += 1;
     r.depth -= 1;
     Ok(out)
+}
+
+fn digits(s: &[u8], i: usize, n: usize) -> bool {
+    s.len() >= i + n && s[i..i + n].iter().all(|c| c.is_ascii_digit())
+}
+
+fn date_part(s: &[u8]) -> bool {
+    s.len() >= 19
+        && digits(s, 0, 4) && s[4] == b'-' && digits(s, 5, 2) && s[7] == b'-' && digits(s, 8, 2)
+        && digits(s, 11, 2) && s[13] == b':' && digits(s, 14, 2) && s[16] == b':' && digits(s, 17, 2)
+}
+
+/// [DEF-G1] rfc3339-wide: what a reader accepts. Any fraction of one to nine
+/// digits or none, either case of the separators, and a numeric offset.
+fn lexical_timestamp(text: &str) -> bool {
+    let s = text.as_bytes();
+    if !date_part(s) || (s[10] != b'T' && s[10] != b't') {
+        return false;
+    }
+    let mut i = 19;
+    if i < s.len() && s[i] == b'.' {
+        i += 1;
+        let start = i;
+        while i < s.len() && s[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i - start < 1 || i - start > 9 {
+            return false;
+        }
+    }
+    if i >= s.len() {
+        return false;
+    }
+    if s[i] == b'Z' || s[i] == b'z' {
+        return i + 1 == s.len();
+    }
+    if s[i] != b'+' && s[i] != b'-' {
+        return false;
+    }
+    s.len() == i + 6 && digits(s, i + 1, 2) && s[i + 3] == b':' && digits(s, i + 4, 2)
+}
+
+fn read_timestamp(r: &mut Reader) -> ::std::result::Result<::std::string::String, Refusal> {
+    let at = r.pos;
+    let s = r.string()?;
+    if !wide_timestamp(&s) {
+        r.pos = at;
+        return r.refuse("bad_timestamp");
+    }
+    Ok(s)
+}
+
+fn timestamp_number(s: &[u8], at: usize, n: usize) -> i32 {
+    s[at..at+n].iter().fold(0, |v,c| v*10+i32::from(c-b'0'))
+}
+fn timestamp_days(y: i32, m: i32) -> i32 {
+    if m==2 {return if y%4==0 && (y%100!=0 || y%400==0) {29} else {28};}
+    if m==4 || m==6 || m==9 || m==11 {30} else {31}
+}
+fn normalized_timestamp(text: &str) -> ::std::string::String {
+    if !lexical_timestamp(text) {return ::std::string::String::new();}
+    let s=text.as_bytes();
+    let (mut y,mut m,mut d)=(timestamp_number(s,0,4),timestamp_number(s,5,2),timestamp_number(s,8,2));
+    let (h,minute,sec)=(timestamp_number(s,11,2),timestamp_number(s,14,2),timestamp_number(s,17,2));
+    if !(1..=12).contains(&m) || !(1..=timestamp_days(y,m)).contains(&d) || h>23 || minute>59 || sec>59 {return ::std::string::String::new();}
+    let mut i=19; let mut fraction=&s[0..0];
+    if s[i]==b'.' {i+=1; let start=i; while s[i].is_ascii_digit() {i+=1;} fraction=&s[start..i];}
+    let mut total=h*60+minute;
+    if s[i]==b'+' || s[i]==b'-' {
+        let (oh,om)=(timestamp_number(s,i+1,2),timestamp_number(s,i+4,2));
+        if oh>23 || om>59 {return ::std::string::String::new();}
+        total += (if s[i]==b'+' {-1} else {1})*(oh*60+om);
+    }
+    if total<0 {total+=1440; d-=1;} else if total>=1440 {total-=1440; d+=1;}
+    if d==0 {m-=1; if m==0 {y-=1; m=12;} d=timestamp_days(y,m);}
+    if d>timestamp_days(y,m) {d=1; m+=1; if m==13 {y+=1; m=1;}}
+    if !(0..=9999).contains(&y) {return ::std::string::String::new();}
+    let mut out=*b"0000-00-00T00:00:00.000000Z";
+    let mut put=|at: usize,width: usize,mut value: i32| {for k in (0..width).rev() {out[at+k]=b'0'+(value%10) as u8; value/=10;}};
+    put(0,4,y); put(5,2,m); put(8,2,d); put(11,2,total/60); put(14,2,total%60); put(17,2,sec);
+    let kept=fraction.len().min(6); out[20..20+kept].copy_from_slice(&fraction[..kept]);
+    ::std::string::String::from_utf8(out.to_vec()).unwrap()
+}
+fn wide_timestamp(text: &str) -> bool {!normalized_timestamp(text).is_empty()}
+fn write_timestamp(text: &str) -> ::std::string::String {
+    let result=normalized_timestamp(text);
+    assert!(!result.is_empty(), "bad_timestamp");
+    result
+}
+
+struct CompactEncodedCounter { start: usize, pos: usize, count: usize, quoted: bool, escaped: bool }
+impl CompactEncodedCounter {
+    fn new(start: usize) -> Self { Self { start, pos: start, count: 0, quoted: false, escaped: false } }
+    fn check(&mut self, out: &[u8], limit: usize) {
+        if out.len()-self.start > 1048576 { std::panic::panic_any(Refusal { word: "encoded_size", offset: 0 }); }
+        while self.pos < out.len() {
+            let b = out[self.pos]; self.pos += 1;
+            if !self.quoted && matches!(b, b' ' | b'\t' | b'\r' | b'\n') { continue; }
+            self.count += 1;
+            if self.count > limit { std::panic::panic_any(Refusal { word: "encoded_size", offset: 0 }); }
+            if self.quoted {
+                if self.escaped { self.escaped = false; } else if b == b'\\' { self.escaped = true; } else if b == b'"' { self.quoted = false; }
+            } else if b == b'"' { self.quoted = true; }
+        }
+    }
+}
+
+fn check_encoded_size(r: &Reader<'_>, limit: usize) -> ::std::result::Result<(), Refusal> {
+    let mut depth = r.depth; let mut quoted = false; let mut escaped = false; let mut count: usize = 0;
+    for i in r.pos..r.buf.len() {
+        if i-r.pos >= 1048576 { return r.refuse("encoded_size"); }
+        let c = r.buf[i];
+        if !quoted && matches!(c, b' ' | b'\t' | b'\r' | b'\n') { continue; }
+        count += 1;
+        if count > limit { return r.refuse("encoded_size"); }
+        if quoted {
+            if escaped { escaped = false; } else if c == b'\\' { escaped = true; } else if c == b'"' { quoted = false; }
+        } else if c == b'"' { quoted = true; }
+        else if c == b'{' || c == b'[' { depth += 1; if depth > 64 { return r.refuse("depth_exceeded"); } }
+        else if c == b'}' || c == b']' { depth -= 1; if depth <= r.depth { return Ok(()); } }
+    }
+    Ok(())
 }
 
 fn decode_observe_delivery_result(r: &mut Reader) -> ::std::result::Result<ObserveDeliveryResult, Refusal> {
@@ -3909,6 +5286,7 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
     let mut field_refusal: ::std::option::Option<OAImported0> = None;
     let mut field_context: ::std::string::String = ::std::default::Default::default();
     let mut field_chat_title: ::std::string::String = ::std::default::Default::default();
+    let mut field_loop_replies: i64 = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -4010,6 +5388,13 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
                     seen |= 2048;
                     field_chat_title = r.string()?;
                 }
+                "loop_replies" => {
+                    if seen & 4096 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4096;
+                    field_loop_replies = r.integer(i64::MIN, i64::MAX)?;
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -4044,6 +5429,7 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
     if field_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = field_chat_title.len();
     if n > 800 { return r.refuse("bad_value"); }
+    if !(0..=1000).contains(&field_loop_replies) { return r.refuse("bad_value"); }
     let Some(field_outcome) = field_outcome.as_deref().and_then(Outcome::from_wire) else {
         return r.refuse("bad_enum");
     };
@@ -4060,6 +5446,7 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
         refusal: field_refusal,
         context: field_context,
         chat_title: field_chat_title,
+        loop_replies: field_loop_replies,
     })
 }
 
@@ -4440,6 +5827,165 @@ fn decode_turn_wake_result(r: &mut Reader) -> ::std::result::Result<TurnWakeResu
     Ok(TurnWakeResult {
         outcome: field_outcome,
         reason: field_reason,
+    })
+}
+
+fn decode_full_tools_request(r: &mut Reader) -> ::std::result::Result<FullToolsRequest, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_sender: ::std::string::String = ::std::default::Default::default();
+    let mut field_sender_context: ::std::string::String = ::std::default::Default::default();
+    let mut field_ask: bool = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "sender" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_sender = r.string()?;
+                }
+                "sender_context" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_sender_context = r.string()?;
+                }
+                "ask" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_ask = r.boolean()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_sender.len();
+    if !(1..=68).contains(&n) { return r.refuse("bad_value"); }
+    if field_sender.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_sender_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_sender_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(FullToolsRequest {
+        sender: field_sender,
+        sender_context: field_sender_context,
+        ask: field_ask,
+    })
+}
+
+fn decode_full_tools_result(r: &mut Reader) -> ::std::result::Result<FullToolsResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_until_unix_ms: i64 = ::std::default::Default::default();
+    let mut field_question: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "until_unix_ms" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_until_unix_ms = r.integer(i64::MIN, i64::MAX)?;
+                }
+                "question" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_question = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    if !(0..=9223372036854775807).contains(&field_until_unix_ms) { return r.refuse("bad_value"); }
+    let n = field_question.len();
+    if n != 0 && !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_question.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(FullToolsOutcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(FullToolsResult {
+        outcome: field_outcome,
+        until_unix_ms: field_until_unix_ms,
+        question: field_question,
     })
 }
 
@@ -5119,6 +6665,436 @@ fn decode_program_chats(r: &mut Reader) -> ::std::result::Result<ProgramChats, R
     })
 }
 
+fn decode_loop_stop(r: &mut Reader) -> ::std::result::Result<LoopStop, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_conversation: ::std::string::String = ::std::default::Default::default();
+    let mut field_id: ::std::string::String = ::std::default::Default::default();
+    let mut field_stopped_at_unix_ms: i64 = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "conversation" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_conversation = r.string()?;
+                }
+                "id" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_id = r.string()?;
+                }
+                "stopped_at_unix_ms" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_stopped_at_unix_ms = r.integer(i64::MIN, i64::MAX)?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_conversation.len();
+    if !(64..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_conversation.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_id.len();
+    if !(48..=48).contains(&n) { return r.refuse("bad_value"); }
+    if field_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(LoopStop {
+        conversation: field_conversation,
+        id: field_id,
+        stopped_at_unix_ms: field_stopped_at_unix_ms,
+    })
+}
+
+fn decode_loop_pair(r: &mut Reader) -> ::std::result::Result<LoopPair, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_id: ::std::string::String = ::std::default::Default::default();
+    let mut field_first_application: ::std::string::String = ::std::default::Default::default();
+    let mut field_second_application: ::std::string::String = ::std::default::Default::default();
+    let mut field_replies: ::std::option::Option<i32> = None;
+    let mut field_stops: ::std::vec::Vec<LoopStop> = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "id" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_id = r.string()?;
+                }
+                "first_application" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_first_application = r.string()?;
+                }
+                "second_application" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_second_application = r.string()?;
+                }
+                "replies" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_replies = Some(r.integer(-2147483648, 2147483647)? as i32);
+                }
+                "stops" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_stops = decode_list(r, decode_loop_stop)?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 23 != 23 {
+        return r.refuse("missing_field");
+    }
+    let n = field_id.len();
+    if !(64..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_first_application.len();
+    if !(1..=68).contains(&n) { return r.refuse("bad_value"); }
+    if field_first_application.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_second_application.len();
+    if !(1..=68).contains(&n) { return r.refuse("bad_value"); }
+    if field_second_application.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    if let Some(oa_value) = field_replies {
+    if !(0..=24).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    let n = field_stops.len();
+    if n > 1024 { return r.refuse("bad_value"); }
+    Ok(LoopPair {
+        id: field_id,
+        first_application: field_first_application,
+        second_application: field_second_application,
+        replies: field_replies,
+        stops: field_stops,
+    })
+}
+
+fn decode_loop_page(r: &mut Reader) -> ::std::result::Result<LoopPage, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_revision: ::std::string::String = ::std::default::Default::default();
+    let mut field_replies: i32 = ::std::default::Default::default();
+    let mut field_pairs: ::std::vec::Vec<LoopPair> = ::std::default::Default::default();
+    let mut field_cursor: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "revision" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_revision = r.string()?;
+                }
+                "replies" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_replies = r.integer(-2147483648, 2147483647)? as i32;
+                }
+                "pairs" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_pairs = decode_list(r, decode_loop_pair)?;
+                }
+                "cursor" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_cursor = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 15 != 15 {
+        return r.refuse("missing_field");
+    }
+    let n = field_revision.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if field_revision.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    if !(0..=24).contains(&field_replies) { return r.refuse("bad_value"); }
+    let n = field_pairs.len();
+    if n > 2080 { return r.refuse("bad_value"); }
+    let n = field_cursor.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if field_cursor.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(Outcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(LoopPage {
+        outcome: field_outcome,
+        revision: field_revision,
+        replies: field_replies,
+        pairs: field_pairs,
+        cursor: field_cursor,
+    })
+}
+
+fn decode_loop_replies_edit(r: &mut Reader) -> ::std::result::Result<LoopRepliesEdit, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_revision: ::std::string::String = ::std::default::Default::default();
+    let mut field_pair: ::std::string::String = ::std::default::Default::default();
+    let mut field_replies: ::std::option::Option<i32> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "revision" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_revision = r.string()?;
+                }
+                "pair" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_pair = r.string()?;
+                }
+                "replies" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_replies = Some(r.integer(-2147483648, 2147483647)? as i32);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_revision.len();
+    if !(64..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_revision.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_pair.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if field_pair.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    if let Some(oa_value) = field_replies {
+    if !(0..=24).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    Ok(LoopRepliesEdit {
+        revision: field_revision,
+        pair: field_pair,
+        replies: field_replies,
+    })
+}
+
+fn decode_loop_edit_result(r: &mut Reader) -> ::std::result::Result<LoopEditResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(Outcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(LoopEditResult {
+        outcome: field_outcome,
+    })
+}
+
 fn decode_inbox_page(r: &mut Reader) -> ::std::result::Result<InboxPage, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -5785,6 +7761,548 @@ fn decode_page(r: &mut Reader) -> ::std::result::Result<Page, Refusal> {
     })
 }
 
+fn decode_endpoint_refusal_detail(r: &mut Reader) -> ::std::result::Result<EndpointRefusalDetail, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_source: ::std::string::String = ::std::default::Default::default();
+    let mut field_decision: ::std::option::Option<::std::string::String> = None;
+    let mut field_ask: ::std::option::Option<::std::string::String> = None;
+    let mut field_action: ::std::string::String = ::std::default::Default::default();
+    let mut field_question: ::std::string::String = ::std::default::Default::default();
+    let mut field_credential: ::std::string::String = ::std::default::Default::default();
+    let mut field_retry_after_ms: i64 = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "source" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_source = r.string()?;
+                }
+                "decision" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_decision = Some(r.string()?);
+                }
+                "ask" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_ask = Some(r.string()?);
+                }
+                "action" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_action = r.string()?;
+                }
+                "question" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_question = r.string()?;
+                }
+                "credential" => {
+                    if seen & 32 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 32;
+                    field_credential = r.string()?;
+                }
+                "retry_after_ms" => {
+                    if seen & 64 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 64;
+                    field_retry_after_ms = r.integer(i64::MIN, i64::MAX)?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_action.len();
+    if n != 0 && !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    let n = field_question.len();
+    if n != 0 && !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    let n = field_credential.len();
+    if n != 0 && !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if !(0..=86400000).contains(&field_retry_after_ms) { return r.refuse("bad_value"); }
+    let Some(field_decision) = field_decision.as_deref().and_then(EndpointRefusalDecision::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    let Some(field_ask) = field_ask.as_deref().and_then(EndpointRefusalAsk::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(EndpointRefusalDetail {
+        source: field_source,
+        decision: field_decision,
+        ask: field_ask,
+        action: field_action,
+        question: field_question,
+        credential: field_credential,
+        retry_after_ms: field_retry_after_ms,
+    })
+}
+
+fn decode_endpoint_producer_check(r: &mut Reader) -> ::std::result::Result<EndpointProducerCheck, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_kind: ::std::string::String = ::std::default::Default::default();
+    let mut field_copy: ::std::string::String = ::std::default::Default::default();
+    let mut field_state: ::std::option::Option<::std::string::String> = None;
+    let mut field_reason: ::std::string::String = ::std::default::Default::default();
+    let mut field_checked: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "kind" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_kind = r.string()?;
+                }
+                "copy" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_copy = r.string()?;
+                }
+                "state" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_state = Some(r.string()?);
+                }
+                "reason" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_reason = r.string()?;
+                }
+                "checked" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_checked = read_timestamp(r)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 31 != 31 {
+        return r.refuse("missing_field");
+    }
+    let n = field_kind.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_kind.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_copy.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if field_copy.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_reason.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if field_reason.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let Some(field_state) = field_state.as_deref().and_then(EndpointProducerCheckState::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(EndpointProducerCheck {
+        kind: field_kind,
+        copy: field_copy,
+        state: field_state,
+        reason: field_reason,
+        checked: field_checked,
+    })
+}
+
+fn decode_endpoint_service_state(r: &mut Reader) -> ::std::result::Result<EndpointServiceState, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_service: ::std::string::String = ::std::default::Default::default();
+    let mut field_readiness: ::std::option::Option<::std::string::String> = None;
+    let mut field_reason: ::std::string::String = ::std::default::Default::default();
+    let mut field_guarantees: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
+    let mut field_capabilities: ::std::collections::BTreeMap<::std::string::String, ::std::string::String> = ::std::default::Default::default();
+    let mut field_definition_hash: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "service" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_service = r.string()?;
+                }
+                "readiness" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_readiness = Some(r.string()?);
+                }
+                "reason" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_reason = r.string()?;
+                }
+                "guarantees" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_guarantees = r.str_list()?;
+                }
+                "capabilities" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_capabilities = str_map(r)?;
+                }
+                "definition_hash" => {
+                    if seen & 32 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 32;
+                    field_definition_hash = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 63 != 63 {
+        return r.refuse("missing_field");
+    }
+    let n = field_service.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_service.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_reason.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if field_reason.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_guarantees.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    for oa_element in field_guarantees.iter() {
+    let n = oa_element.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_guarantees.iter() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    }
+    let n = field_capabilities.len();
+    if n > 32 { return r.refuse("bad_value"); }
+    for oa_element in field_capabilities.keys() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_capabilities.keys() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_capabilities.values() {
+    let n = oa_element.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    }
+    let n = field_definition_hash.len();
+    if !(71..=71).contains(&n) { return r.refuse("bad_value"); }
+    if field_definition_hash.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let Some(field_readiness) = field_readiness.as_deref().and_then(EndpointServiceReadiness::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(EndpointServiceState {
+        service: field_service,
+        readiness: field_readiness,
+        reason: field_reason,
+        guarantees: field_guarantees,
+        capabilities: field_capabilities,
+        definition_hash: field_definition_hash,
+    })
+}
+
+fn decode_endpoint_description(r: &mut Reader) -> ::std::result::Result<EndpointDescription, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    check_encoded_size(r, 1048576)?;
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_program: ::std::string::String = ::std::default::Default::default();
+    let mut field_version: ::std::string::String = ::std::default::Default::default();
+    let mut field_services: ::std::vec::Vec<EndpointServiceState> = ::std::default::Default::default();
+    let mut field_refusal: ::std::option::Option<EndpointRefusalDetail> = None;
+    let mut field_reason: ::std::string::String = ::std::default::Default::default();
+    let mut field_checks: ::std::vec::Vec<EndpointProducerCheck> = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "program" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_program = r.string()?;
+                }
+                "version" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_version = r.string()?;
+                }
+                "services" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_services = decode_list(r, decode_endpoint_service_state)?;
+                }
+                "refusal" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_refusal = Some(decode_endpoint_refusal_detail(r)?);
+                }
+                "reason" => {
+                    if seen & 32 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 32;
+                    field_reason = r.string()?;
+                }
+                "checks" => {
+                    if seen & 64 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 64;
+                    field_checks = decode_list(r, decode_endpoint_producer_check)?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 47 != 47 {
+        return r.refuse("missing_field");
+    }
+    let n = field_program.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    let n = field_version.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    let n = field_services.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    let n = field_reason.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if field_reason.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_checks.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(EndpointDescriptionOutcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(EndpointDescription {
+        outcome: field_outcome,
+        program: field_program,
+        version: field_version,
+        services: field_services,
+        refusal: field_refusal,
+        reason: field_reason,
+        checks: field_checks,
+    })
+}
+
+fn decode_endpoint_description_result(r: &mut Reader) -> ::std::result::Result<EndpointDescriptionResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<EndpointDescription> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_endpoint_description(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(EndpointDescriptionResult {
+        value: field_value,
+    })
+}
+
 fn decode_oa_messages_observe_delivery_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesObserveDeliveryArguments, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -5908,6 +8426,183 @@ fn decode_oa_messages_inboxes_for_person_arguments(r: &mut Reader) -> ::std::res
     })
 }
 
+fn decode_oa_messages_loops_for_person_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesLoopsForPersonArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_cursor: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "cursor" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_cursor = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    let n = field_cursor.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if field_cursor.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OAMessagesLoopsForPersonArguments {
+        cursor: field_cursor,
+    })
+}
+
+fn decode_oa_messages_set_loop_replies_for_person_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesSetLoopRepliesForPersonArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_edit: LoopRepliesEdit = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "edit" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_edit = decode_loop_replies_edit(r)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    Ok(OAMessagesSetLoopRepliesForPersonArguments {
+        edit: field_edit,
+    })
+}
+
+fn decode_oa_messages_continue_loop_for_person_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesContinueLoopForPersonArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_conversation: ::std::string::String = ::std::default::Default::default();
+    let mut field_stop: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "conversation" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_conversation = r.string()?;
+                }
+                "stop" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_stop = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_conversation.len();
+    if !(64..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_conversation.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_stop.len();
+    if !(48..=48).contains(&n) { return r.refuse("bad_value"); }
+    if field_stop.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OAMessagesContinueLoopForPersonArguments {
+        conversation: field_conversation,
+        stop: field_stop,
+    })
+}
+
 fn decode_oa_messages_inbox_open_chat_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesInboxOpenChatArguments, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -5918,6 +8613,7 @@ fn decode_oa_messages_inbox_open_chat_arguments(r: &mut Reader) -> ::std::result
     let mut field_source_context: ::std::string::String = ::std::default::Default::default();
     let mut field_status: ::std::string::String = ::std::default::Default::default();
     let mut field_binding: ChatBinding = ::std::default::Default::default();
+    let mut field_predecessor: ::std::string::String = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -5962,6 +8658,13 @@ fn decode_oa_messages_inbox_open_chat_arguments(r: &mut Reader) -> ::std::result
                     seen |= 8;
                     field_binding = decode_chat_binding(r)?;
                 }
+                "predecessor" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_predecessor = r.string()?;
+                }
                 _ => {
                     return r.refuse("unknown_field");
                 }
@@ -5989,11 +8692,15 @@ fn decode_oa_messages_inbox_open_chat_arguments(r: &mut Reader) -> ::std::result
     if field_source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = field_status.len();
     if n > 800 { return r.refuse("bad_value"); }
+    let n = field_predecessor.len();
+    if n != 0 && !(1..=256).contains(&n) { return r.refuse("bad_value"); }
+    if field_predecessor.chars().any(char::is_control) { return r.refuse("bad_value"); }
     Ok(OAMessagesInboxOpenChatArguments {
         instance: field_instance,
         source_context: field_source_context,
         status: field_status,
         binding: field_binding,
+        predecessor: field_predecessor,
     })
 }
 
@@ -6692,6 +9399,84 @@ fn decode_oa_messages_stop_for_person_arguments(r: &mut Reader) -> ::std::result
     })
 }
 
+fn decode_oa_messages_request_full_tools_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesRequestFullToolsArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_instance: ::std::string::String = ::std::default::Default::default();
+    let mut field_source_context: ::std::string::String = ::std::default::Default::default();
+    let mut field_request: FullToolsRequest = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "instance" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_instance = r.string()?;
+                }
+                "source_context" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_source_context = r.string()?;
+                }
+                "request" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_request = decode_full_tools_request(r)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_instance.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_source_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OAMessagesRequestFullToolsArguments {
+        instance: field_instance,
+        source_context: field_source_context,
+        request: field_request,
+    })
+}
+
 fn decode_oa_messages_turn_wake_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesTurnWakeArguments, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -6773,6 +9558,75 @@ fn decode_oa_messages_turn_wake_arguments(r: &mut Reader) -> ::std::result::Resu
     })
 }
 
+fn decode_oa_messages_person_turn_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesPersonTurnArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_instance: ::std::string::String = ::std::default::Default::default();
+    let mut field_source_context: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "instance" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_instance = r.string()?;
+                }
+                "source_context" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_source_context = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_instance.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_source_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OAMessagesPersonTurnArguments {
+        instance: field_instance,
+        source_context: field_source_context,
+    })
+}
+
 fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFrame, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -6783,6 +9637,7 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
     let mut field_service: ::std::string::String = ::std::default::Default::default();
     let mut field_method: ::std::string::String = ::std::default::Default::default();
     let mut field_arguments: Raw = ::std::default::Default::default();
+    let mut field_timeout_ms: ::std::option::Option<i64> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -6827,6 +9682,13 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
                     seen |= 8;
                     field_arguments = r.raw_value()?;
                 }
+                "timeout_ms" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_timeout_ms = Some(r.integer(i64::MIN, i64::MAX)?);
+                }
                 _ => {
                     return r.refuse("unknown_field");
                 }
@@ -6851,6 +9713,7 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
         service: field_service,
         method: field_method,
         arguments: field_arguments,
+        timeout_ms: field_timeout_ms,
     })
 }
 
@@ -7117,6 +9980,177 @@ fn decode_oa_messages_inboxes_for_person_result(r: &mut Reader) -> ::std::result
         return r.refuse("missing_field");
     };
     Ok(OAMessagesInboxesForPersonResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_messages_loops_for_person_result(r: &mut Reader) -> ::std::result::Result<OAMessagesLoopsForPersonResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<LoopPage> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_loop_page(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAMessagesLoopsForPersonResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_messages_set_loop_replies_for_person_result(r: &mut Reader) -> ::std::result::Result<OAMessagesSetLoopRepliesForPersonResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<LoopEditResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_loop_edit_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAMessagesSetLoopRepliesForPersonResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_messages_continue_loop_for_person_result(r: &mut Reader) -> ::std::result::Result<OAMessagesContinueLoopForPersonResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<LoopEditResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_loop_edit_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAMessagesContinueLoopForPersonResult {
         value: field_value,
     })
 }
@@ -7691,6 +10725,63 @@ fn decode_oa_messages_stop_for_person_result(r: &mut Reader) -> ::std::result::R
     })
 }
 
+fn decode_oa_messages_request_full_tools_result(r: &mut Reader) -> ::std::result::Result<OAMessagesRequestFullToolsResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<FullToolsResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_full_tools_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAMessagesRequestFullToolsResult {
+        value: field_value,
+    })
+}
+
 fn decode_oa_messages_turn_wake_result(r: &mut Reader) -> ::std::result::Result<OAMessagesTurnWakeResult, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -7744,6 +10835,63 @@ fn decode_oa_messages_turn_wake_result(r: &mut Reader) -> ::std::result::Result<
         return r.refuse("missing_field");
     };
     Ok(OAMessagesTurnWakeResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_messages_person_turn_result(r: &mut Reader) -> ::std::result::Result<OAMessagesPersonTurnResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<TurnWakeResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_turn_wake_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAMessagesPersonTurnResult {
         value: field_value,
     })
 }
@@ -7982,6 +11130,42 @@ impl JsonRecord for TurnWakeResult {
     }
 }
 
+impl JsonRecord for FullToolsRequest {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_full_tools_request(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_full_tools_request(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for FullToolsResult {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_full_tools_result(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_full_tools_result(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for ChatLaunch {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -8108,6 +11292,96 @@ impl JsonRecord for ProgramChats {
     }
 }
 
+impl JsonRecord for LoopStop {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_stop(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_loop_stop(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for LoopPair {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_pair(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_loop_pair(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for LoopPage {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_page(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_loop_page(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for LoopRepliesEdit {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_replies_edit(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_loop_replies_edit(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for LoopEditResult {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_edit_result(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_loop_edit_result(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for InboxPage {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -8172,6 +11446,96 @@ impl JsonRecord for Page {
         let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
         r.skip_ws();
         let v = decode_page(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for EndpointRefusalDetail {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_endpoint_refusal_detail(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_endpoint_refusal_detail(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for EndpointProducerCheck {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_endpoint_producer_check(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_endpoint_producer_check(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for EndpointServiceState {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_endpoint_service_state(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_endpoint_service_state(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for EndpointDescription {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_endpoint_description(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_endpoint_description(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for EndpointDescriptionResult {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_endpoint_description_result(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_endpoint_description_result(&mut r)?;
         r.skip_ws();
         if r.pos < r.buf.len() {
             return r.refuse("trailing_bytes");
@@ -8289,6 +11653,17 @@ fn service_check_prepare_request(v: &PrepareRequest) -> ::std::result::Result<()
     Ok(())
 }
 
+fn service_check_full_tools_request(v: &FullToolsRequest) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.sender.len();
+    if !(1..=68).contains(&n) { return r.refuse("bad_value"); }
+    if v.sender.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.sender_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.sender_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
 fn service_check_chat_launch(v: &ChatLaunch) -> ::std::result::Result<(), Refusal> {
     let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
     let n = v.session.len();
@@ -8316,6 +11691,20 @@ fn service_check_chat_binding(v: &ChatBinding) -> ::std::result::Result<(), Refu
     Ok(())
 }
 
+fn service_check_loop_replies_edit(v: &LoopRepliesEdit) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.revision.len();
+    if !(64..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.revision.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.pair.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if v.pair.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    if let Some(oa_value) = v.replies {
+    if !(0..=24).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    Ok(())
+}
+
 fn service_check_oa_messages_observe_delivery_arguments(v: &OAMessagesObserveDeliveryArguments) -> ::std::result::Result<(), Refusal> {
     let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
     let n = v.pairing_epoch.len();
@@ -8333,6 +11722,30 @@ fn service_check_oa_messages_inboxes_for_person_arguments(v: &OAMessagesInboxesF
     Ok(())
 }
 
+fn service_check_oa_messages_loops_for_person_arguments(v: &OAMessagesLoopsForPersonArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.cursor.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if v.cursor.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
+fn service_check_oa_messages_set_loop_replies_for_person_arguments(v: &OAMessagesSetLoopRepliesForPersonArguments) -> ::std::result::Result<(), Refusal> {
+    service_check_loop_replies_edit(&v.edit)?;
+    Ok(())
+}
+
+fn service_check_oa_messages_continue_loop_for_person_arguments(v: &OAMessagesContinueLoopForPersonArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.conversation.len();
+    if !(64..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.conversation.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.stop.len();
+    if !(48..=48).contains(&n) { return r.refuse("bad_value"); }
+    if v.stop.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
 fn service_check_oa_messages_inbox_open_chat_arguments(v: &OAMessagesInboxOpenChatArguments) -> ::std::result::Result<(), Refusal> {
     let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
     let n = v.instance.len();
@@ -8343,6 +11756,9 @@ fn service_check_oa_messages_inbox_open_chat_arguments(v: &OAMessagesInboxOpenCh
     if v.source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = v.status.len();
     if n > 800 { return r.refuse("bad_value"); }
+    let n = v.predecessor.len();
+    if n != 0 && !(1..=256).contains(&n) { return r.refuse("bad_value"); }
+    if v.predecessor.chars().any(char::is_control) { return r.refuse("bad_value"); }
     service_check_chat_binding(&v.binding)?;
     Ok(())
 }
@@ -8451,6 +11867,18 @@ fn service_check_oa_messages_stop_for_person_arguments(v: &OAMessagesStopForPers
     Ok(())
 }
 
+fn service_check_oa_messages_request_full_tools_arguments(v: &OAMessagesRequestFullToolsArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.instance.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.source_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    service_check_full_tools_request(&v.request)?;
+    Ok(())
+}
+
 fn service_check_oa_messages_turn_wake_arguments(v: &OAMessagesTurnWakeArguments) -> ::std::result::Result<(), Refusal> {
     let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
     let n = v.instance.len();
@@ -8462,6 +11890,17 @@ fn service_check_oa_messages_turn_wake_arguments(v: &OAMessagesTurnWakeArguments
     let n = v.wake.len();
     if n > 128 { return r.refuse("bad_value"); }
     if v.wake.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
+fn service_check_oa_messages_person_turn_arguments(v: &OAMessagesPersonTurnArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.instance.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.source_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
     Ok(())
 }
 
@@ -8506,6 +11945,19 @@ fn service_encode<T>(value: &T, check: fn(&T) -> ::std::result::Result<(), Refus
     Ok(data)
 }
 
+fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+    let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    request.timeout_ms = Some(0);
+    let timed = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    // The closed, depth-zero envelope writes timeout_ms last. Anchor the
+    // split after the arguments, which can contain opaque JSON.
+    let prefix = timed.strip_suffix(b"\"timeout_ms\": 0\n}").ok_or_else(|| {
+        CallError::Refusal(Refusal { word: "malformed", offset: timed.len() })
+    })?;
+    let value = prefix.len() + b"\"timeout_ms\": ".len();
+    transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
+}
+
 /// PRIVATE DEVELOPMENT kept-agent communication at the existing native
 /// applications host. Codex sender and Claude receiver use separate explicitly
 /// kept native launchers. OA derives actors from current
@@ -8535,6 +11987,24 @@ pub trait Messages {
     /// last_seen_unix_ms. Authorization is rechecked before disclosure.
     /// Ordinary enrolled helpers and remote callers are forbidden.
     fn inboxes_for_person(&self, cursor: ::std::string::String) -> ::std::result::Result<InboxPage, Self::Error>;
+    /// Read the private reply loop setting, permitted local pairs and their
+    /// current stops under the same native operator fence as InboxesForPerson.
+    /// Pairs and their stops are bytewise ordered by pair id and conversation.
+    /// An empty or omitted cursor starts the read. The cursor binds the native
+    /// operator, runtime epoch, settings revision and last returned position. A
+    /// rejected cursor answers gap without rows; restart the read.
+    fn loops_for_person(&self) -> ::std::result::Result<LoopPage, Self::Error>;
+    fn loops_for_person_with_cursor(&self, _: ::std::option::Option<::std::string::String>) -> ::std::result::Result<LoopPage, Self::Error> {
+        self.loops_for_person()
+    }
+    /// Change the private default or exact runtime-observed pair override at
+    /// its current revision. Only the actual native Panel operator in the
+    /// runtime account can edit.
+    fn set_loop_replies_for_person(&self, edit: LoopRepliesEdit) -> ::std::result::Result<LoopEditResult, Self::Error>;
+    /// Continue the exact locally stopped conversation when its generation
+    /// still matches. Only the actual native Panel operator in the runtime
+    /// account can continue it.
+    fn continue_loop_for_person(&self, conversation: ::std::string::String, stop: ::std::string::String) -> ::std::result::Result<LoopEditResult, Self::Error>;
     /// Open a send-only source or bind an independently supplied host chat
     /// under the retained native owner. source_context identifies the exact
     /// actual source row on source_instance, in the caller's native process; it
@@ -8546,8 +12016,19 @@ pub trait Messages {
     /// receiving discovery. chat_title is bounded sanitized untrusted display
     /// text; absent title is unnamed and last_seen_unix_ms is runtime
     /// observation time. Late renewal, invalidation and EOF cannot withdraw a
-    /// newer owner.
+    /// newer owner. predecessor is the host chat ID this chat continues, read
+    /// by the native adapter from the host's own session record of this chat (a
+    /// resume, fork or compaction), never from a title, folder or timing. An
+    /// empty chat_id with a predecessor answers invalid. The runtime honours it
+    /// only on the chat's first binding, for a predecessor of the same kept
+    /// account, program and enrollment that no other chat has continued and
+    /// that holds no open inbox. The chat then receives at the predecessor's
+    /// address with its waiting messages, and the predecessor's own later
+    /// binding gets one fresh address.
     fn inbox_open_chat(&self, instance: ::std::string::String, source_context: ::std::string::String, status: ::std::string::String, binding: ChatBinding) -> ::std::result::Result<ChatInboxChange, Self::Error>;
+    fn inbox_open_chat_with_predecessor(&self, instance: ::std::string::String, source_context: ::std::string::String, status: ::std::string::String, binding: ChatBinding, _: ::std::option::Option<::std::string::String>) -> ::std::result::Result<ChatInboxChange, Self::Error> {
+        self.inbox_open_chat(instance, source_context, status, binding)
+    }
     /// Send under the actual retained source owner while sealing a separate
     /// current declared canonical chat return route. Ordinary Send remains
     /// unchanged. The immutable acceptance retains the source occurrence and
@@ -8572,16 +12053,19 @@ pub trait Messages {
     /// Natural aliases remain adopter display projection.
     fn prepare(&self, instance: ::std::string::String, source_context: ::std::string::String, request: PrepareRequest) -> ::std::result::Result<PrepareResult, Self::Error>;
     /// Reply through the existing native recipient/context/Send authority to
-    /// one canonical incoming question. This makes no prior-body-read claim.
-    /// The service derives route, sanitized subject, original expiry and paired
-    /// return correlation from stored question/actor facts. Pin the first
-    /// simplified request fingerprint in the existing question state before
-    /// dispatch; changed body conflicts and identical calls reconcile existing
-    /// custody before terminal/deadline rejection. A new occurrence cannot
-    /// impersonate the original publisher; unreconcilable custody remains
-    /// unknown. No second store, outbox, permission or automatic retry. Paired
-    /// return delegates existing permission/epoch/UNKNOWN fences; remote
-    /// callers cannot invoke or forward this local operation.
+    /// one canonical incoming question, or to one note addressed to this chat.
+    /// A note is answered with a note to its sender chat carrying the note as
+    /// reply_to and its context_id; nothing is pinned. This makes no
+    /// prior-body-read claim. The service derives route, sanitized subject,
+    /// original expiry and paired return correlation from stored question/actor
+    /// facts. Pin the first simplified request fingerprint in the existing
+    /// question state before dispatch; changed body conflicts and identical
+    /// calls reconcile existing custody before terminal/deadline rejection. A
+    /// new occurrence cannot impersonate the original publisher; unreconcilable
+    /// custody remains unknown. No second store, outbox, permission or
+    /// automatic retry. Paired return delegates existing
+    /// permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward
+    /// this local operation.
     fn reply(&self, instance: ::std::string::String, source_context: ::std::string::String, message_id: ::std::string::String, body: ::std::string::String) -> ::std::result::Result<SendResult, Self::Error>;
     /// Open the native caller's live presence context. Current trusted
     /// kept-agent class and independent process pin are required. Status has at
@@ -8637,6 +12121,19 @@ pub trait Messages {
     /// acknowledges and changes no message, and starts nothing. Remote
     /// receiving never exposes this method.
     fn stop_for_person(&self, message_id: ::std::string::String) -> ::std::result::Result<StopResult, Self::Error>;
+    /// S5 promotion (decisions/RULING-2026-11-22-S5-reply-only.md): the actual
+    /// retained native owner of this chat asks whether the person allowed one
+    /// sender's messages to use all of its tools in one thread, and with ask
+    /// raises the runtime's person-only question. The runtime asks as itself;
+    /// no answerer, responder or agent answers it, and only the person's Allow
+    /// through the Panel or its popup counts. The answer is kept in the
+    /// runtime's memory per account, receiving program and chat, sender and
+    /// sender chat. It ends at the first of 24 hours after the answer, either
+    /// chat's inbox closing, and a runtime restart. One question is open per
+    /// receiving program; a second request answers pending with its id. After
+    /// Not now or an unanswered close, the receiving chat asks again only after
+    /// 10 minutes. Remote callers cannot invoke it.
+    fn request_full_tools(&self, instance: ::std::string::String, source_context: ::std::string::String, request: FullToolsRequest) -> ::std::result::Result<FullToolsResult, Self::Error>;
     /// The actual retained native owner of this inbox states which wake started
     /// its current turn: a key this runtime projected on this inbox's own
     /// headers, or empty when the turn ended or a person's turn began. While
@@ -8644,19 +12141,40 @@ pub trait Messages {
     /// that key was projected for. It grants, acknowledges and wakes nothing.
     /// Remote callers cannot invoke it.
     fn turn_wake(&self, instance: ::std::string::String, source_context: ::std::string::String, wake: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error>;
+    /// The actual retained native owner of this inbox records a person turn for
+    /// its exact chat, resetting its reply-loop count. The keyed Claude host
+    /// adapter submits it after an empty TurnWake for an admitted composer
+    /// prompt. It grants, reads and wakes nothing. Remote callers cannot invoke
+    /// it.
+    fn person_turn(&self, instance: ::std::string::String, source_context: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error>;
 }
 
 pub struct MessagesClient<T> {
     transport: T,
+    described_arguments: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
 }
 
 impl<T> MessagesClient<T> {
     pub fn new(transport: T) -> Self {
-        Self { transport }
+        Self { transport, described_arguments: Default::default() }
     }
 
     pub fn transport(&self) -> &T {
         &self.transport
+    }
+
+    /// Use the Describe result of this retained session.
+    pub fn with_description(mut self, description: &EndpointDescription) -> Self {
+        self.described_arguments.clear();
+        if description.outcome == EndpointDescriptionOutcome::Described {
+            let mut candidates = description.services.iter().filter(|row| row.service == "abstraction.facade/messages@1");
+            if let Some(row) = candidates.next() {
+                if candidates.next().is_none() && row.readiness == EndpointServiceReadiness::Ready {
+                    self.described_arguments = row.capabilities.clone();
+                }
+            }
+        }
+        self
     }
 }
 
@@ -8665,9 +12183,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn observe_delivery(&self, reference: MessageRef, pairing_epoch: ::std::string::String) -> ::std::result::Result<ObserveDeliveryResult, Self::Error> {
         let args = OAMessagesObserveDeliveryArguments { reference, pairing_epoch };
         let arguments = service_encode(&args, service_check_oa_messages_observe_delivery_arguments, enc_oa_messages_observe_delivery_arguments, decode_oa_messages_observe_delivery_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "ObserveDelivery".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "ObserveDelivery".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8689,9 +12206,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn inboxes_for_person(&self, cursor: ::std::string::String) -> ::std::result::Result<InboxPage, Self::Error> {
         let args = OAMessagesInboxesForPersonArguments { cursor };
         let arguments = service_encode(&args, service_check_oa_messages_inboxes_for_person_arguments, enc_oa_messages_inboxes_for_person_arguments, decode_oa_messages_inboxes_for_person_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InboxesForPerson".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InboxesForPerson".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8710,17 +12226,28 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
         Ok(result.value)
     }
 
-    fn inbox_open_chat(&self, instance: ::std::string::String, source_context: ::std::string::String, status: ::std::string::String, binding: ChatBinding) -> ::std::result::Result<ChatInboxChange, Self::Error> {
-        let args = OAMessagesInboxOpenChatArguments { instance, source_context, status, binding };
-        let arguments = service_encode(&args, service_check_oa_messages_inbox_open_chat_arguments, enc_oa_messages_inbox_open_chat_arguments, decode_oa_messages_inbox_open_chat_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InboxOpenChat".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+    fn loops_for_person(&self) -> ::std::result::Result<LoopPage, Self::Error> {
+        let args = OAMessagesLoopsForPersonArguments { cursor: Default::default() };
+        self.send_loops_for_person(args)
+    }
+    fn loops_for_person_with_cursor(&self, cursor: ::std::option::Option<::std::string::String>) -> ::std::result::Result<LoopPage, Self::Error> {
+        if self.described_arguments.get("LoopsForPerson.cursor").map(|value| value.as_str()) != Some("true") {
+            return Err(CallError::Dispatch("unknown_field"));
+        }
+        let args = OAMessagesLoopsForPersonArguments { cursor: cursor.unwrap_or_default() };
+        self.send_loops_for_person(args)
+    }
+
+    fn set_loop_replies_for_person(&self, edit: LoopRepliesEdit) -> ::std::result::Result<LoopEditResult, Self::Error> {
+        let args = OAMessagesSetLoopRepliesForPersonArguments { edit };
+        let arguments = service_encode(&args, service_check_oa_messages_set_loop_replies_for_person_arguments, enc_oa_messages_set_loop_replies_for_person_arguments, decode_oa_messages_set_loop_replies_for_person_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "SetLoopRepliesForPerson".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
         }
-        if reply.service != "abstraction.facade/messages@1" || reply.method != "InboxOpenChat" {
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "SetLoopRepliesForPerson" {
             return Err(CallError::Dispatch("mismatched_response"));
         }
         if !reply.ok {
@@ -8730,16 +12257,50 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
             }
             return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
         }
-        let result = service_decode(&reply.payload, decode_oa_messages_inbox_open_chat_result).map_err(CallError::Refusal)?;
+        let result = service_decode(&reply.payload, decode_oa_messages_set_loop_replies_for_person_result).map_err(CallError::Refusal)?;
         Ok(result.value)
+    }
+
+    fn continue_loop_for_person(&self, conversation: ::std::string::String, stop: ::std::string::String) -> ::std::result::Result<LoopEditResult, Self::Error> {
+        let args = OAMessagesContinueLoopForPersonArguments { conversation, stop };
+        let arguments = service_encode(&args, service_check_oa_messages_continue_loop_for_person_arguments, enc_oa_messages_continue_loop_for_person_arguments, decode_oa_messages_continue_loop_for_person_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "ContinueLoopForPerson".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "ContinueLoopForPerson" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_continue_loop_for_person_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn inbox_open_chat(&self, instance: ::std::string::String, source_context: ::std::string::String, status: ::std::string::String, binding: ChatBinding) -> ::std::result::Result<ChatInboxChange, Self::Error> {
+        let args = OAMessagesInboxOpenChatArguments { instance, source_context, status, binding, predecessor: Default::default() };
+        self.send_inbox_open_chat(args)
+    }
+    fn inbox_open_chat_with_predecessor(&self, instance: ::std::string::String, source_context: ::std::string::String, status: ::std::string::String, binding: ChatBinding, predecessor: ::std::option::Option<::std::string::String>) -> ::std::result::Result<ChatInboxChange, Self::Error> {
+        if self.described_arguments.get("InboxOpenChat.predecessor").map(|value| value.as_str()) != Some("true") {
+            return Err(CallError::Dispatch("unknown_field"));
+        }
+        let args = OAMessagesInboxOpenChatArguments { instance, source_context, status, binding, predecessor: predecessor.unwrap_or_default() };
+        self.send_inbox_open_chat(args)
     }
 
     fn send_chat(&self, instance: ::std::string::String, source_context: ::std::string::String, request: ChatSendRequest) -> ::std::result::Result<SendResult, Self::Error> {
         let args = OAMessagesSendChatArguments { instance, source_context, request };
         let arguments = service_encode(&args, service_check_oa_messages_send_chat_arguments, enc_oa_messages_send_chat_arguments, decode_oa_messages_send_chat_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "SendChat".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "SendChat".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8761,9 +12322,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn prepare(&self, instance: ::std::string::String, source_context: ::std::string::String, request: PrepareRequest) -> ::std::result::Result<PrepareResult, Self::Error> {
         let args = OAMessagesPrepareArguments { instance, source_context, request };
         let arguments = service_encode(&args, service_check_oa_messages_prepare_arguments, enc_oa_messages_prepare_arguments, decode_oa_messages_prepare_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Prepare".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Prepare".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8785,9 +12345,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn reply(&self, instance: ::std::string::String, source_context: ::std::string::String, message_id: ::std::string::String, body: ::std::string::String) -> ::std::result::Result<SendResult, Self::Error> {
         let args = OAMessagesReplyArguments { instance, source_context, message_id, body };
         let arguments = service_encode(&args, service_check_oa_messages_reply_arguments, enc_oa_messages_reply_arguments, decode_oa_messages_reply_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Reply".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Reply".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8809,9 +12368,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn inbox_open(&self, instance: ::std::string::String, context: ::std::string::String, status: ::std::string::String) -> ::std::result::Result<InboxChange, Self::Error> {
         let args = OAMessagesInboxOpenArguments { instance, context, status };
         let arguments = service_encode(&args, service_check_oa_messages_inbox_open_arguments, enc_oa_messages_inbox_open_arguments, decode_oa_messages_inbox_open_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InboxOpen".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InboxOpen".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8833,9 +12391,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn inboxes_list(&self, query: InboxQuery) -> ::std::result::Result<InboxPage, Self::Error> {
         let args = OAMessagesInboxesListArguments { query };
         let arguments = service_encode(&args, service_check_oa_messages_inboxes_list_arguments, enc_oa_messages_inboxes_list_arguments, decode_oa_messages_inboxes_list_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InboxesList".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InboxesList".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8857,9 +12414,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn send(&self, instance: ::std::string::String, source_context: ::std::string::String, request: SendRequest) -> ::std::result::Result<SendResult, Self::Error> {
         let args = OAMessagesSendArguments { instance, source_context, request };
         let arguments = service_encode(&args, service_check_oa_messages_send_arguments, enc_oa_messages_send_arguments, decode_oa_messages_send_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Send".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Send".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8881,9 +12437,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn wait(&self, instance: ::std::string::String, context: ::std::string::String, view: View, after: ::std::string::String, revision: ::std::string::String, wait_ms: i64) -> ::std::result::Result<Page, Self::Error> {
         let args = OAMessagesWaitArguments { instance, context, view, after, revision, wait_ms };
         let arguments = service_encode(&args, service_check_oa_messages_wait_arguments, enc_oa_messages_wait_arguments, decode_oa_messages_wait_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Wait".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Wait".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8905,9 +12460,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn read_for_person(&self, message_id: ::std::string::String) -> ::std::result::Result<Page, Self::Error> {
         let args = OAMessagesReadForPersonArguments { message_id };
         let arguments = service_encode(&args, service_check_oa_messages_read_for_person_arguments, enc_oa_messages_read_for_person_arguments, decode_oa_messages_read_for_person_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "ReadForPerson".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "ReadForPerson".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8929,9 +12483,8 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     fn stop_for_person(&self, message_id: ::std::string::String) -> ::std::result::Result<StopResult, Self::Error> {
         let args = OAMessagesStopForPersonArguments { message_id };
         let arguments = service_encode(&args, service_check_oa_messages_stop_for_person_arguments, enc_oa_messages_stop_for_person_arguments, decode_oa_messages_stop_for_person_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "StopForPerson".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "StopForPerson".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8950,12 +12503,34 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
         Ok(result.value)
     }
 
+    fn request_full_tools(&self, instance: ::std::string::String, source_context: ::std::string::String, request: FullToolsRequest) -> ::std::result::Result<FullToolsResult, Self::Error> {
+        let args = OAMessagesRequestFullToolsArguments { instance, source_context, request };
+        let arguments = service_encode(&args, service_check_oa_messages_request_full_tools_arguments, enc_oa_messages_request_full_tools_arguments, decode_oa_messages_request_full_tools_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "RequestFullTools".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "RequestFullTools" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_request_full_tools_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
     fn turn_wake(&self, instance: ::std::string::String, source_context: ::std::string::String, wake: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error> {
         let args = OAMessagesTurnWakeArguments { instance, source_context, wake };
         let arguments = service_encode(&args, service_check_oa_messages_turn_wake_arguments, enc_oa_messages_turn_wake_arguments, decode_oa_messages_turn_wake_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "TurnWake".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "TurnWake".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -8973,6 +12548,90 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
         let result = service_decode(&reply.payload, decode_oa_messages_turn_wake_result).map_err(CallError::Refusal)?;
         Ok(result.value)
     }
+
+    fn person_turn(&self, instance: ::std::string::String, source_context: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error> {
+        let args = OAMessagesPersonTurnArguments { instance, source_context };
+        let arguments = service_encode(&args, service_check_oa_messages_person_turn_arguments, enc_oa_messages_person_turn_arguments, decode_oa_messages_person_turn_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "PersonTurn".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "PersonTurn" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_person_turn_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+}
+
+impl<T: FrameTransport> MessagesClient<T> {
+    fn send_loops_for_person(&self, args: OAMessagesLoopsForPersonArguments) -> ::std::result::Result<LoopPage, CallError<T::Error>> {
+        let arguments = service_encode(&args, service_check_oa_messages_loops_for_person_arguments, enc_oa_messages_loops_for_person_arguments, decode_oa_messages_loops_for_person_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "LoopsForPerson".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "LoopsForPerson" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_loops_for_person_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+    fn send_inbox_open_chat(&self, args: OAMessagesInboxOpenChatArguments) -> ::std::result::Result<ChatInboxChange, CallError<T::Error>> {
+        let arguments = service_encode(&args, service_check_oa_messages_inbox_open_chat_arguments, enc_oa_messages_inbox_open_chat_arguments, decode_oa_messages_inbox_open_chat_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InboxOpenChat".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "InboxOpenChat" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_inbox_open_chat_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+}
+
+/// A fresh key for the keyed methods of abstraction.facade/messages@1: 32 base64url characters from 24 random bytes.
+/// Keep the key to retry the same request; a new operation needs a new key.
+pub fn new_idempotency_key() -> ::std::io::Result<String> {
+    let mut nonce = [0u8; 24];
+    ::abstraction_frame::random_bytes(&mut nonce)?;
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut text = String::with_capacity(32);
+    for chunk in nonce.chunks(3) {
+        let v = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
+        for shift in [18u32, 12, 6, 0] {
+            text.push(char::from(ALPHABET[((v >> shift) & 63) as usize]));
+        }
+    }
+    Ok(text)
 }
 
 type OAImported0 = abstraction_rights_api::RefusalDetail;
@@ -9679,6 +13338,120 @@ pub fn decode_turn_wake_result_document(data: &[u8]) -> ::std::result::Result<Tu
     Ok(v)
 }
 
+fn named_encode_full_tools_request(v: &FullToolsRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_full_tools_request(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_full_tools_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(FullToolsRequest, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_full_tools_request(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_full_tools_request(v: &FullToolsRequest, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_full_tools_request(v, depth)?;
+    decode_full_tools_request_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_full_tools_request_at(v: &FullToolsRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_full_tools_request(v, depth)?;
+    decode_full_tools_request_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_full_tools_request_document(v: &FullToolsRequest) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_full_tools_request_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_full_tools_request_document(data: &[u8]) -> ::std::result::Result<FullToolsRequest, Refusal> {
+    let (v, n) = decode_full_tools_request_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_full_tools_result(v: &FullToolsResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_full_tools_result(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_full_tools_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(FullToolsResult, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_full_tools_result(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_full_tools_result(v: &FullToolsResult, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_full_tools_result(v, depth)?;
+    decode_full_tools_result_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_full_tools_result_at(v: &FullToolsResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_full_tools_result(v, depth)?;
+    decode_full_tools_result_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_full_tools_result_document(v: &FullToolsResult) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_full_tools_result_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_full_tools_result_document(data: &[u8]) -> ::std::result::Result<FullToolsResult, Refusal> {
+    let (v, n) = decode_full_tools_result_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_chat_launch(v: &ChatLaunch, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -10078,6 +13851,291 @@ pub fn decode_program_chats_document(data: &[u8]) -> ::std::result::Result<Progr
     Ok(v)
 }
 
+fn named_encode_loop_stop(v: &LoopStop, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_stop(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_loop_stop_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(LoopStop, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_loop_stop(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_loop_stop(v: &LoopStop, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_stop(v, depth)?;
+    decode_loop_stop_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_loop_stop_at(v: &LoopStop, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_stop(v, depth)?;
+    decode_loop_stop_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_loop_stop_document(v: &LoopStop) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_loop_stop_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_loop_stop_document(data: &[u8]) -> ::std::result::Result<LoopStop, Refusal> {
+    let (v, n) = decode_loop_stop_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_loop_pair(v: &LoopPair, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_pair(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_loop_pair_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(LoopPair, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_loop_pair(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_loop_pair(v: &LoopPair, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_pair(v, depth)?;
+    decode_loop_pair_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_loop_pair_at(v: &LoopPair, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_pair(v, depth)?;
+    decode_loop_pair_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_loop_pair_document(v: &LoopPair) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_loop_pair_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_loop_pair_document(data: &[u8]) -> ::std::result::Result<LoopPair, Refusal> {
+    let (v, n) = decode_loop_pair_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_loop_page(v: &LoopPage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_page(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_loop_page_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(LoopPage, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_loop_page(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_loop_page(v: &LoopPage, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_page(v, depth)?;
+    decode_loop_page_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_loop_page_at(v: &LoopPage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_page(v, depth)?;
+    decode_loop_page_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_loop_page_document(v: &LoopPage) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_loop_page_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_loop_page_document(data: &[u8]) -> ::std::result::Result<LoopPage, Refusal> {
+    let (v, n) = decode_loop_page_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_loop_replies_edit(v: &LoopRepliesEdit, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_replies_edit(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_loop_replies_edit_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(LoopRepliesEdit, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_loop_replies_edit(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_loop_replies_edit(v: &LoopRepliesEdit, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_replies_edit(v, depth)?;
+    decode_loop_replies_edit_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_loop_replies_edit_at(v: &LoopRepliesEdit, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_replies_edit(v, depth)?;
+    decode_loop_replies_edit_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_loop_replies_edit_document(v: &LoopRepliesEdit) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_loop_replies_edit_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_loop_replies_edit_document(data: &[u8]) -> ::std::result::Result<LoopRepliesEdit, Refusal> {
+    let (v, n) = decode_loop_replies_edit_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_loop_edit_result(v: &LoopEditResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_loop_edit_result(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_loop_edit_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(LoopEditResult, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_loop_edit_result(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_loop_edit_result(v: &LoopEditResult, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_edit_result(v, depth)?;
+    decode_loop_edit_result_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_loop_edit_result_at(v: &LoopEditResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_loop_edit_result(v, depth)?;
+    decode_loop_edit_result_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_loop_edit_result_document(v: &LoopEditResult) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_loop_edit_result_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_loop_edit_result_document(data: &[u8]) -> ::std::result::Result<LoopEditResult, Refusal> {
+    let (v, n) = decode_loop_edit_result_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_inbox_page(v: &InboxPage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -10453,6 +14511,30 @@ pub mod internal {
         super::encode_turn_wake_result_at(v, depth)
     }
 
+    pub fn decode_full_tools_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::FullToolsRequest, usize), super::Refusal> {
+        super::decode_full_tools_request_at(data, depth, limit)
+    }
+
+    pub fn check_full_tools_request(v: &super::FullToolsRequest, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_full_tools_request(v, depth, limit)
+    }
+
+    pub fn encode_full_tools_request_at(v: &super::FullToolsRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_full_tools_request_at(v, depth)
+    }
+
+    pub fn decode_full_tools_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::FullToolsResult, usize), super::Refusal> {
+        super::decode_full_tools_result_at(data, depth, limit)
+    }
+
+    pub fn check_full_tools_result(v: &super::FullToolsResult, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_full_tools_result(v, depth, limit)
+    }
+
+    pub fn encode_full_tools_result_at(v: &super::FullToolsResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_full_tools_result_at(v, depth)
+    }
+
     pub fn decode_chat_launch_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ChatLaunch, usize), super::Refusal> {
         super::decode_chat_launch_at(data, depth, limit)
     }
@@ -10535,6 +14617,66 @@ pub mod internal {
 
     pub fn encode_program_chats_at(v: &super::ProgramChats, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_program_chats_at(v, depth)
+    }
+
+    pub fn decode_loop_stop_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::LoopStop, usize), super::Refusal> {
+        super::decode_loop_stop_at(data, depth, limit)
+    }
+
+    pub fn check_loop_stop(v: &super::LoopStop, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_loop_stop(v, depth, limit)
+    }
+
+    pub fn encode_loop_stop_at(v: &super::LoopStop, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_loop_stop_at(v, depth)
+    }
+
+    pub fn decode_loop_pair_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::LoopPair, usize), super::Refusal> {
+        super::decode_loop_pair_at(data, depth, limit)
+    }
+
+    pub fn check_loop_pair(v: &super::LoopPair, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_loop_pair(v, depth, limit)
+    }
+
+    pub fn encode_loop_pair_at(v: &super::LoopPair, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_loop_pair_at(v, depth)
+    }
+
+    pub fn decode_loop_page_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::LoopPage, usize), super::Refusal> {
+        super::decode_loop_page_at(data, depth, limit)
+    }
+
+    pub fn check_loop_page(v: &super::LoopPage, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_loop_page(v, depth, limit)
+    }
+
+    pub fn encode_loop_page_at(v: &super::LoopPage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_loop_page_at(v, depth)
+    }
+
+    pub fn decode_loop_replies_edit_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::LoopRepliesEdit, usize), super::Refusal> {
+        super::decode_loop_replies_edit_at(data, depth, limit)
+    }
+
+    pub fn check_loop_replies_edit(v: &super::LoopRepliesEdit, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_loop_replies_edit(v, depth, limit)
+    }
+
+    pub fn encode_loop_replies_edit_at(v: &super::LoopRepliesEdit, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_loop_replies_edit_at(v, depth)
+    }
+
+    pub fn decode_loop_edit_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::LoopEditResult, usize), super::Refusal> {
+        super::decode_loop_edit_result_at(data, depth, limit)
+    }
+
+    pub fn check_loop_edit_result(v: &super::LoopEditResult, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_loop_edit_result(v, depth, limit)
+    }
+
+    pub fn encode_loop_edit_result_at(v: &super::LoopEditResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_loop_edit_result_at(v, depth)
     }
 
     pub fn decode_inbox_page_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::InboxPage, usize), super::Refusal> {

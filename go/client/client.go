@@ -22,9 +22,12 @@ type Machine struct {
 	selectInstalled func(context.Context) (bootstrap.Selection, error)
 	// Private seam for isolated activation fixtures.
 	activate func(context.Context, bootstrap.Selection) error
+	// started remembers a failed start of the installed runtime for every
+	// resolver of this Machine and its copies (activation.go).
+	started *startMemory
 }
 
 // Discover selects registered installation evidence before contacting the resolver.
 // Unsupported installation proof is returned explicitly. No unverified fallback.
 // Resolve* methods query actual registrations and preserve typed refusals.
-func Discover() *Machine { return &Machine{} }
+func Discover() *Machine { return &Machine{started: &startMemory{}} }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openabstractions/abstraction-identity/listen"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -57,7 +58,7 @@ func TestChatFeatureReadsTheRouterOffer(t *testing.T) {
 	go func() { done <- h.Serve(ctx) }()
 	defer func() { cancel(); <-done }()
 
-	c := client.New(endpoint)
+	c := client.NewWithTransport(listen.FrameClient{Endpoint: endpoint})
 	offered, err := c.Offer(client.OfferRequest{Placement: client.PlacementHosted, Reserve: 4096, Fresh: true})
 	if err != nil || offered.Outcome != wire.OfferOutcomeOffered || len(offered.Offers) != 1 {
 		t.Fatalf("chat feature Offer = %+v, %v", offered, err)

@@ -15,6 +15,7 @@ import (
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	rightsenforce "github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 type resourceDecisionFunc func(string) error
@@ -29,8 +30,8 @@ func (f resourceDecisionFunc) Require(_ context.Context, _ *identity.Peer, _, re
 func TestJobKindBoundaryRefusalCannotUseContractPermit(t *testing.T) {
 	for _, outcome := range []rightsclient.DecisionOutcome{rightsclient.DecisionOutcomeForbidden, rightsclient.DecisionOutcomeUnknownAction} {
 		t.Run(outcome.String(), func(t *testing.T) {
-			decision := &rightsclient.DecisionError{Outcome: outcome.String()}
-			if rightsclient.Evaluated(outcome) {
+			decision := &rightsenforce.DecisionError{Outcome: outcome.String()}
+			if rightsenforce.Evaluated(outcome) {
 				decision.PolicyRevision = "revision"
 			}
 			policy := JobPolicyFromRights(resourceDecisionFunc(func(resource string) error {
@@ -72,7 +73,7 @@ func TestJobKindBoundaryRefusalCannotUseContractPermit(t *testing.T) {
 				_, stop := runJobRuntime(t, o)
 				defer stop()
 				root = o.JobRoot
-				jobs, err := client.New(o.Endpoint).ResolveJobs(ctx, client.Requirements{})
+				jobs, err := fixtureMachine(t, o.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -93,7 +94,7 @@ func checkJobKindRefusal(t *testing.T, root string, outcome rightsclient.Decisio
 	before := policyFiles(t, root)
 	got, err := submit(api.Submission{Identity: api.RequestIdentity{Key: "boundary-probe", HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: []byte(`{}`)})
 	want := api.AcceptanceOutcomeUnavailable
-	if rightsclient.Evaluated(outcome) {
+	if rightsenforce.Evaluated(outcome) {
 		want = api.AcceptanceOutcomeForbidden
 	}
 	if err != nil || got.Outcome != want {
@@ -108,14 +109,14 @@ func checkJobKindRefusal(t *testing.T, root string, outcome rightsclient.Decisio
 // bundle's submit rule (job:inference) cannot queue a download; a rule on the
 // download kind, or one on the acceptance contract, lets it.
 func TestSubmitRightsAreScopedByJobKind(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	eachDecider(t, []string{JobSubmitAction}, func(t *testing.T, f deciderFixture, o Options) {
 		enforce := JobPolicyFromRights(f.decider, JobRightsActions)
 		subjects := make(chan rightsclient.Subject, 16)
 		o.JobMethodPolicy = func(ctx context.Context, peer *identity.Peer, service, method string) error {
-			if subject, e := rightsclient.SubjectFromPeer(peer); e == nil {
+			if subject, e := rightsenforce.SubjectFromPeer(peer); e == nil {
 				select {
 				case subjects <- subject:
 				default:
@@ -127,7 +128,7 @@ func TestSubmitRightsAreScopedByJobKind(t *testing.T) {
 		defer stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		jobs, err := client.New(o.Endpoint).ResolveJobs(ctx, client.Requirements{})
+		jobs, err := fixtureMachine(t, o.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,16 +188,14 @@ func TestSubmitRightsAreScopedByJobKind(t *testing.T) {
 }
 
 func TestResolvedRightsEnforceJobSubmissionAndOwnCancellation(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current Program proof limitation")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	const submitAction, cancelAction, resource = "abstraction.job/acceptance.submit", "abstraction.job/acceptance.cancel", "abstraction.job/acceptance@1"
 	eachDecider(t, []string{submitAction, cancelAction, JobInventoryAction}, func(t *testing.T, f deciderFixture, o Options) {
 		policy := f.policy
 		enforce := JobPolicyFromRights(f.decider, JobRightsActions)
 		subjects := make(chan rightsclient.Subject, 16)
 		o.JobMethodPolicy = func(ctx context.Context, peer *identity.Peer, service, method string) error {
-			if subject, e := rightsclient.SubjectFromPeer(peer); e == nil {
+			if subject, e := rightsenforce.SubjectFromPeer(peer); e == nil {
 				select {
 				case subjects <- subject:
 				default:
@@ -208,8 +207,8 @@ func TestResolvedRightsEnforceJobSubmissionAndOwnCancellation(t *testing.T) {
 		defer stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		m := client.New(o.Endpoint)
-		jobs, err := m.ResolveJobs(ctx, client.Requirements{})
+		m := fixtureMachine(t, o.Endpoint)
+		jobs, err := m.ResolveJobAcceptance(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}

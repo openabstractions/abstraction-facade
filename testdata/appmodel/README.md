@@ -1,10 +1,11 @@
 # Application-model conformance data
 
-Both cores read these files: the TypeScript core
-(`javascript/appmodel/test/`) and the Python core (U-4). CONTRACT.md
-"Application model" governs every expected value.
+The native App Model core's tests read these files (`cpp/CMakeLists.txt`
+`appmodel_core_test` and `appmodel_mcp_corpus`).
+[CONTRACT.md](../../CONTRACT.md#application-model) "Application model" governs
+every expected value.
 
-## session.json (UB1, FAC-M30)
+## session.json (FAC-M30)
 
 `application` declares one instance: its `extensions`, `bounds` (the
 `ContextBounds` members), `kinds` (`Kind` with `schema` as JSON and `fields`
@@ -19,8 +20,7 @@ undo restores that member alone. Its proposal summary is free text. With
 `effect.summary_bytes`, the propose evaluation returns a summary of that
 many bytes of `x`. A command's `effect.refuse` states an apply or propose that refuses
 with the outcome word in the argument `outcome_argument` and the reason in
-the argument `reason_argument`: a Python `Refuse`, a TypeScript
-`{outcome, reason}`.
+the argument `reason_argument`.
 With `effect.throw_after_set`, the apply writes the property and throws before
 returning. The core's final commit retains the step and its keyed unknown answer.
 
@@ -43,10 +43,8 @@ A harness runs `setup`, then `steps` in order:
 - A step with `person: "close"` ends the application; later calls read
   `unavailable`.
 - A command tool step with `during` runs those person steps while the apply
-  runs. The apply writes its effect and commits it as the call's own step
-  (Python `Call.commit()`, TypeScript `call.commit()` in the apply's second
-  argument). The harness then runs each person step as the person: on another
-  thread in Python, after an `await` in TypeScript. With `then`
+  runs. The apply writes its effect and commits it as the call's own step.
+  The harness then runs each person step as the person. With `then`
   (`{"property", "value"}`), the apply afterwards writes `value` into
   `property` of the same entity, and the core's commit after the apply
   commits it as the call's step. The undo restores the values the call found
@@ -63,8 +61,7 @@ that `idl/gen` generates from `appmodel.thrift`.
 
 ## edges.json (FAC-M2, FAC-M3, FAC-M9, FAC-M10, FAC-M11, FAC-M13)
 
-The same format and harness as `session.json`, for cases where two cores
-can differ. A person step captures nothing, so the file reads the new
+The same format and harness as `session.json`, for edge cases. A person step captures nothing, so the file reads the new
 revision with `app_read` after one. Setup also captures the context's
 `epoch`, so a row can name the context with another instance or name. In
 order, the rows pin:
@@ -105,9 +102,6 @@ order, the rows pin:
   checks the `ContextRef`'s bounds first, then the instance, the open
   application, the context and the epoch, then the key, then the other
   bounds.
-
-FAC-M3, FAC-M9, FAC-M11 and FAC-M13 state these rules, and these rows pin
-them.
 
 ## answers.json (FAC-M5, FAC-M6, FAC-M11, FAC-M13)
 

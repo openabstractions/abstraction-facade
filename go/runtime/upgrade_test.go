@@ -4,18 +4,16 @@ import (
 	"context"
 	"errors"
 	"os"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
 
-	identity "github.com/openabstractions/abstraction-identity"
 	job "github.com/openabstractions/abstraction-job/go"
 )
 
 func assertDarwinNativeJobRefusal(t *testing.T, options Options) bool {
 	t.Helper()
-	if runtime.GOOS != "darwin" {
+	if !afUnixOnDarwin(options.JobEndpoint) {
 		return false
 	}
 	h, err := listenJobs(options.JobEndpoint, options.JobRoot, "", "test-owner", nil, nil, true)
@@ -23,9 +21,7 @@ func assertDarwinNativeJobRefusal(t *testing.T, options Options) bool {
 		h.Close()
 		t.Fatal("insufficiently proven caller created a job host")
 	}
-	if !errors.Is(err, identity.ErrNotProven) {
-		t.Fatalf("expected startup proof refusal, got %v", err)
-	}
+	assertPIDRefusal(t, err)
 	for _, path := range []string{options.JobEndpoint, options.JobEndpoint + ".lock"} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("proof refusal created job endpoint artifact %q: %v", path, err)
@@ -56,7 +52,7 @@ func TestUpgradeRootExclusionSurvivesListenerCloseUntilDrain(t *testing.T) {
 	if assertDarwinNativeJobRefusal(t, a) {
 		return
 	}
-	b.JobEndpoint += "-replacement"
+	b.JobEndpoint = fixtureSibling(t, b.JobEndpoint, "-replacement")
 	executor := &upgradeExecutor{make(chan struct{}), make(chan struct{}), make(chan struct{})}
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(executor.release) }) }
@@ -126,7 +122,7 @@ func TestUpgradeCloseBeforeServeReleasesRoot(t *testing.T) {
 	if assertDarwinNativeJobRefusal(t, a) {
 		return
 	}
-	b.JobEndpoint += "-replacement"
+	b.JobEndpoint = fixtureSibling(t, b.JobEndpoint, "-replacement")
 	old, err := listenJobs(a.JobEndpoint, a.JobRoot, "", "test-owner", nil, nil, true)
 	if err != nil {
 		t.Fatal(err)

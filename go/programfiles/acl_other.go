@@ -19,6 +19,7 @@ var errNoACL = errors.New("enginefiles: folder ACLs exist on Windows only")
 func AccountSID() (string, error)                      { return "", errNoACL }
 func SetFolderACL(string, string, Access) error        { return errNoACL }
 func FolderACLIs(string, string, Access) (bool, error) { return false, errNoACL }
+func ContainersRead(string) (bool, error)              { return false, errNoACL }
 func OwnerSID(string) (string, error)                  { return "", errNoACL }
 
 // SystemACL outside Windows sets and checks nothing: no read-only folder ACL

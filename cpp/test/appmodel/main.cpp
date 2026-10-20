@@ -99,10 +99,51 @@ void change_sizing_cases(const std::filesystem::path& directory) {
     // Whole-batch serialization per append grows about fourfold here.
     require(work[1] < 3 * work[0], "changes page sizing repeats whole-batch serialization");
 }
+// ABI3: the wait handle is signalled while next() has work, cleared once it is
+// drained, signalled by a commit that answers a wait, and signalled by the
+// core itself when a wait's deadline passes with no change.
+void wait_handle_cases(const std::filesystem::path& directory) {
+    Declared app(base_application(directory)); NativeFlow flow{app};
+    uint64_t handle = 0; ok(oa_appmodel_wait_handle(app.core, &handle));
+    require(oa_appmodel_wait_handle(app.core, nullptr) == OA_APPMODEL_INVALID, "null wait handle out admitted");
+    require(oa_appmodel_wait_handle(nullptr, &handle) == OA_APPMODEL_INVALID, "null model admitted");
+    flow.pump();
+    require(!ready_within(app.core, 0), "drained core still signalled");
+    auto described = flow.send("app_describe", "{}");
+    require(ready_within(app.core, 0), "queued reply not signalled");
+    flow.pump(); require(flow.replies.count(described) == 1, "describe reply missing");
+    require(!ready_within(app.core, 0), "drained reply still signalled");
+    const auto r = revision(app); flow.pump();
+    auto raw = [&](int wait) { return "{\"context\":" + reference(app) + ",\"after_revision\":" + quote(r) + ",\"wait_ms\":" + std::to_string(wait) + '}'; };
+    auto started = std::chrono::steady_clock::now();
+    auto quiet = flow.send("app_changes", raw(60)); flow.pump();
+    require(!flow.replies.count(quiet) && !ready_within(app.core, 0), "a waiting change signalled before its deadline");
+    require(ready_within(app.core, 5000), "deadline did not signal the wait handle");
+    require(std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(50), "wait handle signalled early");
+    flow.pump(); require(flow.replies.count(quiet) == 1, "deadline reply missing"); flow.replies.clear();
+    require(!ready_within(app.core, 0), "answered wait still signalled");
+    auto waiting = flow.send("app_changes", raw(20000)); flow.pump();
+    require(!ready_within(app.core, 0), "long wait signalled");
+    app.person(parse(R"({"person":"set","entity":"n1","property":"text","value":"wake"})"));
+    require(ready_within(app.core, 0), "a change that answers a wait did not signal");
+    flow.pump(); require(flow.replies.count(waiting) == 1, "woken wait reply missing");
+    std::cout << "wait handle PASS\n";
+}
+// An empty tool record is accepted by the Envelope member grammar alone; the
+// one-member rule of from_json<Envelope> (members = "one") never applies to it.
+void empty_record_cases() {
+    Fixture f;
+    for (const std::string empty : {"{}", " { } "}) {
+        require(rec::from_json<rec::ContextPage>(f.request("app_contexts", empty)).outcome == rec::ReadingOutcome::Page, "empty app_contexts record refused");
+        require(rec::from_json<rec::DescriptionResult>(f.request("app_describe", empty)).outcome == rec::ReadingOutcome::Page, "empty app_describe record refused");
+    }
+    require(rec::from_json<rec::ContextPage>(f.request("app_contexts", "{\"x\":1}")).outcome != rec::ReadingOutcome::Page, "app_contexts admitted an unknown member");
+}
 }
 
 int main(int argc, char** argv) {
     try {
+    empty_record_cases();
     { Fixture fixture; command_name_boundary_cases(fixture); }
     if (argc == 2 && std::string(argv[1]) == "name-boundary") return 0;
     schema_cases();
@@ -114,6 +155,7 @@ int main(int argc, char** argv) {
     callback_fault_replay_cases();
     Fixture fixture;
     callback_slice(fixture);
+    if (argc == 2) wait_handle_cases(argv[1]);
     if (argc == 2) change_sizing_cases(argv[1]);
     if (argc == 2) appmodel_corpus::run_all(argv[1], [](const auto& session, const auto& name) {
         appmodel_corpus::Declared app(appmodel_corpus::field(session, "application"));

@@ -130,6 +130,9 @@ func tokenCapabilities(tok windows.Token) string {
 	if n == 0 {
 		return "unreadable"
 	}
+	if n < uint32(unsafe.Sizeof(windows.Tokengroups{})) {
+		n = uint32(unsafe.Sizeof(windows.Tokengroups{}))
+	}
 	buf := make([]byte, n)
 	if err := windows.GetTokenInformation(tok, tokenCapabilitiesClass, &buf[0], n, &n); err != nil {
 		return "unreadable"
@@ -141,10 +144,11 @@ func tokenCapabilities(tok windows.Token) string {
 	return strings.Join(sids, ",")
 }
 
-// TestContainedTokenCarriesOneCapability: a contained child's token is an
-// AppContainer's with ContainerCapabilitySID as its only capability. The
-// child reads its own token and nothing else (FAC-P3).
-func TestContainedTokenCarriesOneCapability(t *testing.T) {
+// TestContainedTokenCarriesOnlyItsCapabilities: a contained child's token
+// is an AppContainer's with no capability by default, and with exactly its
+// app's capability when Options.AppCapability names the app. The child
+// reads its own token and nothing else (FAC-P3).
+func TestContainedTokenCarriesOnlyItsCapabilities(t *testing.T) {
 	if os.Getenv("OA_SUPERVISION_TOKEN_CHILD") == "1" {
 		var isAC, n uint32
 		tok := windows.GetCurrentProcessToken()
@@ -170,38 +174,47 @@ func TestContainedTokenCarriesOneCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 	grantRead(t, bin, sid)
-	outR, outW, _ := os.Pipe()
-	defer outR.Close()
-	p, err := Start(context.Background(), Options{
-		Executable: child, Args: []string{"-test.run=^TestContainedTokenCarriesOneCapability$"}, Dir: bin,
-		Env: append(os.Environ(), "OA_SUPERVISION_TOKEN_CHILD=1"), Stdout: outW,
-		ForceTimeout: 5 * time.Second, Container: sid.String(),
-	})
-	outW.Close()
-	if err != nil {
-		t.Fatal(err)
+	capability := deriveCapability(t, "openabstractions.app.supervision-test")
+	if got, err := AppCapabilitySID("supervision-test"); err != nil || got != capability {
+		t.Fatalf("AppCapabilitySID: %s %v, want %s", got, err, capability)
 	}
-	report, _ := io.ReadAll(outR)
-	if code, err := p.Wait(); err != nil || code != 0 {
-		t.Fatalf("child: exit %d, %v (%s)", code, err, report)
-	}
-	if got := strings.TrimSpace(string(report)); got != "appcontainer=1 capabilities="+ContainerCapabilitySID {
-		t.Fatalf("the contained child reported %q", got)
+	for _, c := range []struct {
+		app, want string
+	}{{"", ""}, {"supervision-test", capability}} {
+		outR, outW, _ := os.Pipe()
+		p, err := Start(context.Background(), Options{
+			Executable: child, Args: []string{"-test.run=^TestContainedTokenCarriesOnlyItsCapabilities$"}, Dir: bin,
+			Env: append(os.Environ(), "OA_SUPERVISION_TOKEN_CHILD=1"), Stdout: outW,
+			ForceTimeout: 5 * time.Second, Container: sid.String(), AppCapability: c.app,
+		})
+		outW.Close()
+		if err != nil {
+			outR.Close()
+			t.Fatal(err)
+		}
+		report, _ := io.ReadAll(outR)
+		outR.Close()
+		if code, err := p.Wait(); err != nil || code != 0 {
+			t.Fatalf("child: exit %d, %v (%s)", code, err, report)
+		}
+		if got := strings.TrimSpace(string(report)); got != "appcontainer=1 capabilities="+c.want {
+			t.Fatalf("with %q the contained child reported %q", c.app, got)
+		}
 	}
 }
 
 var deriveCapabilityTest = windows.NewLazySystemDLL("kernelbase.dll").NewProc("DeriveCapabilitySidsFromName")
 
-// TestContainerCapabilitySID: the capability every contained start carries
-// is the one Windows derives from its name (FAC-P3).
-func TestContainerCapabilitySID(t *testing.T) {
+// deriveCapability is the capability SID Windows derives from name.
+func deriveCapability(t *testing.T, name string) string {
+	t.Helper()
 	if err := deriveCapabilityTest.Find(); err != nil {
 		t.Skipf("DeriveCapabilitySidsFromName: %v", err)
 	}
-	name, _ := windows.UTF16PtrFromString(ContainerCapabilityName)
+	n, _ := windows.UTF16PtrFromString(name)
 	var groups, caps **windows.SID
 	var groupCount, capCount uint32
-	ok, _, err := deriveCapabilityTest.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&groups)), uintptr(unsafe.Pointer(&groupCount)),
+	ok, _, err := deriveCapabilityTest.Call(uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(&groups)), uintptr(unsafe.Pointer(&groupCount)),
 		uintptr(unsafe.Pointer(&caps)), uintptr(unsafe.Pointer(&capCount)))
 	if ok == 0 || capCount != 1 {
 		t.Fatalf("DeriveCapabilitySidsFromName: %v (%d capability SIDs)", err, capCount)
@@ -216,11 +229,30 @@ func TestContainerCapabilitySID(t *testing.T) {
 		}
 		windows.LocalFree(windows.Handle(unsafe.Pointer(list.p)))
 	}
-	if got != ContainerCapabilitySID {
-		t.Fatalf("%s derives %s, not %s", ContainerCapabilityName, got, ContainerCapabilitySID)
+	return got
+}
+
+// TestContainerCapabilityRefusals: Start refuses, before it creates
+// anything, an app capability without a container and a name that is no
+// box app name (FAC-P3). The deprecated capability's SID is the one Windows
+// derives from its name.
+func TestContainerCapabilityRefusals(t *testing.T) {
+	container := "S-1-15-2-1-2-3-4-5-6-7"
+	for name, c := range map[string]struct{ app, container string }{
+		"no container": {"opencode", ""},
+		"upper case":   {"OpenCode", container},
+		"dotted":       {"open.code", container},
+		"too long":     {strings.Repeat("a", 41), container},
+	} {
+		if _, err := appCapability(c.app, c.container); !errors.Is(err, ErrContainer) {
+			t.Errorf("%s: %v, want ErrContainer", name, err)
+		}
 	}
-	if !strings.HasPrefix(got, "S-1-15-3-1024-") {
-		t.Fatalf("%s is not a named capability's SID", got)
+	if sid, err := appCapability("", container); err != nil || sid != nil {
+		t.Fatalf("no app capability: %v %v", sid, err)
+	}
+	if got := deriveCapability(t, ContainerCapabilityName); got != ContainerCapabilitySID {
+		t.Fatalf("%s derives %s, not %s", ContainerCapabilityName, got, ContainerCapabilitySID)
 	}
 }
 
@@ -340,7 +372,7 @@ func TestContainedStart(t *testing.T) {
 		t.Fatalf("child: exit %d, %v (%s)", code, err, report)
 	}
 	got := strings.TrimSpace(string(report))
-	if got != "appcontainer=1 capabilities="+ContainerCapabilitySID+" tcp=refused path=denied lent=lent bytes" {
+	if got != "appcontainer=1 capabilities= tcp=refused path=denied lent=lent bytes" {
 		t.Fatalf("the contained child reported %q", got)
 	}
 	if _, err := p.Lend(uintptr(windows.Stdout), windows.FILE_GENERIC_READ); err == nil {

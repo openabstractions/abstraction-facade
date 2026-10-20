@@ -193,7 +193,7 @@ class OpenHandleState(_StrEnum):
 VERSIONS = ["appmodel@1"]
 
 
-EXTENSIONS = ["collection_delta", "undo", "proposal", "async"]
+EXTENSIONS = ["collection_delta", "undo", "proposal", "async", "by_person", "detail"]
 
 
 BINDING_TOOLS = ["app_describe", "app_contexts", "app_read", "app_changes", "app_reveal", "app_undo", "app_job"]
@@ -756,11 +756,17 @@ class GatewayCall:
     app_read a ReadRequest, app_changes a ChangesRequest, app_reveal a Reveal,
     app_undo an UndoRequest and app_job a JobRequest; for app_describe and
     app_contexts the empty object. Members 5 to 9 are empty for a binding tool.
-    require_read_permit is accepted only for app_read. When true it requires a
-    current read permit at authorization and dispatch without admitting a
-    consent question. Only the opaque members inside arguments stay unread.
-    Every instance a ContextRef or JobRequest in arguments names equals
-    instance."""
+    require_read_permit is accepted on the binding tools of class read:
+    app_describe, app_contexts, app_read, app_changes and app_job; a command,
+    app_reveal and app_undo answer invalid with reason require_read_permit. When
+    true it requires a current read permit at authorization and again at reply
+    without admitting a consent question; a permit withdrawn while app_changes
+    waits answers not_permitted and releases no ChangeBatch. Only the opaque
+    members inside arguments stay unread. Every instance a ContextRef or
+    JobRequest in arguments names equals instance. A kept agent's apply of an
+    edit command carries its own expected_revision and otherwise reads invalid
+    with reason expected_revision; the kept manifest's class decides it
+    (architect rulings 2026-11-22 review item 2 and 2026-11-24 item 37)."""
 
     application: str = ""
     instance: str = ""
@@ -772,6 +778,19 @@ class GatewayCall:
     context: str = ""
     proposal: str = ""
     require_read_permit: bool | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class ApplicationCause:
+    """The cause of a context the application closed with context_close_cause
+    (FAC-M11). reason is app:<word>, where word is 1..64 bytes of a-z 0-9 _
+    starting with a letter. detail is the application's one sentence, at most
+    256 bytes of UTF-8 with no control characters, from its own fixed wording.
+    For the rest of the context's epoch the core answers a call naming that
+    context unavailable with this reason and detail."""
+
+    reason: str = ""
+    detail: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -2022,6 +2041,33 @@ def _write_gateway_call(out, v, depth):
         _esc(out, "require_read_permit")
         out += b": "
         out += b"true" if v.require_read_permit else b"false"
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_application_cause(out, v, depth):
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size < 5 or _size > 68: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and not all(c in "abcdefghijklmnopqrstuvwxyz0123456789_.:-" for c in v.reason): raise Refusal("bad_value", 0)
+    if isinstance(v.detail, str):
+        _size = len(v.detail.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.detail, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.detail): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    if v.detail:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "detail")
+        out += b": "
+        _esc(out, v.detail)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4698,6 +4744,56 @@ def _read_gateway_call(r):
     return v
 
 
+def _read_application_cause(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ApplicationCause()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "reason":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.reason = r.string()
+            elif key == "detail":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.detail = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size < 5 or _size > 68: raise r.refuse("bad_value")
+    if not all(c in "abcdefghijklmnopqrstuvwxyz0123456789_.:-" for c in v.reason): raise r.refuse("bad_value")
+    _size = len(v.detail.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.detail): raise r.refuse("bad_value")
+    return v
+
+
 def _read_call_record(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -4936,6 +5032,9 @@ def decode(data):
     r.ws()
     if r.pos < len(r.buf):
         raise r.refuse("trailing_bytes")
+    if sum((v.description is not None, v.contexts is not None, v.read is not None, v.snapshot is not None, v.changes_request is not None, v.changes is not None, v.invocation is not None, v.result is not None, v.reveal is not None, v.undo is not None, v.job is not None, v.declaration is not None, v.record is not None, v.applications_query is not None, v.applications is not None, v.commands_query is not None, v.commands is not None, v.call is not None)) != 1:
+        r.pos = 0
+        raise r.refuse("member_count")
     return v
 
 
@@ -4975,6 +5074,7 @@ _JSON_RECORDS = {
     CommandsQuery: (_write_commands_query, _read_commands_query),
     CommandListing: (_write_command_listing, _read_command_listing),
     GatewayCall: (_write_gateway_call, _read_gateway_call),
+    ApplicationCause: (_write_application_cause, _read_application_cause),
     CallRecord: (_write_call_record, _read_call_record),
     Envelope: (_write_envelope, _read_envelope),
 }
@@ -5002,12 +5102,16 @@ def from_json(kind, data):
     r.ws()
     if r.pos < len(r.buf):
         raise r.refuse("trailing_bytes")
+    if kind is Envelope:
+        if sum((v.description is not None, v.contexts is not None, v.read is not None, v.snapshot is not None, v.changes_request is not None, v.changes is not None, v.invocation is not None, v.result is not None, v.reveal is not None, v.undo is not None, v.job is not None, v.declaration is not None, v.record is not None, v.applications_query is not None, v.applications is not None, v.commands_query is not None, v.commands is not None, v.call is not None)) != 1:
+            r.pos = 0
+            raise r.refuse("member_count")
     return v
 
 
 # _REFUSALS is in the order two of them are chosen between.
 
-_REFUSALS = ["malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "encoded_size", "trailing_bytes"]
+_REFUSALS = ["malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "encoded_size", "trailing_bytes", "member_count"]
 
 
 def _refusal_rank(word):
@@ -5052,6 +5156,7 @@ _NAMED_RECORDS = {
     "CommandsQuery": (CommandsQuery, [("application", "string", "never"), ("instance", "string", "never"), ]),
     "CommandListing": (CommandListing, [("outcome", "enum", "never"), ("application", "string", "never"), ("instance", "string", "never"), ("commands", "list<CommandSpec>", "never"), ("reason", "string", "never"), ]),
     "GatewayCall": (GatewayCall, [("application", "string", "never"), ("instance", "string", "never"), ("tool", "string", "never"), ("arguments", "json", "never"), ("mode", "enum", "absent"), ("expected_revision", "string", "zero"), ("idempotency_key", "string", "zero"), ("context", "string", "zero"), ("proposal", "string", "zero"), ("require_read_permit", "bool", "absent"), ]),
+    "ApplicationCause": (ApplicationCause, [("reason", "string", "never"), ("detail", "string", "zero"), ]),
     "CallRecord": (CallRecord, [("subject", "string", "never"), ("client_label", "string", "never"), ("application", "string", "never"), ("instance", "string", "never"), ("context", "ContextRef", "absent"), ("command", "string", "never"), ("class_", "enum", "absent"), ("revision_before", "string", "never"), ("revision_after", "string", "never"), ("outcome", "string", "never"), ("reason", "string", "never"), ("idempotency_key", "string", "never"), ("arguments_digest", "string", "never"), ("result_digest", "string", "never"), ]),
     "Envelope": (Envelope, [("description", "DescriptionResult", "absent"), ("contexts", "ContextPage", "absent"), ("read", "ReadRequest", "absent"), ("snapshot", "ContextSnapshot", "absent"), ("changes_request", "ChangesRequest", "absent"), ("changes", "ChangeBatch", "absent"), ("invocation", "Invocation", "absent"), ("result", "CommandResult", "absent"), ("reveal", "Reveal", "absent"), ("undo", "UndoRequest", "absent"), ("job", "JobRequest", "absent"), ("declaration", "CommandDeclaration", "absent"), ("record", "CallRecord", "absent"), ("applications_query", "ApplicationsQuery", "absent"), ("applications", "ApplicationListing", "absent"), ("commands_query", "CommandsQuery", "absent"), ("commands", "CommandListing", "absent"), ("call", "GatewayCall", "absent"), ]),
 }
@@ -5246,6 +5351,10 @@ def _check_command_listing(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_gateway_call(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("GatewayCall", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_cause(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationCause", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_call_record(v, depth=0, limit=_DEPTH_LIMIT):
@@ -6481,6 +6590,41 @@ def decode_gateway_call(data):
     return v
 
 
+def _decode_application_cause_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_cause(r)
+    return v, r.pos
+
+
+def _encode_application_cause_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_cause(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_cause(out, v, depth)
+    _decode_application_cause_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_cause(v):
+    return _encode_application_cause_at(v, 0) + "\n".encode()
+
+
+def decode_application_cause(data):
+    v, n = _decode_application_cause_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 def _decode_call_record_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -6548,4 +6692,7 @@ def decode_envelope(data):
     r.ws()
     if r.pos != len(r.buf):
         raise r.refuse("trailing_bytes")
+    if sum((v.description is not None, v.contexts is not None, v.read is not None, v.snapshot is not None, v.changes_request is not None, v.changes is not None, v.invocation is not None, v.result is not None, v.reveal is not None, v.undo is not None, v.job is not None, v.declaration is not None, v.record is not None, v.applications_query is not None, v.applications is not None, v.commands_query is not None, v.commands is not None, v.call is not None)) != 1:
+        r.pos = 0
+        raise r.refuse("member_count")
     return v

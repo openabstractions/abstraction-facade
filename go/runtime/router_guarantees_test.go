@@ -13,7 +13,7 @@ func TestRouterSetupGuaranteeRequiresExplicitNativeComposition(t *testing.T) {
 	for _, declared := range []bool{false, true} {
 		t.Run(map[bool]string{false: "older-default", true: "declared"}[declared], func(t *testing.T) {
 			o := jobOptions(t)
-			o.Router, o.RouterEndpoint = router.New(), o.Endpoint+"-router"
+			o.Router, o.RouterEndpoint = router.New(), fixtureSibling(t, o.Endpoint, "-router")
 			if declared {
 				o.RouterGuarantees = []string{router.GuaranteeProviderSetup}
 			}
@@ -27,7 +27,7 @@ func TestRouterSetupGuaranteeRequiresExplicitNativeComposition(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			machine := client.New(o.Endpoint)
+			machine := fixtureMachine(t, o.Endpoint)
 			if _, err := machine.ResolveRouter(ctx, client.Requirements{Scope: client.ScopeLocal}); err != nil {
 				t.Fatal("ordinary router unavailable", err)
 			}

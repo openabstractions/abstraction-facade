@@ -6,6 +6,7 @@ import type * as dependencyRights from "@openabstractions/rights";
 /** The frame transport a generated client calls: a facade binding or a connector's transport. */
 interface FrameTransport {
   exchangeFrame(frame: Uint8Array): Promise<Uint8Array>;
+  exchangeFrameTimed?(frame: Uint8Array, timedHead: Uint8Array, timedTail: Uint8Array): Promise<Uint8Array>;
   writeFrame(frame: Uint8Array): Promise<void>;
 }
 
@@ -89,6 +90,125 @@ export declare const DeliveryObservationOutcome: Readonly<{ Observed: "observed"
 export declare class DispatchError extends Error {
   constructor(code: string);
   code: string;
+}
+
+// Complete endpoint@2 description with each advertised service's definition
+// hash and one program-level producer-check list. Checks are independent of
+// service readiness; absence means unobserved, never verified.
+// Forbidden/unavailable authority refusals carry the single Rights-owned
+// EndpointRefusalDetail; other outcomes omit it. Unsupported carries the
+// existing bounded reason with D87 unsupported:not_implemented words; no closed
+// staged-reason vocabulary is frozen. Non-described replies disclose no
+// program/version/services/checks. Endpoint@1 and its closed
+// EndpointDescription/EndpointServiceState remain unchanged. The compact value
+// ceiling excluding insignificant JSON whitespace is IPC-F1; an oversized whole
+// reply is unavailable/bound:reply_bytes without truncation.
+export interface EndpointDescription {
+  outcome: string;
+  program: string;
+  version: string;
+  services: EndpointServiceState[];
+  refusal: EndpointRefusalDetail | null;
+  reason: string;
+  checks: EndpointProducerCheck[];
+}
+
+export type EndpointDescriptionOutcome = (typeof EndpointDescriptionOutcome)[keyof typeof EndpointDescriptionOutcome];
+export declare const EndpointDescriptionOutcome: Readonly<{ Described: "described"; Forbidden: "forbidden"; Unavailable: "unavailable"; Invalid: "invalid"; Unsupported: "unsupported" }>;
+
+export interface EndpointDescriptionResult {
+  value: EndpointDescription;
+}
+
+// Producer assertion validated by the runtime. Kind is the governed open
+// build-time vocabulary <owner>/<name>, not a display string or an authority
+// claim. copy identifies one copy within the kind. reason follows D87
+// domain:word:detail as open display text. checked is the producer's claimed
+// check time. Custom/unknown copies are unverified; readiness remains
+// independent. No runtime kind-registration method is introduced.
+export interface EndpointProducerCheck {
+  kind: string;
+  copy: string;
+  state: string;
+  reason: string;
+  checked: string;
+}
+
+export type EndpointProducerCheckState = (typeof EndpointProducerCheckState)[keyof typeof EndpointProducerCheckState];
+export declare const EndpointProducerCheckState: Readonly<{ Current: "current"; Repaired: "repaired"; Stale: "stale"; Refused: "refused"; Unverified: "unverified" }>;
+
+export type EndpointRefusalAsk = (typeof EndpointRefusalAsk)[keyof typeof EndpointRefusalAsk];
+export declare const EndpointRefusalAsk: Readonly<{ Available: "available"; None: "none" }>;
+
+export type EndpointRefusalDecision = (typeof EndpointRefusalDecision)[keyof typeof EndpointRefusalDecision];
+export declare const EndpointRefusalDecision: Readonly<{ Denied: "denied"; NotGranted: "not_granted"; PersonOnly: "person_only" }>;
+
+// The one refusal record every OA service carries beside a refusing outcome
+// (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
+// rights, credentials, license, terms, identity or os. decision is denied for
+// an explicit refusal, not_granted where no rule permits, and person_only where
+// only the person may answer the question. ask says whether asking can change
+// the answer: available, or none. action is the exact registered
+// <owner>/<name>; question the pending question's id; credential the
+// credential's name; retry_after_ms the earliest useful retry in milliseconds,
+// omitted when zero. Stop asking is denied with ask none. Current carriers
+// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
+// config.thrift, messages.thrift, registration.thrift and inference.thrift.
+// Other services adopt it in their scheduled versions.
+export interface EndpointRefusalDetail {
+  source: string;
+  decision: string;
+  ask: string;
+  action: string;
+  question: string;
+  credential: string;
+  retryAfterMs: bigint;
+}
+
+export type EndpointRefusalSource = (typeof EndpointRefusalSource)[keyof typeof EndpointRefusalSource];
+export declare const EndpointRefusalSource: Readonly<{ Rights: "rights"; Credentials: "credentials"; License: "license"; Terms: "terms"; Identity: "identity"; Os: "os" }>;
+
+export type EndpointServiceReadiness = (typeof EndpointServiceReadiness)[keyof typeof EndpointServiceReadiness];
+export declare const EndpointServiceReadiness: Readonly<{ Ready: "ready"; NotReady: "not_ready"; Unknown: "unknown" }>;
+
+// endpoint@2 service observation. definition_hash is sha256: plus64 lowercase
+// hex over this service version's canonical wire form (CONV-V2), verified by
+// the definition-hash owner. reason retains readiness errors and is empty when
+// ready. capabilities remain display-only. Program-level producer checks belong
+// to EndpointDescription and are independent of service readiness.
+export interface EndpointServiceState {
+  service: string;
+  readiness: string;
+  reason: string;
+  guarantees: string[];
+  capabilities: { [key: string]: string };
+  definitionHash: string;
+}
+
+export type FullToolsOutcome = (typeof FullToolsOutcome)[keyof typeof FullToolsOutcome];
+export declare const FullToolsOutcome: Readonly<{ Allowed: "allowed"; Pending: "pending"; NotAllowed: "not_allowed"; Forbidden: "forbidden"; Invalid: "invalid"; Unavailable: "unavailable" }>;
+
+// sender is the exact app:<name> of a local agent whose message started a
+// reply-only turn in the caller's chat, and sender_context its chat in that
+// thread. ask raises the person's question when no answer stands; without ask
+// the call only reads. The record supplies no authority.
+export interface FullToolsRequest {
+  sender: string;
+  senderContext: string;
+  ask: boolean;
+}
+
+// question is the open Asks question's id, set with pending, which the agent
+// tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed means
+// the person allowed this sender's messages full use of the caller's tools in
+// this one thread until until_unix_ms. pending means the person's question is
+// open. not_allowed means no answer allows it: never asked, Not now, expired or
+// closed. forbidden means the caller does not own the chat or the two chats
+// share no thread. The answer grants no Messages, Rights or other permission.
+export interface FullToolsResult {
+  outcome: FullToolsOutcome;
+  untilUnixMs: bigint;
+  question: string;
 }
 
 // delivery, undelivered and count occur only on the sender outgoing delivery
@@ -211,6 +331,8 @@ export interface JsonRecords {
   PrepareResult: PrepareResult;
   StopResult: StopResult;
   TurnWakeResult: TurnWakeResult;
+  FullToolsRequest: FullToolsRequest;
+  FullToolsResult: FullToolsResult;
   ChatLaunch: ChatLaunch;
   ChatBinding: ChatBinding;
   InboxChange: InboxChange;
@@ -218,14 +340,68 @@ export interface JsonRecords {
   Inbox: Inbox;
   AgentApplication: AgentApplication;
   ProgramChats: ProgramChats;
+  LoopStop: LoopStop;
+  LoopPair: LoopPair;
+  LoopPage: LoopPage;
+  LoopRepliesEdit: LoopRepliesEdit;
+  LoopEditResult: LoopEditResult;
   InboxPage: InboxPage;
   Header: Header;
   Message: Message;
   Page: Page;
+  EndpointRefusalDetail: EndpointRefusalDetail;
+  EndpointProducerCheck: EndpointProducerCheck;
+  EndpointServiceState: EndpointServiceState;
+  EndpointDescription: EndpointDescription;
+  EndpointDescriptionResult: EndpointDescriptionResult;
 }
 
 export type Kind = (typeof Kind)[keyof typeof Kind];
 export declare const Kind: Readonly<{ Note: "note"; Question: "question"; Reply: "reply" }>;
+
+// Page means the edit applied. Conflict, invalid, forbidden and unavailable
+// carry no private settings.
+export interface LoopEditResult {
+  outcome: Outcome;
+}
+
+// One page of at most 256 current stops and at most 960 KiB encoded. A page
+// carries the exact revision and private settings. A pair with stops on two
+// pages repeats its metadata. An empty cursor ends the listing. Other outcomes
+// carry an empty revision, cursor and pairs. Ignore replies on those outcomes.
+export interface LoopPage {
+  outcome: Outcome;
+  revision: string;
+  replies: number;
+  pairs: LoopPair[];
+  cursor: string;
+}
+
+// One runtime-observed local program pair. Absent replies inherits the global
+// setting. Zero turns the loop limit off.
+export interface LoopPair {
+  id: string;
+  firstApplication: string;
+  secondApplication: string;
+  replies: number | undefined;
+  stops: LoopStop[];
+}
+
+// Conditional global or pair edit. An empty pair selects the global value.
+// Absent replies removes a pair override. Values are 0, 6, 12 or 24.
+export interface LoopRepliesEdit {
+  revision: string;
+  pair: string;
+  replies: number | undefined;
+}
+
+// The current stop of one local conversation. The opaque conversation and stop
+// generation select one exact continuation.
+export interface LoopStop {
+  conversation: string;
+  id: string;
+  stoppedAtUnixMs: bigint;
+}
 
 // Body is untrusted text. Expiry removes body and subject. Persisted opaque
 // delivery cursors acknowledge only a page previously returned to the native
@@ -246,17 +422,26 @@ export interface MessageRef {
 /** PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host. Codex sender and Claude receiver use separate explicitly kept native launchers. OA derives actors from current account/program/process evidence and never impersonates the person. Durable CAS acceptance, native inbox ownership and person-only pair consent remain receiving authority. Active Wait is the first milestone; reliable idle delivery/rearm and public API freeze remain held. */
 export declare class MessagesClient {
   constructor(transport: FrameTransport);
+  withDescription(description: EndpointDescription): MessagesClient;
   /** Observe body-free delivery evidence for the authenticated original source peer's accepted reference under the actual current pairing epoch. Source runtimes derive the reference from their original native actor's accepted forwarding record before polling. A locator supplies no authority. The receiver checks authenticated source peer, intended local owner and current epoch before and after disclosure. Native direct callers and unrelated peers are forbidden. Revocation or unavailable proof cannot invent a receipt. This method sends no body, grants no resource permission, acknowledges nothing and performs no Send replay. */
   observeDelivery(reference: MessageRef, pairingEpoch: string): Promise<ObserveDeliveryResult>;
   /** Metadata-only inventory for the actual native Panel operator, under the same personOperator fence as ReadForPerson and StopForPerson. Bound live chat names and runtime last-seen times only; no body, native handle or unbound helper inventory. Cursor binds caller, native ownership, rights, membership, semantic row fields and runtime epoch; foreign or stale semantic cursor is gap. last_seen_unix_ms is observation telemetry excluded from snapshot identity; returned rows carry fresh observed last_seen_unix_ms. Authorization is rechecked before disclosure. Ordinary enrolled helpers and remote callers are forbidden. */
   inboxesForPerson(cursor: string): Promise<InboxPage>;
-  /** Open a send-only source or bind an independently supplied host chat under the retained native owner. source_context identifies the exact actual source row on source_instance, in the caller's native process; it never supplies the receiving address. The runtime allocates and returns that store-scoped address. Until the receiving instance declares the returned context, page preserves existing custody and advertises nothing. A successful newer instance takes over the one inbox and the old source/receiver return ended. A source-only helper is absent from receiving discovery. chat_title is bounded sanitized untrusted display text; absent title is unnamed and last_seen_unix_ms is runtime observation time. Late renewal, invalidation and EOF cannot withdraw a newer owner. */
+  /** Read the private reply loop setting, permitted local pairs and their current stops under the same native operator fence as InboxesForPerson. Pairs and their stops are bytewise ordered by pair id and conversation. An empty or omitted cursor starts the read. The cursor binds the native operator, runtime epoch, settings revision and last returned position. A rejected cursor answers gap without rows; restart the read. */
+  loopsForPerson(): Promise<LoopPage>;
+  loopsForPersonWithCursor(cursor?: string): Promise<LoopPage>;
+  /** Change the private default or exact runtime-observed pair override at its current revision. Only the actual native Panel operator in the runtime account can edit. */
+  setLoopRepliesForPerson(edit: LoopRepliesEdit): Promise<LoopEditResult>;
+  /** Continue the exact locally stopped conversation when its generation still matches. Only the actual native Panel operator in the runtime account can continue it. */
+  continueLoopForPerson(conversation: string, stop: string): Promise<LoopEditResult>;
+  /** Open a send-only source or bind an independently supplied host chat under the retained native owner. source_context identifies the exact actual source row on source_instance, in the caller's native process; it never supplies the receiving address. The runtime allocates and returns that store-scoped address. Until the receiving instance declares the returned context, page preserves existing custody and advertises nothing. A successful newer instance takes over the one inbox and the old source/receiver return ended. A source-only helper is absent from receiving discovery. chat_title is bounded sanitized untrusted display text; absent title is unnamed and last_seen_unix_ms is runtime observation time. Late renewal, invalidation and EOF cannot withdraw a newer owner. predecessor is the host chat ID this chat continues, read by the native adapter from the host's own session record of this chat (a resume, fork or compaction), never from a title, folder or timing. An empty chat_id with a predecessor answers invalid. The runtime honours it only on the chat's first binding, for a predecessor of the same kept account, program and enrollment that no other chat has continued and that holds no open inbox. The chat then receives at the predecessor's address with its waiting messages, and the predecessor's own later binding gets one fresh address. */
   inboxOpenChat(instance: string, sourceContext: string, status: string, binding: ChatBinding): Promise<ChatInboxChange>;
+  inboxOpenChatWithPredecessor(instance: string, sourceContext: string, status: string, binding: ChatBinding, predecessor?: string): Promise<ChatInboxChange>;
   /** Send under the actual retained source owner while sealing a separate current declared canonical chat return route. Ordinary Send remains unchanged. The immutable acceptance retains the source occurrence and return route separately. Header.from_context and replies use that sealed route. No body ownership, permission or automatic retry is added. A new occurrence cannot reconcile or impersonate the original source occurrence. Remote callers cannot invoke this operation. */
   sendChat(instance: string, sourceContext: string, request: ChatSendRequest): Promise<SendResult>;
   /** Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. Without context or context_title, exactly one live inbox of the authorized local program is selected; two or more return conflict/ambiguous_receiver with those live chats as choices, at most 8, most recently opened first, titles cut to 60 characters, with hints, and nothing selected. With no live inbox, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection. */
   prepare(instance: string, sourceContext: string, request: PrepareRequest): Promise<PrepareResult>;
-  /** Reply through the existing native recipient/context/Send authority to one canonical incoming question. This makes no prior-body-read claim. The service derives route, sanitized subject, original expiry and paired return correlation from stored question/actor facts. Pin the first simplified request fingerprint in the existing question state before dispatch; changed body conflicts and identical calls reconcile existing custody before terminal/deadline rejection. A new occurrence cannot impersonate the original publisher; unreconcilable custody remains unknown. No second store, outbox, permission or automatic retry. Paired return delegates existing permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward this local operation. */
+  /** Reply through the existing native recipient/context/Send authority to one canonical incoming question, or to one note addressed to this chat. A note is answered with a note to its sender chat carrying the note as reply_to and its context_id; nothing is pinned. This makes no prior-body-read claim. The service derives route, sanitized subject, original expiry and paired return correlation from stored question/actor facts. Pin the first simplified request fingerprint in the existing question state before dispatch; changed body conflicts and identical calls reconcile existing custody before terminal/deadline rejection. A new occurrence cannot impersonate the original publisher; unreconcilable custody remains unknown. No second store, outbox, permission or automatic retry. Paired return delegates existing permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward this local operation. */
   reply(instance: string, sourceContext: string, messageId: string, body: string): Promise<SendResult>;
   /** Open the native caller's live presence context. Current trusted kept-agent class and independent process pin are required. Status has at most200 Unicode scalar values. No launch or activation. */
   inboxOpen(instance: string, context: string, status: string): Promise<InboxChange>;
@@ -270,8 +455,12 @@ export declare class MessagesClient {
   readForPerson(messageId: string): Promise<Page>;
   /** Administrative exception for the actual native Panel operator in the runtime account, under the same operator check as ReadForPerson. Stops the receiver start one question woke: the start attempt is durably marked stopped and a running turn is cancelled. It withdraws no permit, acknowledges and changes no message, and starts nothing. Remote receiving never exposes this method. */
   stopForPerson(messageId: string): Promise<StopResult>;
+  /** S5 promotion (decisions/RULING-2026-11-22-S5-reply-only.md): the actual retained native owner of this chat asks whether the person allowed one sender's messages to use all of its tools in one thread, and with ask raises the runtime's person-only question. The runtime asks as itself; no answerer, responder or agent answers it, and only the person's Allow through the Panel or its popup counts. The answer is kept in the runtime's memory per account, receiving program and chat, sender and sender chat. It ends at the first of 24 hours after the answer, either chat's inbox closing, and a runtime restart. One question is open per receiving program; a second request answers pending with its id. After Not now or an unanswered close, the receiving chat asks again only after 10 minutes. Remote callers cannot invoke it. */
+  requestFullTools(instance: string, sourceContext: string, request: FullToolsRequest): Promise<FullToolsResult>;
   /** The actual retained native owner of this inbox states which wake started its current turn: a key this runtime projected on this inbox's own headers, or empty when the turn ended or a person's turn began. While set, every message this inbox sends carries the chain of the message that key was projected for. It grants, acknowledges and wakes nothing. Remote callers cannot invoke it. */
   turnWake(instance: string, sourceContext: string, wake: string): Promise<TurnWakeResult>;
+  /** The actual retained native owner of this inbox records a person turn for its exact chat, resetting its reply-loop count. The keyed Claude host adapter submits it after an empty TurnWake for an admitted composer prompt. It grants, reads and wakes nothing. Remote callers cannot invoke it. */
+  personTurn(instance: string, sourceContext: string): Promise<TurnWakeResult>;
 }
 
 export declare const MessagesService: Readonly<{ wireName: "abstraction.facade/messages@1"; Client: typeof MessagesClient }>;
@@ -330,16 +519,19 @@ export declare const Outcome: Readonly<{ Sent: "sent"; Opened: "opened"; Held: "
 // deadlines, or nonrefused unexpired replies, for the exact receiving context.
 // Notes and outgoing or terminal events contribute neither hint. Body pages
 // omit both hints. Hints schedule expiry only. wake is the bytewise ordered
-// opaque durable identity of the newest authorized eligible incoming record for
-// this native actor/context, computed before header projection. Empty means no
-// eligible record. oldest_wake is the least key from the same set, absent when
-// empty or unsupported. Hosts persist a binding-scoped submitted high-water
-// mark and submit only a greater current wake, rechecking at submission. ACK or
-// completion may reveal an older wake that never exceeds a prior submitted
-// high-water mark. Body pages omit wake. The token grants no authority,
-// delivery or consent. Lost body replies acknowledge nothing. after
-// acknowledges only an earlier received page for this exact native owning
-// inbox; foreign/lost cursor is gap.
+// opaque durable identity of the newest authorized eligible incoming record or
+// unacknowledged outgoing undelivered report for this native actor/context,
+// computed before header projection; delivered reports project none. Empty
+// means no eligible record. oldest_wake is the least key from the same set,
+// absent when empty or unsupported. Hosts persist a binding-scoped submitted
+// high-water mark and submit only a greater current wake, rechecking at
+// submission. ACK or completion may reveal an older wake that never exceeds a
+// prior submitted high-water mark. Body pages omit wake. The token grants no
+// authority, delivery or consent. Lost body replies acknowledge nothing. after
+// acknowledges a received page of this inbox for its current native owner,
+// skipping expired entries; the last 8 acknowledged cursors are no-op
+// positions; an unknown cursor answers gap with the live unacknowledged page
+// and acknowledges nothing.
 export interface Page {
   outcome: Outcome;
   cursor: string;
@@ -398,7 +590,7 @@ export interface ProgramChats {
 
 export declare class Refusal extends Error {
   constructor(word: string, offset: number);
-  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "bad_value" | "trailing_bytes";
+  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "bad_value" | "trailing_bytes" | "bad_timestamp" | "encoded_size";
   offset: number;
 }
 
@@ -418,9 +610,11 @@ export interface RemoteOrigin {
 // values and320 UTF-8 bytes; CR, LF and Unicode line/paragraph separators
 // refuse. Headers sanitize remaining controls and bidi formatting. body is at
 // most8192 UTF-8 bytes. Times are Unix milliseconds; expiry is future and at
-// most7 days. Questions require answer_by_unix_ms no later than expiry. Reply
-// and withdrawal references supply no authority. Text is untrusted agent
-// content.
+// most7 days. Questions require answer_by_unix_ms no later than expiry.
+// reply_to on a reply names the question answered; on a note it names a local
+// note addressed to the source chat, the note goes back to that note's sender
+// chat and joins its thread. Reply and withdrawal references supply no
+// authority. Text is untrusted agent content.
 export interface SendRequest {
   to: string;
   context: string;
@@ -454,7 +648,9 @@ export interface SendRequest {
 // Zero-wait observation never establishes watching; no durable lease, idle
 // delivery or rearm is implied. A local sent result names the chat it reached:
 // context is the receiving chat context and chat_title its listed title when
-// known. Both are display data and grant no authority.
+// known. Both are display data and grant no authority. loop_replies is the
+// configured display threshold for forbidden with reason loop and is absent on
+// other results.
 export interface SendResult {
   outcome: Outcome;
   messageId: string;
@@ -468,6 +664,7 @@ export interface SendResult {
   refusal: dependencyRights.RefusalDetail | null;
   context: string;
   chatTitle: string;
+  loopReplies: bigint;
 }
 
 export declare class ServiceError extends Error {
@@ -476,7 +673,7 @@ export declare class ServiceError extends Error {
 }
 
 export type ServiceErrorCode = (typeof ServiceErrorCode)[keyof typeof ServiceErrorCode];
-export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode" }>;
+export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode"; Internal: "internal" }>;
 
 // page means the receiver start this question woke is stopped: its attempt is
 // marked stopped and a running turn is cancelled. conflict means no start of
@@ -498,7 +695,7 @@ export interface TurnWakeResult {
 }
 
 export type UndeliveredReason = (typeof UndeliveredReason)[keyof typeof UndeliveredReason];
-export declare const UndeliveredReason: Readonly<{ Expired: "expired"; Refused: "refused"; ContextClosed: "context_closed"; ReceiverRemoved: "receiver_removed"; PeerRemoved: "peer_removed"; Lost: "lost"; Unconfirmed: "unconfirmed" }>;
+export declare const UndeliveredReason: Readonly<{ Expired: "expired"; Refused: "refused"; ContextClosed: "context_closed"; ReceiverRemoved: "receiver_removed"; PeerRemoved: "peer_removed"; Lost: "lost"; Unconfirmed: "unconfirmed"; ReceiverGone: "receiver_gone" }>;
 
 export type View = (typeof View)[keyof typeof View];
 export declare const View: Readonly<{ Body: "body"; Headers: "headers" }>;
@@ -515,6 +712,10 @@ export declare function decodeChatLaunch(data: Uint8Array): ChatLaunch;
 
 export declare function decodeChatSendRequest(data: Uint8Array): ChatSendRequest;
 
+export declare function decodeFullToolsRequest(data: Uint8Array): FullToolsRequest;
+
+export declare function decodeFullToolsResult(data: Uint8Array): FullToolsResult;
+
 export declare function decodeHeader(data: Uint8Array): Header;
 
 export declare function decodeInbox(data: Uint8Array): Inbox;
@@ -524,6 +725,16 @@ export declare function decodeInboxChange(data: Uint8Array): InboxChange;
 export declare function decodeInboxPage(data: Uint8Array): InboxPage;
 
 export declare function decodeInboxQuery(data: Uint8Array): InboxQuery;
+
+export declare function decodeLoopEditResult(data: Uint8Array): LoopEditResult;
+
+export declare function decodeLoopPage(data: Uint8Array): LoopPage;
+
+export declare function decodeLoopPair(data: Uint8Array): LoopPair;
+
+export declare function decodeLoopRepliesEdit(data: Uint8Array): LoopRepliesEdit;
+
+export declare function decodeLoopStop(data: Uint8Array): LoopStop;
 
 export declare function decodeMessage(data: Uint8Array): Message;
 
@@ -563,6 +774,10 @@ export declare function encodeChatLaunch(v: ChatLaunch): Uint8Array;
 
 export declare function encodeChatSendRequest(v: ChatSendRequest): Uint8Array;
 
+export declare function encodeFullToolsRequest(v: FullToolsRequest): Uint8Array;
+
+export declare function encodeFullToolsResult(v: FullToolsResult): Uint8Array;
+
 export declare function encodeHeader(v: Header): Uint8Array;
 
 export declare function encodeInbox(v: Inbox): Uint8Array;
@@ -572,6 +787,16 @@ export declare function encodeInboxChange(v: InboxChange): Uint8Array;
 export declare function encodeInboxPage(v: InboxPage): Uint8Array;
 
 export declare function encodeInboxQuery(v: InboxQuery): Uint8Array;
+
+export declare function encodeLoopEditResult(v: LoopEditResult): Uint8Array;
+
+export declare function encodeLoopPage(v: LoopPage): Uint8Array;
+
+export declare function encodeLoopPair(v: LoopPair): Uint8Array;
+
+export declare function encodeLoopRepliesEdit(v: LoopRepliesEdit): Uint8Array;
+
+export declare function encodeLoopStop(v: LoopStop): Uint8Array;
 
 export declare function encodeMessage(v: Message): Uint8Array;
 
@@ -601,6 +826,8 @@ export declare function encodeTurnWakeResult(v: TurnWakeResult): Uint8Array;
 
 export declare const fromJson: <K extends keyof JsonRecords>(kind: K, data: Uint8Array) => JsonRecords[K];
 
+export declare const messagesContract: "abstraction.facade/messages@1";
+
 export declare function newAgentApplication(): AgentApplication;
 
 export declare function newChatBinding(): ChatBinding;
@@ -611,7 +838,23 @@ export declare function newChatLaunch(): ChatLaunch;
 
 export declare function newChatSendRequest(): ChatSendRequest;
 
+export declare function newEndpointDescription(): EndpointDescription;
+
+export declare function newEndpointDescriptionResult(): EndpointDescriptionResult;
+
+export declare function newEndpointProducerCheck(): EndpointProducerCheck;
+
+export declare function newEndpointRefusalDetail(): EndpointRefusalDetail;
+
+export declare function newEndpointServiceState(): EndpointServiceState;
+
+export declare function newFullToolsRequest(): FullToolsRequest;
+
+export declare function newFullToolsResult(): FullToolsResult;
+
 export declare function newHeader(): Header;
+
+export declare function newIdempotencyKey(): string;
 
 export declare function newInbox(): Inbox;
 
@@ -620,6 +863,16 @@ export declare function newInboxChange(): InboxChange;
 export declare function newInboxPage(): InboxPage;
 
 export declare function newInboxQuery(): InboxQuery;
+
+export declare function newLoopEditResult(): LoopEditResult;
+
+export declare function newLoopPage(): LoopPage;
+
+export declare function newLoopPair(): LoopPair;
+
+export declare function newLoopRepliesEdit(): LoopRepliesEdit;
+
+export declare function newLoopStop(): LoopStop;
 
 export declare function newMessage(): Message;
 
@@ -646,6 +899,8 @@ export declare function newSendResult(): SendResult;
 export declare function newStopResult(): StopResult;
 
 export declare function newTurnWakeResult(): TurnWakeResult;
+
+export declare function resolveMessages(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<MessagesClient>;
 
 export declare const toJson: <K extends keyof JsonRecords>(kind: K, value: JsonRecords[K]) => Uint8Array;
 

@@ -1,4 +1,4 @@
-use abstraction_facade_router::{wire, Router};
+use abstraction_facade_router::wire;
 use std::{cell::RefCell, rc::Rc};
 use wire::Router as _;
 
@@ -20,10 +20,10 @@ impl wire::FrameTransport for Fixed {
     }
 }
 
-fn fixed(reply: &[u8]) -> (Router<Fixed>, Frames) {
+fn fixed(reply: &[u8]) -> (wire::RouterClient<Fixed>, Frames) {
     let sent = Rc::new(RefCell::new(Vec::new()));
     (
-        Router::new(Fixed {
+        wire::RouterClient::new(Fixed {
             reply: reply.to_vec(),
             sent: sent.clone(),
         }),
@@ -35,7 +35,6 @@ fn fixed(reply: &[u8]) -> (Router<Fixed>, Frames) {
 fn generated_modalities_uses_the_same_bound_transport_once() {
     let (router, sent) = fixed(br#"{"version":1,"service":"abstraction.router/router@1","method":"Modalities","ok":true,"payload":{"value":{"outcome":"page","modalities":["chat"],"next":"","complete":true}}}"#);
     let page = router
-        .client()
         .modalities("opaque-cursor".into(), 7)
         .expect("modalities");
     assert_eq!(page.outcome, wire::ModalityOutcome::Page);
@@ -57,7 +56,7 @@ fn generated_modalities_uses_the_same_bound_transport_once() {
 #[test]
 fn generated_offer_preserves_the_service_refusal_without_retry() {
     let (router, sent) = fixed(br#"{"version":1,"service":"abstraction.router/router@1","method":"Offer","ok":false,"payload":{"code":"policy_unavailable","message":"policy lookup"}}"#);
-    let result = router.client().offer(wire::OfferRequest {
+    let result = router.offer(wire::OfferRequest {
         profile: "chat".into(),
         placement: wire::Placement::Local,
         reserve: 123,

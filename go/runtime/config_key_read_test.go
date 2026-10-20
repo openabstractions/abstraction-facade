@@ -8,7 +8,7 @@ import (
 	configservice "github.com/openabstractions/abstraction-config/go/service"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/remote"
-	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 type configReadDecider struct {
@@ -49,7 +49,7 @@ func TestConfigKeyReadProofBeforeRightsAndExactRevocation(t *testing.T) {
 	if err := policy(ctx, nil, "messages_start_notes"); !errors.Is(err, unproven) || d.calls != 1 {
 		t.Fatal("another key inherited designation", err, d.calls)
 	}
-	d.err = &rightsclient.DecisionError{Outcome: "denied"}
+	d.err = &enforce.DecisionError{Outcome: "denied"}
 	if err := policy(ctx, nil, "messages_start_questions"); err == nil || errors.Is(err, configservice.ErrKeyReadPolicyUnavailable) || d.calls != 2 {
 		t.Fatal("cached granted read after revocation", err, d.calls)
 	}
@@ -80,7 +80,7 @@ func TestConfigKeyReadDecidesQuietly(t *testing.T) {
 	if err := policy(ctx, nil, "model_context"); err != nil || d.quiet != 1 || d.calls != 0 || d.action != ConfigKeyReadAction || d.key != "model_context" {
 		t.Fatal("key read asked or decided the wrong rule", err, d)
 	}
-	d.err = &rightsclient.DecisionError{Outcome: "not_granted"}
+	d.err = &enforce.DecisionError{Outcome: "not_granted"}
 	if err := policy(ctx, nil, "model_context"); err == nil || errors.Is(err, configservice.ErrKeyReadPolicyUnavailable) || d.calls != 0 {
 		t.Fatal("a missing rule became a question or an outage", err, d.calls)
 	}
@@ -126,7 +126,7 @@ func TestConfigKeyReadSetDecidesEachProvenKey(t *testing.T) {
 	if d.quiet != 1 || d.key != "model_context" || d.action != ConfigKeyReadAction {
 		t.Fatal("rights decided other than the one proven key", d.quiet, d.key)
 	}
-	d.err = &rightsclient.DecisionError{Outcome: "denied"}
+	d.err = &enforce.DecisionError{Outcome: "denied"}
 	if got := ConfigKeyReadSetPolicyFromRights(d, proof)(ctx, nil, []string{"model_context"}); got["model_context"] == nil || errors.Is(got["model_context"], configservice.ErrKeyReadPolicyUnavailable) {
 		t.Fatal("a denied proven key", got)
 	}

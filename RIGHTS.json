@@ -138,6 +138,55 @@
     },
     {
       "definition": {
+        "action": "abstraction.facade/application.message_full_tools",
+        "owner_contract": "abstraction.facade/messages@1",
+        "operations": [
+          "abstraction.facade/messages@1#Wait"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "string (exact app:\u003csending agent\u003e)",
+        "enforced_by": [
+          "abstraction.facade/messages@1"
+        ],
+        "disclosure": "Use all of this agent's tools in a turn that a message from the named agent started. Without it such a turn may only read and reply.",
+        "lifecycle": "One receiving agent program and one exact sending agent; person-only, set on the Panel's Permissions page, never asked at first use. It applies until removed.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/application.message_full_tools",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One receiving agent program and one exact sending agent; person-only, set on the Panel's Permissions page, never asked at first use. It applies until removed.",
+      "all_effect": "",
+      "request_type": "string (exact app:\u003csending agent\u003e)"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/application.message_retain",
+        "owner_contract": "openabstractions.opencode/session-messages@1",
+        "operations": [
+          "openabstractions.opencode/session-messages@1#Open",
+          "openabstractions.opencode/session-messages@1#RetainChats"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "string (own exact app:\u003clauncher\u003e)",
+        "enforced_by": [
+          "openabstractions.opencode/session-messages@1"
+        ],
+        "disclosure": "Keep the boxed launcher's own chats reachable for queued messages.",
+        "lifecycle": "The verified box can update its own roster. A complete set retires absent rows. A retained row holds an address for queued messages.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/application.message_retain",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "The verified box can update its own roster. A complete set retires absent rows. A retained row holds an address for queued messages.",
+      "all_effect": "",
+      "request_type": "string (own exact app:\u003clauncher\u003e)"
+    },
+    {
+      "definition": {
         "action": "abstraction.facade/application.message_start",
         "owner_contract": "abstraction.facade/messages@1",
         "operations": [
@@ -213,6 +262,28 @@
         "action": "abstraction.facade/command.commit",
         "owner_contract": "abstraction.facade/appmodel@1",
         "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/starter-command@1",
+        "resource_type": "abstraction.facade.StarterCommandResource",
+        "enforced_by": [],
+        "disclosure": "Only the agent whose start receipt names an OpenAbstractions-started instance may call this one declared command on it; the person calls it from the Panel. The declaration grants nothing.",
+        "lifecycle": "One command of one kept manifest revision. The start receipt lives with the instance's session in one runtime run.",
+        "first_use": "none",
+        "served": false
+      },
+      "label": "Only the instance's starter",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.StarterCommandResource"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.commit",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
           "abstraction.facade/applications@3#Call",
           "abstraction.facade/applications@3#Activate"
         ],
@@ -232,6 +303,28 @@
       "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
       "all_effect": "",
       "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.destroy",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/starter-command@1",
+        "resource_type": "abstraction.facade.StarterCommandResource",
+        "enforced_by": [],
+        "disclosure": "Only the agent whose start receipt names an OpenAbstractions-started instance may call this one declared command on it; the person calls it from the Panel. The declaration grants nothing.",
+        "lifecycle": "One command of one kept manifest revision. The start receipt lives with the instance's session in one runtime run.",
+        "first_use": "none",
+        "served": false
+      },
+      "label": "Only the instance's starter",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.StarterCommandResource"
     },
     {
       "definition": {
@@ -270,12 +363,12 @@
         "enforced_by": [
           "abstraction.facade/applications@3"
         ],
-        "disclosure": "Edit the attached workflow canvas.",
-        "lifecycle": "Exact kept requester enrollment and kept target, for graph.edit in the edit class.",
+        "disclosure": "Change what is open in one kept application, through one edit-class command its manifest asks this permission for.",
+        "lifecycle": "Exact kept requester enrollment and kept target, for one declared command in the edit class.",
         "first_use": "none",
         "served": true
       },
-      "label": "Edit workflows",
+      "label": "Change what is open",
       "supported_selectors": [
         "one"
       ],
@@ -283,6 +376,28 @@
       "collection": "abstraction.facade/kept-applications@1",
       "all_effect": "",
       "request_type": "abstraction.facade.KeptApplicationClassTarget"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.edit",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/starter-command@1",
+        "resource_type": "abstraction.facade.StarterCommandResource",
+        "enforced_by": [],
+        "disclosure": "Only the agent whose start receipt names an OpenAbstractions-started instance may call this one declared command on it; the person calls it from the Panel. The declaration grants nothing.",
+        "lifecycle": "One command of one kept manifest revision. The start receipt lives with the instance's session in one runtime run.",
+        "first_use": "none",
+        "served": false
+      },
+      "label": "Only the instance's starter",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.StarterCommandResource"
     },
     {
       "definition": {
@@ -314,6 +429,28 @@
         "action": "abstraction.facade/command.propose",
         "owner_contract": "abstraction.facade/appmodel@1",
         "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/starter-command@1",
+        "resource_type": "abstraction.facade.StarterCommandResource",
+        "enforced_by": [],
+        "disclosure": "Only the agent whose start receipt names an OpenAbstractions-started instance may call this one declared command on it; the person calls it from the Panel. The declaration grants nothing.",
+        "lifecycle": "One command of one kept manifest revision. The start receipt lives with the instance's session in one runtime run.",
+        "first_use": "none",
+        "served": false
+      },
+      "label": "Only the instance's starter",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.StarterCommandResource"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.propose",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
           "abstraction.facade/applications@3#Call",
           "abstraction.facade/applications@3#Activate"
         ],
@@ -333,6 +470,28 @@
       "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
       "all_effect": "",
       "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.read",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/starter-command@1",
+        "resource_type": "abstraction.facade.StarterCommandResource",
+        "enforced_by": [],
+        "disclosure": "Only the agent whose start receipt names an OpenAbstractions-started instance may call this one declared command on it; the person calls it from the Panel. The declaration grants nothing.",
+        "lifecycle": "One command of one kept manifest revision. The start receipt lives with the instance's session in one runtime run.",
+        "first_use": "none",
+        "served": false
+      },
+      "label": "Only the instance's starter",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.StarterCommandResource"
     },
     {
       "definition": {
@@ -366,6 +525,28 @@
         "action": "abstraction.facade/command.reveal",
         "owner_contract": "abstraction.facade/appmodel@1",
         "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/starter-command@1",
+        "resource_type": "abstraction.facade.StarterCommandResource",
+        "enforced_by": [],
+        "disclosure": "Only the agent whose start receipt names an OpenAbstractions-started instance may call this one declared command on it; the person calls it from the Panel. The declaration grants nothing.",
+        "lifecycle": "One command of one kept manifest revision. The start receipt lives with the instance's session in one runtime run.",
+        "first_use": "none",
+        "served": false
+      },
+      "label": "Only the instance's starter",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.StarterCommandResource"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.reveal",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
           "abstraction.facade/applications@3#Call",
           "abstraction.facade/applications@3#Activate"
         ],
@@ -391,6 +572,28 @@
         "action": "abstraction.facade/command.send",
         "owner_contract": "abstraction.facade/appmodel@1",
         "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/starter-command@1",
+        "resource_type": "abstraction.facade.StarterCommandResource",
+        "enforced_by": [],
+        "disclosure": "Only the agent whose start receipt names an OpenAbstractions-started instance may call this one declared command on it; the person calls it from the Panel. The declaration grants nothing.",
+        "lifecycle": "One command of one kept manifest revision. The start receipt lives with the instance's session in one runtime run.",
+        "first_use": "none",
+        "served": false
+      },
+      "label": "Only the instance's starter",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.StarterCommandResource"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.send",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
           "abstraction.facade/applications@3#Call",
           "abstraction.facade/applications@3#Activate"
         ],
@@ -410,6 +613,28 @@
       "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
       "all_effect": "",
       "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.spend",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/starter-command@1",
+        "resource_type": "abstraction.facade.StarterCommandResource",
+        "enforced_by": [],
+        "disclosure": "Only the agent whose start receipt names an OpenAbstractions-started instance may call this one declared command on it; the person calls it from the Panel. The declaration grants nothing.",
+        "lifecycle": "One command of one kept manifest revision. The start receipt lives with the instance's session in one runtime run.",
+        "first_use": "none",
+        "served": false
+      },
+      "label": "Only the instance's starter",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.StarterCommandResource"
     },
     {
       "definition": {

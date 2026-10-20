@@ -128,7 +128,7 @@ func TestDefaultResolverUsesInstallationExpectation(t *testing.T) {
 			if mode == "compatibility" {
 				machine = NewUnverified(endpoint)
 			}
-			_, err = machine.ResolveLog(ctx, Requirements{})
+			_, err = machine.ResolveLoggingSink(ctx, Requirements{})
 			// A trust refusal may happen before dialing. Close the fixture's
 			// listener before joining its single Accept worker in that case.
 			listener.Close()
@@ -170,7 +170,7 @@ func TestDefaultResolverSelectionRefusals(t *testing.T) {
 	for _, want := range []error{bootstrap.ErrNoTrustedInstallation, bootstrap.ErrAmbiguousInstallation, bootstrap.ErrUnsupportedSelection} {
 		machine := Discover()
 		machine.selectInstalled = func(context.Context) (bootstrap.Selection, error) { return bootstrap.Selection{}, want }
-		if _, err := machine.ResolveLog(context.Background(), Requirements{}); !errors.Is(err, want) {
+		if _, err := machine.ResolveLoggingSink(context.Background(), Requirements{}); !errors.Is(err, want) {
 			t.Fatal(err)
 		}
 		observation, err := machine.Observe(context.Background(), DefaultStatusRequests())

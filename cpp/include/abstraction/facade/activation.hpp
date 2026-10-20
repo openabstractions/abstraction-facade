@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+namespace abstraction::ipc::detail { struct SessionFunctions; }
+
 namespace abstraction::facade {
 inline constexpr std::string_view kUpgradeInProgress="upgrade_in_progress";
 inline constexpr std::chrono::milliseconds kDefaultActivationBudget{20000};
@@ -31,7 +33,17 @@ inline ProfileView profile_view(){
     return {};
 #endif
 }
-inline bool activation_supported(){return (oa_ipc_features()&OA_IPC_FEATURE_RUNTIME_ACTIVATION)!=0;}
+namespace activation_detail {
+template<class Lookup>
+auto has_activation(int) -> decltype(bool(Lookup::loaded().features)) {
+    const auto functions=Lookup::loaded();
+    return functions.features && (functions.features()&OA_IPC_FEATURE_RUNTIME_ACTIVATION)!=0;
+}
+// The earlier installed Identity headers expose the original feature query.
+template<class Lookup>
+bool has_activation(long) { return (oa_ipc_features()&OA_IPC_FEATURE_RUNTIME_ACTIVATION)!=0; }
+}
+inline bool activation_supported(){return activation_detail::has_activation<ipc::detail::SessionFunctions>(0);}
 namespace activation_detail {
 inline void activate_native(const ipc::ServerExpectation& server,ipc::Deadline deadline,
     const ipc::CancellationToken& cancellation={}) {

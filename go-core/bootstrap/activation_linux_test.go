@@ -152,14 +152,19 @@ func TestLinuxActivationPreservesStartOutcomesAndCancellation(t *testing.T) {
 			t.Fatalf("changed account: %v", err)
 		}
 	})
-	for _, code := range []int{0, 3, 4, 1} {
+	for _, c := range []struct {
+		code   int
+		output string
+		want   error
+	}{{0, "", nil}, {1, "openabstractions: " + startUpgradeRecord, ErrUpgradeInProgress}, {3, "bounded start output", ErrActivationRefused}, {1, "bounded start output", nil}, {5, "bounded start output", nil}} {
 		selected, env, _ := linuxActivationFixture(t)
 		env.run = func(context.Context, string, ...string) (string, int, error) {
-			return "bounded start output", code, nil
+			return c.output, c.code, nil
 		}
 		err := activateLinuxWith(context.Background(), selected, env)
-		if code == 0 && err != nil || code == 3 && !errors.Is(err, ErrUpgradeInProgress) || code == 4 && !errors.Is(err, ErrActivationRefused) || code == 1 && (err == nil || errors.Is(err, ErrUpgradeInProgress)) {
-			t.Fatalf("exit %d: %v", code, err)
+		typed := errors.Is(err, ErrUpgradeInProgress) || errors.Is(err, ErrActivationRefused)
+		if c.code == 0 && err != nil || c.want != nil && !errors.Is(err, c.want) || c.code != 0 && c.want == nil && (err == nil || typed) {
+			t.Fatalf("exit %d %q: %v", c.code, c.output, err)
 		}
 	}
 	for _, at := range []string{"before", "metadata", "start"} {

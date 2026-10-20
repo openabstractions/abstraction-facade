@@ -45,6 +45,12 @@ export interface KindSpec {
 export interface CallInfo {
   context: Context;
   revision: string;
+  /**
+   * True when the gateway marked this call as the person's, made through
+   * OA's Panel; only an instance whose description lists the extension
+   * by_person receives the mark (FAC-M9, FAC-M14).
+   */
+  byPerson: boolean;
 }
 
 /** What a command's apply receives beside its arguments. */
@@ -66,8 +72,11 @@ export interface ApplyOutcome {
   /** For a long_running command: the work, resolving to its effects; a rejection's `reason` is the cause. Any other command's job answers unknown with reason internal. */
   job?: Promise<unknown>;
   /** A refusal with no effect: invalid, not_found, conflict, unsupported or exhausted (bound:daily_limit for a spend). Any other word answers unknown with reason internal (FAC-M11). */
-  outcome?: 'invalid' | 'not_found' | 'conflict' | 'unsupported' | 'exhausted';
+  outcome?: 'invalid' | 'not_found' | 'conflict' | 'unsupported' | 'exhausted' | 'unknown';
+  /** The refusal's reason; an application's own cause is app:<word>, and unknown passes only with it (FAC-M11). */
   reason?: string;
+  /** One sentence of the application's fixed wording beside an app: reason, at most 256 bytes (FAC-M11). */
+  detail?: string;
 }
 
 export interface CommandSpecInput {
@@ -154,6 +163,8 @@ export declare class Context {
   replace(): void;
   /** The context is gone; later calls naming it read not_found. */
   close(): void;
+  /** The context stopped answering: calls naming it read unavailable with this app:<word> reason and sentence for the rest of its epoch (FAC-M11). */
+  closeCause(reason: string, detail?: string): void;
   onProposals(listener: (pending: Proposal[]) => void): () => void;
   dismiss(id: string): void;
   /** The person applies a proposal; resolves to the revision after it, or null. */

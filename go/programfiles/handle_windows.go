@@ -5,6 +5,7 @@ package programfiles
 import (
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"unsafe"
 
@@ -68,6 +69,17 @@ func openAncestor(p string) (*Handle, error) {
 }
 
 func (h *Handle) close() error { return windows.CloseHandle(h.h) }
+
+// duplicate is a duplicate of the handle with the same access, owned by the
+// returned file.
+func (h *Handle) duplicate() (*os.File, error) {
+	self := windows.CurrentProcess()
+	var dup windows.Handle
+	if err := windows.DuplicateHandle(self, h.h, self, &dup, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		return nil, &os.PathError{Op: "DuplicateHandle", Path: h.name, Err: err}
+	}
+	return os.NewFile(uintptr(dup), h.name), nil
+}
 
 // rawFinalPath is GetFinalPathNameByHandleW's normalized DOS path of the
 // open handle, with its \\?\ prefix.

@@ -1,0 +1,19 @@
+[package]
+name="log-over-abstraction-logging"
+version="0.0.0"
+edition="2021"
+[lib]
+path="src/lib.rs"
+[features]
+default=["native"]
+# start(): one-line adoption through the installed runtime's native connector.
+# A crate with its own connector sets default-features = false.
+native=["abstraction-facade-logging/native","dep:abstraction-facade-native"]
+[dependencies]
+abstraction-facade-logging={path="../rust-logging",default-features=false}
+abstraction-facade-service={path="../rust"}
+abstraction-facade-native={path="../rust-native",optional=true}
+# The one crate from outside OpenAbstractions in its Rust tree (ruling
+# 2026-11-24 rust log bridge). Its licence is MIT OR Apache-2.0. A feature
+# that adds a crate to the graph stays off.
+log = { version = "0.4.21", default-features = false, features = ["std", "kv"] }

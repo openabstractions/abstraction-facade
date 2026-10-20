@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,9 +18,7 @@ import (
 )
 
 func TestUpgradeResumesPartialHTTPThroughTypedResult(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("Program proof unavailable on current shared transport")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	const prefix = 9 << 20
 	body := bytes.Repeat([]byte("upgrade!"), (prefix+65536)/8)
 	resumed := make(chan int64, 4)

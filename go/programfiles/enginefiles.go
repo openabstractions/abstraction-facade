@@ -34,7 +34,6 @@
 package programfiles
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -323,8 +322,14 @@ type Hold struct {
 	full   bool
 	hashed int
 	paths  []string
+	// folder is the folder HoldDirectory holds, the last of nodes.
+	folder *Handle
 	once   sync.Once
 	err    error
+	// mu orders Handle's duplicate before Release's close; released is set
+	// under it.
+	mu       sync.Mutex
+	released bool
 }
 
 // Full reports whether this launch hashed every file.
@@ -356,7 +361,12 @@ func (h *Hold) Release() error {
 	if h == nil {
 		return nil
 	}
-	h.once.Do(func() { h.err = closeAll(h.nodes) })
+	h.once.Do(func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.released = true
+		h.err = closeAll(h.nodes)
+	})
 	return h.err
 }
 
@@ -562,7 +572,7 @@ func (v *Verifier) run(ctx context.Context, t Tree, m mode) (*Hold, error) {
 		// The full hash proved the tree. At launch a record that cannot be
 		// written only means the next process hashes it again; an install
 		// reports it.
-		if err := v.remember(t, pin, o.id, metas); err != nil && m == modeInstall {
+		if err := v.remember(ctx, t, pin, o.id, metas); err != nil && m == modeInstall {
 			return fail(err)
 		} else if err != nil {
 			log.Printf("programfiles: %s proved; its check record was not written: %v", t.Root, err)
@@ -821,22 +831,6 @@ type rootID struct {
 }
 
 var errNotRegular = errors.New("not a regular file")
-
-func readLimited(file string, limit int64) ([]byte, error) {
-	f, err := os.Open(file)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(bufio.NewReader(io.LimitReader(f, limit+1)))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, errors.New("enginefiles: record too large")
-	}
-	return data, nil
-}
 
 func writeAtomic(file string, data []byte) error {
 	dir := filepath.Dir(file)

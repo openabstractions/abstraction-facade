@@ -90,11 +90,11 @@ struct Catalogue : f::Resolver {
 
 // VISION.md 2026-09-16: an adopted capability with no runtime fails with the facade's
 // resolution error, visibly, and the application substitutes nothing. "A logging seam
-// that quietly writes to stderr instead is the same defect" [LOG-S11]. resolve_log
+// that quietly writes to stderr instead is the same defect" [LOG-S11]. resolve_logging_sink
 // throws the error and returns no Logger to write through.
 static void no_runtime_installed() {
     selection_status = OA_IPC_UNTRUSTED;
-    auto e = resolution_error([] { f::Machine{}.resolve_log(); });
+    auto e = resolution_error([] { f::Machine{}.resolve_logging_sink(); });
     require(e.status == f::kRuntimeUnavailable, "status");
     require(e.capability == "abstraction.logging" && e.contract == "abstraction.logging/sink@1", "capability and contract");
     require(e.looked_for == "the installed runtime", "looked for");
@@ -108,7 +108,7 @@ static void no_runtime_installed() {
 
 static void explicit_endpoint_nobody_listens_on() {
     const std::string absent = R"(\\.\pipe\oa-resolution-error-absent-)" + std::to_string(GetCurrentProcessId());
-    auto e = resolution_error([&] { f::Machine(absent).resolve_config(); });
+    auto e = resolution_error([&] { f::Machine(absent).resolve_config_reader(); });
     require(e.status == f::kRuntimeUnavailable && e.contract == "abstraction.config/reader@1", "status and contract");
     require(e.looked_for == "the explicit endpoint " + absent, "looked for");
     bool transport = false;
@@ -120,11 +120,11 @@ static void explicit_endpoint_nobody_listens_on() {
 static void runtime_without_the_service_then_success() {
     Catalogue catalogue;
     ResolverPipe resolver(catalogue, 2);
-    auto e = resolution_error([&] { f::Machine(resolver.endpoint).resolve_log(); });
+    auto e = resolution_error([&] { f::Machine(resolver.endpoint).resolve_logging_sink(); });
     require(e.status == "unavailable" && e.refusal() == f::ResolutionStatus::Unavailable, "resolver refusal");
     require(e.looked_for == "the explicit endpoint " + resolver.endpoint && !e.cause, "context without cause");
     catalogue.registered = true;
-    auto logger = f::Machine(resolver.endpoint).resolve_log();
+    auto logger = f::Machine(resolver.endpoint).resolve_logging_sink();
     (void)logger;
     std::cout << "PASS runtime without the service: unavailable, no cause; success unchanged\n";
 }

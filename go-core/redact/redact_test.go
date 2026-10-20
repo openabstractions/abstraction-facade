@@ -41,6 +41,17 @@ func TestLineLimit(t *testing.T) {
 	}
 }
 
+func TestLineWithSecretsRedactsNormalizedValuesBeforeTruncation(t *testing.T) {
+	exact := []string{"opaque-prefix", "prefix\u200b-tail", "two\twords", "redacted"}
+	text := "Saw opaque-pre\u200bfix-tail and two  words."
+	if got := redact.LineWithSecrets(text, 0, exact); got != "Saw [redacted] and [redacted]." {
+		t.Fatalf("normalized or overlapping value escaped: %q", got)
+	}
+	if got := redact.LineWithSecrets(text, len("Saw [redacted]"), exact); got != "Saw [redacted]" {
+		t.Fatalf("diagnostic retained a partial value at the limit: %q", got)
+	}
+}
+
 // A literal replacement character stays; an invalid byte is a separator.
 func TestLineInvalidBytes(t *testing.T) {
 	if got := redact.Line("Bearer\xfftok3n", 0); strings.Contains(got, "tok3n") {
@@ -48,5 +59,24 @@ func TestLineInvalidBytes(t *testing.T) {
 	}
 	if got := redact.Line("a \ufffd b", 0); got != "a \ufffd b" {
 		t.Fatalf("Line kept %q", got)
+	}
+}
+
+// Values redacts what Line redacts, line by line, keeping newlines, spacing
+// and long runs that carry no credential's name or prefix.
+func TestValues(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"DB_PASSWORD=hunter2hunter2", "DB_PASSWORD=[redacted]"},
+		{"AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI", "AWS_SECRET_ACCESS_KEY=[redacted]"},
+		{`{"password": "correct horse battery staple"}`, `{"password": "[redacted]"}`},
+		{`{"note":"password=\"abcdefgh\""}`, `{"note":"password=\"[redacted]\""}`},
+		{`{"a":"see x://foo:","b":"bar@baz"}`, `{"a":"see x://foo:","b":"bar@baz"}`},
+		{"Authorization: Bearer abc.def.ghi\nnext line stays", "Authorization: [redacted]\nnext line stays"},
+		{"tokens: 512  and\ttabs", "tokens: 512  and\ttabs"},
+		{"model sha256:" + strings.Repeat("ab", 32) + " and run " + strings.Repeat("a1", 20), "model sha256:" + strings.Repeat("ab", 32) + " and run " + strings.Repeat("a1", 20)},
+	} {
+		if got := redact.Values(c.in); got != c.want {
+			t.Errorf("Values(%q) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }

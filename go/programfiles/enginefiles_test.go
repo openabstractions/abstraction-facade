@@ -456,13 +456,14 @@ func TestTheRecordMustLieOutsideTheTree(t *testing.T) {
 
 // Moving the installed fixture establishes the changed-path scenario; it is
 // not a held-object denial assertion. Windows can briefly refuse this setup
-// move while a descendant is open elsewhere. Keep the original objects and
-// fail if sharing-compatible refusal persists within the small setup budget.
+// move while a descendant is open elsewhere, a real-time scanner among them.
+// Keep the original objects and fail if sharing-compatible refusal persists
+// until a second before the test's deadline.
 func moveInstalledFixture(t *testing.T, from, to string) error {
 	t.Helper()
-	deadline := time.Now().Add(time.Second)
-	if end, ok := t.Deadline(); ok && end.Before(deadline) {
-		deadline = end
+	deadline := time.Now().Add(10 * time.Minute)
+	if end, ok := t.Deadline(); ok {
+		deadline = end.Add(-time.Second)
 	}
 	return moveFixtureBefore(t.Context(), from, to, deadline, os.Rename)
 }

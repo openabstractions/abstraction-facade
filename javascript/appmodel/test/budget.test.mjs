@@ -1,4 +1,8 @@
 // UB9: complete common implementation and reusable Python/JavaScript surfaces.
+// Ceilings raised 2026-12-05 for ruled growth since 118a5fc784: ABI3 wait handle
+// (697417a698, ruling 49.9), application causes (c6fd061396, ruling 211378baa5),
+// by_person and detail (a86fa11510, ruling 2026-11-27) and generated Python
+// bindings (1e885a4f27).
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
@@ -36,10 +40,10 @@ test('UB9: declarations, other source and complete owned source satisfy their th
   const external=new URL('../abstraction-identity/javascript/windows_delay_load.cpp',facade);
   let externalLines=0;
   if(existsSync(external)){const source=readFileSync(external);assert.equal(createHash('sha256').update(source).digest('hex'),'686162c8174b0e2edc9ae22b54c5db1c2bcf0a84870e1adb0db89e30dc2bf337','shared dependency changed; re-evaluate ownership');externalLines=lines(source.toString('utf8'));}
-  t.diagnostic(JSON.stringify({declarations,declarationLines,other,owned,ceilings:{declarations:300,other:3748,complete:4048},external:{path:fileURLToPath(external),lines:externalLines,sha256:externalLines?'686162c8174b0e2edc9ae22b54c5db1c2bcf0a84870e1adb0db89e30dc2bf337':null},listed:owned+externalLines,oldOwned:3246,counts}));
-  assert(declarationLines<=300,`declaration headers have ${declarationLines} physical lines`);
-  assert(other<=3748,`other owned source has ${other} physical lines`);
-  assert(owned<=4048,`complete owned source has ${owned} physical lines`);
+  t.diagnostic(JSON.stringify({declarations,declarationLines,other,owned,ceilings:{declarations:310,other:4220,complete:4530},external:{path:fileURLToPath(external),lines:externalLines,sha256:externalLines?'686162c8174b0e2edc9ae22b54c5db1c2bcf0a84870e1adb0db89e30dc2bf337':null},listed:owned+externalLines,oldOwned:3246,counts}));
+  assert(declarationLines<=310,`declaration headers have ${declarationLines} physical lines`);
+  assert(other<=4220,`other owned source has ${other} physical lines`);
+  assert(owned<=4530,`complete owned source has ${owned} physical lines`);
 });
 test('FAC-M1: source imports preserve generated record boundaries',()=>{
   for(const path of files(new URL('javascript/appmodel/',facade),name=>/\.(mjs|mts)$/.test(name))){

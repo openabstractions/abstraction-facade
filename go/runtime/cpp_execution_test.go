@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,7 +23,7 @@ func TestCppDurableHTTPExecution(t *testing.T) {
 	if probe == "" {
 		t.Skip("set OA_CPP_EXECUTION_PROBE to the installed-header C++ job consumer")
 	}
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program-proof limitation prevents this success claim")
 	}
 	body := make([]byte, 131079)

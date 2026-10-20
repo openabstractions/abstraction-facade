@@ -135,7 +135,15 @@ R12 refuses a non-local method that reaches this field (DEF-S4). A host folder
 outside the bounds leaves launch absent; this metadata grants no authority.
 
 The runtime admits InboxOpenChat under the actual native account, enrolled
-program, current process and declared presence context. An empty ChatBinding
+program, current process and declared presence context. Admission of the same
+process occurrence (PID, start time and generation) for the same application
+reuses its last allowing verdict while no change committed in the runtime can
+alter it, for at most 30 seconds. A revoke the runtime commits, of an
+enrollment, a registration or a kept answer, ends that reuse and retires the
+open inboxes it refuses before the revoke returns. An answer withdrawn through
+the Asks operator ends that reuse at once and retires those inboxes within 1
+second. A change made to OA's files outside the runtime takes effect within 30
+seconds. An empty ChatBinding
 opens a send-only source. A bound assertion names an independently supplied host
 chat ID and that same process's live source instance. The runtime derives its
 canonical context from a durable Messages-store nonce, account, program and host
@@ -222,7 +230,18 @@ owner, after its final ownership recheck, is shown and projects no key for
 the 30-minute wake lease, also after an owner change. A shown record still
 unacknowledged after the lease projects its key once more; once a Wait
 returns it again it projects none. It stays unacknowledged and counts as
-unread until a Wait passes that page's cursor as after.
+unread until a Wait passes that page's cursor as after. An outgoing
+undelivered delivery report projects a key in its sender's binding until
+acknowledged; delivered reports project none (architect ruling 2026-11-28).
+A notice is one woken hop: the turn it wakes carries the original's chain
+plus `notice:<message id>` and may send to that message's chat. An original
+whose chain reached the hop limit gives a quiet notice that projects no key.
+
+A body cursor lives as long as its inbox: renewal, helper re-admission and
+runtime restart keep it. after acknowledges a received page of this inbox for
+its current native owner, skipping expired entries. The last 8 acknowledged
+cursors are no-op positions. An unknown cursor answers gap with the live
+unacknowledged page under that page's cursor and acknowledges nothing.
 
 A reply sent with Reply expires at its question's expiry or at its
 answer_by plus 24 hours, whichever is later, and at most seven days after the
@@ -231,6 +250,72 @@ open idle asker chat gets its wake key as for a note. Reply to a question
 past its answer_by, cancelled or already answered is forbidden with reason
 `question_closed`; a reply to an asker whose app is no longer registered is
 unavailable with reason `receiver_removed`.
+
+Reply also answers a note addressed to this chat (S5 ruling,
+decisions/RULING-2026-11-22-S5-reply-only.md: a woken turn replies in its
+thread). The answer is a note to the note's sender chat, with the note's ID as
+reply_to and the note's context_id. It expires at the note's expiry or 24 hours
+after the note's acceptance, whichever is later, within seven days of that
+acceptance. Its idempotency key derives from the chat, the note and the body,
+so the same body is one message; another body is another note. A paired
+computer's note is answered with a paired note to its chat, without a local
+thread. A Send of a note may carry reply_to naming a local note addressed to
+the source chat; it must go to that note's sender chat and joins its thread.
+Any other note reply_to is forbidden, and reply_to on a question is invalid
+(`TestMessagesReplyToANoteThreadsANoteBackToItsSender`).
+
+In messages@1 the reply-loop counter applies to local conversations. Paired
+messages stay subject to the peer's rights and inbox capacity. A paired
+reply that asks for no answer arrives as a new note and carries no authenticated
+parent. `ReplyReference` covers answers to questions. In messages@2 every reply
+will carry a `MessageRef` parent. The receiver will accept it only when it
+identifies a message exchanged with that authenticated peer in the current
+pairing epoch. Each runtime will count using its own setting.
+
+Held replies leave the loop counter unchanged, including after the person
+allows them. Their original accepted receipts keep their identities. A local
+loop refusal returns `forbidden` with reason `loop` and includes the limit in
+`loop_replies` when available.
+
+RequestFullTools is the S5 promotion
+(decisions/RULING-2026-11-28-s5-promotion.md). The actual native owner of a
+chat names one local sender (`app:<name>`) and that sender's chat. The two
+chats must share a thread, meaning a message passed between them; otherwise
+the call is forbidden. The sender chat is the one the sending program
+declares as its return route. Any process of that program can send under it,
+so the boundary is the sender program. Until messages@2, the thread is that pair of chats,
+and a later exchange between the same two chats is covered too. That is a
+recorded limit.
+
+Without `ask` the call reads the answer that stands. With `ask` and no answer
+standing, the runtime asks the person as itself with the runtime-only,
+runtime-bound question `messages.full_tools`, which names both chats by
+title. Titles are application text, cut at 64 characters. `pending` carries
+the question's id. No responder lists or answers the question (asks
+`PersonOnly`, ASK-O17). The runtime counts only an operator Allow recorded on
+that exact question before it expires after 15 minutes.
+
+An Allow lifts reply-only for that sender's wake turns in that thread for
+that account, receiving program and chat. It ends at the first of:
+- 24 hours after the answer;
+- either chat's inbox closing;
+- a runtime restart.
+
+It writes no Messages, Rights or Asks rule.
+
+Pacing:
+- One question is open per receiving program. A second request answers
+  `pending` with that question's id.
+- After Not now or an unanswered close, that receiving chat's requests answer
+  `not_allowed` without a question for 10 minutes.
+- At most four questions are open across programs. Further requests answer
+  `unavailable`.
+
+Tests: `TestMessagesFullToolsOnlyThePersonAllowsOneThreadFor24Hours`,
+`TestMessagesFullToolsEndsWithAnInboxAndPacesNotNow`,
+`TestMessagesFullToolsBoundsOpenQuestions`,
+`TestMessagesFullToolsAsksOnlyForTheOwnersThread` and
+`TestMessagesFullToolsThroughTheRuntimeOnlyThePanelAllows`.
 
 Hosts persist a submitted high-water per independent host/native binding and
 submit only a nonempty greater key. They re-observe before submitting an
@@ -259,7 +344,7 @@ paired-send, named preparation and host submission regressions.
 
 Messages@1 uses idempotency_key for immutable acceptance reconciliation and
 pairing_epoch for the current pairing transcript. Integer instants end in
-_unix_ms; duration arguments end in _ms. Prepare ttl_ms defaults to600000 and
+_unix_ms; duration arguments end in _ms. Prepare ttl_ms defaults to 86400000 and
 is at most604800000; nonzero durations are at least1000 milliseconds. answer_within_ms defaults to that lifetime for questions.
 SendResult.refusal carries the Rights-owned RefusalDetail beside the existing
 refused/reason observations when an authority refusal is known. It grants no
@@ -378,23 +463,31 @@ verbatim.
   context is the binding: titles can repeat or be cut.
 - The idempotency key from the first call is reused. Nothing was accepted
   under it, so no original result exists to reconcile against.
+- A Send without an idempotency key gets one minted, in the `receiver` form
+  and in the `to` and `context` form alike (architect ruling 2026-11-28,
+  `decisions/RULING-2026-11-28-receiver-choice.md`).
 - The agent asks the person only if it can't choose. Decision 7 leaves the
   choice with the agent.
 
 #### Wording
 
-Server instructions. This replaces "A receiver name alone reaches its newest
-opened live inbox. Use context for an exact chat, or Prepare with its title."
-(117 bytes) with 147 bytes, 30 bytes more:
+Wording of the 2026-11-28 ruling on a receiver name with several chats.
+Server instructions:
 
-> One live chat receives directly. If several can, the result lists them with
-> hints: pick one and resend with its context, or Prepare with its title.
+> One live chat receives directly. If several can, nothing is sent and the
+> result lists them with hints: send again with receiver, body and one
+> choice's context.
+
+and "Messaging tools use this chat's inbox automatically; take context only
+from a choice."
 
 Result text for `ambiguous_receiver`. This is tool output, so it doesn't count
 toward the prompt budget:
 
-> Several <Program> chats can receive. Choose the one this message belongs to,
-> using the person's words and these hints, and resend with its context.
+> Several <Program> chats can receive: <title> (<hints>), .... Nothing was
+> sent. Pick the one this message belongs to from the person's words and these
+> hints, then call oa_messages_send with the same receiver and body plus that
+> choice's context. Ask the person only if you can't choose.
 
 #### Tests
 
@@ -503,11 +596,16 @@ The runtime creates an Asks runtime-bound application occurrence with key
 `operation_id + ":" + transcript`, its own scope and native program. It retains
 the actual occurrence ID, rendered text SHA256, operation, role, actual keys,
 complete proposal bytes, transcript/check and the pre-question Rights conditional
-revision in its protected pairing document. The title is “Pair these computers?”;
-both computers compare the six-digit code and separately review “This computer
-allows” and “The other computer allows”. Empty directions say “No access.”
-The affirmative button is “Pair with these permissions”; “Cancel” is default
-and gives the existing negative answer. Closing remains unanswered.
+revision in its protected pairing document. The occurrence text opens with
+“Pair these computers?”. The native popup's question line is “Pair this computer
+with <binding name>?”. Its one body line is “Check that <binding name> shows
+123 456.”, the six-digit code grouped in threes on both computers. Its details
+open with “This computer allows” and “The other computer allows”, followed by
+the keys and sources (architect ruling 2026-11-22, popup-style-and-asks; the
+comparison code stays on the body). Both computers compare the code and review
+both directions. Empty directions say “No access.” The affirmative button is
+“Pair”; “Cancel” is default and gives the existing negative answer. Closing
+remains unanswered.
 
 Confirmation and activation MUST pin that actual Asks Book occurrence and
 recheck its scope, ID, key, native asker program and exact text hash. Only a
@@ -517,6 +615,16 @@ occurrences cannot establish Yes. Local Yes is durably recorded before the
 transport Confirm callback returns true. Completed transport is recorded when
 staging the inactive peer, separately from local Yes. Serialized evidence alone grants
 nothing. Lock order is Book, pairing state, Rights.
+
+Once a Confirm or Activate change takes ownership of the pairing state lock,
+its worker MUST run one notification after releasing that lock and the Book
+lock. Failed saves and no-change attempts follow the same rule. Confirm runs
+its notification
+before publishing confirmation or returning. Activate runs its notification,
+then the deferred Rights report, then `pairedChanged` after successful activation
+saves, all before returning. The Rights report still runs if the notification
+panics. The worker preserves the saved result and stays counted until its
+notification and report have ended.
 
 For a nonempty receiving direction the trusted native Rights composition
 `ApplyRemotePairingAllowContext` MUST reauthorize the actual occurrence and
@@ -618,10 +726,7 @@ binds the records-only definition [appmodel.thrift](appmodel.thrift).
 
 The conventions every OA contract carries are stated once in [CONVENTIONS.md](https://github.com/openabstractions/abstractions/blob/main/idl/CONVENTIONS.md); a rule here that applies one cites its `CONV-` id.
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
-"SHOULD NOT", "RECOMMENDED", "MAY" and "OPTIONAL" in this page are to be
-interpreted as described in RFC 2119 and RFC 8174, when, and only when, they
-appear in all capitals, as shown here.
+Key words follow idl/CONVENTIONS.md.
 
 A rule id such as `FAC-B1` is declared once, in bold brackets before its
 title, at the head of the rule it names; tests and refusals cite it the same
@@ -639,6 +744,7 @@ what was measured, linked from here and linking back.
 | M | application model (`appmodel.thrift`, its MCP binding and its OA binding) |
 | S | application setup (`applications@3` RequestSetup) |
 | C | Connect expectation (`applications/operator@1` ExpectConnect) |
+| K | box state (`applications/operator@1` ReadBox and SetBox) |
 
 `A` (admission), `E` (error and outcome) and `X` (extension) are reserved
 with one meaning in every contract (S12) and are not separately declared
@@ -662,7 +768,11 @@ accepts both names for that release where one applies.
 service with a request-response method MUST answer `Describe` (idl/LANGUAGE.md
 DEF-S2). An endpoint hosting several services MUST list every one, in its own
 order. A service reads `ready` unless its handler's readiness hook reports
-otherwise, and then `not_ready` with the hook's reason in `why`.
+otherwise, and then `not_ready` with the hook's reason in `why`. The Go
+runtime's `Options.RightsStatePath`, optional, MUST name the file
+`Options.RightsPolicy` decides from: the rights services' readiness follows a
+watch on its folder, and an empty path follows the policy's committed changes
+alone.
 
 **[FAC-B2] No self-reported authority.** `program` and `version` MUST be the
 provider's own words and never authority: the caller binds the server by its
@@ -796,15 +906,16 @@ The router can list declared models and profiles while it is idle, with
 residency unknown. Resolution of its native inference candidate reaches the
 runtime-owned mediator without launching the downstream process; an inference
 request refused before admission cannot start it. A registration that also
-serves an inventory source still follows that source's eager rule. This replaces
-the 2026-09-22 profile-based eager exception because the declaration now
-supplies the router's model inventory. A native
+serves an inventory source still follows that source's eager rule. A native
 inference registration's `models` are a trusted routing allowlist; `chat@1`
 and `endpoint@1` provide no model inventory. The list accepts common
 provider names such as `owner/model` and MUST NOT confer a rights grant.
 Entries are read against the profiles the registration serves: its listed
 `profile:` resources whose contracts it declares, or `chat` for a
 registration that lists none and declares `abstraction.inference/chat@1`.
+Profile `chat` is served by `chat@1` or by `abstraction.inference/chat@3`
+alone, the contract an `oa-ipc` engine package serves (provider kit KIT-PK4);
+the runtime relays chat@3 to such a provider on chat@3.
 An entry `<profile>:<model>` whose profile it serves serves `<model>` for
 that profile alone, every other entry serves every served profile, and a
 model literally named `chat:x` is written `chat:chat:x`
@@ -812,17 +923,39 @@ model literally named `chat:x` is written `chat:chat:x`
 registration with an entry scoped to a listed profile whose contract it
 does not declare, as `invalid` with reason `models`. A
 registration asks for no rule by name: it names the resources it will use,
-and the capability that owns a resource kind MUST write the permit rule its
-contract needs at `Declare`, with why `provider add`, leaving an existing
-rule as it is: `store:<name>` takes `abstraction.storage/inventory.provide`;
-a resource of the table (`card:<n>`) takes `abstraction.resource/hold` on it
+and the capability that owns a resource kind writes the permit its contract
+needs with why `provider add`, leaving an existing rule as it is.
+`store:<name>` takes `abstraction.storage/inventory.provide`.
+A resource of the table (`card:<n>`) takes `abstraction.resource/hold` on it
 and on `awake` for the registered program, because a card holder runs GPU
 work and holds the wake lease while it does (`abstraction-resource`
 CONTRACT.md RES-A1, RES-G5). Every way of registering can name a card:
-`openabstractions provider add` takes it as `--card <n>`. The operator who
-registers holds `provider.manage`,
-and the rule written is the grant that registration implies; withdrawing the
-registration leaves the rule for the operator to revoke, as with stores.
+`openabstractions provider add` takes it as `--card <n>`. A provider that
+serves an engine package (provider kit KIT-PK4) holds the resource its
+package's `resources.device` names, on the terms `card:<n>` has: `cpu` takes
+`abstraction.resource/hold` on `memory`, which a launch leases at the
+manifest's estimate, and `npu` takes it on `npu:<n>` (architect ruling
+48.1). A declaration's resources name no memory or npu kind, so the
+package's manifest names them, and a runtime that refuses the package
+(MODELHOST-P1) writes no rule for it. The operator who registers holds
+`provider.manage`. Each automatic permit is written once for its program,
+action and resource. Removal and expiry leave that target recorded, so a
+start, upgrade, reinstall, new image, background registration, or `Replace`
+MUST leave it without a rule. The person can explicitly allow the exact
+permission in Permissions or in a request that names it. A new `Declare`
+through the person's Panel window, by an already exempt elevated operator,
+or on a request the person allowed can write its implied grant. Product
+standing alone observes the automatic limit. Withdrawing the registration
+leaves its rules for the operator to revoke, as with stores.
+
+A runtime implementing the picture-readiness checks (engine-upgrade ruling,
+2026-11-30, section 5) reserves `oa-picture` case-insensitively. Only the
+enabled native operator declaration `oa-setup-picture`, naming exactly that
+store and the installed sibling `inventoryd` by file identity, may provide
+it, subject to the existing program-image checks and `inventory.provide`
+decision. File-backed declarations cannot provide it. Other stores in a
+declaration retain normal acceptance rules. This source boundary requires
+security review before inclusion in a build that uses these readiness checks.
 
 **[FAC-R4] Remote runtimes.** A remote runtime MUST be a registration of
 transport `oa-remote@1`, activation `remote`, endpoint `tls://<host>:<port>`,
@@ -974,27 +1107,31 @@ means the person turned it off or the name is recorded disabled.
 
 **[FAC-R8] [Activation](https://openabstractions.github.io/reference.html#concept-facade.declaration-activation).** `Resolve` MUST never block: a candidate's
 activation is asynchronous, as the resolver contract says. The first
-mediated call that needs an on-demand provider (a lend, a native inference
-call through a registered provider) MUST wait for its readiness inside the
-caller's own deadline and never longer than the runtime's launch budget of
-30 s; that wait is part of the mediating capability's contract and no
-capability hides it. A caller whose deadline passes first reads that
-capability's `unavailable` with reason `activating:<name>`, the launch
-continues, and the next call finds the provider ready or `not_ready` with
-its reason. A provider that is `ready` costs a call nothing beyond the
-description read. `attach` probes a provider something else runs. A child
-the runtime launches MUST receive the runtime's own service endpoints in the
-variables their clients read: `ABSTRACTION_RESOURCE_ENDPOINT`,
-`ABSTRACTION_LOG_ENDPOINT`, `ABSTRACTION_CONFIG_ENDPOINT`,
-`ABSTRACTION_ROUTER_ENDPOINT`, and `ABSTRACTION_RUNTIME_ENDPOINT` when the
-runtime does not listen at the installed endpoint, so a declaration names
-none of them; an argument the declaration carries overrides the variable
-for a provider whose service lies elsewhere. The child MUST NOT inherit any
-of these five variables the runtime does not set, since a value from the
+mediated call that needs an on-demand provider waits for its readiness event
+and never fails because the provider is starting. A call that returns an
+operation accepts it and waits inside it, reporting progress phase
+`activating`. Only the caller's cancel or the launch's outcome ends that wait:
+ready, `not_ready` with its reason, or the process exiting. A single-exchange
+call waits within the caller's `timeout_ms`, or its method's documented
+budget. It then reads `unavailable` with reason `activating:<name>`, and the
+launch continues. A provider that is `ready` costs a call nothing beyond the
+description read. A provider whose contracts include
+`abstraction.storage/loan@1` starts with the runtime, as an inventory source
+does, since its borrowers dial it directly and no mediated call carries
+loan@1 (provider kit KIT-MR15). `attach` probes a provider something else runs. A child
+the runtime launches MUST receive the runtime's own service endpoints in these
+variables, which the provider reads and hands to the clients it binds: `ABSTRACTION_RESOURCE_ENDPOINT`,
+`ABSTRACTION_CONFIG_ENDPOINT`, `ABSTRACTION_ROUTER_ENDPOINT`,
+`ABSTRACTION_CREDENTIALS_ENDPOINT` (credentials CRED-W1), and
+`ABSTRACTION_RUNTIME_ENDPOINT` when the runtime does not listen at the
+installed endpoint, so a declaration names none of them; an argument the
+declaration carries overrides the variable for a provider whose service lies
+elsewhere. The provider resolves the logging service through the runtime. The
+child MUST NOT inherit any of these variables the runtime does not set, since a value from the
 runtime's own parent would lead the provider to another runtime: a runtime
 at the installed endpoint sets no `ABSTRACTION_RUNTIME_ENDPOINT`, and a
-runtime on installed Mach services (XPC) sets none of the five, because
-its clients find those services by name. Every other variable of the
+runtime on installed Mach services (XPC) sets none of them, because
+its providers find those services by name. Every other variable of the
 runtime's environment passes to the child unchanged. A native
 `abstraction.inference/chat@1` registration with an explicit model allowlist
 is a mediated local resolver candidate after the runtime's own, with the
@@ -1075,6 +1212,24 @@ TestSetupQuestionLostStartedReplyRetainsPresenterKey. R10 retains explicit-false
 StartWithGuarantees and AcquireFor debt in idl/contract_rules.recorded; the Setup
 methods now declare their repaired idempotent or keyed behavior.
 
+## Application presence
+
+**[FAC-PRES1] A waiting Hold keeps the caller's current instance.**
+`applications@3 Hold` checks the existing `application.announce` right and
+binds the current instance to its announcing native process and this call.
+While the call waits, its lease does not expire. A timed answer of `applied`
+starts the lease again. A later authorized `Hold` takes over the same instance
+and answers the earlier call `applied`. The runtime holds up to 32 instances.
+A caller beyond the limit receives `unavailable` with reason `hold_limit` and
+renews with `Announce`. An instance that has ended or is no longer current
+answers `stale`.
+
+Caller close, exact announcing process exit, loss of `application.announce`,
+`Withdraw`, and runtime shutdown all end the held presence through the existing
+presence-end path without a clean exit. Loss of the right answers `forbidden`.
+A held instance gives no operation authority. Each operation and message
+delivery keeps its own authorization check.
+
 ## Connect expectation
 
 **[FAC-C1] The Panel's Connect click is the Keep.** `ExpectConnect` lives on
@@ -1100,6 +1255,107 @@ with decision source `panel_connect` and consumes the expectation. Any
 mismatch (name, path, hash, expired, already used) keeps nothing, and the
 Panel raises the Keep question through `AskConfirmation`. For the R31
 security pass: Code that can drive the Panel's window as the person is already inside the trust boundary.
+
+**[FAC-C2] An app moves its registration to another copy through the
+person's Keep.** An `applications@3` `Register` from a `self` source whose
+program differs from the program of a `self`, `enabled` entry of that name
+answers `applied` with reason `move_pending` when all of these hold: both
+images carry a trusted signature from the same signer (subject, issuer and
+team); the title equals the kept title; no starter-only declaration is
+dropped; and the manifest's `version` and `offers.version` numbers are not
+lower than the kept ones. Its `revision` is the kept entry's, unchanged. The
+entry keeps serving its current program, and the runtime asks the person one
+Keep question naming the app and the new program's folder
+(`registry.program.review`, cause `move:pending`). Keep reopens the new
+program, requires the file, signature verdict and manifests the question
+named, and re-points the entry to it under the new image's documents. The
+entry keeps its state, its Keep lineage and every rule on `app:<name>`; the
+old program's calls as the app are refused from then on. Not now, expiry
+and a runtime restart change nothing. After the person's Not now, the same
+copy's requests answer `move_pending` and ask nothing for one hour. A later
+move request from another copy replaces a pending one and retires its
+question. Every other self-registration of an existing entry's name from
+another program, whatever the entry's source, state or the
+`expected_revision`, reads `forbidden` with reason `program`, so the answer
+tells nothing about the entry
+(`decisions/RULING-2026-11-28-adopters-declared-only.md`, amendment A). Held
+by TestApplicationV3MoveKeepRepointsTheEntry,
+TestApplicationV3MoveNotNowAndReplacement, TestApplicationV3MoveRefusals,
+TestApplicationV3MoveVersionNotLower and TestApplicationV3MoveKeepRereadsTheImage.
+
+## Box state
+
+**[FAC-K1] An app's box state is set by its adopter's declaration and by the
+person.** Owner decision of 2026-11-23, verbatim: "it should be feature to sandbox given app. sure we might ship auto-sandboxed adopters, etc.. but to sandbox some 3rd party app user has installed explicit action must be required."
+(`decisions/RULING-2026-11-23-box-by-declaration.md`).
+Each app has one box state, keyed by the box's app name (the `<app>` of
+`box:<app>/<workspace>`, identity ID-O1): whether OA starts it in its box.
+The person's choice wins. Without one, the declaration of an adopter OA
+ships decides; OpenCode's declares a box. Without either, the app starts
+outside a box. No setting covers every app. A choice applies from the app's
+next start.
+`abstraction.applications/operator@1` `ReadBox` reads the state and
+`SetBox` records the person's choice; `page` and `applied` carry the state
+in force and its `BoxSource`. Admission is the receiving listener's
+same-account Program proof and the runtime's operator check: the Panel and
+`openabstractions`, outside every box. Every other program, an app or an
+agent's helper, and every caller inside a box get `forbidden` and change
+nothing. A name outside the box grammar is `invalid`. The runtime keeps the
+person's choices in `box.json` in its applications folder and is its only
+writer. When `ReadBox` cannot read the record, it shows the declaration and
+writes one log line. If the launcher cannot read the record at final admission,
+it refuses the new launch until the record is readable. It writes one local
+log line naming the file and reports "waiting for your sandbox settings to
+be readable".
+Already running apps continue. A readable record that cannot be decoded is
+replaced at the person's next choice.
+`ApplicationBox` and `BoxSource` are open (box state wire ruling of
+2026-11-23): a later release adds an optional member or a source within
+operator@1, and a reader skips a member it does not know and shows a source
+it does not know without naming who set it.
+Tests: serve `TestAppBoxStateFollowsDeclarationThenPerson`,
+`TestAnotherProgramCannotSetABoxState`,
+`TestBoxedCallerIsRefusedEveryOperatorVerb`; monitor
+`TestAppPageShowsAndSetsTheBoxState`.
+
+## Panel manifest sections
+
+**[FAC-PM1] An app's Panel sections are declared data.** The Panel manifest
+(`PanelManifest` in `registration.thrift`, rulings 2026-11-27
+panel-declarations and 2026-11-28 adopters-declared-only 2.1, 2.2 and
+amendment B)
+travels beside the application manifest, and Keep covers both. The Panel
+renders each section generically on the app's page. Kinds: `status`,
+`commands`, `settings`, `folders`, `pane` and `agent`. An `agent` section is
+the core's Assistant identity group: the state `ReadAgentEnrollment` answers
+and the link to the person's enrollment page, where `SetAgentEnrollment` and
+its person-only Keep decide. A `commands` section's `inputs` fill one member
+per command: `entity` draws one button per entity of the section's context
+whose kind is in the command's `targets`, at most 16, and sends the entity
+id; `folder` opens the Panel's native folder picker and sends the picked
+path. Registration refuses a second `agent` section, one with `context`,
+`keys`, `pane` or `inputs`, `inputs` on any other kind, an input command the
+application manifest's `offers` do not declare or declare as `propose`, a
+command repeated in a section, a `member` outside `[a-z][a-z0-9_]{0,63}`, and
+`entity` without the section's `context`. A `commands` section's optional
+`commands` lists the `<kind>.<verb>` names it shows, in display order.
+Registration refuses `commands` on any other kind, a listed command the
+`offers` do not declare or declare as `propose`, a listed command repeated,
+and a list that leaves out a command the section's `inputs` name. A present
+list shows only its commands the Panel can fill, in its order; an absent list
+shows every fillable command. A kept Panel manifest whose section no longer
+validates against the kept `offers` hides that section with one log line and
+keeps the rest. The Panel hides a command whose
+live `input_schema` lacks the member as a required string or has another
+required member it cannot fill, with one log line. The chosen value is data:
+the call is a `Call` as the bound Panel and keeps its class, rights, Asks and
+`by_person` rules, and a picked folder grants no box access. Tests: serve
+`TestPanelManifestRegistrationRefusals`,
+`TestKeptPanelHidesOnlyTheSectionWithStaleInputs`; monitor
+`TestAppSectionEntityInputSendsTheEntity`,
+`TestAppSectionCommandListShowsOnlyItsCommandsInOrder`,
+`TestAppSectionFolderInputSendsThePick`,
+`TestAppSectionAgentShowsAssistantIdentity`.
 
 ## Process supervision
 
@@ -1148,28 +1404,36 @@ the peak came within 1/64 of it (evidence `peak`). Every `Wait` records
 exactly one exit: when waiting on the parent or reading its exit code
 fails, the record carries why in `Exit.Unknown` and no code. The child
 keeps the error mode of the process that starts it.
+On Windows, `Process.Alive` reports whether the started process is still
+running, before `Wait` has returned.
 
 **[FAC-P3] A contained start.** With `Options.Container` naming one
 AppContainer's SID (`S-1-15-2-` and seven numbers), the child starts inside
-that AppContainer with one capability, `ContainerCapabilitySID`, derived from
-the name `openabstractions.sandbox`, through
-`PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` in the same `CreateProcess`
-that assigns the job, so no instruction of the child runs uncontained. Its
-descendants inherit the container. `Start` MUST refuse with `ErrContainer`,
-before it creates a job or a process, a SID that is not one AppContainer's
-(the all-application-packages groups and capability SIDs included) and an
-environment that does not name `LOCALAPPDATA`, which Windows requires of a
-contained start. A contained `CreateProcess` that fails is reported with
+that AppContainer, through `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` in
+the same `CreateProcess` that assigns the job, so no instruction of the child
+runs uncontained. Its descendants inherit the container. Its token carries
+no capability, or, when `Options.AppCapability` names a box app, that app's
+capability alone: `AppCapabilitySID(app)`, which Windows derives from the
+name `openabstractions.app.<app>` (`DeriveCapabilitySidsFromName`). Only a
+box whose declaration carries the `ancestor-attributes` widening names it,
+and the per-machine install names that capability on the system drive's root
+and the profiles folder (provider kit KIT-S7, ruling 49 item 1). `Start` MUST
+refuse with `ErrContainer`, before it creates a job or a process, a SID that
+is not one AppContainer's (the all-application-packages groups and capability
+SIDs included), an `AppCapability` without a container or that is no box app
+name (lower-case letters, digits and hyphens, at most 40), and an environment
+that does not name `LOCALAPPDATA`, which Windows requires of a contained
+start. A contained `CreateProcess` that fails is reported with
 `ErrContainer`; `Start` never starts the child uncontained instead. The
 profile, its file grants and what the container may reach are the caller's
-(provider kit KIT-S1..KIT-S7). The capability is OA's own name: Windows
-attaches no network, device or broker access to it, so the container reaches
-through it only what an access list names it for. It is a TEMPORARY
-EXCEPTION: the per-machine installer names it on the system drive's root and
-the profiles folder (KIT-S7), and both go once the application that needs
-them resolves its folders natively. Tests: `TestContainedStart`,
-`TestContainerRefusals`, `TestContainerCapabilitySID`,
-`TestContainedTokenCarriesOneCapability`.
+(provider kit KIT-S1..KIT-S9). `StopJob(holder, job)` (Windows) ends
+every process of a job that holder recorded from `BeforeRun`, and refuses with
+no change a job that lets members break away. `ContainerCapabilityName` and
+`ContainerCapabilitySID` stay as deprecated names: every contained start
+carried that capability before 0.9.0, and the provider kit's root writer
+takes its old entries back. Tests: `TestContainedStart`,
+`TestContainerRefusals`, `TestContainerCapabilityRefusals`,
+`TestContainedTokenCarriesOnlyItsCapabilities`.
 
 **[FAC-P4] A handle lent to a running child.** `Process.Lend(h, access)`
 duplicates a handle of the starting process into the original child;
@@ -1201,6 +1465,12 @@ started under supervision inside an allowing job cannot break away.
 recorded shutdown path controls its lifetime. Windows creates it in its own
 job atomically. Closing the launcher's job handle leaves the application running.
 The starting account token and handle inheritance requirements still apply.
+The job holds no kill-on-close and allows no breakaway, so every process the
+application starts stays in it. Until `Release`, `RetainedProcess.WaitTree(ctx)`
+returns once the job holds no process, or with `ctx`'s error, and
+`RetainedProcess.Stop` terminates every process of the job through its handle.
+The runtime waits for a woken turn's launch this way when the turn's authority
+ends, and stops it at the caller's deadline.
 
 ## Protected operations
 
@@ -1323,15 +1593,9 @@ gateway mediation (W3-14), the ComfyUI adoption (W3-15) and the conformance
 case (W3-16) build and test them; each rule's scenario is the case those
 packages cite. The application model leaves experimental when an upstream
 maintainer accepts an adapter, or when an outside model implements a core from
-this section and `appmodel.thrift` alone and passes the scenarios. On
-2026-10-20 an outside model implemented an application and a gateway from the
-text at `6f61e7647` (251 assertions over 25 cases, all passing under its own
-readings) and returned 36 questions. These rules answer each of them. On
-2026-10-21 one edit pass wrote into them the cases the TypeScript core had
-settled in its code alone ([HISTORY.md](HISTORY.md)). A second pass the same
-day answered the 21 findings of the composed cores' review and the 57
-questions of a second outside run, which had read this section without
-`appmodel.thrift` (HISTORY.md). A run against this text and `appmodel.thrift`
+this section and `appmodel.thrift` alone and passes the scenarios. The earlier
+outside runs and the edit passes that answered them are in
+[HISTORY.md](HISTORY.md). A run against this text and `appmodel.thrift`
 is the evidence the exit needs.
 
 **Words.** The names are those of `research/vocabulary/DECISION.md` §9
@@ -1391,7 +1655,10 @@ protocol: "mcp", contract: "abstraction.facade/appmodel@1"}`. The version is
 the instance's, and the value these responses state governs: the gateway
 refuses a served description whose
 `version` differs from it (FAC-M17), and validation refuses a kept manifest
-whose `CommandDeclaration.version` lies outside `versions`. A reader MUST
+whose `CommandDeclaration.version` lies outside `versions`. The gateway lists
+the binding extensions it reads in its `initialize` and `server/discover`
+requests as `_meta["org.openabstractions/appmodel"] = {"extensions": [...]}`;
+today that list is `["detail"]` (FAC-M11). A reader MUST
 refuse a version outside `versions`. Through the gateway, such an instance is
 listed with an empty interface, no contexts and reason `version:<served>`,
 `oa_applications_commands_list` for it answers `unsupported` with that
@@ -1723,6 +1990,21 @@ recorded (FAC-M11). `arguments` MUST conform to the command's `input_schema`,
 or the call reads `invalid` with reason `arguments`. An apply naming a
 proposal skips this check; FAC-M10 governs its arguments.
 
+`by_person: true` in a command's `tools/call` request
+`_meta["org.openabstractions/appmodel"]` says the person made the call
+through OA's Panel. The gateway alone sends it: only on the bound Panel's
+call that FAC-M20's starter-command operator path admitted, and only to an
+instance whose description lists the extension `by_person` (FAC-M14). No
+record carries it: no member of `GatewayCall` or `Invocation` sets it, and a
+command's `arguments` stay its own. The core hands it to the application's
+handler as a property of the call (`Call.by_person`, ABI
+`call_by_person`), and it is false otherwise. OA never reads it back, and no
+OA decision keys on it. The application decides what it means for its own
+command; it MAY relax its own refusal for the person's call. A repeat with
+the same `idempotency_key` and a different `by_person` is a repeat with
+different arguments and reads `invalid` with reason `idempotency_key`
+(FAC-M11).
+
 After the checks FAC-M11 orders first, which take a `propose` naming a
 proposal (FAC-M10) before the key, a command call checks, in this order, and
 the first check that refuses answers: the mode, which reads `unsupported` with
@@ -1887,8 +2169,9 @@ The application checks every call in an order, and the first check that
 refuses answers. A call naming a context first checks its `ContextRef`: the
 bounds of its members (`invalid` with the member's name, FAC-M29), the
 instance (`stale`, reason `instance`), that the application is open
-(`unavailable`, reason `closed`), the context (`not_found`, reason `context`)
-and the epoch (`stale`, reason `epoch`, FAC-M2). A command call then checks a
+(`unavailable`, reason `closed`), the context (`not_found`, reason `context`,
+or `unavailable` with the application's cause for a context it closed with
+one) and the epoch (`stale`, reason `epoch`, FAC-M2). A command call then checks a
 `propose` naming a proposal (FAC-M10). A command call and `app_undo` then
 check the key, `calls_in_flight` (FAC-M14), the bounds of the request's other
 members in its record's field order, for an `Invocation` `arguments` and then
@@ -1921,8 +2204,8 @@ steps stay. A core refuses a finished job's effects whose answer record would
 exceed it when the application reports the job finished.
 
 A repeat with the same key answers the recorded outcome, also `conflict` or
-`invalid`, and a repeat whose tool, mode, proposal or `arguments` bytes
-differ, or for `app_undo` whose `undo_group` differs, reads `invalid` with
+`invalid`, and a repeat whose tool, mode, proposal, `by_person` or
+`arguments` bytes differ, or for `app_undo` whose `undo_group` differs, reads `invalid` with
 reason `idempotency_key`. Two concurrent calls with one key run once, and the
 second answers the first's outcome. A new attempt takes a new key. An apply or
 undo function of the application that throws answers `unknown` with reason
@@ -1933,8 +2216,8 @@ lies outside `CommandResult`'s 1..1024 bytes answers `unknown` with reason
 `not_found`, `conflict`, `unsupported` and `exhausted`, and its own reason.
 `stale`, `forbidden`, `not_permitted`, `refused` and `unavailable` belong to
 the runtime, the gateway and rights. An apply or propose that returns or raises any
-other word, `unknown` included, answers `unknown` with reason `internal` in
-place of its own reason, as does an apply that returns a job from a command
+other word answers `unknown` with reason `internal` in place of its own
+reason, and so does an `unknown` whose reason is no `app:` cause, as does an apply that returns a job from a command
 that is not `long_running`; its committed steps stay. A core answers the reason this
 section names for an outcome, and its own word where the section names none;
 FAC-M30 compares outcome words.
@@ -1947,6 +2230,43 @@ keys, and a repeat that names the old instance reads `stale`. The caller then
 reconciles by reading the new instance's context with `app_read` and finding
 whether the effect is present.
 
+An application names its own cause with the reason `app:<word>`, where
+`<word>` is 1 to 64 lower-case ASCII letters, digits and underscores starting
+with a letter. OA's own reason words never carry the prefix, and a reason
+without it is OA's. Beside such a reason the application MAY give a
+`detail`: one sentence of at most 256 bytes of UTF-8 with no control
+characters. No record carries it. A core sends it in the `tools/call`
+answer's `_meta["org.openabstractions/appmodel"].detail`, and applications@3
+`CallWithDetail` carries it in `CallWithDetailResult.detail`. The application MUST
+write it from its own fixed wording, naming the step and the failure's kind,
+and MUST NOT put an exception's message, a node's value, a prompt, a path or
+other page text in it. A core passes an application's refusal on with its
+`app:` reason and `detail`, an `unknown` with an `app:` reason included, and
+answers `unknown` with reason `internal` only for the violations it detects
+itself. It drops a `detail` beside another reason or outside its bounds, and
+it sends `detail` only when the gateway's `initialize` lists the extension
+`detail` (FAC-M1). A reason word needs no negotiation. The gateway checks the
+reason's grammar and the bounds again, drops a `detail` holding a value the
+caller sent in a declared `secret` field (FAC-M5) or failing a check, writes
+one log line naming why, and returns the rest through `CallWithDetail`, whose
+receipt, key, admission and replay are `Call`'s. `Call` answers the same
+outcome and reason without it. The MCP gateway calls `CallWithDetail`, calls
+`Call` once on a runtime that answers `unknown_method`, and shows the sentence
+to the agent after the answer as untrusted application text (FAC-M25). No
+outcome changes meaning, and no decision reads the cause.
+
+An application whose context stops answering, which may pass, closes it with
+`context_close_cause` and an `ApplicationCause`. For the rest of that
+context's epoch the core answers every call naming it, one in flight
+included, `unavailable` with that reason and its `detail`: a command or `app_undo`
+a `CommandOutcome`, a read a `ReadingOutcome`. The core keeps the 64 latest
+such contexts, and an older one reads `not_found` with reason `context`. A
+context closed with `context_close` keeps that answer, and an application
+uses it when the page is gone. A read the application refuses through
+`refuse_read` carries its `app:` reason without a `detail`. A malformed `detail` is dropped and the
+context closes with the reason; a reason without `app:` closes it as
+`context_close` does.
+
 `app_job` with a `JobRequest` reads the work an `accepted` call returned, and
 it is of class `read`. It answers `accepted` with the job while the work runs,
 `applied` with the work's `effects` once it finished, and `failed` with the
@@ -1957,7 +2277,8 @@ while that context's epoch holds, and an empty revision after the epoch
 changed. Every read of a finished job answers the same outcome and effects,
 for at least the last 1024 finished jobs of the instance. A job ends with its instance: a job of an
 instance that ended, or of another instance, reads `stale`, and one the
-instance does not hold reads `not_found`. P-J9 (Train D) makes a long-running
+instance does not hold reads `not_found`. Through the gateway, a job another
+caller started reads `not_found` the same way (FAC-M34). P-J9 (Train D) makes a long-running
 command an OA job under job's contract and maps these answers onto job's
 terminal states: `applied` to `complete`, `failed` to `failed`, and `failed`
 with reason `cancelled` to `cancelled`. Until an application registers that
@@ -1998,7 +2319,12 @@ reason `internal` at `r9`, no undo group, and replay answers `unknown`.
 Through `oa_applications_command_call`, a valid propose answers `proposed`,
 `prompt.queue` answers `accepted`, and `node.refuse` answers `not_found`;
 the gateway's own `forbidden` carries no effects. After a restart the old
-`(i1, w1, e2)` answers `stale` with reason `instance`.
+`(i1, w1, e2)` answers `stale` with reason `instance`. The editor's page stops
+answering during an agent's `graph.edit`; the adapter closes the canvas with
+reason `app:page_unresponsive` and the detail "The page stopped answering while
+editing the canvas.", and the agent's call and its next `graph.read` read
+`unavailable` with that reason and sentence. A page that threw reads
+`app:page_error` with "The page threw a TypeError while editing the canvas."
 
 **[FAC-M12] Reveal (B12).** `app_reveal` asks the application to draw
 attention to entities with a `RevealStyle`; the application draws a style it
@@ -2092,8 +2418,10 @@ for each line of its description. Every complete answer body an application
 writes is at most 917504 bytes plus its JSON-RPC envelope and fits IPC-F1's
 1 MiB body (FAC-M31). An extension names a
 capability the rules use: `collection_delta` (FAC-M7), `undo` (FAC-M13),
-`proposal` for `proposable` commands and `async` for `long_running` ones
-(FAC-M9).
+`proposal` for `proposable` commands, `async` for `long_running` ones and
+`by_person` for the person's call mark in a `tools/call`'s `_meta` (FAC-M9). The
+extension `detail` is the gateway's: it lists it in its `initialize`, and a
+core then sends an application's sentence beside its cause (FAC-M1, FAC-M11).
 *Scenario:* with `pending_proposals: 16`, a seventeenth proposal on workflow
 `w1` reads `exhausted` with reason `bound:pending_proposals`, while
 `app_read` on workflow `w2` answers within one second. A burst of 500 changes
@@ -2416,7 +2744,7 @@ permit, "<program> can change and run work" for the standing permit, adding
 `destroy` or `send` command. No line names an amount, since the application
 keeps the daily limit. Each call under the standing permit
 writes one Activity line naming the command. The gateway evaluates no arguments
-or effects beyond FAC-M5's secret check (FAC-M29), so the amount of a spend is the application's to show,
+or effects beyond FAC-M5's secret check (FAC-M29) and FAC-M34's job owner, so the amount of a spend is the application's to show,
 and the daily limit is the application's to keep: a `spend` beyond it reads
 `exhausted` with reason `bound:daily_limit`. A gateway-subject call asks with
 its class's sentence from FAC-M19's table. A `destroy` or `send` call raises
@@ -2433,6 +2761,29 @@ appears and no question. It then calls `workflow.delete` (`destroy`); an
 on-top question asks the person, who denies; the agent reads `refused` and the
 workflow remains. On macOS the same `workflow.delete` reads `unsupported` with
 reason `presenter`.
+
+*Declared command forms.* A kept manifest's `RequestedPermission` takes two
+command forms beside the legacy exact string. Each names one command its
+offers declare, in that command's class, and the action
+`abstraction.facade/command.<class>`. Registration refuses a request that
+names a command the offers lack, another class, a binding tool or, for the
+starter form, the same command twice. The resource is one canonical JSON
+object.
+
+| resource | profile | effect |
+|---|---|---|
+| `{"command":"<kind>.<verb>"}` | `abstraction.facade/kept-application-class@1` | An `edit` command takes the person's exact lasting Allow for one requester enrollment and one Keep, or an Allow once, in place of the standing permit (ruling 49.4). |
+| `{"command":"<kind>.<verb>","caller":"starter"}` | `abstraction.facade/starter-command@1` | Only the agent whose start receipt names the instance calls the command, and then its class decides as above. The receipt records the starter's account, program and desktop session at an owned start, in memory with the instance's session. Any other agent reads `not_permitted` with reason `start_receipt`, whatever rule or Allow it holds. The bound Panel, which is no agent and holds `application.manage`, calls it without a receipt for the person. Another program holding `application.manage`, the command-line tool included, gets no such admission. `oa_applications_commands_list` and `app_describe` show the command to these two callers alone. The profile serves no selector, and no rule or Allow is saved against it. |
+
+A revision that still offers a starter-only command and no longer restricts
+it never updates the kept entry silently: the same program's re-registration
+reads `conflict` with reason `declaration`, and the change takes effect once
+the person keeps that signed revision.
+*Scenario:* an editor's manifest restricts `backend.stop` to the starter.
+Claude opens the editor and later stops it. Codex, which holds the standing
+permit, reads `not_permitted` with reason `start_receipt` and does not see
+`backend.stop` in its command list. The person stops the instance from the
+Panel.
 
 **[FAC-M21] Direct action.** A person who applies an agent's proposal inside
 the application acts directly: the application commits it as the person's own
@@ -2735,12 +3086,15 @@ its own explicit receiving and cost disposition.
 records of `appmodel.thrift`; `oa_applications_open` carries the
 `applications@3` `Activate` records.
 
-Native Call accepts optional require_read_permit on app_read only. True
-requires a current command.read permit at admission and dispatch. A missing
-or withdrawn permit answers not_permitted with reason rights:not_granted
-without a consent question or application dispatch. Startup polling uses
-this option and does not retry through ordinary app_read when the runtime
-refuses it.
+Native Call accepts optional require_read_permit on the binding tools of
+class read. A command, app_reveal and app_undo answer invalid with reason
+require_read_permit. True requires a current command.read permit at
+admission and again at reply. A missing or withdrawn permit answers
+not_permitted with reason rights:not_granted without a consent question or
+application dispatch; a permit withdrawn while app_changes waits answers at
+the reply and releases no ChangeBatch. The open follow reads the startup
+context with this option, waits on app_changes with it, and does not retry
+through an ordinary read when the runtime refuses it.
 
 | tool | arguments | `structuredContent` | decided as (FAC-M19) |
 |---|---|---|---|
@@ -2783,6 +3137,15 @@ unchanged. The gateway fills each member the call leaves out:
   carries the call's key in `idempotency_key`, also on a refusal the gateway
   makes after it knows the key.
 - `proposal` names a proposal to apply; `arguments` is then `{}`.
+
+A kept agent's apply of an `edit` command carries its own `expected_revision`
+(architect rulings 2026-11-22 review item 2 and 2026-11-24 item 37). The kept
+manifest's class decides it, so the check lists no commands and raises no
+question. Without a revision the call reads `invalid` with reason
+`expected_revision`, and the MCP tool adds the sentence "Read the app first;
+pass the revision you read." A `commit`, `destroy`, `spend` or `send` call
+keeps the default above, and so does every caller the runtime does not
+classify as a kept agent.
 
 The gateway checks `arguments` against `input_schema` before it sends the
 call. A value that departs from it reads `invalid` with reason
@@ -2952,20 +3315,48 @@ Claude, the next open reads `forbidden` with reason `rights`.
 
 **[FAC-M33] One member per envelope.** An `Envelope` document MUST carry
 exactly one member. The definition language has no union
-(`idl/LANGUAGE.md` DEF-F2), and the generated codecs accept a document with
-no member or with two. No tool reads an envelope: the MCP binding and the
-gateway carry the member record itself. Envelopes are the documents of the
-conformance session's transcript and of fixtures, and every reader of one,
-the session's validator, a fixture loader and `appmodel.DecodeOne` among
-them, MUST refuse such a document after the codec accepts it, with the
-refusal word `member_count` at byte 0. The JSON Schema U-2
+(`idl/LANGUAGE.md` DEF-F2); `appmodel.thrift` marks `Envelope` with
+`members = "one"`, and every generated decoder, in every language, refuses a
+document with no member or with two after the codec accepts it, with the
+refusal word `member_count` at byte 0. No tool reads an envelope: the MCP
+binding and the gateway carry the member record itself. Envelopes are the
+documents of the conformance session's transcript and of fixtures, and every
+reader of one decodes it with the generated decoder. The JSON Schema U-2
 generates for this document MUST state the rule as `minProperties` and
-`maxProperties` of 1. The Go records carry the check as
-`appmodel.DecodeOne`.
-*Scenario:* the documents `{}` and `{"reveal": {...}, "job": {...}}` each
-decode under the generated codec, and `appmodel.DecodeOne` refuses both with
-`member_count` at byte 0. Both fail validation against the U-2 schema, and a
-document carrying `job` alone passes.
+`maxProperties` of 1.
+*Scenario:* the generated decoder refuses each of the documents `{}` and
+`{"reveal": {...}, "job": {...}}` with `member_count` at byte 0. Both fail
+validation against the U-2 schema, and a document carrying `job` alone passes.
+
+**[FAC-M34] A job belongs to its starter.** An App Model job belongs to the
+caller whose command call the application answered `accepted` with it: the
+rights subject (account and program) and the desktop session it called from;
+a caller whose desktop session the runtime cannot resolve owns no job.
+The gateway records that owner when it passes the answer, on the owned
+instance's session; it never reads an owner from the application. A job verb
+is `app_job` and every command of the reserved kind `job`; such a command
+names its job in the string argument `job`, and a call without one reads
+`invalid` with reason `field:job:missing` or `field:job:type`. A job verb
+naming a job its caller did not start reads `not_found` with reason `job`,
+an empty revision and no job, the answer a job the instance never accepted
+reads. The gateway answers it after a stored deny and before any question, and sends nothing to
+the application. The person cancels any job's downloads in the Panel's
+Activity through `abstraction.job/operator@1`. No caller reaches another
+caller's job through the App Model. The
+first caller to send an idempotency key to an instance keeps it: another
+caller's call with that key reads `invalid` with reason `idempotency_key`
+before any question and is not sent, since the application keeps one answer
+per key. Only keys callers chose are recorded. The gateway keeps the last 4096
+jobs and 4096 caller keys of each instance. The record ends with the
+instance's session in this runtime run: after a runtime restart the old
+instance reads `stale` and a new instance holds no job of the old one.
+A starter-only command (FAC-M20) applies the same rule to the instance a
+caller started.
+*Scenario:* Claude runs `workflow.download_models` in ComfyUI and reads
+`accepted` with job `j3`. OpenCode's `job.status` and `job.cancel` naming `j3`
+read `not_found` with reason `job`, the same as for `j99`, and ComfyUI
+receives neither call. Claude's `job.cancel` naming `j3` reaches ComfyUI. The
+person cancels the set's downloads from Activity.
 
 **Acceptance map.**
 
@@ -2981,6 +3372,7 @@ document carrying `job` alone passes.
 | AM8 uncertain outcome | FAC-M11 |
 | AM9 cross-language conformance | FAC-M30 |
 | AM11 bounds | FAC-M14, FAC-M6 |
+| AM12 a job belongs to its starter | FAC-M34, FAC-M11 |
 | UB1 envelopes validate, equal sequences | FAC-M30, FAC-M1, FAC-M33 |
 | UB2 adopter lines per command | FAC-M31 |
 | UB3 commit point | FAC-M3 |
@@ -2995,6 +3387,22 @@ document carrying `job` alone passes.
 AM10, the north star from one OpenCode prompt, is product evidence judged
 against ASUS MuseTree and recorded apart from these rules.
 
+## A caller inside a box
+
+A caller inside an OA box (identity ID-O1) never names a file an OA program
+opens or starts for it (box admission ruling of 2026-11-23, §3):
+- a registry declaration naming a program, arguments or trust files
+  (FAC-R5) is `forbidden` with reason `box`, before rights; a host (HTTP)
+  declaration still goes to rights;
+- an `applications@2` `Register` is `forbidden` with reason `box`;
+- a `messages@1` chat claim carrying launch facts is `forbidden`;
+- `application.manage`, `provider.manage` on `registry@1` to `registry@3`,
+  `applications/operator@1` `ExpectConnect`, `ReadBox` and `SetBox` and
+  `machines@1` refuse a box as `forbidden`, whatever rule names its box or
+  its app.
+Tests: serve `TestBoxedCallerDeclaresNoProviderFile`,
+`TestBoxedCallerRegistersNoApplicationProgram`,
+`TestBoxedCallerChatLaunchRefused`, `TestBoxedCallerIsRefusedEveryOperatorVerb`.
 ## Outcomes
 
 | service | call | outcomes |
@@ -3031,15 +3439,41 @@ transport and role choices; `declaration_resource_kinds` grows with the
 runtime that reads it; `registry_actions` is closed by FAC-R5. `capabilities`
 in a description is an open map of display facts.
 
+## Distribution pin
+
+The release writer checks these bounds before writing
+`distribution.thrift`'s `CorePin` document. Lengths count UTF-8 bytes.
+Absent optional fields have no length requirement.
+
+| Field | Bound |
+|---|---|
+| `CorePin.version`, `CorePin.release`, `PinnedModule.version`, `PinnedAsset.version` | 1–64 bytes |
+| `CorePin.modules`, `CorePin.assets` | 0–256 entries |
+| `PinnedSetup.name`, `PinnedAsset.name` | 1–128 bytes |
+| `PinnedSetup.url`, `PinnedAsset.url` | 1–2048 bytes, HTTPS |
+| `PinnedSetup.sha256`, `PinnedAsset.sha256` | 64 lower-case hex digits |
+| `SetupSigner.sha1`, `SetupSigner.sha256` | 40 and 64 upper-case hex digits, respectively |
+| `SetupSigner.subject`, `SetupSigner.issuer` | 1–512 bytes |
+| `PinnedModule.module`, `PinnedAsset.package` | 1–256 bytes |
+| `PinnedModule.sum`, `PinnedModule.gomodsum` | 1–128 bytes |
+| `PinnedAsset.kind` | 1–32 bytes |
+| `PinnedAsset.surface` | 1–64 bytes |
+
 ## Divergences
 
-None declared for this release.
+- **Engine archive moves (INF-F6)** use paths. A concurrent change can
+  cause the wrong folder to move or change access.
+  Unpacking, file times and folder access changes also use paths, and don't hold these folders between steps.
+  The installer leaves its stage on refusal. On macOS and Linux installation into a missing folder
+  still uses a path move after a free-name check. That check does not hold
+  the source or the destination identity across the move.
+  The separate Windows absent-folder restore keeps its held-stage cleanup.
 
 ## Not built
 
-Release packaging, complete server trust on every connector, and a waiting
-budget shared across subsequent capability calls are not built (README.md,
-RESOLUTION.md). The registry mediates no compute: it starts and stops the
+Server trust on every connector and a waiting budget shared across subsequent
+capability calls are not built (README.md, RESOLUTION.md). The registry
+mediates no compute: it starts and stops the
 processes registrations name and confers no rights grant beyond the permit
 rules FAC-R3 states.
 
@@ -3117,8 +3551,14 @@ the file is replaced.
 
 **[INF-F3] Read-only folders.** At install the provider gives every folder
 of the tree a protected DACL: the account may read, execute and list; SYSTEM
-and Administrators have full control. Each launch checks every folder's DACL
-and refuses a folder with any other. Setup installs a replaced tree again,
+and Administrators have full control; ALL APPLICATION PACKAGES may read,
+execute and list, so an engine OA launches in its AppContainer starts from
+the tree as from Program Files (provider kit KIT-P7). Every tree installed
+with the read-only ACL carries that entry, and none of those trees holds a
+secret. Each launch checks
+every folder's DACL and refuses a folder with any other; a tree installed
+before the AppContainers' entry, without it, still passes, and
+`ContainersRead` tells the provider to install it again. Setup installs a replaced tree again,
 and the kit's `Unlock` returns full control of the folders to the account
 for replacement or removal. A remover of a folder that may hold installed
 trees gives them back first through the kit's `UnlockWithin`, and an
@@ -3147,9 +3587,15 @@ and the kit sets and checks no folder ACL.
 
 **[INF-F6] Install from a pinned archive.** A provider that stages an engine
 tree from a publisher's archive, a ZIP or a gzip-compressed tar, uses the
-kit's `InstallFromArchive`. A tar entry's leading `./` is dropped, and a tar
-link, device or any entry other than a folder or regular file is refused. The
-archive is held with read sharing only (on Windows) and its size and SHA-256
+kit's `InstallFromArchive`. Before archive reads or folder effects, the
+installing process checks its own credentials with `RefuseElevated`. An
+unreadable identity, Windows elevation or high or system integrity, or
+effective UID 0 on Linux or macOS refuses the install, including an
+absent-only install. Engine checks, startup of matching engines and
+unlocking retain their existing rules. A tar entry's leading `./` is
+dropped, and a tar link, device or any entry other than a folder or regular
+file is refused. The archive is held with read sharing only (on Windows)
+and its size and SHA-256
 must equal the pin before any entry is read. Each kept entry is chosen by
 its pinned name, created with `O_EXCL` in a stage folder beside the tree,
 read through a reader bounded by its pinned size, and refused unless its
@@ -3161,14 +3607,23 @@ the digest of a manifest recorded from the archive takes every
 file entry and checks that manifest before anything is published; such an
 install replaces no folder. An existing folder that proves against the
 manifest is kept. One that differs from it is refused unless the caller
-asks for replacement; one with an unreadable file (INF-F1) is refused. A
+asks for replacement on Windows; one with an unreadable file (INF-F1) is refused. A
 folder a running engine holds (INF-F4) is refused before its ACL changes.
-Otherwise the stage replaces it, the old folder waits as
-`.previous` until the new tree is installed, and it returns with its
-read-only folder ACL when a rename or the install fails. A `.previous` left
-by a killed replacement refuses the next install. The new tree is then
-installed (INF-F1, INF-F3). One Verifier runs one install of a tree folder
-at a time. The folder is keyed as the filesystem names it (VISION.md L623):
+Before staging, the install checks available space for the planned files,
+the extra files and 64 MiB. It records an unavailable space check and keeps
+going. The default stage has a fresh `.partial-<32 lowercase hex>` name.
+An explicit caller-owned stage must be an ordinary, empty sibling.
+Its name grants no reuse or cleanup authority.
+On Windows an existing tree, including an empty one, moves to a fresh
+`.kept-<32 lowercase hex>` name before the stage takes its place. If the
+new tree fails its final installation (INF-F1, INF-F3), it also moves to a
+fresh kept name. The old tree returns only when the live name is free,
+and OA locks its folders again only if it unlocked them. The install leaves old and failed
+trees and stages, including an earlier `.previous` or `.partial` folder.
+Outside Windows the installer keeps a proving tree and stages only into an
+absent live folder. Those two legacy names do not block recovery. One Verifier
+runs one install of a tree folder at a time. The folder is keyed as the
+filesystem names it (VISION.md L623):
 the part of its path that exists by its final path, with links, junctions
 and 8.3 aliases resolved by the volume, and the folders still to be created
 below it by name, compared as the file system compares names

@@ -8,13 +8,10 @@ import (
 	"strings"
 	"time"
 
-	config "github.com/openabstractions/abstraction-config/go/client"
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
 	"github.com/openabstractions/abstraction-facade/go-core/resolution"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	"github.com/openabstractions/abstraction-identity/listen"
-	logging "github.com/openabstractions/abstraction-logging/go/client"
-	router "github.com/openabstractions/abstraction-router/go/client"
 )
 
 // Scope selects where a capability may execute.
@@ -242,81 +239,15 @@ func (m *Machine) resolveReference(caller context.Context, capability, contract 
 	return endpoint, *result.Reference, err
 }
 
-// ResolveLog binds only the selected compatible provider. A later call failure
-// remains a failure of that binding; it never reroutes potentially accepted work.
-func (m *Machine) ResolveLog(ctx context.Context, need Requirements) (*logging.Client, error) {
-	ep, err := m.resolve(ctx, "abstraction.logging", LogContract, need)
-	if err != nil {
-		return nil, err
+// DescribeEndpoint calls abstraction.facade/endpoint@1 Describe on a local
+// endpoint: the services it hosts and each one's readiness. It is an operator
+// diagnostic. The endpoint is a platform endpoint path, and the connection
+// requires no particular server program; a registry binds the declared
+// program itself.
+func (m *Machine) DescribeEndpoint(ctx context.Context, endpoint string) (Description, error) {
+	if err := ctx.Err(); err != nil {
+		return Description{}, err
 	}
-	return logging.NewWithTransport(ep), nil
-}
-func (m *Machine) ResolveConfig(ctx context.Context, need Requirements) (*config.Client, error) {
-	ep, err := m.resolve(ctx, "abstraction.config", ConfigContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return config.NewWithTransport(ep), nil
-}
-
-// ResolveConfigEditor binds user-setting mutations to the configuration service.
-// The service owns persistence and checks the revision at the write boundary.
-func (m *Machine) ResolveConfigEditor(ctx context.Context, need Requirements) (*config.Editor, error) {
-	ep, err := m.resolve(ctx, "abstraction.config", ConfigEditorContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return config.NewEditorWithTransport(ep), nil
-}
-func (m *Machine) ResolveRouter(ctx context.Context, need Requirements) (*router.Client, error) {
-	ep, err := m.resolve(ctx, "abstraction.router", RouterContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return router.NewWithTransport(ep), nil
-}
-
-// ResolveLogReader selects a provider advertising retained history.
-func (m *Machine) ResolveLogReader(ctx context.Context, need Requirements) (*logging.Reader, error) {
-	ep, err := m.resolve(ctx, "abstraction.logging", LogReaderContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return logging.NewReaderWithTransport(ep), nil
-}
-
-// ResolveLogObserver binds bounded long-poll history at the selected provider.
-func (m *Machine) ResolveLogObserver(ctx context.Context, need Requirements) (*logging.Observer, error) {
-	ep, err := m.resolve(ctx, "abstraction.logging", LogObserverContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return logging.NewObserverWithTransport(ep), nil
-}
-
-// ResolveLogApplicationReader binds reader@2 with receiver-attributed app filtering.
-func (m *Machine) ResolveLogApplicationReader(ctx context.Context, need Requirements) (*logging.ApplicationReader, error) {
-	ep, err := m.resolve(ctx, "abstraction.logging", LogApplicationReaderContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return logging.NewApplicationReaderWithTransport(ep), nil
-}
-
-// ResolveLogApplicationObserver binds observer@2 with bounded empty progress pages.
-func (m *Machine) ResolveLogApplicationObserver(ctx context.Context, need Requirements) (*logging.ApplicationObserver, error) {
-	ep, err := m.resolve(ctx, "abstraction.logging", LogApplicationObserverContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return logging.NewApplicationObserverWithTransport(ep), nil
-}
-
-// ResolveLogSourceReader selects a provider advertising bounded native-source reads.
-func (m *Machine) ResolveLogSourceReader(ctx context.Context, need Requirements) (*logging.SourceReader, error) {
-	ep, err := m.resolve(ctx, "abstraction.logging", LogSourceReaderContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return logging.NewSourceReaderWithTransport(ep), nil
+	transport := listen.FrameClient{Endpoint: endpoint, Timeout: 5 * time.Second, MaxFrame: 1 << 20}
+	return wire.NewEndpointClient(transport.WithContext(ctx)).Describe()
 }

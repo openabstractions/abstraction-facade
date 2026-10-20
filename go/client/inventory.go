@@ -26,12 +26,9 @@ func NewJobInventoryWithTransport(transport listen.FrameClient, options JobsOpti
 	return &InventoryClient{binding: c}, nil
 }
 
-func (m *Machine) ResolveJobInventory(ctx context.Context, need Requirements) (*InventoryClient, error) {
-	endpoint, err := m.resolve(ctx, "abstraction.job", JobInventoryContract, need)
-	if err != nil {
-		return nil, err
-	}
-	return NewJobInventoryWithTransport(endpoint, JobsOptions{RequiredGuarantees: need.Guarantees})
+// resolvedJobInventory is the client ResolveJobInventory returns (idl/sdk_names.tsv).
+func resolvedJobInventory(b Binding, need Requirements) (*InventoryClient, error) {
+	return NewJobInventoryWithTransport(b.transport, JobsOptions{RequiredGuarantees: need.Guarantees})
 }
 
 func (c *InventoryClient) ListWork(ctx context.Context, cursor string, limit int64) (api.InventoryPage, error) {
@@ -77,6 +74,49 @@ func (c *InventoryClient) validate(p api.InventoryPage, cursor string, limit int
 	}
 	if check.owner != "" {
 		return c.binding.bindOwner(check.owner)
+	}
+	return nil
+}
+
+// ObserveInventory waits at most waitMS for a change ListWork would answer
+// differently for this caller (JOB-N4). It carries no records: on changed the
+// caller lists again. An empty after answers changed at once; on gap the
+// caller restarts with an empty after. An earlier provider's unknown_method
+// reads as a service error with code unsupported.
+func (c *InventoryClient) ObserveInventory(ctx context.Context, after string, waitMS int64) (api.InventoryObservation, error) {
+	if waitMS < 0 || waitMS > 30000 || !workCursor(after) {
+		return api.InventoryObservation{}, jobError("invalid_observation", "invalid inventory observation bounds")
+	}
+	o, err := api.NewJobInventoryClient(jobCall{ctx, c.binding.followTransport(waitMS)}).ObserveInventory(after, waitMS)
+	return inventoryObservation(o, err, after)
+}
+
+// inventoryObservation reads an earlier provider's unknown_method as code
+// unsupported, as the Python, Rust and C++ facades do, and holds an answer to
+// its outcome's cursor rule.
+func inventoryObservation(o api.InventoryObservation, err error, after string) (api.InventoryObservation, error) {
+	if unknownMethod(err) {
+		return api.InventoryObservation{}, jobError("unsupported", "the provider predates inventory observation")
+	}
+	if err != nil {
+		return api.InventoryObservation{}, err
+	}
+	return o, validInventoryObservation(o, after)
+}
+
+// validInventoryObservation holds an answer to its outcome's cursor rule.
+func validInventoryObservation(o api.InventoryObservation, after string) error {
+	valid := o.Outcome.Known() && workCursor(o.Next)
+	switch o.Outcome {
+	case api.InventoryObservationOutcomeChanged:
+		valid = valid && o.Next != "" && o.Next != after
+	case api.InventoryObservationOutcomeUnchanged, api.InventoryObservationOutcomeGap:
+		valid = valid && after != "" && o.Next == after
+	default:
+		valid = valid && o.Next == ""
+	}
+	if !valid {
+		return jobError("invalid_observation", "inconsistent inventory observation")
 	}
 	return nil
 }

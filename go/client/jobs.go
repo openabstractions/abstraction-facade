@@ -74,7 +74,7 @@ func (c *JobsClient) Binding() JobsBinding {
 // by explicit choice. RestoreJobs obtains one history window, which proves the
 // server identity at connection and refuses a different logical owner.
 func (m *Machine) RestoreJobs(ctx context.Context, saved JobsBinding) (*JobsClient, error) {
-	if saved.Endpoint == "" || saved.LogicalOwner == "" || (saved.Contract != JobsContract && saved.Contract != JobOperationsContract) {
+	if saved.Endpoint == "" || saved.LogicalOwner == "" || (saved.Contract != JobAcceptanceContract && saved.Contract != JobOperationsContract) {
 		return nil, jobError("invalid_binding", "saved endpoint, logical owner and job contract required")
 	}
 	_, server, _, lookedFor, err := m.resolverSelection(ctx)
@@ -97,16 +97,15 @@ func (m *Machine) RestoreJobs(ctx context.Context, saved JobsBinding) (*JobsClie
 	return c, nil
 }
 
-func (m *Machine) resolveJobs(ctx context.Context, contract string, need Requirements) (*JobsClient, error) {
-	endpoint, ref, err := m.resolveReference(ctx, "abstraction.job", contract, need)
+// resolvedJobs is the client ResolveJobAcceptance and ResolveJobOperations
+// return (idl/sdk_names.tsv): every receipt must carry the guarantees the
+// caller resolved with, and the binding keeps its provider for restart.
+func resolvedJobs(b Binding, need Requirements) (*JobsClient, error) {
+	c, err := NewJobsWithTransport(b.transport, JobsOptions{RequiredGuarantees: need.Guarantees})
 	if err != nil {
 		return nil, err
 	}
-	c, err := NewJobsWithTransport(endpoint, JobsOptions{RequiredGuarantees: need.Guarantees})
-	if err != nil {
-		return nil, err
-	}
-	c.provider, c.contract = ref.Provider, ref.Contract
+	c.provider, c.contract = b.reference.Provider, b.reference.Contract
 	return c, nil
 }
 
@@ -123,24 +122,20 @@ func NewJobsWithTransport(transport listen.FrameClient, options JobsOptions) (*J
 	if transport.Endpoint == "" || options.Timeout < 0 || transport.Timeout < 0 {
 		return nil, jobError("invalid_submission", "endpoint and nonnegative timeout required")
 	}
-	if err := api.ValidateSubmission(api.Submission{Identity: api.RequestIdentity{Key: "validation", HistoryEpoch: "validation"}, Kind: "validation", RequiredGuarantees: options.RequiredGuarantees}); err != nil {
-		return nil, jobError("invalid_submission", err.Error())
+	for i, g := range options.RequiredGuarantees {
+		if g == "" || slices.Contains(options.RequiredGuarantees[:i], g) {
+			return nil, jobError("invalid_submission", "empty or duplicate required guarantee")
+		}
 	}
-	if options.Timeout == 0 {
-		options.Timeout = 5 * time.Second
+	if transport.Timeout == 0 {
+		transport.Timeout = options.Timeout
 	}
-	return &JobsClient{endpoint: transport.Endpoint, transport: transport.WithDefaults(options.Timeout, 2<<20), required: slices.Clone(options.RequiredGuarantees), owner: options.ExpectedOwner}, nil
+	return &JobsClient{endpoint: transport.Endpoint, transport: transport.WithDefaults(0, 2<<20), required: slices.Clone(options.RequiredGuarantees), owner: options.ExpectedOwner}, nil
 }
 
 // Endpoint returns this binding's fixed endpoint for explicit restart recovery.
 // Persist it with the owner, identity and complete operation requirements.
 func (c *JobsClient) Endpoint() string { return c.endpoint }
-
-// ResolveJobs binds once. Call failures and unknown acceptance never trigger
-// another resolution or weaker requirements.
-func (m *Machine) ResolveJobs(ctx context.Context, need Requirements) (*JobsClient, error) {
-	return m.resolveJobs(ctx, JobsContract, need)
-}
 
 type jobCall struct {
 	ctx       context.Context
@@ -158,6 +153,13 @@ func (c *JobsClient) wire(ctx context.Context) *api.RecoverableAcceptanceClient 
 }
 func jobError(code api.ServiceErrorCode, message string) error {
 	return &api.ServiceError{Code: code, Message: message}
+}
+
+// unknownMethod reports a provider that does not serve a method, as one older
+// than SubmitWithExtensions does (abstraction-job JOB-A20).
+func unknownMethod(err error) bool {
+	var service *api.ServiceError
+	return errors.As(err, &service) && service.Code == api.ServiceErrorCodeUnknownMethod
 }
 func jobIdentity(id api.RequestIdentity) error {
 	if id.Key == "" || id.HistoryEpoch == "" || id.Attempt < 0 {
@@ -211,9 +213,6 @@ func (c *JobsClient) validateResult(result api.AcceptanceResult, id api.RequestI
 	return c.bindOwner(owner)
 }
 func (c *JobsClient) Submit(ctx context.Context, submission api.Submission) (api.AcceptanceResult, error) {
-	if err := api.ValidateSubmission(submission); err != nil {
-		return api.AcceptanceResult{}, jobError("invalid_submission", err.Error())
-	}
 	outgoing := submission
 	outgoing.RequiredGuarantees = slices.Clone(submission.RequiredGuarantees)
 	for _, g := range c.required {
@@ -226,6 +225,35 @@ func (c *JobsClient) Submit(ctx context.Context, submission api.Submission) (api
 		return api.AcceptanceResult{}, err
 	}
 	if err := c.validateResult(result, submission.Identity, outgoing.RequiredGuarantees); err != nil {
+		return api.AcceptanceResult{}, err
+	}
+	return result, nil
+}
+
+// SubmitWithExtensions submits with the record extensions the kind declares
+// settable at submission, such as DownloadClass (abstraction-job JOB-A20). A
+// request without extensions is a Submit. A provider that predates the method
+// answers unknown_method and journals nothing; the same submission then goes
+// once to Submit under the same identity, and the kind reads its defaults.
+func (c *JobsClient) SubmitWithExtensions(ctx context.Context, request api.SubmissionWithExtensions) (api.AcceptanceResult, error) {
+	if len(request.Extensions) == 0 {
+		return c.Submit(ctx, request.Submission)
+	}
+	outgoing := request
+	outgoing.Submission.RequiredGuarantees = slices.Clone(request.Submission.RequiredGuarantees)
+	for _, g := range c.required {
+		if !slices.Contains(outgoing.Submission.RequiredGuarantees, g) {
+			outgoing.Submission.RequiredGuarantees = append(outgoing.Submission.RequiredGuarantees, g)
+		}
+	}
+	result, err := c.wire(ctx).SubmitWithExtensions(outgoing)
+	if err != nil && unknownMethod(err) {
+		result, err = c.wire(ctx).Submit(outgoing.Submission)
+	}
+	if err != nil {
+		return api.AcceptanceResult{}, err
+	}
+	if err := c.validateResult(result, request.Submission.Identity, outgoing.Submission.RequiredGuarantees); err != nil {
 		return api.AcceptanceResult{}, err
 	}
 	return result, nil
@@ -283,6 +311,23 @@ func (c *JobsClient) FollowWork(ctx context.Context, id api.RequestIdentity, aft
 // FollowWorkPages validates the generated sequence against the fixed binding.
 // Refusals and errors end it; watch.Follow owns fresh-snapshot restart on gap.
 func (c *JobsClient) FollowWorkPages(ctx context.Context, id api.RequestIdentity, after string, waitMS int64) func(func(api.WorkObservation, error) bool) {
+	return c.followPages(ctx, id, after, waitMS, (*api.OperationControlClient).FollowWorkPages)
+}
+
+// FollowJob receives one bounded observation of the job's own state, lease
+// owner and error (JOB-N3). Progress alone does not end the wait. An earlier
+// operations@1 provider reads unsupported. Cancellation ends this read only.
+func (c *JobsClient) FollowJob(ctx context.Context, id api.RequestIdentity, after string, waitMS int64) (api.WorkObservation, error) {
+	var result api.WorkObservation
+	var err error
+	c.followPages(ctx, id, after, waitMS, (*api.OperationControlClient).FollowJobPages)(func(page api.WorkObservation, e error) bool { result, err = page, e; return false })
+	return result, err
+}
+
+// followPages validates one generated follow sequence, FollowWork's or
+// FollowJob's, against the fixed binding.
+func (c *JobsClient) followPages(ctx context.Context, id api.RequestIdentity, after string, waitMS int64,
+	pages func(*api.OperationControlClient, api.RequestIdentity, string, int64) func(func(api.WorkObservation, error) bool)) func(func(api.WorkObservation, error) bool) {
 	return func(yield func(api.WorkObservation, error) bool) {
 		if err := jobIdentity(id); err != nil {
 			yield(api.WorkObservation{}, err)
@@ -292,7 +337,7 @@ func (c *JobsClient) FollowWorkPages(ctx context.Context, id api.RequestIdentity
 			yield(api.WorkObservation{}, jobError("invalid_observation", "invalid work observation bounds"))
 			return
 		}
-		api.NewOperationControlClient(jobCall{ctx, c.transport}).FollowWorkPages(id, after, waitMS)(func(page api.WorkObservation, err error) bool {
+		pages(api.NewOperationControlClient(jobCall{ctx, c.followTransport(waitMS)}), id, after, waitMS)(func(page api.WorkObservation, err error) bool {
 			if err != nil {
 				var service *api.ServiceError
 				if errors.As(err, &service) && service.Code == "unknown_method" {
@@ -327,6 +372,18 @@ func (c *JobsClient) FollowWorkPages(ctx context.Context, id api.RequestIdentity
 			return yield(page, nil) && live
 		})
 	}
+}
+
+// followTransport is the binding's transport with a time limit the caller
+// configured widened by the declared wait, so a follow that waits waitMS is
+// not cut off by the budget of a call that answers at once. An undated
+// binding stays undated (IPC-D1); the caller's context still bounds it.
+func (c *JobsClient) followTransport(waitMS int64) jobExchanger {
+	frames, ok := c.transport.(listen.FrameClient)
+	if !ok {
+		return c.transport
+	}
+	return frames.WithWait(time.Duration(waitMS) * time.Millisecond)
 }
 
 func workCursor(cursor string) bool {
@@ -437,12 +494,6 @@ func (c *JobsClient) LinkResult(ctx context.Context, id api.RequestIdentity, des
 		return api.ResultLink{}, err
 	}
 	return result, nil
-}
-
-// ResolveJobOperations requires observation/result support during new discovery.
-// Already accepted work remains bound to its retained endpoint and owner.
-func (m *Machine) ResolveJobOperations(ctx context.Context, need Requirements) (*JobsClient, error) {
-	return m.resolveJobs(ctx, JobOperationsContract, need)
 }
 
 // resultChunk is ReadResult's largest chunk (job CONTRACT.md, operations@1).

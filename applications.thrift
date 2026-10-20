@@ -5,6 +5,7 @@ include "registration.thrift"
 include "../abstraction-download/request.thrift"
 include "../abstraction-router/router.thrift"
 include "../abstraction-asks/asks.thrift"
+include "../abstraction-job/acceptance.thrift"
 
 // The signed native application profile. applications@2 stays byte-compatible.
 encoding json {
@@ -87,6 +88,41 @@ struct ConnectExpectation {
  2: required string program(length="1..4096",pattern="no_control")
  3: required string sha256(length="64..64",pattern="ascii_name")
 }(unknown_fields="refuse",doc="The Panel's Connect click for one app (architect ruling 2026-11-11): the app name, its program path and the lowercase SHA-256 of the exact image the Panel installed. The runtime keeps it ten minutes, for one use.")
+enum BoxSource {
+ 1: none
+ 2: declaration
+ 3: person
+}(unknown="grant",reader="display",doc="Who set an app's box state (box-by-declaration ruling 2026-11-23). none: no adopter declaration and no choice of the person; the app runs outside a box. declaration: the adopter OA ships declares a box for the app it starts. person: the person's own choice through the Panel or openabstractions box app, which wins over the declaration. It labels the state and selects nothing; boxed carries the state. A reader shows a source it does not know without naming who set it (box state wire ruling 2026-11-23).")
+struct ApplicationBox {
+ 1: required Outcome outcome
+ 2: required string application(length="0..40",pattern="no_control")
+ 3: required bool boxed
+ 4: required BoxSource source
+ 5: required string reason(length="0..256",pattern="no_control")
+}(unknown_fields="grant",doc="One app's box state: whether OA starts it in its box, and who set that. application is the box's app name, the <app> of box:<app>/<workspace>. page answers ReadBox and applied answers SetBox, each with the state now in force. forbidden, invalid and unavailable carry boxed false, source none, an empty application and a reason; they change nothing. Open: a later release adds optional members, and an older reader skips them (box state wire ruling 2026-11-23).")
+struct BoxGrant {
+ 1: required string folder(length="1..1024",pattern="no_control")
+ 2: required bool read
+ 3: required bool picked
+}(unknown_fields="grant",doc="One folder the person gave an app's box, kept until removed (box ruling O4). read is read and run access; otherwise change access. picked is true when the person picked it (GrantBoxFolder or openabstractions box grant) rather than allowed the app's request.")
+struct BoxWorkspace {
+ 1: required string workspace(length="1..1024",pattern="no_control")
+ 2: required list<BoxGrant> grants(length="0..32")
+}(unknown_fields="grant",doc="One box of the app, box:<app>/<workspace>, with its kept grants.")
+struct BoxGrants {
+ 1: required Outcome outcome
+ 2: required string application(length="0..40",pattern="no_control")
+ 3: required list<BoxWorkspace> workspaces(length="0..8")
+ 4: required i64 omitted
+ 5: required string reason(length="0..256",pattern="no_control")
+}(unknown_fields="grant",doc="An app's boxes and their kept grants (ruling 2026-11-27 panel-declarations item 3). page answers ReadBoxGrants and applied answers GrantBoxFolder, each with the grants now in force. omitted counts the workspaces and grants left out: at most 8 workspaces with 32 grants each, and a path over 1024 bytes is left out. forbidden, invalid and unavailable carry no workspaces and a reason.")
+struct PanelReading {
+ 1: required Outcome outcome
+ 2: required string application(length="0..64",pattern="no_control")
+ 3: optional registration.PanelManifest manifest(omit="absent")
+ 4: optional string digest(omit="zero",length="0..71",pattern="no_control")
+ 5: required string reason(length="0..256",pattern="no_control")
+}(unknown_fields="grant",doc="One registered app's kept Panel manifest (ruling 2026-11-27 panel-declarations ruling 0). page carries the kept document and its sha256:<hex> digest, or neither when the app declares none. unknown means no registered app has the name. forbidden, invalid and unavailable carry a reason.")
 struct ChangeRequest {
  1: required string application(length="1..64",pattern="no_control")
  2: required string expected_revision(length="1..256",pattern="no_control")
@@ -216,6 +252,28 @@ struct Page {
  3: required list<registration.Registration> registrations(length="0..64")
  4: required string reason(length="0..4096")
 }(unknown_fields="refuse",doc="Dynamically pack complete caller-visible registrations into the actual canonical native reply of at most1MiB, up to the requested limit. Cursor resumes at the first omitted complete registration; no partial record or truncation. If one authorized complete registration cannot fit, return unavailable with reason bound:reply_bytes and no entries instead of an apparently empty successful page. reason is empty on page/stale; other refusals use the existing outcome/reason owner. A stale cursor carries no entries; caller-filtered cursors and bound refusals disclose no hidden names. @2 safe directory projection stays readable.")
+enum OwnRegistrationState {
+ 1: pending
+ 2: kept
+ 3: disabled
+}(unknown="refuse",reader="act")
+struct OwnRegistrationKeep {
+ 1: required string question(length="1..128",pattern="no_control")
+ 2: required string requested_revision(length="1..256",pattern="no_control")
+ 3: required string committed_revision(length="1..256",pattern="no_control")
+}(unknown_fields="grant",doc="The exact question and the two revisions of the committed Keep. A prior receipt does not describe a changed registration.")
+struct OwnRegistration {
+ 1: required string name(length="1..64",pattern="no_control")
+ 2: required string revision(length="1..256",pattern="no_control")
+ 3: required OwnRegistrationState state
+ 4: optional OwnRegistrationKeep keep(omit="absent")
+}(unknown_fields="grant",doc="A caller's own registration. Keep is present only for the exact committed Keep revision. A legacy record may have no recoverable receipt.")
+struct OwnRegistrationPage {
+ 1: required Outcome outcome
+ 2: required string cursor(length="..256",pattern="no_control")
+ 3: required list<OwnRegistration> registrations(length="..64")
+ 4: required string reason(length="..4096")
+}(unknown_fields="grant",doc="Complete bounded snapshot of registrations belonging to the native caller's exact program. A stale cursor or refusal carries no records. No operator directory or grant is returned.")
 struct ActivationResult {
  1: required ActivationOutcome outcome
  2: required string instance(length="0..128",pattern="no_control")
@@ -247,10 +305,25 @@ struct CallResult {
  2: optional appmodel.Envelope answer(omit="absent")
  3: required string reason(length="0..4096")
 }(unknown_fields="refuse",doc="answer is present exactly for applied mediation and holds exactly the tool's expected answer member. Enforce the final native wrapper at most1MiB; oversize is unavailable/bound:reply_bytes with no answer. Native forbidden/unknown/unavailable carry no answer. applied means a mediated reply was received, including an application refusal; it asserts no domain effect.")
+struct CallWithDetailResult {
+ 1: required Outcome outcome
+ 2: optional appmodel.Envelope answer(omit="absent")
+ 3: required string reason(length="0..4096")
+ 4: optional string detail(omit="zero",length="0..256",pattern="no_control")
+}(unknown_fields="grant",doc="A Call answer and the application's one sentence beside its cause (architect ruling 2026-11-27, by_person and detail outside the published records). outcome, answer and reason are Call's. detail is present only when the answer's reason is app:<word>: at most 256 bytes of UTF-8 with no control characters, holding no value the caller sent in a declared secret field (FAC-M5, FAC-M11). It is untrusted application text from the application's own fixed wording.")
 struct ActivationConfiguration {
  1: required facade.ApplicationDescriptor expected
  2: optional facade.ApplicationActivationRecipe activation(omit="absent")
 }(unknown_fields="refuse",doc="Conditional activation-only configuration for an operator-controlled legacy descriptor. The expected full descriptor supplies no authority. Absent activation disables startup. Native operator/manage authority and current exact-image enrollment are independently checked. Signed-manifest entries refuse. No launch, enrollment answer or permission is created.")
+struct LocalHostDeclaration {
+ 1: required string base(length="1..128",pattern="no_control")
+ 2: required list<registration.Modality> profiles(length="1..16")
+ 3: optional i64 job(omit="absent",range="1..9223372036854775807")
+}(unknown_fields="refuse",doc="A kept app's loopback HTTP listener and profiles. job is a handle value in the exact calling process. The receiver can duplicate it with query access alone. Owner, generation and epoch come from the native binding and its kept registration.")
+struct DeclareLocalHostResult {
+ 1: required Outcome outcome
+ 2: required string reason(length="0..128",pattern="no_control")
+}(unknown_fields="refuse",doc="Applied means the runtime verified the listener and retained a declaration for the calling connection and kept epoch.")
 service Applications {
  AgentUpdateResult FindAgentUpdate(1:AgentUpdateRequest request)(remote="local",readonly="true",doc="Existing operator reads an identical retained batch, or discovers the retained intent referenced by named members when source_program, expected_revision and staged_program are empty. Discovery is read-only and discloses only service-captured identities. Unknown intent admits no question, creates no state and authorizes no file adoption. Prepare requires all three fields nonempty.")
  AgentUpdateResult PrepareAgentUpdate(1:AgentUpdateRequest request)(remote="local",idempotent="true",doc="Existing application.manage operator prepares one exact native person-only Update/Not now batch Keep. Existing enrollment stays unchanged while pending. Captures old, staged and installed source identities and revisions in the existing CAS owner. No host trust or capability grant. A batch that meets ASK-R12 is captured as maintenance and admits no person occurrence; otherwise the existing Update/Not now batch Keep applies. review_of is an operator nomination from the person's explicit Update press, bound to a current committed Undo child suppressing exactly this source generation or a declined same-source intent and a subset of its unchanged members. It always asks a fresh actual person-only Update/Not now question, grants nothing, never classifies as maintenance and is mutually exclusive with undo_of. Exact retries reuse their question. Background requests omit review_of and stay silent after Not now.")
@@ -265,18 +338,50 @@ service Applications {
  Change Remove(1:ChangeRequest request)(remote="local",idempotent="true",doc="Conditional removal fences future mediation and legacy conflicts. Requires existing application.manage authority. Does not terminate applications, cascade provider removal or cancel accepted work.")
  facade.ApplicationChange Announce(1:string key(length="1..128",pattern="no_control"),2:facade.ApplicationPresence presence)(remote="local",idempotency_key="key",doc="Reuse existing application.announce and bound native program/account/kernel-session/epoch semantics. Key replays the original result and expiry; a fresh heartbeat uses a fresh key. Claims never authenticate private stdio. Persist native-subject/method/canonical-body binding before dispatch; recheck authority before protected replay.")
  facade.ApplicationChange Withdraw(1:string application(length="1..64",pattern="no_control"),2:string instance(length="1..128",pattern="no_control"))(remote="local",idempotent="true",doc="Withdraw only bound program/session's current instance under existing announce authority. No process termination or descriptor removal.")
+ facade.ApplicationChange Hold(1:string application(length="1..64",pattern="no_control"),2:string instance(length="1..128",pattern="no_control"),3:i64 wait_ms(range="0..30000"))(remote="local",idempotent="true",doc="Hold the caller's own current instance while this call waits, under the existing application.announce authority and the bound native program, account, kernel session and epoch that renewal requires. While the call waits the instance does not expire. The instance ends, recording no clean exit, when the caller closes the connection carrying this call or when the announcing process exits. The call answers applied when wait_ms ends with the instance current, and its lease runs again from that answer; stale at once when the instance is not current or ends for another reason; forbidden when announce authority is removed while waiting, which ends the instance; unavailable with reason hold_limit when the runtime holds its limit of instances, and then the caller renews with Announce. A later Hold of the same instance takes it over and the earlier call answers applied. Sent parked (IPC-A5) it has no wait end. An earlier applications@3 answers unknown_method; its caller renews with Announce.")
  Page Observe(1:Query query)(remote="local",readonly="true",doc="Read/wait through the existing caller-filtered directory and permission/lease recheck owner with epoch cursors.")
+ OwnRegistrationPage ObserveOwn(1:string cursor(length="..256"), 2:i64 wait_ms(range="0..30000"))(remote="local",readonly="true",doc="Read or wait for the exact native caller's own registration status and Keep receipts. Does not require or create application.read or any grant.")
  ActivationResult Activate(1:string key(length="1..128",pattern="no_control"),2:ActivateRequest request)(remote="local",idempotency_key="key",doc="Persist key/canonical body under native subject and method before dispatch through the existing application atomic state owner. Equal key/body replays; changed body conflicts; expired/uncertain keys return unknown and cannot dispatch afresh. Recheck authority/manifest before protected replay. Authorize declared effect before start/delivery. Select only actual matching owned instance. New start holds private stdio and the same process GUI/backend association. Cancellation ends caller wait; independently accepted work retains its owner.")
  DescribeResult Describe(1:appmodel.ApplicationsQuery query)(remote="local",readonly="true",doc="Existing FAC-M15/22/32 gateway listing with actual caller subject and permission filtering.")
  OpenResult Open(1:string key(length="1..128",pattern="no_control"),2:OpenRequest request)(remote="local",idempotency_key="key",doc="Activate with the caller's own wait for the person's answer, returning an open question that outlives the wait with its open handle (architect ruling 2026-11-22). The receipt, its key and the bound request are Activate's: an equal key and request replay across both methods. An earlier applications@3 answers unknown_method; its caller uses Activate.")
  DescribeResult DescribeOpen(1:appmodel.OpenHandleQuery query)(remote="local",readonly="true",doc="Read one open handle's state for the caller an Open answered with it: an outer page whose listing is page with open, or a listing not_found with reason open_handle for a handle of another caller, an unknown or forgotten one, or one of another application than query.application. It reads no application and raises no question.")
  CommandsResult Commands(1:appmodel.CommandsQuery query)(remote="local",readonly="true",doc="Existing kept-manifest/native-owner admission before app_describe; no authority from claimed metadata.")
  CallResult Call(1:string key(length="1..128",pattern="no_control"),2:appmodel.GatewayCall call)(remote="local",idempotency_key="key",doc="Persist outer key/canonical body before dispatch under native subject and method, bound to inner key/instance/manifest generation. Preserve nested appmodel keys. Equal key/body replays only after current authority/manifest recheck; changed body conflicts; expired/uncertain work returns typed unknown/error and never dispatches anew. Existing FAC-M19/25/29/32 tool-specific decode, subject/effect checks and full live ContextRef. Exactly expected answer member; no request/audit member accepted.")
+ CallWithDetailResult CallWithDetail(1:string key(length="1..128",pattern="no_control"),2:appmodel.GatewayCall call)(remote="local",idempotency_key="key",doc="Call, answered with the application's detail beside an app: reason (architect ruling 2026-11-27). Receipt, key, admission, persistence, replay and every check are Call's: one key names one call whichever of the two methods sends or repeats it. A client that reads unknown_method from an earlier runtime calls Call once and shows the reason alone.")
  SignInStartResult ReadSignInStart()(remote="local",readonly="true",doc="Existing application.manage operator authority reads this account's sign-in start as the reconciler applied it. Reads only; registration confirmation remains the one way to turn it on.")
  SetupResult RequestSetup(1:string use(length="1..16",pattern="no_control",rust.name="setup_use"))(remote="local",idempotent="true",doc="An app asks for OpenAbstractions' setup step for one use (code, image or video). Its confirmed registration must have a kept signature-covered Manifest or agent release document declaring ModelNeed modality chat for code, image for image or video for video. The runtime checks the declaration and requester title in one locked pass; pending, unconfirmed, unregistered or mismatched callers receive forbidden with reason manifest:use:<use> before rights are decided. The declaration grants nothing; existing abstraction.asks/question.ask on account still decides. The runtime answers already_set_up or cannot_run from its own catalogue and chat default; otherwise, while a presenter watches (a ReceiveSetupRequest waiting now or ended within 25 seconds), it keeps one pending request for at most a minute and answers asked, and a call while one is pending, awaiting its started report, or its setup.models question remains pending until the Book expiry answers asked; with no presenter watching it keeps nothing and answers cannot_run. After the person answers Not now to an app's request, the step asks no app's request again for 24 hours or until the person starts Setup from Settings; the app still hears asked and never the person's answer. A caller with no person reachable on this runtime is forbidden. The person answers the step's own question; nothing here downloads, selects or grants. Use video sets up the reviewed video model set LTX-2.5, video with sound (architect ruling 2026-11-11): the runtime answers already_set_up when its router serves video:ltx-2.5 on this computer, and cannot_run with one sentence when this platform has no reviewed engine for it or the memory free for models is below the set's need. The step's question names the requesting app, states the download and the free space it needs, and shows the licence, the Hugging Face sources, the memory need and the preset times behind Show details; Set up gets the pinned engine and every set file through the runtime's download jobs and declares the video provider.")
- SetupRequestRead ReceiveSetupRequest(1:string after(length="0..64",pattern="no_control"))(remote="local",idempotent="true",doc="Existing native application.manage operator authority only. Wait up to20 seconds for a pending request; after acknowledges and clears the named request once the presenter launched the step. No presenter lifecycle or person's answer travels here.")
- SetupStepReport ReportSetupStep(1:SetupPresenterReceipt receipt)(remote="local",idempotency_key="receipt.key",doc="Existing native application.manage operator authority, rechecked at runtime receipt CAS. started follows the native step's session claim and admits the runtime's person-only setup.models Asks occurrence, with no responder. A fresh Settings start supersedes the old cooldown. The Panel presents and answers through Asks operator@1; runtime cooldown reads the Book's option and answered time. completed reports a successfully finished step against its current answered setup occurrence. No runtime reader opens Panel-private journals; no receipt conveys approval, grant or installation authority.")
-}(wire_name="abstraction.facade/applications@3",doc="Signed owned native application mediation. Entire native request and reply each remain at most1MiB; never dispatch an oversized request. applications@2 remains served and its presence remains visible. @3 state persists separately and is revalidated after restart/program replacement; downgrade cannot strip or promote it. Source/state are provenance, never policy grants. Runtime owns private stdio for its exact activated app host using the existing OA length-framed MCP JSON-RPC carrier; no generic HTTP attach or reusable token.")
+ SetupRequestRead ReceiveSetupRequest(1:string after(length="0..64",pattern="no_control"))(remote="local",idempotent="true",doc="Existing native application.manage operator authority only. An ordinary receive waits up to 20 seconds for a pending request. A negotiated native parked receive waits for a request or a caller or runtime cutoff. The after argument acknowledges and clears the named request once the presenter launched the step. No presenter lifecycle or person's answer travels here.")
+ SetupStepReport ReportSetupStep(1:SetupPresenterReceipt receipt)(remote="local",idempotency_key="receipt.key",idempotency_key_from="caller",doc="Existing native application.manage operator authority, rechecked at runtime receipt CAS. started follows the native step's session claim and admits the runtime's person-only setup.models Asks occurrence, with no responder. A fresh Settings start supersedes the old cooldown. The Panel presents and answers through Asks operator@1; runtime cooldown reads the Book's option and answered time. completed reports a successfully finished step against its current answered setup occurrence. No runtime reader opens Panel-private journals; no receipt conveys approval, grant or installation authority.")
+ DeclareLocalHostResult DeclareLocalHost(1:LocalHostDeclaration host)(remote="local",idempotent="false",doc="Reports a local inference host from the caller's exact kept and enabled registration. The runtime verifies the socket owner's membership in the caller's job or, with no job, its live descent from the kept image. The declaration lives with the authenticated connection and the kept epoch. A call adds no grant.")
+}(wire_name="abstraction.facade/applications@3",idempotency_key_form="timed",doc="Signed owned native application mediation. Entire native request and reply each remain at most1MiB; never dispatch an oversized request. applications@2 remains served and its presence remains visible. @3 state persists separately and is revalidated after restart/program replacement; downgrade cannot strip or promote it. Source/state are provenance, never policy grants. Runtime owns private stdio for its exact activated app host using the existing OA length-framed MCP JSON-RPC carrier; no generic HTTP attach or reusable token.")
+struct ModelOfferDownloadPlan {
+ 1: required Outcome outcome
+ 2: required string reason(length="0..128",pattern="no_control")
+ 3: optional registration.ModelOffer offer(omit="absent")
+ 4: optional i64 total_size(omit="absent",range="1..9223372036854775807")
+ 5: optional string token(omit="absent",length="48..48",pattern="ascii_name")
+}(unknown_fields="refuse",doc="A native Panel read of one current offer. Only page carries the selected offer, its total positive file size and one opaque plan token. It carries no Registry occurrence, file path or other offer. The ordered files already hold their exact source and artifact pins. A later Download click and the same caller and offer must pass reservation separately. The read starts no work.")
+struct ModelOfferRow {
+ 1: required registration.Name provider
+ 2: required string model(length="1..256",pattern="no_control")
+ 3: required string engine(length="1..64",pattern="no_control")
+ 4: required string title(length="1..128",pattern="no_control")
+ 5: required i64 total_size(range="1..9223372036854775807")
+}(unknown_fields="refuse",doc="One Panel Download row. provider, model and engine are the selection ReadModelOffer takes. title is display text and total_size the offer's whole positive file size. A row carries no file, source, plan token or readiness.")
+struct ModelOfferPage {
+ 1: required Outcome outcome
+ 2: required string reason(length="0..128",pattern="no_control")
+ 3: required string cursor(length="0..256",pattern="no_control")
+ 4: required list<ModelOfferRow> rows(length="0..256")
+}(unknown_fields="refuse",doc="A page of the Panel's Download rows, ordered bytewise by provider, model and engine. Only page carries rows and cursor; an empty cursor on page marks the last page. A foreign, unreadable or changed-reading cursor answers stale with no rows, and the Panel starts again from an empty cursor. Every other outcome carries no rows, an empty cursor and a reason.")
 service ApplicationsOperator {
+ ModelOfferPage ListModelOffers(1:string cursor(length="0..256",pattern="no_control"))(remote="local",readonly="true",doc="The bound Panel alone reads its Download rows in pages (ruling AP). The rows are the kept registrations' declared offers and the installed packages' offers ReadModelOffer also reads. An empty cursor starts a reading. The cursor binds the caller, the runtime epoch, the offers reading and the last row returned. Family.offered is Router's relation and is not merged in. No readiness, grant, plan or download follows from this read. An older runtime returns unknown_method.")
+ ModelOfferDownloadPlan ReadModelOffer(1:registration.Name provider,2:string model(length="1..256",pattern="no_control"),3:string engine(length="1..64",pattern="no_control"))(remote="local",readonly="true",doc="The bound Panel alone reads the exact selected model offer and obtains an opaque plan. A kept registration is the normal source. The first model may use only the separately authenticated installed package offer when no kept registration exists. No readiness, grant or download follows from this read.")
+ acceptance.SetAcceptance ReserveOfferDownload(1:string plan(length="48..48",pattern="ascii_name"),2:string key(length="1..1024",pattern="no_control"))(remote="local",idempotency_key="key",idempotency_key_from="caller",doc="The bound Panel reserves exactly the files of its native offer plan. The checked plan supplies all pins and no caller file inputs. One Job set acceptance is the consumption record. The same key recovers accepted work even after the plan expires. A stale or unknown plan without accepted work is invalid with offer_changed. The Panel forms one key per click with this definition's generated key function. An older runtime returns unknown_method.")
  facade.ApplicationChange ExpectConnect(1:ConnectExpectation expectation)(remote="local",idempotent="false",doc="The Panel records the person's Connect click for one app (architect ruling 2026-11-11). Records one expectation for ten minutes. An equal app, normalized path and pin preserve the current unused expectation and its expiry while it is live. A different path or pin replaces it. A call after consumption or expiry records a new expectation. The app's own applications@3 register-self from the same normalized program path whose held image SHA-256 equals the pin, inside the window, records its waiting entry as kept with decision source panel_connect and consumes the expectation. A mismatching own registration for that app uses up the expectation and waits for the person's Keep question (AskConfirmation). An older runtime returns unknown_method.")
-}(wire_name="abstraction.applications/operator@1",doc="Operator-only applications service. Admission is the receiving same-account Program proof and the runtime's trusted typed-peer operator check, narrowed to the OpenAbstractions Panel program; every other caller is forbidden. Applications and the MCP gateway use abstraction.facade/applications@3, which does not carry these methods.")
+ ApplicationBox ReadBox(1:string application(length="1..40",pattern="no_control"))(remote="local",readonly="true",doc="Read one app's box state (box-by-declaration ruling 2026-11-23). The person's choice wins; without one, the declaration of the adopter OA ships for the app; without either, the app runs outside a box. An application name outside the box grammar (1 to 40 lower-case letters, digits and hyphens, not starting with a hyphen) is invalid. An older runtime returns unknown_method.")
+ ApplicationBox SetBox(1:string application(length="1..40",pattern="no_control"),2:bool boxed)(remote="local",idempotent="true",doc="Record the person's choice for one app: true starts it in its box, false outside one, from its next start. Only the person sets it, from the Panel or from openabstractions box app run in their own terminal. Another app, an agent and a box are forbidden. No app boxes or unboxes another. A running app keeps how it started. An older runtime returns unknown_method.")
+ PanelReading ReadPanel(1:string application(length="1..64",pattern="no_control"))(remote="local",readonly="true",doc="Read one registered app's kept Panel manifest: its declared settings and Panel sections (ruling 2026-11-27 panel-declarations ruling 0). Admits the person's operator programs alone, as ReadBox does. A declaration grants nothing. An older runtime returns unknown_method.")
+ BoxGrants ReadBoxGrants(1:string application(length="1..40",pattern="no_control"))(remote="local",readonly="true",doc="Read one app's boxes and the folders the person gave each (ruling 2026-11-27 panel-declarations item 3). Admits the person's operator programs alone, as ReadBox does. An application name outside the box grammar is invalid. An app with no box answers page with no workspaces. An older runtime returns unknown_method.")
+ BoxGrants GrantBoxFolder(1:string application(length="1..40",pattern="no_control"),2:string workspace(length="1..1024",pattern="no_control"),3:string folder(length="1..1024",pattern="no_control"),4:bool read)(remote="local",idempotent="true",doc="Give the box of application in workspace one folder the person picked, as openabstractions box grant does: read gives read and run access, otherwise change access. A running box opens it at once. The protected folders and the application-data boundary of 2026-11-26 apply; a refused folder is invalid with a reason. Admits the person's operator programs alone. An older runtime returns unknown_method.")
+}(wire_name="abstraction.applications/operator@1",doc="Operator-only applications service. Admission is the receiving same-account Program proof and the runtime's trusted typed-peer operator check. ExpectConnect admits the OpenAbstractions Panel program alone. ReadBox, SetBox, ReadPanel, ReadBoxGrants and GrantBoxFolder admit the person's operator programs, the Panel and openabstractions. A caller inside a box and every other program are forbidden. Applications and the MCP gateway use abstraction.facade/applications@3, which does not carry these methods.")

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"testing"
 	"time"
 
@@ -20,7 +19,7 @@ import (
 // while work waits on its source, and from Content-Length when no size was
 // declared.
 func TestResolvedJobsObserveProgressTotal(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof unavailable on current shared transport")
 	}
 	body := make([]byte, 200<<10)
@@ -47,7 +46,7 @@ func TestResolvedJobsObserveProgressTotal(t *testing.T) {
 	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	jobs, err := client.New(o.Endpoint).ResolveJobOperations(ctx, client.Requirements{})
+	jobs, err := fixtureMachine(t, o.Endpoint).ResolveJobOperations(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}

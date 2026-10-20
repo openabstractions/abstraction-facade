@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"github.com/openabstractions/abstraction-facade/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
-	logging "github.com/openabstractions/abstraction-logging/go"
 	logwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
 	logservice "github.com/openabstractions/abstraction-logging/go/service"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 	"path/filepath"
 	"strings"
@@ -29,7 +29,7 @@ func TestApplicationLogResolverKeepsV2UnavailableWithoutSharedPolicyOrOwnedProvi
 			o.JobOwner = ""
 			o.JobEndpoint = ""
 			if owned {
-				out, err := logging.OpenRetainedFileSink(filepath.Join(t.TempDir(), "rows"), logging.LogsRetention{MaxUse: 1 << 20})
+				out, err := logstore.OpenRetainedFileSink(filepath.Join(t.TempDir(), "rows"), logstore.LogsRetention{MaxUse: 1 << 20})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -42,8 +42,8 @@ func TestApplicationLogResolverKeepsV2UnavailableWithoutSharedPolicyOrOwnedProvi
 			}
 			_, stop := runJobRuntime(t, o)
 			defer stop()
-			m := client.New(o.Endpoint)
-			reader, err := m.ResolveLogApplicationReader(context.Background(), client.Requirements{})
+			m := fixtureMachine(t, o.Endpoint)
+			reader, err := m.ResolveLoggingReaderV2(context.Background(), client.Requirements{})
 			if !owned {
 				var unavailable *client.ResolutionError
 				if !errors.As(err, &unavailable) || unavailable.Status != "not_ready" {
@@ -54,7 +54,7 @@ func TestApplicationLogResolverKeepsV2UnavailableWithoutSharedPolicyOrOwnedProvi
 			if err != nil {
 				t.Fatal(err)
 			}
-			page, err := reader.ReadContext(context.Background(), logwire.ApplicationLogTarget{Selection: logwire.ApplicationLogSelectionAllApps}, "", 1, 512)
+			page, err := reader.Read(logwire.ApplicationLogTarget{Selection: logwire.ApplicationLogSelectionAllApps}, "", 1, 512)
 			if err != nil || page.Outcome != logwire.HistoryPageOutcomeUnavailable || len(page.Records) != 0 || page.Next != "" {
 				t.Fatalf("legacy Require became @2 permit: %+v %v", page, err)
 			}
@@ -77,7 +77,7 @@ func TestApplicationLogBatchBudgetsSelectedTargetAndWholeEncodedFrame(t *testing
 	subject := rwire.Subject{Account: "native-account", Program: program}
 	for i := 0; i < 256; i++ {
 		emitter := logwire.ApplicationLogResource{Program: filepath.Join(filepath.Dir(program), strings.Repeat("p", 3800)+fmt.Sprint(i)), CapturedFileKey: strings.Repeat("key", 150)}
-		if !logging.ValidApplicationResource(emitter) {
+		if !logstore.ValidApplicationResource(emitter) {
 			t.Fatal("fixture invalid")
 		}
 		all.Emitters = append(all.Emitters, emitter)

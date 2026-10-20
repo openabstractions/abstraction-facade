@@ -2,9 +2,11 @@ package supervision
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -14,11 +16,15 @@ import (
 type RetainedProcess struct {
 	pid     int
 	started time.Time
-	job     windows.Handle
-	closed  sync.Once
-	done    chan struct{}
-	code    int
-	err     error
+	// mu guards job, which Release closes; Stop and WaitTree use it until
+	// then. stopped holds the processes Stop ended, until Release.
+	mu       sync.Mutex
+	job      windows.Handle
+	stopped  []windows.Handle
+	released bool
+	done     chan struct{}
+	code     int
+	err      error
 }
 
 // StartRetained uses the same atomic job assignment and handle inheritance as
@@ -60,5 +66,186 @@ func (p *RetainedProcess) Wait() (int, error) {
 
 // Release closes the caller's job handle while its members keep running.
 func (p *RetainedProcess) Release() {
-	p.closed.Do(func() { _ = windows.CloseHandle(p.job) })
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.released {
+		p.released = true
+		//unchecked: the handle is this value's own; a failed close leaves nothing to undo
+		_ = windows.CloseHandle(p.job)
+		for _, h := range p.stopped {
+			//unchecked: as above
+			_ = windows.CloseHandle(h)
+		}
+		p.stopped = nil
+	}
+}
+
+// errRetainedReleased refuses Stop and WaitTree after Release.
+var errRetainedReleased = errors.New("supervision: the retained job was released")
+
+// heldJob duplicates the job handle and the handles of the processes Stop
+// ended under the lock, so a Release meanwhile leaves the caller's copies
+// open.
+func (p *RetainedProcess) heldJob() (windows.Handle, []windows.Handle, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.released {
+		return 0, nil, errRetainedReleased
+	}
+	var job windows.Handle
+	if err := windows.DuplicateHandle(windows.CurrentProcess(), p.job, windows.CurrentProcess(), &job, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		return 0, nil, err
+	}
+	stopped := make([]windows.Handle, 0, len(p.stopped))
+	for _, h := range p.stopped {
+		var copied windows.Handle
+		if err := windows.DuplicateHandle(windows.CurrentProcess(), h, windows.CurrentProcess(), &copied, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+			closeHandles(append(stopped, job))
+			return 0, nil, err
+		}
+		stopped = append(stopped, copied)
+	}
+	return job, stopped, nil
+}
+
+func closeHandles(handles []windows.Handle) {
+	for _, h := range handles {
+		//unchecked: each handle is the caller's own copy
+		_ = windows.CloseHandle(h)
+	}
+}
+
+// Stop terminates every process of the retained job through the job handle:
+// the launcher and every descendant, none of which can have left the job
+// (FAC-P5). The job's count drops before a terminated process has exited, so
+// Stop keeps the members it ended for WaitTree to wait on.
+func (p *RetainedProcess) Stop() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.released {
+		return errRetainedReleased
+	}
+	// A member list that cannot be read still stops the job; WaitTree then
+	// reads the job's count alone.
+	//unchecked: the error leaves members empty
+	members, _ := jobMembers(p.job)
+	if err := windows.TerminateJobObject(p.job, stopCode); err != nil {
+		closeHandles(members)
+		return err
+	}
+	p.stopped = append(p.stopped, members...)
+	return nil
+}
+
+// WaitTree returns once the retained job holds no process, the launcher and
+// its descendants alike, and every process Stop ended has exited, or with
+// ctx's error. It waits on the members' own process handles and reads the
+// job's count after each exit.
+func (p *RetainedProcess) WaitTree(ctx context.Context) error {
+	job, stopped, err := p.heldJob()
+	if err != nil {
+		return err
+	}
+	defer closeHandles(append(stopped, job))
+	if err := waitJobEmpty(ctx, job); err != nil {
+		return err
+	}
+	return waitExited(ctx, stopped)
+}
+
+// jobMembers opens the processes job holds, at most one wait's worth.
+func jobMembers(job windows.Handle) ([]windows.Handle, error) {
+	// One wait holds at most MAXIMUM_WAIT_OBJECTS handles, one of them the
+	// caller's cancel event.
+	capacity := 63
+	data := make([]uintptr, capacity+2)
+	err := queryJob(job, windows.JobObjectBasicProcessIdList, unsafe.Pointer(&data[0]), uint32(8+capacity*int(unsafe.Sizeof(uintptr(0)))))
+	if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+		return nil, err
+	}
+	counts := (*[2]uint32)(unsafe.Pointer(&data[0]))
+	var members []windows.Handle
+	for _, id := range unsafe.Slice((*uintptr)(unsafe.Add(unsafe.Pointer(&data[0]), 8)), int(min(counts[1], uint32(capacity)))) {
+		// A process whose id another took meanwhile is no member.
+		h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(id))
+		if err != nil {
+			continue
+		}
+		var in uint32
+		if r, _, _ := isProcessInJobProc.Call(uintptr(h), uintptr(job), uintptr(unsafe.Pointer(&in))); r == 0 || in == 0 {
+			windows.CloseHandle(h)
+			continue
+		}
+		members = append(members, h)
+	}
+	return members, nil
+}
+
+// waitExited returns once every process of handles has exited, or with
+// ctx's error.
+func waitExited(ctx context.Context, handles []windows.Handle) error {
+	if len(handles) == 0 {
+		return nil
+	}
+	cancelled, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(cancelled)
+	//unchecked: SetEvent on an event this call owns until it returns
+	stop := context.AfterFunc(ctx, func() { _ = windows.SetEvent(cancelled) })
+	defer stop()
+	for _, h := range handles {
+		event, err := windows.WaitForMultipleObjects([]windows.Handle{cancelled, h}, false, windows.INFINITE)
+		if err != nil {
+			return err
+		}
+		if event == windows.WAIT_OBJECT_0 {
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// waitJobEmpty returns once job holds no process, or with ctx's error.
+func waitJobEmpty(ctx context.Context, job windows.Handle) error {
+	cancelled, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(cancelled)
+	//unchecked: SetEvent on an event this call owns until it returns
+	stop := context.AfterFunc(ctx, func() { _ = windows.SetEvent(cancelled) })
+	defer stop()
+	for {
+		var accounting jobAccounting
+		if err := queryJob(job, windows.JobObjectBasicAccountingInformation, unsafe.Pointer(&accounting), uint32(unsafe.Sizeof(accounting))); err != nil {
+			return err
+		}
+		if accounting.ActiveProcesses == 0 {
+			return nil
+		}
+		// Any member's exit reads the count again.
+		members, err := jobMembers(job)
+		if err != nil {
+			return err
+		}
+		handles := append([]windows.Handle{cancelled}, members...)
+		timeout := uint32(windows.INFINITE)
+		if len(handles) == 1 {
+			// Every member was already gone or could not be opened: read
+			// the count again shortly.
+			timeout = 10
+		}
+		event, err := windows.WaitForMultipleObjects(handles, false, timeout)
+		for _, h := range handles[1:] {
+			windows.CloseHandle(h)
+		}
+		if err != nil {
+			return err
+		}
+		if event == windows.WAIT_OBJECT_0 {
+			return ctx.Err()
+		}
+	}
 }

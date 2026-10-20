@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,12 +16,11 @@ import (
 	host "github.com/openabstractions/abstraction-facade/go/runtime"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
-	logging "github.com/openabstractions/abstraction-logging/go"
 )
 
 type jobSink struct{}
 
-func (jobSink) Write(logging.Record) error { return nil }
+func (jobSink) Write(logstore.Record) error { return nil }
 func jobRuntimeOptions(t *testing.T) host.Options {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "oa-jobs-")
@@ -72,7 +72,7 @@ func TestResolvedGoJobsSurviveServiceRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	required := []string{acceptanceprovider.GuaranteeServiceRestart}
-	c, err := client.New(options.Endpoint).ResolveJobs(ctx, client.Requirements{Guarantees: required, Scope: client.ScopeLocal})
+	c, err := client.New(options.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{Guarantees: required, Scope: client.ScopeLocal})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestResolvedGoJobsSurviveServiceRestart(t *testing.T) {
 	if err != nil || result.Outcome != api.CancellationOutcomeRequested {
 		t.Fatalf("explicit cancellation: %+v %v", result, err)
 	}
-	_, err = client.New(options.Endpoint).ResolveJobs(ctx, client.Requirements{Guarantees: []string{"unprovided"}})
+	_, err = client.New(options.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{Guarantees: []string{"unprovided"}})
 	var refusal *client.ResolutionError
 	if !errors.As(err, &refusal) || refusal.Status != "unmet_requirements" {
 		t.Fatalf("weakened requirements: %v", err)
@@ -118,7 +118,7 @@ func TestResolvedGoJobsAbsenceIsTyped(t *testing.T) {
 	runJobHost(t, o)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, err := client.New(o.Endpoint).ResolveJobs(ctx, client.Requirements{})
+	_, err := client.New(o.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{})
 	var refusal *client.ResolutionError
 	if !errors.As(err, &refusal) || refusal.Status != "unavailable" {
 		t.Fatalf("absence: %v", err)

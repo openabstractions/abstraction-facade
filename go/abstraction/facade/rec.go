@@ -4,6 +4,7 @@ package facade
 
 import canonical "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 import time "time"
+import context "context"
 
 // Exported data initially shares canonical values; variable reassignment is package-local.
 type Raw = canonical.Raw
@@ -211,6 +212,7 @@ const ServiceErrorCodeUnknownVersion = canonical.ServiceErrorCodeUnknownVersion
 const ServiceErrorCodeUnknownService = canonical.ServiceErrorCodeUnknownService
 const ServiceErrorCodeUnknownMethod = canonical.ServiceErrorCodeUnknownMethod
 const ServiceErrorCodeWrongMode = canonical.ServiceErrorCodeWrongMode
+const ServiceErrorCodeInternal = canonical.ServiceErrorCodeInternal
 
 func ServiceErrorCodeValues() []ServiceErrorCode { return canonical.ServiceErrorCodeValues() }
 
@@ -359,6 +361,12 @@ func FromJSON(data []byte, v any) error        { return canonical.FromJSON(data,
 type FrameWriter = canonical.FrameWriter
 type DispatchError = canonical.DispatchError
 
+func CallContext(parent context.Context, frame []byte) (context.Context, context.CancelFunc) {
+	return canonical.CallContext(parent, frame)
+}
+func RetimedFrame(frame []byte, timeoutMs *int64) (out []byte, err error) {
+	return canonical.RetimedFrame(frame, timeoutMs)
+}
 func ServiceName(frame []byte) (string, error) { return canonical.ServiceName(frame) }
 func ServiceMethod(frame []byte) (service string, method string, err error) {
 	return canonical.ServiceMethod(frame)
@@ -386,6 +394,9 @@ func ServeEndpoint(frame []byte, program, version string, services ...ServedServ
 }
 func ServeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
 	return canonical.ServeEndpointWithChecks(frame, program, version, checks, services...)
+}
+func ServeEndpointContext(ctx context.Context, frame []byte, program, version string, services ...ServedService) ([]byte, error) {
+	return canonical.ServeEndpointContext(ctx, frame, program, version, services...)
 }
 func ServeEndpointRemote(frame []byte, program, version string, admit func(contract, method, profile string) error, services ...ServedService) ([]byte, error) {
 	return canonical.ServeEndpointRemote(frame, program, version, admit, services...)
@@ -431,6 +442,15 @@ func NewRegistryV2Client(t RegistryV2Transport) *RegistryV2Client {
 }
 
 type RegistryV2Dispatcher = canonical.RegistryV2Dispatcher
+type ApplicationsSessionTransport = canonical.ApplicationsSessionTransport
+
+func NewApplicationsSessionClient(ctx context.Context, t ApplicationsSessionTransport) *ApplicationsClient {
+	return canonical.NewApplicationsSessionClient(ctx, t)
+}
+func ParkedServiceMethod(frame []byte) (service, method string, parked bool, err error) {
+	return canonical.ParkedServiceMethod(frame)
+}
+
 type Applications = canonical.Applications
 type ApplicationsTransport = canonical.ApplicationsTransport
 type ApplicationsClient = canonical.ApplicationsClient

@@ -8,6 +8,7 @@ import enum
 from abstraction.facade.appmodel import _codec as _dependency_appmodel
 from abstraction.facade import _codec as _dependency_facade
 from abstraction.facade.registration import _codec as _dependency_registration
+from abstraction.job.acceptance import _codec as _dependency_acceptance
 
 _HEX = b"0123456789abcdef"
 _WS = (0x20, 0x09, 0x0A, 0x0D)
@@ -110,29 +111,35 @@ def _write_list(out, v, depth, enc):
     _pad(out, depth)
     out += b"]"
 
-_Imported0 = _dependency_registration.Registration
+_Imported0 = _dependency_registration.PanelManifest
 
-_Imported1 = _dependency_appmodel.ApplicationListing
+_Imported1 = _dependency_registration.Registration
 
-_Imported10 = _dependency_appmodel.CommandsQuery
+_Imported10 = _dependency_appmodel.ApplicationsQuery
 
-_Imported11 = _dependency_appmodel.GatewayCall
+_Imported11 = _dependency_appmodel.OpenHandleQuery
 
-_Imported2 = _dependency_appmodel.CommandListing
+_Imported12 = _dependency_appmodel.CommandsQuery
 
-_Imported3 = _dependency_appmodel.Envelope
+_Imported13 = _dependency_appmodel.GatewayCall
 
-_Imported4 = _dependency_facade.ApplicationDescriptor
+_Imported14 = _dependency_acceptance.SetAcceptance
 
-_Imported5 = _dependency_facade.ApplicationActivationRecipe
+_Imported2 = _dependency_appmodel.ApplicationListing
 
-_Imported6 = _dependency_facade.ApplicationChange
+_Imported3 = _dependency_appmodel.CommandListing
 
-_Imported7 = _dependency_facade.ApplicationPresence
+_Imported4 = _dependency_appmodel.Envelope
 
-_Imported8 = _dependency_appmodel.ApplicationsQuery
+_Imported5 = _dependency_facade.ApplicationDescriptor
 
-_Imported9 = _dependency_appmodel.OpenHandleQuery
+_Imported6 = _dependency_facade.ApplicationActivationRecipe
+
+_Imported7 = _dependency_registration.ModelOffer
+
+_Imported8 = _dependency_facade.ApplicationChange
+
+_Imported9 = _dependency_facade.ApplicationPresence
 
 
 try:
@@ -188,6 +195,12 @@ class HostActivationOutcome(_StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class BoxSource(_StrEnum):
+    NONE = "none"
+    DECLARATION = "declaration"
+    PERSON = "person"
+
+
 class AgentEnrollmentState(_StrEnum):
     NONE = "none"
     PENDING = "pending"
@@ -214,6 +227,12 @@ class SetupReceiptOutcome(_StrEnum):
     COMPLETED = "completed"
 
 
+class OwnRegistrationState(_StrEnum):
+    PENDING = "pending"
+    KEPT = "kept"
+    DISABLED = "disabled"
+
+
 class ServiceErrorCode(_StrEnum):
     HANDLER_ERROR = "handler_error"
     INVALID_RESULT = "invalid_result"
@@ -221,6 +240,7 @@ class ServiceErrorCode(_StrEnum):
     UNKNOWN_SERVICE = "unknown_service"
     UNKNOWN_METHOD = "unknown_method"
     WRONG_MODE = "wrong_mode"
+    INTERNAL = "internal"
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -291,6 +311,74 @@ class ConnectExpectation:
     application: str = ""
     program: str = ""
     sha256: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class ApplicationBox:
+    """One app's box state: whether OA starts it in its box, and who set that.
+    application is the box's app name, the <app> of box:<app>/<workspace>. page
+    answers ReadBox and applied answers SetBox, each with the state now in
+    force. forbidden, invalid and unavailable carry boxed false, source none, an
+    empty application and a reason; they change nothing. Open: a later release
+    adds optional members, and an older reader skips them (box state wire ruling
+    2026-11-23)."""
+
+    outcome: Outcome | None = None
+    application: str = ""
+    boxed: bool = False
+    source: BoxSource | str = ""
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class BoxGrant:
+    """One folder the person gave an app's box, kept until removed (box ruling O4).
+    read is read and run access; otherwise change access. picked is true when
+    the person picked it (GrantBoxFolder or openabstractions box grant) rather
+    than allowed the app's request."""
+
+    folder: str = ""
+    read: bool = False
+    picked: bool = False
+
+
+@dataclasses.dataclass(kw_only=True)
+class BoxWorkspace:
+    """One box of the app, box:<app>/<workspace>, with its kept grants."""
+
+    workspace: str = ""
+    grants: list[BoxGrant] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class BoxGrants:
+    """An app's boxes and their kept grants (ruling 2026-11-27 panel-declarations
+    item 3). page answers ReadBoxGrants and applied answers GrantBoxFolder, each
+    with the grants now in force. omitted counts the workspaces and grants left
+    out: at most 8 workspaces with 32 grants each, and a path over 1024 bytes is
+    left out. forbidden, invalid and unavailable carry no workspaces and a
+    reason."""
+
+    outcome: Outcome | None = None
+    application: str = ""
+    workspaces: list[BoxWorkspace] = dataclasses.field(default_factory=list)
+    omitted: int = 0
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class PanelReading:
+    """One registered app's kept Panel manifest (ruling 2026-11-27
+    panel-declarations ruling 0). page carries the kept document and its
+    sha256:<hex> digest, or neither when the app declares none. unknown means no
+    registered app has the name. forbidden, invalid and unavailable carry a
+    reason."""
+
+    outcome: Outcome | None = None
+    application: str = ""
+    manifest: _dependency_registration.PanelManifest | None = None
+    digest: str = ""
+    reason: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -558,6 +646,39 @@ class Page:
 
 
 @dataclasses.dataclass(kw_only=True)
+class OwnRegistrationKeep:
+    """The exact question and the two revisions of the committed Keep. A prior
+    receipt does not describe a changed registration."""
+
+    question: str = ""
+    requested_revision: str = ""
+    committed_revision: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class OwnRegistration:
+    """A caller's own registration. Keep is present only for the exact committed
+    Keep revision. A legacy record may have no recoverable receipt."""
+
+    name: str = ""
+    revision: str = ""
+    state: OwnRegistrationState | None = None
+    keep: OwnRegistrationKeep | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class OwnRegistrationPage:
+    """Complete bounded snapshot of registrations belonging to the native caller's
+    exact program. A stale cursor or refusal carries no records. No operator
+    directory or grant is returned."""
+
+    outcome: Outcome | None = None
+    cursor: str = ""
+    registrations: list[OwnRegistration] = dataclasses.field(default_factory=list)
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class ActivationResult:
     """title is the kept application's display name, present once the request named
     a kept application. Unknown signature/platform support refuses with typed
@@ -643,6 +764,22 @@ class CallResult:
 
 
 @dataclasses.dataclass(kw_only=True)
+class CallWithDetailResult:
+    """A Call answer and the application's one sentence beside its cause (architect
+    ruling 2026-11-27, by_person and detail outside the published records).
+    outcome, answer and reason are Call's. detail is present only when the
+    answer's reason is app:<word>: at most 256 bytes of UTF-8 with no control
+    characters, holding no value the caller sent in a declared secret field
+    (FAC-M5, FAC-M11). It is untrusted application text from the application's
+    own fixed wording."""
+
+    outcome: Outcome | None = None
+    answer: _dependency_appmodel.Envelope | None = None
+    reason: str = ""
+    detail: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class ActivationConfiguration:
     """Conditional activation-only configuration for an operator-controlled legacy
     descriptor. The expected full descriptor supplies no authority. Absent
@@ -650,8 +787,72 @@ class ActivationConfiguration:
     exact-image enrollment are independently checked. Signed-manifest entries
     refuse. No launch, enrollment answer or permission is created."""
 
-    expected: _dependency_facade.ApplicationDescriptor = dataclasses.field(default_factory=_Imported4)
+    expected: _dependency_facade.ApplicationDescriptor = dataclasses.field(default_factory=_Imported5)
     activation: _dependency_facade.ApplicationActivationRecipe | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class LocalHostDeclaration:
+    """A kept app's loopback HTTP listener and profiles. job is a handle value in
+    the exact calling process. The receiver can duplicate it with query access
+    alone. Owner, generation and epoch come from the native binding and its kept
+    registration."""
+
+    base: str = ""
+    profiles: list[str] = dataclasses.field(default_factory=list)
+    job: int | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class DeclareLocalHostResult:
+    """Applied means the runtime verified the listener and retained a declaration
+    for the calling connection and kept epoch."""
+
+    outcome: Outcome | None = None
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class ModelOfferDownloadPlan:
+    """A native Panel read of one current offer. Only page carries the selected
+    offer, its total positive file size and one opaque plan token. It carries no
+    Registry occurrence, file path or other offer. The ordered files already
+    hold their exact source and artifact pins. A later Download click and the
+    same caller and offer must pass reservation separately. The read starts no
+    work."""
+
+    outcome: Outcome | None = None
+    reason: str = ""
+    offer: _dependency_registration.ModelOffer | None = None
+    total_size: int | None = None
+    token: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class ModelOfferRow:
+    """One Panel Download row. provider, model and engine are the selection
+    ReadModelOffer takes. title is display text and total_size the offer's whole
+    positive file size. A row carries no file, source, plan token or readiness."""
+
+    provider: str = ""
+    model: str = ""
+    engine: str = ""
+    title: str = ""
+    total_size: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
+class ModelOfferPage:
+    """A page of the Panel's Download rows, ordered bytewise by provider, model and
+    engine. Only page carries rows and cursor; an empty cursor on page marks the
+    last page. A foreign, unreadable or changed-reading cursor answers stale
+    with no rows, and the Panel starts again from an empty cursor. Every other
+    outcome carries no rows, an empty cursor and a reason."""
+
+    outcome: Outcome | None = None
+    reason: str = ""
+    cursor: str = ""
+    rows: list[ModelOfferRow] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -676,7 +877,7 @@ class _ApplicationsSetActivationArguments:
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsReconcileActivationArguments:
-    expected: _dependency_facade.ApplicationDescriptor = dataclasses.field(default_factory=_Imported4)
+    expected: _dependency_facade.ApplicationDescriptor = dataclasses.field(default_factory=_Imported5)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -712,7 +913,7 @@ class _ApplicationsRemoveArguments:
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsAnnounceArguments:
     key: str = ""
-    presence: _dependency_facade.ApplicationPresence = dataclasses.field(default_factory=_Imported7)
+    presence: _dependency_facade.ApplicationPresence = dataclasses.field(default_factory=_Imported9)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -722,8 +923,21 @@ class _ApplicationsWithdrawArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ApplicationsHoldArguments:
+    application: str = ""
+    instance: str = ""
+    wait_ms: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ApplicationsObserveArguments:
     query: Query = dataclasses.field(default_factory=Query)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsObserveOwnArguments:
+    cursor: str = ""
+    wait_ms: int = 0
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -734,7 +948,7 @@ class _ApplicationsActivateArguments:
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsDescribeArguments:
-    query: _dependency_appmodel.ApplicationsQuery = dataclasses.field(default_factory=_Imported8)
+    query: _dependency_appmodel.ApplicationsQuery = dataclasses.field(default_factory=_Imported10)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -745,18 +959,24 @@ class _ApplicationsOpenArguments:
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsDescribeOpenArguments:
-    query: _dependency_appmodel.OpenHandleQuery = dataclasses.field(default_factory=_Imported9)
+    query: _dependency_appmodel.OpenHandleQuery = dataclasses.field(default_factory=_Imported11)
 
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsCommandsArguments:
-    query: _dependency_appmodel.CommandsQuery = dataclasses.field(default_factory=_Imported10)
+    query: _dependency_appmodel.CommandsQuery = dataclasses.field(default_factory=_Imported12)
 
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsCallArguments:
     key: str = ""
-    call: _dependency_appmodel.GatewayCall = dataclasses.field(default_factory=_Imported11)
+    call: _dependency_appmodel.GatewayCall = dataclasses.field(default_factory=_Imported13)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsCallWithDetailArguments:
+    key: str = ""
+    call: _dependency_appmodel.GatewayCall = dataclasses.field(default_factory=_Imported13)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -780,8 +1000,60 @@ class _ApplicationsReportSetupStepArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ApplicationsDeclareLocalHostArguments:
+    host: LocalHostDeclaration = dataclasses.field(default_factory=LocalHostDeclaration)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorListModelOffersArguments:
+    cursor: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReadModelOfferArguments:
+    provider: str = ""
+    model: str = ""
+    engine: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReserveOfferDownloadArguments:
+    plan: str = ""
+    key: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ApplicationsOperatorExpectConnectArguments:
     expectation: ConnectExpectation = dataclasses.field(default_factory=ConnectExpectation)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReadBoxArguments:
+    application: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorSetBoxArguments:
+    application: str = ""
+    boxed: bool = False
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReadPanelArguments:
+    application: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReadBoxGrantsArguments:
+    application: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorGrantBoxFolderArguments:
+    application: str = ""
+    workspace: str = ""
+    folder: str = ""
+    read: bool = False
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -790,6 +1062,7 @@ class _ServiceFrame:
     service: str = ""
     method: str = ""
     arguments: bytes | str = ""
+    timeout_ms: int | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -824,17 +1097,17 @@ class _ApplicationsCommitAgentUpdateResult:
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsSetActivationResult:
-    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported6)
+    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
 
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsReconcileActivationResult:
-    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported6)
+    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
 
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsConfirmReceiverStartResult:
-    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported6)
+    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -854,7 +1127,7 @@ class _ApplicationsRegisterResult:
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsAskConfirmationResult:
-    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported6)
+    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -864,17 +1137,27 @@ class _ApplicationsRemoveResult:
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsAnnounceResult:
-    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported6)
+    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
 
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsWithdrawResult:
-    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported6)
+    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsHoldResult:
+    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
 
 
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsObserveResult:
     value: Page = dataclasses.field(default_factory=Page)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsObserveOwnResult:
+    value: OwnRegistrationPage = dataclasses.field(default_factory=OwnRegistrationPage)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -908,6 +1191,11 @@ class _ApplicationsCallResult:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ApplicationsCallWithDetailResult:
+    value: CallWithDetailResult = dataclasses.field(default_factory=CallWithDetailResult)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ApplicationsReadSignInStartResult:
     value: SignInStartResult = dataclasses.field(default_factory=SignInStartResult)
 
@@ -928,8 +1216,53 @@ class _ApplicationsReportSetupStepResult:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ApplicationsDeclareLocalHostResult:
+    value: DeclareLocalHostResult = dataclasses.field(default_factory=DeclareLocalHostResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorListModelOffersResult:
+    value: ModelOfferPage = dataclasses.field(default_factory=ModelOfferPage)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReadModelOfferResult:
+    value: ModelOfferDownloadPlan = dataclasses.field(default_factory=ModelOfferDownloadPlan)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReserveOfferDownloadResult:
+    value: _dependency_acceptance.SetAcceptance = dataclasses.field(default_factory=_Imported14)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ApplicationsOperatorExpectConnectResult:
-    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported6)
+    value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReadBoxResult:
+    value: ApplicationBox = dataclasses.field(default_factory=ApplicationBox)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorSetBoxResult:
+    value: ApplicationBox = dataclasses.field(default_factory=ApplicationBox)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReadPanelResult:
+    value: PanelReading = dataclasses.field(default_factory=PanelReading)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorReadBoxGrantsResult:
+    value: BoxGrants = dataclasses.field(default_factory=BoxGrants)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorGrantBoxFolderResult:
+    value: BoxGrants = dataclasses.field(default_factory=BoxGrants)
 
 
 def _write_named_application_target(out, v, depth):
@@ -1086,6 +1419,205 @@ def _write_connect_expectation(out, v, depth):
     _esc(out, "sha256")
     out += b": "
     _esc(out, v.sha256)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_application_box(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size > 40: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    if not isinstance(v.source, str):
+        raise Refusal("wrong_type", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "boxed")
+    out += b": "
+    out += b"true" if v.boxed else b"false"
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "source")
+    out += b": "
+    _esc(out, v.source)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_grant(out, v, depth):
+    if isinstance(v.folder, str):
+        _size = len(v.folder.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 1024: raise Refusal("bad_value", 0)
+    if isinstance(v.folder, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.folder): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "folder")
+    out += b": "
+    _esc(out, v.folder)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "read")
+    out += b": "
+    out += b"true" if v.read else b"false"
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "picked")
+    out += b": "
+    out += b"true" if v.picked else b"false"
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_workspace(out, v, depth):
+    if isinstance(v.workspace, str):
+        _size = len(v.workspace.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 1024: raise Refusal("bad_value", 0)
+    if isinstance(v.workspace, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.workspace): raise Refusal("bad_value", 0)
+    if isinstance(v.grants, list):
+        _size = len(v.grants)
+        if _size > 32: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "workspace")
+    out += b": "
+    _esc(out, v.workspace)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "grants")
+    out += b": "
+    _write_list(out, v.grants, depth + 1, _write_box_grant)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_grants(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size > 40: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if isinstance(v.workspaces, list):
+        _size = len(v.workspaces)
+        if _size > 8: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "workspaces")
+    out += b": "
+    _write_list(out, v.workspaces, depth + 1, _write_box_workspace)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "omitted")
+    out += b": "
+    _num(out, v.omitted)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_panel_reading(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if isinstance(v.digest, str):
+        _size = len(v.digest.encode("utf-8", "surrogatepass"))
+        if _size > 71: raise Refusal("bad_value", 0)
+    if isinstance(v.digest, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.digest): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    if v.manifest is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "manifest")
+        out += b": "
+        _write_oa_imported0(out, v.manifest, depth + 1)
+    if v.digest:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "digest")
+        out += b": "
+        _esc(out, v.digest)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -1824,7 +2356,124 @@ def _write_page(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "registrations")
     out += b": "
-    _write_list(out, v.registrations, depth + 1, _write_oa_imported0)
+    _write_list(out, v.registrations, depth + 1, _write_oa_imported1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_own_registration_keep(out, v, depth):
+    if isinstance(v.question, str):
+        _size = len(v.question.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.question, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.question): raise Refusal("bad_value", 0)
+    if isinstance(v.requested_revision, str):
+        _size = len(v.requested_revision.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.requested_revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.requested_revision): raise Refusal("bad_value", 0)
+    if isinstance(v.committed_revision, str):
+        _size = len(v.committed_revision.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.committed_revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.committed_revision): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "question")
+    out += b": "
+    _esc(out, v.question)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "requested_revision")
+    out += b": "
+    _esc(out, v.requested_revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "committed_revision")
+    out += b": "
+    _esc(out, v.committed_revision)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_own_registration(out, v, depth):
+    if isinstance(v.name, str):
+        _size = len(v.name.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.name, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str):
+        _size = len(v.revision.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise Refusal("bad_value", 0)
+    _closed_enum(OwnRegistrationState, v.state)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "name")
+    out += b": "
+    _esc(out, v.name)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "revision")
+    out += b": "
+    _esc(out, v.revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "state")
+    out += b": "
+    _esc(out, v.state)
+    if v.keep is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "keep")
+        out += b": "
+        _write_own_registration_keep(out, v.keep, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_own_registration_page(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    if isinstance(v.registrations, list):
+        _size = len(v.registrations)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 4096: raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "registrations")
+    out += b": "
+    _write_list(out, v.registrations, depth + 1, _write_own_registration)
     out += b","
     out += b"\n"
     _pad(out, depth + 1)
@@ -1959,7 +2608,7 @@ def _write_describe_result(out, v, depth):
         _pad(out, depth + 1)
         _esc(out, "answer")
         out += b": "
-        _write_oa_imported1(out, v.answer, depth + 1)
+        _write_oa_imported2(out, v.answer, depth + 1)
     out += b","
     out += b"\n"
     _pad(out, depth + 1)
@@ -1988,7 +2637,7 @@ def _write_commands_result(out, v, depth):
         _pad(out, depth + 1)
         _esc(out, "answer")
         out += b": "
-        _write_oa_imported2(out, v.answer, depth + 1)
+        _write_oa_imported3(out, v.answer, depth + 1)
     out += b","
     out += b"\n"
     _pad(out, depth + 1)
@@ -2017,7 +2666,7 @@ def _write_call_result(out, v, depth):
         _pad(out, depth + 1)
         _esc(out, "answer")
         out += b": "
-        _write_oa_imported3(out, v.answer, depth + 1)
+        _write_oa_imported4(out, v.answer, depth + 1)
     out += b","
     out += b"\n"
     _pad(out, depth + 1)
@@ -2029,20 +2678,277 @@ def _write_call_result(out, v, depth):
     out += b"}"
 
 
+def _write_call_with_detail_result(out, v, depth):
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 4096: raise Refusal("bad_value", 0)
+    if isinstance(v.detail, str):
+        _size = len(v.detail.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.detail, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.detail): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    if v.answer is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "answer")
+        out += b": "
+        _write_oa_imported4(out, v.answer, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    if v.detail:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "detail")
+        out += b": "
+        _esc(out, v.detail)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_activation_configuration(out, v, depth):
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
     _esc(out, "expected")
     out += b": "
-    _write_oa_imported4(out, v.expected, depth + 1)
+    _write_oa_imported5(out, v.expected, depth + 1)
     if v.activation is not None:
         out += b","
         out += b"\n"
         _pad(out, depth + 1)
         _esc(out, "activation")
         out += b": "
-        _write_oa_imported5(out, v.activation, depth + 1)
+        _write_oa_imported6(out, v.activation, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_local_host_declaration(out, v, depth):
+    if v.job is not None and type(v.job) is not int: raise Refusal("wrong_type", 0)
+    if v.job is not None and not (-9223372036854775808 <= v.job <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if isinstance(v.base, str):
+        _size = len(v.base.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.base, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.base): raise Refusal("bad_value", 0)
+    if isinstance(v.profiles, list):
+        _size = len(v.profiles)
+        if _size < 1 or _size > 16: raise Refusal("bad_value", 0)
+    if isinstance(v.profiles, list):
+        for oa_element in v.profiles:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.profiles, list):
+        for oa_element in v.profiles:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if v.job is not None:
+        if type(v.job) is not int: raise Refusal("wrong_type", 0)
+        if v.job < 1 or v.job > 9223372036854775807: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "base")
+    out += b": "
+    _esc(out, v.base)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "profiles")
+    out += b": "
+    _strs(out, v.profiles, depth + 1)
+    if v.job is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "job")
+        out += b": "
+        _num(out, v.job)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_declare_local_host_result(out, v, depth):
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_model_offer_download_plan(out, v, depth):
+    if v.total_size is not None and type(v.total_size) is not int: raise Refusal("wrong_type", 0)
+    if v.total_size is not None and not (-9223372036854775808 <= v.total_size <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    if v.total_size is not None:
+        if type(v.total_size) is not int: raise Refusal("wrong_type", 0)
+        if v.total_size < 1 or v.total_size > 9223372036854775807: raise Refusal("bad_value", 0)
+    if isinstance(v.token, str):
+        _size = len(v.token.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 48 or _size > 48): raise Refusal("bad_value", 0)
+    if isinstance(v.token, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.token): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    if v.offer is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "offer")
+        out += b": "
+        _write_oa_imported7(out, v.offer, depth + 1)
+    if v.total_size is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "total_size")
+        out += b": "
+        _num(out, v.total_size)
+    if v.token:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "token")
+        out += b": "
+        _esc(out, v.token)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_model_offer_row(out, v, depth):
+    if isinstance(v.provider, str):
+        _size = len(v.provider.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.provider, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.provider): raise Refusal("bad_value", 0)
+    if isinstance(v.model, str):
+        _size = len(v.model.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.model, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.model): raise Refusal("bad_value", 0)
+    if isinstance(v.engine, str):
+        _size = len(v.engine.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.engine, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.engine): raise Refusal("bad_value", 0)
+    if isinstance(v.title, str):
+        _size = len(v.title.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.title, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise Refusal("bad_value", 0)
+    if type(v.total_size) is not int: raise Refusal("wrong_type", 0)
+    if v.total_size < 1 or v.total_size > 9223372036854775807: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "provider")
+    out += b": "
+    _esc(out, v.provider)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "model")
+    out += b": "
+    _esc(out, v.model)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "engine")
+    out += b": "
+    _esc(out, v.engine)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "title")
+    out += b": "
+    _esc(out, v.title)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "total_size")
+    out += b": "
+    _num(out, v.total_size)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_model_offer_page(out, v, depth):
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    if isinstance(v.rows, list):
+        _size = len(v.rows)
+        if _size > 256: raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "rows")
+    out += b": "
+    _write_list(out, v.rows, depth + 1, _write_model_offer_row)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2106,7 +3012,7 @@ def _write_oa_applications_reconcile_activation_arguments(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "expected")
     out += b": "
-    _write_oa_imported4(out, v.expected, depth + 1)
+    _write_oa_imported5(out, v.expected, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2212,7 +3118,7 @@ def _write_oa_applications_announce_arguments(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "presence")
     out += b": "
-    _write_oa_imported7(out, v.presence, depth + 1)
+    _write_oa_imported9(out, v.presence, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2244,6 +3150,40 @@ def _write_oa_applications_withdraw_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_applications_hold_arguments(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if isinstance(v.instance, str):
+        _size = len(v.instance.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.instance, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise Refusal("bad_value", 0)
+    if type(v.wait_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "instance")
+    out += b": "
+    _esc(out, v.instance)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "wait_ms")
+    out += b": "
+    _num(out, v.wait_ms)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_applications_observe_arguments(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -2251,6 +3191,29 @@ def _write_oa_applications_observe_arguments(out, v, depth):
     _esc(out, "query")
     out += b": "
     _write_query(out, v.query, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_observe_own_arguments(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if type(v.wait_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "wait_ms")
+    out += b": "
+    _num(out, v.wait_ms)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2284,7 +3247,7 @@ def _write_oa_applications_describe_arguments(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "query")
     out += b": "
-    _write_oa_imported8(out, v.query, depth + 1)
+    _write_oa_imported10(out, v.query, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2318,7 +3281,7 @@ def _write_oa_applications_describe_open_arguments(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "query")
     out += b": "
-    _write_oa_imported9(out, v.query, depth + 1)
+    _write_oa_imported11(out, v.query, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2330,7 +3293,7 @@ def _write_oa_applications_commands_arguments(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "query")
     out += b": "
-    _write_oa_imported10(out, v.query, depth + 1)
+    _write_oa_imported12(out, v.query, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2352,7 +3315,29 @@ def _write_oa_applications_call_arguments(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "call")
     out += b": "
-    _write_oa_imported11(out, v.call, depth + 1)
+    _write_oa_imported13(out, v.call, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_call_with_detail_arguments(out, v, depth):
+    if isinstance(v.key, str):
+        _size = len(v.key.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.key, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.key): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "key")
+    out += b": "
+    _esc(out, v.key)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "call")
+    out += b": "
+    _write_oa_imported13(out, v.call, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2407,6 +3392,96 @@ def _write_oa_applications_report_setup_step_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_applications_declare_local_host_arguments(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "host")
+    out += b": "
+    _write_local_host_declaration(out, v.host, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_list_model_offers_arguments(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_read_model_offer_arguments(out, v, depth):
+    if isinstance(v.provider, str):
+        _size = len(v.provider.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.provider, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.provider): raise Refusal("bad_value", 0)
+    if isinstance(v.model, str):
+        _size = len(v.model.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.model, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.model): raise Refusal("bad_value", 0)
+    if isinstance(v.engine, str):
+        _size = len(v.engine.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.engine, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.engine): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "provider")
+    out += b": "
+    _esc(out, v.provider)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "model")
+    out += b": "
+    _esc(out, v.model)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "engine")
+    out += b": "
+    _esc(out, v.engine)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_reserve_offer_download_arguments(out, v, depth):
+    if isinstance(v.plan, str):
+        _size = len(v.plan.encode("utf-8", "surrogatepass"))
+        if _size < 48 or _size > 48: raise Refusal("bad_value", 0)
+    if isinstance(v.plan, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.plan): raise Refusal("bad_value", 0)
+    if isinstance(v.key, str):
+        _size = len(v.key.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 1024: raise Refusal("bad_value", 0)
+    if isinstance(v.key, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.key): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "plan")
+    out += b": "
+    _esc(out, v.plan)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "key")
+    out += b": "
+    _esc(out, v.key)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_applications_operator_expect_connect_arguments(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -2419,7 +3494,121 @@ def _write_oa_applications_operator_expect_connect_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_applications_operator_read_box_arguments(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 40: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_set_box_arguments(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 40: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "boxed")
+    out += b": "
+    out += b"true" if v.boxed else b"false"
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_read_panel_arguments(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_read_box_grants_arguments(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 40: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_grant_box_folder_arguments(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 40: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if isinstance(v.workspace, str):
+        _size = len(v.workspace.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 1024: raise Refusal("bad_value", 0)
+    if isinstance(v.workspace, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.workspace): raise Refusal("bad_value", 0)
+    if isinstance(v.folder, str):
+        _size = len(v.folder.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 1024: raise Refusal("bad_value", 0)
+    if isinstance(v.folder, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.folder): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "workspace")
+    out += b": "
+    _esc(out, v.workspace)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "folder")
+    out += b": "
+    _esc(out, v.folder)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "read")
+    out += b": "
+    out += b"true" if v.read else b"false"
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_service_frame(out, v, depth):
+    if v.timeout_ms is not None and type(v.timeout_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.timeout_ms is not None and not (-9223372036854775808 <= v.timeout_ms <= 9223372036854775807): raise Refusal("number_spelling", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2444,6 +3633,13 @@ def _write_oa_service_frame(out, v, depth):
     _esc(out, "arguments")
     out += b": "
     out += v.arguments.encode("utf-8") if isinstance(v.arguments, str) else v.arguments
+    if v.timeout_ms is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "timeout_ms")
+        out += b": "
+        _num(out, v.timeout_ms)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2545,7 +3741,7 @@ def _write_oa_applications_set_activation_result(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "value")
     out += b": "
-    _write_oa_imported6(out, v.value, depth + 1)
+    _write_oa_imported8(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2557,7 +3753,7 @@ def _write_oa_applications_reconcile_activation_result(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "value")
     out += b": "
-    _write_oa_imported6(out, v.value, depth + 1)
+    _write_oa_imported8(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2569,7 +3765,7 @@ def _write_oa_applications_confirm_receiver_start_result(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "value")
     out += b": "
-    _write_oa_imported6(out, v.value, depth + 1)
+    _write_oa_imported8(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2617,7 +3813,7 @@ def _write_oa_applications_ask_confirmation_result(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "value")
     out += b": "
-    _write_oa_imported6(out, v.value, depth + 1)
+    _write_oa_imported8(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2641,7 +3837,7 @@ def _write_oa_applications_announce_result(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "value")
     out += b": "
-    _write_oa_imported6(out, v.value, depth + 1)
+    _write_oa_imported8(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2653,7 +3849,19 @@ def _write_oa_applications_withdraw_result(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "value")
     out += b": "
-    _write_oa_imported6(out, v.value, depth + 1)
+    _write_oa_imported8(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_hold_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_oa_imported8(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2666,6 +3874,18 @@ def _write_oa_applications_observe_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_page(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_observe_own_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_own_registration_page(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2743,6 +3963,18 @@ def _write_oa_applications_call_result(out, v, depth):
     out += b"}"
 
 
+def _write_oa_applications_call_with_detail_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_call_with_detail_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_applications_read_sign_in_start_result(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -2791,13 +4023,121 @@ def _write_oa_applications_report_setup_step_result(out, v, depth):
     out += b"}"
 
 
+def _write_oa_applications_declare_local_host_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_declare_local_host_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_list_model_offers_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_model_offer_page(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_read_model_offer_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_model_offer_download_plan(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_reserve_offer_download_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_oa_imported14(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_applications_operator_expect_connect_result(out, v, depth):
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
     _esc(out, "value")
     out += b": "
-    _write_oa_imported6(out, v.value, depth + 1)
+    _write_oa_imported8(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_read_box_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_application_box(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_set_box_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_application_box(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_read_panel_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_panel_reading(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_read_box_grants_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_box_grants(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_grant_box_folder_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_box_grants(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -3486,6 +4826,340 @@ def _read_connect_expectation(r):
     _size = len(v.sha256.encode("utf-8", "surrogatepass"))
     if _size < 64 or _size > 64: raise r.refuse("bad_value")
     if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.sha256): raise r.refuse("bad_value")
+    return v
+
+
+def _read_application_box(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ApplicationBox()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "application":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.application = r.string()
+            elif key == "boxed":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.boxed = r.boolean()
+            elif key == "source":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.source = r.string()
+            elif key == "reason":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 31 != 31:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size > 40: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    v.source = _open_enum(BoxSource, v.source)
+    return v
+
+
+def _read_box_grant(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxGrant()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "folder":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.folder = r.string()
+            elif key == "read":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.read = r.boolean()
+            elif key == "picked":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.picked = r.boolean()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.folder.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 1024: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.folder): raise r.refuse("bad_value")
+    return v
+
+
+def _read_box_workspace(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxWorkspace()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "workspace":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.workspace = r.string()
+            elif key == "grants":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.grants = _read_list(r, _read_box_grant)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.workspace.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 1024: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.workspace): raise r.refuse("bad_value")
+    _size = len(v.grants)
+    if _size > 32: raise r.refuse("bad_value")
+    return v
+
+
+def _read_box_grants(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxGrants()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "application":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.application = r.string()
+            elif key == "workspaces":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.workspaces = _read_list(r, _read_box_workspace)
+            elif key == "omitted":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.omitted = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "reason":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 31 != 31:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size > 40: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    _size = len(v.workspaces)
+    if _size > 8: raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_panel_reading(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PanelReading()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "application":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.application = r.string()
+            elif key == "manifest":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.manifest = _read_oa_imported0(r)
+            elif key == "digest":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.digest = r.string()
+            elif key == "reason":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 19 != 19:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    _size = len(v.digest.encode("utf-8", "surrogatepass"))
+    if _size > 71: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.digest): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
     return v
 
 
@@ -4633,7 +6307,7 @@ def _read_page(r):
                 if seen & 4:
                     raise r.refuse("duplicate_field")
                 seen |= 4
-                v.registrations = _read_list(r, _read_oa_imported0)
+                v.registrations = _read_list(r, _read_oa_imported1)
             elif key == "reason":
                 if seen & 8:
                     raise r.refuse("duplicate_field")
@@ -4641,6 +6315,205 @@ def _read_page(r):
                 v.reason = r.string()
             else:
                 raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    _size = len(v.registrations)
+    if _size > 64: raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 4096: raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_own_registration_keep(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OwnRegistrationKeep()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "question":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.question = r.string()
+            elif key == "requested_revision":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.requested_revision = r.string()
+            elif key == "committed_revision":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.committed_revision = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.question.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.question): raise r.refuse("bad_value")
+    _size = len(v.requested_revision.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.requested_revision): raise r.refuse("bad_value")
+    _size = len(v.committed_revision.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.committed_revision): raise r.refuse("bad_value")
+    return v
+
+
+def _read_own_registration(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OwnRegistration()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "name":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.name = r.string()
+            elif key == "revision":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.revision = r.string()
+            elif key == "state":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.state = r.string()
+            elif key == "keep":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.keep = _read_own_registration_keep(r)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.name.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise r.refuse("bad_value")
+    _size = len(v.revision.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
+    try:
+        v.state = OwnRegistrationState(v.state)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_own_registration_page(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OwnRegistrationPage()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "cursor":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.cursor = r.string()
+            elif key == "registrations":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.registrations = _read_list(r, _read_own_registration)
+            elif key == "reason":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
             r.ws()
             if r.at() != _COMMA:
                 break
@@ -4868,7 +6741,7 @@ def _read_describe_result(r):
                 if seen & 2:
                     raise r.refuse("duplicate_field")
                 seen |= 2
-                v.answer = _read_oa_imported1(r)
+                v.answer = _read_oa_imported2(r)
             elif key == "reason":
                 if seen & 4:
                     raise r.refuse("duplicate_field")
@@ -4923,7 +6796,7 @@ def _read_commands_result(r):
                 if seen & 2:
                     raise r.refuse("duplicate_field")
                 seen |= 2
-                v.answer = _read_oa_imported2(r)
+                v.answer = _read_oa_imported3(r)
             elif key == "reason":
                 if seen & 4:
                     raise r.refuse("duplicate_field")
@@ -4978,7 +6851,7 @@ def _read_call_result(r):
                 if seen & 2:
                     raise r.refuse("duplicate_field")
                 seen |= 2
-                v.answer = _read_oa_imported3(r)
+                v.answer = _read_oa_imported4(r)
             elif key == "reason":
                 if seen & 4:
                     raise r.refuse("duplicate_field")
@@ -4998,6 +6871,73 @@ def _read_call_result(r):
         raise r.refuse("missing_field")
     _size = len(v.reason.encode("utf-8", "surrogatepass"))
     if _size > 4096: raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_call_with_detail_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = CallWithDetailResult()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "answer":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.answer = _read_oa_imported4(r)
+            elif key == "reason":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.reason = r.string()
+            elif key == "detail":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.detail = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 5 != 5:
+        raise r.refuse("missing_field")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 4096: raise r.refuse("bad_value")
+    _size = len(v.detail.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.detail): raise r.refuse("bad_value")
     try:
         v.outcome = Outcome(v.outcome)
     except ValueError:
@@ -5028,12 +6968,12 @@ def _read_activation_configuration(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.expected = _read_oa_imported4(r)
+                v.expected = _read_oa_imported5(r)
             elif key == "activation":
                 if seen & 2:
                     raise r.refuse("duplicate_field")
                 seen |= 2
-                v.activation = _read_oa_imported5(r)
+                v.activation = _read_oa_imported6(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5046,6 +6986,329 @@ def _read_activation_configuration(r):
     r.depth -= 1
     if seen & 1 != 1:
         raise r.refuse("missing_field")
+    return v
+
+
+def _read_local_host_declaration(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = LocalHostDeclaration()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "base":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.base = r.string()
+            elif key == "profiles":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.profiles = r.str_list()
+            elif key == "job":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.job = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.base.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.base): raise r.refuse("bad_value")
+    _size = len(v.profiles)
+    if _size < 1 or _size > 16: raise r.refuse("bad_value")
+    if isinstance(v.profiles, list):
+        for oa_element in v.profiles:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if isinstance(v.profiles, list):
+        for oa_element in v.profiles:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    if v.job is not None:
+        if v.job < 1 or v.job > 9223372036854775807: raise r.refuse("bad_value")
+    return v
+
+
+def _read_declare_local_host_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = DeclareLocalHostResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "reason":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.reason = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_model_offer_download_plan(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ModelOfferDownloadPlan()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "reason":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.reason = r.string()
+            elif key == "offer":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.offer = _read_oa_imported7(r)
+            elif key == "total_size":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.total_size = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "token":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.token = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    if v.total_size is not None:
+        if v.total_size < 1 or v.total_size > 9223372036854775807: raise r.refuse("bad_value")
+    _size = len(v.token.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 48 or _size > 48): raise r.refuse("bad_value")
+    if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.token): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_model_offer_row(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ModelOfferRow()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "provider":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.provider = r.string()
+            elif key == "model":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.model = r.string()
+            elif key == "engine":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.engine = r.string()
+            elif key == "title":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.title = r.string()
+            elif key == "total_size":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.total_size = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 31 != 31:
+        raise r.refuse("missing_field")
+    _size = len(v.provider.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.provider): raise r.refuse("bad_value")
+    _size = len(v.model.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.model): raise r.refuse("bad_value")
+    _size = len(v.engine.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.engine): raise r.refuse("bad_value")
+    _size = len(v.title.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise r.refuse("bad_value")
+    if v.total_size < 1 or v.total_size > 9223372036854775807: raise r.refuse("bad_value")
+    return v
+
+
+def _read_model_offer_page(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ModelOfferPage()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "reason":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.reason = r.string()
+            elif key == "cursor":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.cursor = r.string()
+            elif key == "rows":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.rows = _read_list(r, _read_model_offer_row)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    _size = len(v.rows)
+    if _size > 256: raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
     return v
 
 
@@ -5231,7 +7494,7 @@ def _read_oa_applications_reconcile_activation_arguments(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.expected = _read_oa_imported4(r)
+                v.expected = _read_oa_imported5(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5518,7 +7781,7 @@ def _read_oa_applications_announce_arguments(r):
                 if seen & 2:
                     raise r.refuse("duplicate_field")
                 seen |= 2
-                v.presence = _read_oa_imported7(r)
+                v.presence = _read_oa_imported9(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5587,6 +7850,62 @@ def _read_oa_applications_withdraw_arguments(r):
     return v
 
 
+def _read_oa_applications_hold_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsHoldArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            elif key == "instance":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.instance = r.string()
+            elif key == "wait_ms":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.wait_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    _size = len(v.instance.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise r.refuse("bad_value")
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_applications_observe_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5623,6 +7942,53 @@ def _read_oa_applications_observe_arguments(r):
     r.depth -= 1
     if seen & 1 != 1:
         raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_observe_own_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsObserveOwnArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            elif key == "wait_ms":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.wait_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise r.refuse("bad_value")
     return v
 
 
@@ -5696,7 +8062,7 @@ def _read_oa_applications_describe_arguments(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.query = _read_oa_imported8(r)
+                v.query = _read_oa_imported10(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5782,7 +8148,7 @@ def _read_oa_applications_describe_open_arguments(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.query = _read_oa_imported9(r)
+                v.query = _read_oa_imported11(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5821,7 +8187,7 @@ def _read_oa_applications_commands_arguments(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.query = _read_oa_imported10(r)
+                v.query = _read_oa_imported12(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5865,7 +8231,54 @@ def _read_oa_applications_call_arguments(r):
                 if seen & 2:
                     raise r.refuse("duplicate_field")
                 seen |= 2
-                v.call = _read_oa_imported11(r)
+                v.call = _read_oa_imported13(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.key.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.key): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_applications_call_with_detail_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsCallWithDetailArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "key":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.key = r.string()
+            elif key == "call":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.call = _read_oa_imported13(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6041,6 +8454,195 @@ def _read_oa_applications_report_setup_step_arguments(r):
     return v
 
 
+def _read_oa_applications_declare_local_host_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsDeclareLocalHostArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "host":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.host = _read_local_host_declaration(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_list_model_offers_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorListModelOffersArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_applications_operator_read_model_offer_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReadModelOfferArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "provider":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.provider = r.string()
+            elif key == "model":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.model = r.string()
+            elif key == "engine":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.engine = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.provider.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.provider): raise r.refuse("bad_value")
+    _size = len(v.model.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.model): raise r.refuse("bad_value")
+    _size = len(v.engine.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.engine): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_applications_operator_reserve_offer_download_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReserveOfferDownloadArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "plan":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.plan = r.string()
+            elif key == "key":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.key = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.plan.encode("utf-8", "surrogatepass"))
+    if _size < 48 or _size > 48: raise r.refuse("bad_value")
+    if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.plan): raise r.refuse("bad_value")
+    _size = len(v.key.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 1024: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.key): raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_applications_operator_expect_connect_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -6077,6 +8679,242 @@ def _read_oa_applications_operator_expect_connect_arguments(r):
     r.depth -= 1
     if seen & 1 != 1:
         raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_read_box_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReadBoxArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 40: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_applications_operator_set_box_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorSetBoxArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            elif key == "boxed":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.boxed = r.boolean()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 40: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_applications_operator_read_panel_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReadPanelArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_applications_operator_read_box_grants_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReadBoxGrantsArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 40: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_applications_operator_grant_box_folder_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorGrantBoxFolderArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            elif key == "workspace":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.workspace = r.string()
+            elif key == "folder":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.folder = r.string()
+            elif key == "read":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.read = r.boolean()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 40: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    _size = len(v.workspace.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 1024: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.workspace): raise r.refuse("bad_value")
+    _size = len(v.folder.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 1024: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.folder): raise r.refuse("bad_value")
     return v
 
 
@@ -6119,6 +8957,11 @@ def _read_oa_service_frame(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.arguments = r.raw_value()
+            elif key == "timeout_ms":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.timeout_ms = r.integer(-9223372036854775808, 9223372036854775807)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6377,7 +9220,7 @@ def _read_oa_applications_set_activation_result(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.value = _read_oa_imported6(r)
+                v.value = _read_oa_imported8(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6416,7 +9259,7 @@ def _read_oa_applications_reconcile_activation_result(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.value = _read_oa_imported6(r)
+                v.value = _read_oa_imported8(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6455,7 +9298,7 @@ def _read_oa_applications_confirm_receiver_start_result(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.value = _read_oa_imported6(r)
+                v.value = _read_oa_imported8(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6611,7 +9454,7 @@ def _read_oa_applications_ask_confirmation_result(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.value = _read_oa_imported6(r)
+                v.value = _read_oa_imported8(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6689,7 +9532,7 @@ def _read_oa_applications_announce_result(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.value = _read_oa_imported6(r)
+                v.value = _read_oa_imported8(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6728,7 +9571,46 @@ def _read_oa_applications_withdraw_result(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.value = _read_oa_imported6(r)
+                v.value = _read_oa_imported8(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_hold_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsHoldResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_oa_imported8(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6768,6 +9650,45 @@ def _read_oa_applications_observe_result(r):
                     raise r.refuse("duplicate_field")
                 seen |= 1
                 v.value = _read_page(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_observe_own_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsObserveOwnResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_own_registration_page(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -7017,6 +9938,45 @@ def _read_oa_applications_call_result(r):
     return v
 
 
+def _read_oa_applications_call_with_detail_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsCallWithDetailResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_call_with_detail_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_applications_read_sign_in_start_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -7173,6 +10133,162 @@ def _read_oa_applications_report_setup_step_result(r):
     return v
 
 
+def _read_oa_applications_declare_local_host_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsDeclareLocalHostResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_declare_local_host_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_list_model_offers_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorListModelOffersResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_model_offer_page(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_read_model_offer_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReadModelOfferResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_model_offer_download_plan(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_reserve_offer_download_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReserveOfferDownloadResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_oa_imported14(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_applications_operator_expect_connect_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -7196,7 +10312,202 @@ def _read_oa_applications_operator_expect_connect_result(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.value = _read_oa_imported6(r)
+                v.value = _read_oa_imported8(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_read_box_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReadBoxResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_application_box(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_set_box_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorSetBoxResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_application_box(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_read_panel_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReadPanelResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_panel_reading(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_read_box_grants_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorReadBoxGrantsResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_box_grants(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_grant_box_folder_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorGrantBoxFolderResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_box_grants(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -7229,6 +10540,11 @@ _JSON_RECORDS = {
     HostActivationResult: (_write_host_activation_result, _read_host_activation_result),
     RegisterRequest: (_write_register_request, _read_register_request),
     ConnectExpectation: (_write_connect_expectation, _read_connect_expectation),
+    ApplicationBox: (_write_application_box, _read_application_box),
+    BoxGrant: (_write_box_grant, _read_box_grant),
+    BoxWorkspace: (_write_box_workspace, _read_box_workspace),
+    BoxGrants: (_write_box_grants, _read_box_grants),
+    PanelReading: (_write_panel_reading, _read_panel_reading),
     ChangeRequest: (_write_change_request, _read_change_request),
     AgentEnrollmentRequest: (_write_agent_enrollment_request, _read_agent_enrollment_request),
     AgentEnrollment: (_write_agent_enrollment, _read_agent_enrollment),
@@ -7248,13 +10564,22 @@ _JSON_RECORDS = {
     Query: (_write_query, _read_query),
     Change: (_write_change, _read_change),
     Page: (_write_page, _read_page),
+    OwnRegistrationKeep: (_write_own_registration_keep, _read_own_registration_keep),
+    OwnRegistration: (_write_own_registration, _read_own_registration),
+    OwnRegistrationPage: (_write_own_registration_page, _read_own_registration_page),
     ActivationResult: (_write_activation_result, _read_activation_result),
     OpenRequest: (_write_open_request, _read_open_request),
     OpenResult: (_write_open_result, _read_open_result),
     DescribeResult: (_write_describe_result, _read_describe_result),
     CommandsResult: (_write_commands_result, _read_commands_result),
     CallResult: (_write_call_result, _read_call_result),
+    CallWithDetailResult: (_write_call_with_detail_result, _read_call_with_detail_result),
     ActivationConfiguration: (_write_activation_configuration, _read_activation_configuration),
+    LocalHostDeclaration: (_write_local_host_declaration, _read_local_host_declaration),
+    DeclareLocalHostResult: (_write_declare_local_host_result, _read_declare_local_host_result),
+    ModelOfferDownloadPlan: (_write_model_offer_download_plan, _read_model_offer_download_plan),
+    ModelOfferRow: (_write_model_offer_row, _read_model_offer_row),
+    ModelOfferPage: (_write_model_offer_page, _read_model_offer_page),
 }
 
 
@@ -7322,11 +10647,30 @@ def _service_encode(encoder, value, depth):
     return bytes(out)
 
 
-def _service_request(service, method, arguments):
-    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments)
+def _service_payload(frame):
+    value = _service_decode(_read_oa_service_frame, frame)
+    if value.version != 1:
+        raise DispatchError("unknown_version")
+    return value
+
+
+def _service_request(service, method, arguments, timeout_ms=None):
+    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments, timeout_ms=timeout_ms)
     frame = _service_encode(_write_oa_service_frame, v, 0)
     _service_decode(_read_oa_service_frame, frame)
     return frame
+
+
+def _service_exchange(transport, service, method, arguments):
+    frame = _service_request(service, method, arguments)
+    exchange = getattr(transport, "_exchange_frame_timed", None)
+    if exchange is None:
+        return transport.exchange_frame(frame)
+    timed = _service_request(service, method, arguments, timeout_ms=0)
+    # The encoder writes timeout_ms last. Split its known final zero only.
+    if not timed.endswith(b'"timeout_ms": 0\n}'):
+        raise Refusal("missing_field", 0)
+    return exchange(frame, timed[:-3], timed[-2:])
 
 
 def _service_check(kind, value, depth=0):
@@ -7408,6 +10752,180 @@ def _service_response(frame, service, method):
         raise ServiceError(error.code, error.message)
     return reply.payload
 
+
+import contextvars as _contextvars
+
+
+class CallContext:
+    """The context a handler call runs under (abstraction-ipc IPC-A1, IPC-D5).
+
+    deadline is a time.monotonic() value, the caller's remaining time the frame
+    carried as timeout_ms, or None when it carried none. closed is a
+    threading.Event the receiver sets when the caller's connection closes."""
+
+    def __init__(self, deadline=None, closed=None):
+        import threading
+        self.deadline = deadline
+        self.closed = closed if closed is not None else threading.Event()
+
+    def remaining(self):
+        """Seconds until the deadline, never below zero, or None without one."""
+        if self.deadline is None:
+            return None
+        import time
+        return max(0.0, self.deadline - time.monotonic())
+
+    def done(self):
+        """Whether the caller's deadline passed or its connection closed."""
+        left = self.remaining()
+        return self.closed.is_set() or (left is not None and left <= 0)
+
+    def wait(self, timeout=None):
+        """Blocks until done() or timeout seconds pass, and answers done()."""
+        import threading
+        left = self.remaining()
+        if left is not None and (timeout is None or left < timeout):
+            timeout = left
+        if timeout is not None:
+            timeout = min(timeout, threading.TIMEOUT_MAX)
+        self.closed.wait(timeout)
+        return self.done()
+
+
+_CALL = _contextvars.ContextVar("call")
+
+
+def call_context():
+    """The CallContext of the handler call running now; outside one, a context
+    with no deadline that never closes."""
+    return _CALL.get(None) or CallContext()
+
+
+def _call_context(request, closed):
+    # A timeout_ms above 100 years reads as absent (abstraction-ipc IPC-A1).
+    deadline = None
+    if request.timeout_ms is not None and request.timeout_ms <= 100 * 365 * 24 * 3600 * 1000:
+        import time
+        deadline = time.monotonic() + max(0, request.timeout_ms) / 1000.0
+    return CallContext(deadline, closed)
+
+
+def _service_reply(request, payload, error=None):
+    # The reply to request: payload on success, else error's code. Even an
+    # error's diagnostic is validated before it reaches the wire.
+    reply = _ServiceReply(version=1, service=request.service, method=request.method,
+                          ok=error is None, payload=payload)
+    if error is not None:
+        if isinstance(error, ServiceError):
+            if error.code:
+                failure = _ServiceError(code=error.code, message=error.message or "")
+            else:
+                failure = _ServiceError(code="internal", message="handler failed")
+        elif isinstance(error, Refusal):
+            failure = _ServiceError(code=error.word)
+        else:
+            failure = _ServiceError(code=error.code)
+        reply.payload = _service_encode(_write_oa_service_error, failure, 1)
+    frame = _service_encode(_write_oa_service_reply, reply, 0)
+    _service_decode(_read_oa_service_reply, frame)
+    return frame
+
+
+def _service_result(cls, writer, reader, kind, result):
+    # A handler's result as the reply payload; a result the contract refuses
+    # reads invalid_result.
+    try:
+        if kind is None:
+            value = cls()
+        else:
+            _service_check(kind, result)
+            value = cls(value=result)
+        payload = _service_encode(writer, value, 1)
+        _service_decode(reader, payload, 1)
+    except Exception:
+        raise ServiceError("invalid_result", "") from None
+    return payload
+
+
+def _handler_failed(service, method):
+    # The reply stays internal; the exception goes to standard error,
+    # which the runtime keeps as the process log.
+    import sys
+    import traceback
+    try:
+        sys.stderr.write("%s %s: handler failed\n%s" % (service, method, traceback.format_exc()))
+    except Exception:
+        pass
+
+
+def _describe_endpoint(request, program, version, services):
+    if request.method != "Describe":
+        return _service_reply(request, "", DispatchError("unknown_method"))
+    arguments = request.arguments.encode("utf-8") if isinstance(request.arguments, str) else bytes(request.arguments)
+    inner = arguments.strip(bytes(_WS))
+    if inner[:1] != b"{" or inner[-1:] != b"}" or inner[1:-1].strip(bytes(_WS)):
+        return _service_reply(request, "", Refusal("unknown_field", 0))
+    out = bytearray(b'{"value":{"outcome":"described","program":')
+    _esc(out, program)
+    out += b',"version":'
+    _esc(out, version)
+    out += b',"services":['
+    for i, service in enumerate(services):
+        contract, ready, why = service.describe_service()
+        guarantees, capabilities = service.describe_service_metadata()
+        if i:
+            out += b","
+        out += b'{"contract":'
+        _esc(out, contract)
+        out += b',"readiness":"ready","why":' if ready else b',"readiness":"not_ready","why":'
+        _esc(out, "" if ready else why)
+        out += b',"guarantees":['
+        for j, guarantee in enumerate(guarantees or []):
+            if j:
+                out += b","
+            _esc(out, guarantee)
+        out += b'],"capabilities":{'
+        for j, key in enumerate(sorted(capabilities or {}, key=lambda k: k.encode("utf-8"))):
+            if j:
+                out += b","
+            _esc(out, key)
+            out += b":"
+            _esc(out, capabilities[key])
+        out += b"}}"
+    out += b"]}}"
+    return _service_reply(request, bytes(out))
+
+
+def serve_endpoint(frame, program, version, *services, closed=None):
+    """Answer one request-response frame for an endpoint hosting services,
+    each a generated dispatcher of any package. An abstraction.facade/endpoint@1
+    Describe frame lists them in the order given, with program and version as
+    the provider's own display name and version, never authority. Any other
+    frame goes to the dispatcher of the service it names; a frame naming none
+    reads unknown_service, and a service that takes only one-way frames reads
+    wrong_mode. A malformed envelope raises Refusal or DispatchError. closed,
+    a threading.Event the receiver sets when the caller's connection closes,
+    reaches each dispatcher that takes it (CallContext)."""
+    request = _service_payload(frame)
+    if request.service == "abstraction.facade/endpoint@1":
+        return _describe_endpoint(request, program, version, services)
+    for service in services:
+        if service.service_contract() != request.service:
+            continue
+        exchange = getattr(service, "exchange_frame", None)
+        if exchange is None:
+            return _service_reply(request, "", DispatchError("wrong_mode"))
+        if closed is not None:
+            import inspect
+            try:
+                takes = "closed" in inspect.signature(exchange).parameters
+            except (TypeError, ValueError):
+                takes = False
+            if takes:
+                return exchange(frame, closed=closed)
+        return exchange(frame)
+    return _service_reply(request, "", DispatchError("unknown_service"))
+
 _SERVICE_RECORDS = {
     "NamedApplicationTarget": (NamedApplicationTarget, [("name", "string", "never"), ]),
     "CapturedAgentApplication": (CapturedAgentApplication, [("name", "string", "never"), ("program", "string", "never"), ("file_key", "string", "never"), ("enrollment_revision", "string", "never"), ]),
@@ -7415,6 +10933,11 @@ _SERVICE_RECORDS = {
     "HostActivationResult": (HostActivationResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
     "RegisterRequest": (RegisterRequest, [("program", "string", "never"), ("expected_revision", "string", "never"), ]),
     "ConnectExpectation": (ConnectExpectation, [("application", "string", "never"), ("program", "string", "never"), ("sha256", "string", "never"), ]),
+    "ApplicationBox": (ApplicationBox, [("outcome", "enum", "never"), ("application", "string", "never"), ("boxed", "bool", "never"), ("source", "enum", "never"), ("reason", "string", "never"), ]),
+    "BoxGrant": (BoxGrant, [("folder", "string", "never"), ("read", "bool", "never"), ("picked", "bool", "never"), ]),
+    "BoxWorkspace": (BoxWorkspace, [("workspace", "string", "never"), ("grants", "list<BoxGrant>", "never"), ]),
+    "BoxGrants": (BoxGrants, [("outcome", "enum", "never"), ("application", "string", "never"), ("workspaces", "list<BoxWorkspace>", "never"), ("omitted", "i64", "never"), ("reason", "string", "never"), ]),
+    "PanelReading": (PanelReading, [("outcome", "enum", "never"), ("application", "string", "never"), ("manifest", "OAImported0", "absent"), ("digest", "string", "zero"), ("reason", "string", "never"), ]),
     "ChangeRequest": (ChangeRequest, [("application", "string", "never"), ("expected_revision", "string", "never"), ]),
     "AgentEnrollmentRequest": (AgentEnrollmentRequest, [("application", "string", "never"), ("expected_revision", "string", "never"), ("enabled", "bool", "never"), ("bind_catalogue_host", "bool", "absent"), ]),
     "AgentEnrollment": (AgentEnrollment, [("application", "string", "never"), ("program", "string", "never"), ("revision", "string", "never"), ("state", "enum", "never"), ]),
@@ -7433,67 +10956,100 @@ _SERVICE_RECORDS = {
     "ActivateRequest": (ActivateRequest, [("application", "string", "never"), ("verb", "string", "absent"), ("payload", "json", "never"), ("context", "string", "absent"), ("default_verb", "bool", "absent"), ]),
     "Query": (Query, [("application", "string", "never"), ("cursor", "string", "never"), ("limit", "i32", "never"), ("wait_ms", "i32", "never"), ]),
     "Change": (Change, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ]),
-    "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("registrations", "list<OAImported0>", "never"), ("reason", "string", "never"), ]),
+    "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("registrations", "list<OAImported1>", "never"), ("reason", "string", "never"), ]),
+    "OwnRegistrationKeep": (OwnRegistrationKeep, [("question", "string", "never"), ("requested_revision", "string", "never"), ("committed_revision", "string", "never"), ]),
+    "OwnRegistration": (OwnRegistration, [("name", "string", "never"), ("revision", "string", "never"), ("state", "enum", "never"), ("keep", "OwnRegistrationKeep", "absent"), ]),
+    "OwnRegistrationPage": (OwnRegistrationPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("registrations", "list<OwnRegistration>", "never"), ("reason", "string", "never"), ]),
     "ActivationResult": (ActivationResult, [("outcome", "enum", "never"), ("instance", "string", "never"), ("started", "bool", "never"), ("reason", "string", "never"), ("title", "string", "absent"), ]),
     "OpenRequest": (OpenRequest, [("request", "ActivateRequest", "never"), ("wait_ms", "i64", "absent"), ]),
     "OpenResult": (OpenResult, [("result", "ActivationResult", "never"), ("question", "string", "absent"), ("handle", "string", "absent"), ]),
-    "DescribeResult": (DescribeResult, [("outcome", "enum", "never"), ("answer", "OAImported1", "absent"), ("reason", "string", "never"), ]),
-    "CommandsResult": (CommandsResult, [("outcome", "enum", "never"), ("answer", "OAImported2", "absent"), ("reason", "string", "never"), ]),
-    "CallResult": (CallResult, [("outcome", "enum", "never"), ("answer", "OAImported3", "absent"), ("reason", "string", "never"), ]),
-    "ActivationConfiguration": (ActivationConfiguration, [("expected", "OAImported4", "never"), ("activation", "OAImported5", "absent"), ]),
+    "DescribeResult": (DescribeResult, [("outcome", "enum", "never"), ("answer", "OAImported2", "absent"), ("reason", "string", "never"), ]),
+    "CommandsResult": (CommandsResult, [("outcome", "enum", "never"), ("answer", "OAImported3", "absent"), ("reason", "string", "never"), ]),
+    "CallResult": (CallResult, [("outcome", "enum", "never"), ("answer", "OAImported4", "absent"), ("reason", "string", "never"), ]),
+    "CallWithDetailResult": (CallWithDetailResult, [("outcome", "enum", "never"), ("answer", "OAImported4", "absent"), ("reason", "string", "never"), ("detail", "string", "zero"), ]),
+    "ActivationConfiguration": (ActivationConfiguration, [("expected", "OAImported5", "never"), ("activation", "OAImported6", "absent"), ]),
+    "LocalHostDeclaration": (LocalHostDeclaration, [("base", "string", "never"), ("profiles", "list<string>", "never"), ("job", "i64", "absent"), ]),
+    "DeclareLocalHostResult": (DeclareLocalHostResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
+    "ModelOfferDownloadPlan": (ModelOfferDownloadPlan, [("outcome", "enum", "never"), ("reason", "string", "never"), ("offer", "OAImported7", "absent"), ("total_size", "i64", "absent"), ("token", "string", "absent"), ]),
+    "ModelOfferRow": (ModelOfferRow, [("provider", "string", "never"), ("model", "string", "never"), ("engine", "string", "never"), ("title", "string", "never"), ("total_size", "i64", "never"), ]),
+    "ModelOfferPage": (ModelOfferPage, [("outcome", "enum", "never"), ("reason", "string", "never"), ("cursor", "string", "never"), ("rows", "list<ModelOfferRow>", "never"), ]),
     "OAApplicationsFindAgentUpdateArguments": (_ApplicationsFindAgentUpdateArguments, [("request", "AgentUpdateRequest", "never"), ]),
     "OAApplicationsPrepareAgentUpdateArguments": (_ApplicationsPrepareAgentUpdateArguments, [("request", "AgentUpdateRequest", "never"), ]),
     "OAApplicationsCommitAgentUpdateArguments": (_ApplicationsCommitAgentUpdateArguments, [("intent", "string", "never"), ]),
     "OAApplicationsSetActivationArguments": (_ApplicationsSetActivationArguments, [("request", "ActivationConfiguration", "never"), ]),
-    "OAApplicationsReconcileActivationArguments": (_ApplicationsReconcileActivationArguments, [("expected", "OAImported4", "never"), ]),
+    "OAApplicationsReconcileActivationArguments": (_ApplicationsReconcileActivationArguments, [("expected", "OAImported5", "never"), ]),
     "OAApplicationsConfirmReceiverStartArguments": (_ApplicationsConfirmReceiverStartArguments, [("recipe_digest", "string", "never"), ]),
     "OAApplicationsReadAgentEnrollmentArguments": (_ApplicationsReadAgentEnrollmentArguments, [("application", "string", "never"), ]),
     "OAApplicationsSetAgentEnrollmentArguments": (_ApplicationsSetAgentEnrollmentArguments, [("request", "AgentEnrollmentRequest", "never"), ]),
     "OAApplicationsRegisterArguments": (_ApplicationsRegisterArguments, [("request", "RegisterRequest", "never"), ]),
     "OAApplicationsAskConfirmationArguments": (_ApplicationsAskConfirmationArguments, [("application", "string", "never"), ]),
     "OAApplicationsRemoveArguments": (_ApplicationsRemoveArguments, [("request", "ChangeRequest", "never"), ]),
-    "OAApplicationsAnnounceArguments": (_ApplicationsAnnounceArguments, [("key", "string", "never"), ("presence", "OAImported7", "never"), ]),
+    "OAApplicationsAnnounceArguments": (_ApplicationsAnnounceArguments, [("key", "string", "never"), ("presence", "OAImported9", "never"), ]),
     "OAApplicationsWithdrawArguments": (_ApplicationsWithdrawArguments, [("application", "string", "never"), ("instance", "string", "never"), ]),
+    "OAApplicationsHoldArguments": (_ApplicationsHoldArguments, [("application", "string", "never"), ("instance", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OAApplicationsObserveArguments": (_ApplicationsObserveArguments, [("query", "Query", "never"), ]),
+    "OAApplicationsObserveOwnArguments": (_ApplicationsObserveOwnArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OAApplicationsActivateArguments": (_ApplicationsActivateArguments, [("key", "string", "never"), ("request", "ActivateRequest", "never"), ]),
-    "OAApplicationsDescribeArguments": (_ApplicationsDescribeArguments, [("query", "OAImported8", "never"), ]),
+    "OAApplicationsDescribeArguments": (_ApplicationsDescribeArguments, [("query", "OAImported10", "never"), ]),
     "OAApplicationsOpenArguments": (_ApplicationsOpenArguments, [("key", "string", "never"), ("request", "OpenRequest", "never"), ]),
-    "OAApplicationsDescribeOpenArguments": (_ApplicationsDescribeOpenArguments, [("query", "OAImported9", "never"), ]),
-    "OAApplicationsCommandsArguments": (_ApplicationsCommandsArguments, [("query", "OAImported10", "never"), ]),
-    "OAApplicationsCallArguments": (_ApplicationsCallArguments, [("key", "string", "never"), ("call", "OAImported11", "never"), ]),
+    "OAApplicationsDescribeOpenArguments": (_ApplicationsDescribeOpenArguments, [("query", "OAImported11", "never"), ]),
+    "OAApplicationsCommandsArguments": (_ApplicationsCommandsArguments, [("query", "OAImported12", "never"), ]),
+    "OAApplicationsCallArguments": (_ApplicationsCallArguments, [("key", "string", "never"), ("call", "OAImported13", "never"), ]),
+    "OAApplicationsCallWithDetailArguments": (_ApplicationsCallWithDetailArguments, [("key", "string", "never"), ("call", "OAImported13", "never"), ]),
     "OAApplicationsReadSignInStartArguments": (_ApplicationsReadSignInStartArguments, []),
     "OAApplicationsRequestSetupArguments": (_ApplicationsRequestSetupArguments, [("use", "string", "never"), ]),
     "OAApplicationsReceiveSetupRequestArguments": (_ApplicationsReceiveSetupRequestArguments, [("after", "string", "never"), ]),
     "OAApplicationsReportSetupStepArguments": (_ApplicationsReportSetupStepArguments, [("receipt", "SetupPresenterReceipt", "never"), ]),
+    "OAApplicationsDeclareLocalHostArguments": (_ApplicationsDeclareLocalHostArguments, [("host", "LocalHostDeclaration", "never"), ]),
+    "OAApplicationsOperatorListModelOffersArguments": (_ApplicationsOperatorListModelOffersArguments, [("cursor", "string", "never"), ]),
+    "OAApplicationsOperatorReadModelOfferArguments": (_ApplicationsOperatorReadModelOfferArguments, [("provider", "string", "never"), ("model", "string", "never"), ("engine", "string", "never"), ]),
+    "OAApplicationsOperatorReserveOfferDownloadArguments": (_ApplicationsOperatorReserveOfferDownloadArguments, [("plan", "string", "never"), ("key", "string", "never"), ]),
     "OAApplicationsOperatorExpectConnectArguments": (_ApplicationsOperatorExpectConnectArguments, [("expectation", "ConnectExpectation", "never"), ]),
-    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ]),
+    "OAApplicationsOperatorReadBoxArguments": (_ApplicationsOperatorReadBoxArguments, [("application", "string", "never"), ]),
+    "OAApplicationsOperatorSetBoxArguments": (_ApplicationsOperatorSetBoxArguments, [("application", "string", "never"), ("boxed", "bool", "never"), ]),
+    "OAApplicationsOperatorReadPanelArguments": (_ApplicationsOperatorReadPanelArguments, [("application", "string", "never"), ]),
+    "OAApplicationsOperatorReadBoxGrantsArguments": (_ApplicationsOperatorReadBoxGrantsArguments, [("application", "string", "never"), ]),
+    "OAApplicationsOperatorGrantBoxFolderArguments": (_ApplicationsOperatorGrantBoxFolderArguments, [("application", "string", "never"), ("workspace", "string", "never"), ("folder", "string", "never"), ("read", "bool", "never"), ]),
+    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ("timeout_ms", "i64", "absent"), ]),
     "OAServiceReply": (_ServiceReply, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("ok", "bool", "never"), ("payload", "json", "never"), ]),
     "OAServiceError": (_ServiceError, [("code", "string", "never"), ("message", "string", "never"), ]),
     "OAApplicationsFindAgentUpdateResult": (_ApplicationsFindAgentUpdateResult, [("value", "AgentUpdateResult", "never"), ]),
     "OAApplicationsPrepareAgentUpdateResult": (_ApplicationsPrepareAgentUpdateResult, [("value", "AgentUpdateResult", "never"), ]),
     "OAApplicationsCommitAgentUpdateResult": (_ApplicationsCommitAgentUpdateResult, [("value", "AgentUpdateResult", "never"), ]),
-    "OAApplicationsSetActivationResult": (_ApplicationsSetActivationResult, [("value", "OAImported6", "never"), ]),
-    "OAApplicationsReconcileActivationResult": (_ApplicationsReconcileActivationResult, [("value", "OAImported6", "never"), ]),
-    "OAApplicationsConfirmReceiverStartResult": (_ApplicationsConfirmReceiverStartResult, [("value", "OAImported6", "never"), ]),
+    "OAApplicationsSetActivationResult": (_ApplicationsSetActivationResult, [("value", "OAImported8", "never"), ]),
+    "OAApplicationsReconcileActivationResult": (_ApplicationsReconcileActivationResult, [("value", "OAImported8", "never"), ]),
+    "OAApplicationsConfirmReceiverStartResult": (_ApplicationsConfirmReceiverStartResult, [("value", "OAImported8", "never"), ]),
     "OAApplicationsReadAgentEnrollmentResult": (_ApplicationsReadAgentEnrollmentResult, [("value", "AgentEnrollmentResult", "never"), ]),
     "OAApplicationsSetAgentEnrollmentResult": (_ApplicationsSetAgentEnrollmentResult, [("value", "AgentEnrollmentResult", "never"), ]),
     "OAApplicationsRegisterResult": (_ApplicationsRegisterResult, [("value", "Change", "never"), ]),
-    "OAApplicationsAskConfirmationResult": (_ApplicationsAskConfirmationResult, [("value", "OAImported6", "never"), ]),
+    "OAApplicationsAskConfirmationResult": (_ApplicationsAskConfirmationResult, [("value", "OAImported8", "never"), ]),
     "OAApplicationsRemoveResult": (_ApplicationsRemoveResult, [("value", "Change", "never"), ]),
-    "OAApplicationsAnnounceResult": (_ApplicationsAnnounceResult, [("value", "OAImported6", "never"), ]),
-    "OAApplicationsWithdrawResult": (_ApplicationsWithdrawResult, [("value", "OAImported6", "never"), ]),
+    "OAApplicationsAnnounceResult": (_ApplicationsAnnounceResult, [("value", "OAImported8", "never"), ]),
+    "OAApplicationsWithdrawResult": (_ApplicationsWithdrawResult, [("value", "OAImported8", "never"), ]),
+    "OAApplicationsHoldResult": (_ApplicationsHoldResult, [("value", "OAImported8", "never"), ]),
     "OAApplicationsObserveResult": (_ApplicationsObserveResult, [("value", "Page", "never"), ]),
+    "OAApplicationsObserveOwnResult": (_ApplicationsObserveOwnResult, [("value", "OwnRegistrationPage", "never"), ]),
     "OAApplicationsActivateResult": (_ApplicationsActivateResult, [("value", "ActivationResult", "never"), ]),
     "OAApplicationsDescribeResult": (_ApplicationsDescribeResult, [("value", "DescribeResult", "never"), ]),
     "OAApplicationsOpenResult": (_ApplicationsOpenResult, [("value", "OpenResult", "never"), ]),
     "OAApplicationsDescribeOpenResult": (_ApplicationsDescribeOpenResult, [("value", "DescribeResult", "never"), ]),
     "OAApplicationsCommandsResult": (_ApplicationsCommandsResult, [("value", "CommandsResult", "never"), ]),
     "OAApplicationsCallResult": (_ApplicationsCallResult, [("value", "CallResult", "never"), ]),
+    "OAApplicationsCallWithDetailResult": (_ApplicationsCallWithDetailResult, [("value", "CallWithDetailResult", "never"), ]),
     "OAApplicationsReadSignInStartResult": (_ApplicationsReadSignInStartResult, [("value", "SignInStartResult", "never"), ]),
     "OAApplicationsRequestSetupResult": (_ApplicationsRequestSetupResult, [("value", "SetupResult", "never"), ]),
     "OAApplicationsReceiveSetupRequestResult": (_ApplicationsReceiveSetupRequestResult, [("value", "SetupRequestRead", "never"), ]),
     "OAApplicationsReportSetupStepResult": (_ApplicationsReportSetupStepResult, [("value", "SetupStepReport", "never"), ]),
-    "OAApplicationsOperatorExpectConnectResult": (_ApplicationsOperatorExpectConnectResult, [("value", "OAImported6", "never"), ]),
+    "OAApplicationsDeclareLocalHostResult": (_ApplicationsDeclareLocalHostResult, [("value", "DeclareLocalHostResult", "never"), ]),
+    "OAApplicationsOperatorListModelOffersResult": (_ApplicationsOperatorListModelOffersResult, [("value", "ModelOfferPage", "never"), ]),
+    "OAApplicationsOperatorReadModelOfferResult": (_ApplicationsOperatorReadModelOfferResult, [("value", "ModelOfferDownloadPlan", "never"), ]),
+    "OAApplicationsOperatorReserveOfferDownloadResult": (_ApplicationsOperatorReserveOfferDownloadResult, [("value", "OAImported14", "never"), ]),
+    "OAApplicationsOperatorExpectConnectResult": (_ApplicationsOperatorExpectConnectResult, [("value", "OAImported8", "never"), ]),
+    "OAApplicationsOperatorReadBoxResult": (_ApplicationsOperatorReadBoxResult, [("value", "ApplicationBox", "never"), ]),
+    "OAApplicationsOperatorSetBoxResult": (_ApplicationsOperatorSetBoxResult, [("value", "ApplicationBox", "never"), ]),
+    "OAApplicationsOperatorReadPanelResult": (_ApplicationsOperatorReadPanelResult, [("value", "PanelReading", "never"), ]),
+    "OAApplicationsOperatorReadBoxGrantsResult": (_ApplicationsOperatorReadBoxGrantsResult, [("value", "BoxGrants", "never"), ]),
+    "OAApplicationsOperatorGrantBoxFolderResult": (_ApplicationsOperatorGrantBoxFolderResult, [("value", "BoxGrants", "never"), ]),
 }
 
 
@@ -7636,9 +11192,32 @@ class Applications:
         announce authority. No process termination or descriptor removal."""
         raise NotImplementedError
 
+    def hold(self, application: str, instance: str, wait_ms: int) -> _dependency_facade.ApplicationChange:
+        """Hold the caller's own current instance while this call waits, under the
+        existing application.announce authority and the bound native program,
+        account, kernel session and epoch that renewal requires. While the call
+        waits the instance does not expire. The instance ends, recording no
+        clean exit, when the caller closes the connection carrying this call or
+        when the announcing process exits. The call answers applied when wait_ms
+        ends with the instance current, and its lease runs again from that
+        answer; stale at once when the instance is not current or ends for
+        another reason; forbidden when announce authority is removed while
+        waiting, which ends the instance; unavailable with reason hold_limit
+        when the runtime holds its limit of instances, and then the caller
+        renews with Announce. A later Hold of the same instance takes it over
+        and the earlier call answers applied. Sent parked (IPC-A5) it has no
+        wait end. An earlier applications@3 answers unknown_method; its caller
+        renews with Announce."""
+        raise NotImplementedError
+
     def observe(self, query: Query) -> Page:
         """Read/wait through the existing caller-filtered directory and
         permission/lease recheck owner with epoch cursors."""
+        raise NotImplementedError
+
+    def observe_own(self, cursor: str, wait_ms: int) -> OwnRegistrationPage:
+        """Read or wait for the exact native caller's own registration status and
+        Keep receipts. Does not require or create application.read or any grant."""
         raise NotImplementedError
 
     def activate(self, key: str, request: ActivateRequest) -> ActivationResult:
@@ -7689,6 +11268,14 @@ class Applications:
         accepted."""
         raise NotImplementedError
 
+    def call_with_detail(self, key: str, call: _dependency_appmodel.GatewayCall) -> CallWithDetailResult:
+        """Call, answered with the application's detail beside an app: reason
+        (architect ruling 2026-11-27). Receipt, key, admission, persistence,
+        replay and every check are Call's: one key names one call whichever of
+        the two methods sends or repeats it. A client that reads unknown_method
+        from an earlier runtime calls Call once and shows the reason alone."""
+        raise NotImplementedError
+
     def read_sign_in_start(self) -> SignInStartResult:
         """Existing application.manage operator authority reads this account's
         sign-in start as the reconciler applied it. Reads only; registration
@@ -7729,10 +11316,12 @@ class Applications:
         raise NotImplementedError
 
     def receive_setup_request(self, after: str) -> SetupRequestRead:
-        """Existing native application.manage operator authority only. Wait up to20
-        seconds for a pending request; after acknowledges and clears the named
-        request once the presenter launched the step. No presenter lifecycle or
-        person's answer travels here."""
+        """Existing native application.manage operator authority only. An ordinary
+        receive waits up to 20 seconds for a pending request. A negotiated
+        native parked receive waits for a request or a caller or runtime cutoff.
+        The after argument acknowledges and clears the named request once the
+        presenter launched the step. No presenter lifecycle or person's answer
+        travels here."""
         raise NotImplementedError
 
     def report_setup_step(self, receipt: SetupPresenterReceipt) -> SetupStepReport:
@@ -7745,6 +11334,14 @@ class Applications:
         finished step against its current answered setup occurrence. No runtime
         reader opens Panel-private journals; no receipt conveys approval, grant
         or installation authority."""
+        raise NotImplementedError
+
+    def declare_local_host(self, host: LocalHostDeclaration) -> DeclareLocalHostResult:
+        """Reports a local inference host from the caller's exact kept and enabled
+        registration. The runtime verifies the socket owner's membership in the
+        caller's job or, with no job, its live descent from the kept image. The
+        declaration lives with the authenticated connection and the kept epoch.
+        A call adds no grant."""
         raise NotImplementedError
 
 
@@ -7760,8 +11357,7 @@ class ApplicationsClient(Applications):
         _args.request = request
         _arguments = _service_encode(_write_oa_applications_find_agent_update_arguments, _args, 1)
         _service_decode(_read_oa_applications_find_agent_update_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "FindAgentUpdate", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "FindAgentUpdate")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "FindAgentUpdate", _arguments), "abstraction.facade/applications@3", "FindAgentUpdate")
         _result = _service_decode(_read_oa_applications_find_agent_update_result, _payload, 1)
         return _result.value
 
@@ -7771,8 +11367,7 @@ class ApplicationsClient(Applications):
         _args.request = request
         _arguments = _service_encode(_write_oa_applications_prepare_agent_update_arguments, _args, 1)
         _service_decode(_read_oa_applications_prepare_agent_update_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "PrepareAgentUpdate", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "PrepareAgentUpdate")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "PrepareAgentUpdate", _arguments), "abstraction.facade/applications@3", "PrepareAgentUpdate")
         _result = _service_decode(_read_oa_applications_prepare_agent_update_result, _payload, 1)
         return _result.value
 
@@ -7782,8 +11377,7 @@ class ApplicationsClient(Applications):
         _args.intent = intent
         _arguments = _service_encode(_write_oa_applications_commit_agent_update_arguments, _args, 1)
         _service_decode(_read_oa_applications_commit_agent_update_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "CommitAgentUpdate", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "CommitAgentUpdate")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "CommitAgentUpdate", _arguments), "abstraction.facade/applications@3", "CommitAgentUpdate")
         _result = _service_decode(_read_oa_applications_commit_agent_update_result, _payload, 1)
         return _result.value
 
@@ -7793,19 +11387,17 @@ class ApplicationsClient(Applications):
         _args.request = request
         _arguments = _service_encode(_write_oa_applications_set_activation_arguments, _args, 1)
         _service_decode(_read_oa_applications_set_activation_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "SetActivation", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "SetActivation")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "SetActivation", _arguments), "abstraction.facade/applications@3", "SetActivation")
         _result = _service_decode(_read_oa_applications_set_activation_result, _payload, 1)
         return _result.value
 
     def reconcile_activation(self, expected: _dependency_facade.ApplicationDescriptor) -> _dependency_facade.ApplicationChange:
-        _service_check("OAImported4", expected)
+        _service_check("OAImported5", expected)
         _args = _ApplicationsReconcileActivationArguments()
         _args.expected = expected
         _arguments = _service_encode(_write_oa_applications_reconcile_activation_arguments, _args, 1)
         _service_decode(_read_oa_applications_reconcile_activation_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "ReconcileActivation", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "ReconcileActivation")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "ReconcileActivation", _arguments), "abstraction.facade/applications@3", "ReconcileActivation")
         _result = _service_decode(_read_oa_applications_reconcile_activation_result, _payload, 1)
         return _result.value
 
@@ -7815,8 +11407,7 @@ class ApplicationsClient(Applications):
         _args.recipe_digest = recipe_digest
         _arguments = _service_encode(_write_oa_applications_confirm_receiver_start_arguments, _args, 1)
         _service_decode(_read_oa_applications_confirm_receiver_start_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "ConfirmReceiverStart", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "ConfirmReceiverStart")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "ConfirmReceiverStart", _arguments), "abstraction.facade/applications@3", "ConfirmReceiverStart")
         _result = _service_decode(_read_oa_applications_confirm_receiver_start_result, _payload, 1)
         return _result.value
 
@@ -7826,8 +11417,7 @@ class ApplicationsClient(Applications):
         _args.application = application
         _arguments = _service_encode(_write_oa_applications_read_agent_enrollment_arguments, _args, 1)
         _service_decode(_read_oa_applications_read_agent_enrollment_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "ReadAgentEnrollment", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "ReadAgentEnrollment")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "ReadAgentEnrollment", _arguments), "abstraction.facade/applications@3", "ReadAgentEnrollment")
         _result = _service_decode(_read_oa_applications_read_agent_enrollment_result, _payload, 1)
         return _result.value
 
@@ -7837,8 +11427,7 @@ class ApplicationsClient(Applications):
         _args.request = request
         _arguments = _service_encode(_write_oa_applications_set_agent_enrollment_arguments, _args, 1)
         _service_decode(_read_oa_applications_set_agent_enrollment_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "SetAgentEnrollment", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "SetAgentEnrollment")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "SetAgentEnrollment", _arguments), "abstraction.facade/applications@3", "SetAgentEnrollment")
         _result = _service_decode(_read_oa_applications_set_agent_enrollment_result, _payload, 1)
         return _result.value
 
@@ -7848,8 +11437,7 @@ class ApplicationsClient(Applications):
         _args.request = request
         _arguments = _service_encode(_write_oa_applications_register_arguments, _args, 1)
         _service_decode(_read_oa_applications_register_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Register", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Register")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Register", _arguments), "abstraction.facade/applications@3", "Register")
         _result = _service_decode(_read_oa_applications_register_result, _payload, 1)
         return _result.value
 
@@ -7859,8 +11447,7 @@ class ApplicationsClient(Applications):
         _args.application = application
         _arguments = _service_encode(_write_oa_applications_ask_confirmation_arguments, _args, 1)
         _service_decode(_read_oa_applications_ask_confirmation_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "AskConfirmation", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "AskConfirmation")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "AskConfirmation", _arguments), "abstraction.facade/applications@3", "AskConfirmation")
         _result = _service_decode(_read_oa_applications_ask_confirmation_result, _payload, 1)
         return _result.value
 
@@ -7870,21 +11457,19 @@ class ApplicationsClient(Applications):
         _args.request = request
         _arguments = _service_encode(_write_oa_applications_remove_arguments, _args, 1)
         _service_decode(_read_oa_applications_remove_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Remove", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Remove")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Remove", _arguments), "abstraction.facade/applications@3", "Remove")
         _result = _service_decode(_read_oa_applications_remove_result, _payload, 1)
         return _result.value
 
     def announce(self, key: str, presence: _dependency_facade.ApplicationPresence) -> _dependency_facade.ApplicationChange:
         _service_check("string", key)
-        _service_check("OAImported7", presence)
+        _service_check("OAImported9", presence)
         _args = _ApplicationsAnnounceArguments()
         _args.key = key
         _args.presence = presence
         _arguments = _service_encode(_write_oa_applications_announce_arguments, _args, 1)
         _service_decode(_read_oa_applications_announce_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Announce", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Announce")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Announce", _arguments), "abstraction.facade/applications@3", "Announce")
         _result = _service_decode(_read_oa_applications_announce_result, _payload, 1)
         return _result.value
 
@@ -7896,9 +11481,22 @@ class ApplicationsClient(Applications):
         _args.instance = instance
         _arguments = _service_encode(_write_oa_applications_withdraw_arguments, _args, 1)
         _service_decode(_read_oa_applications_withdraw_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Withdraw", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Withdraw")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Withdraw", _arguments), "abstraction.facade/applications@3", "Withdraw")
         _result = _service_decode(_read_oa_applications_withdraw_result, _payload, 1)
+        return _result.value
+
+    def hold(self, application: str, instance: str, wait_ms: int) -> _dependency_facade.ApplicationChange:
+        _service_check("string", application)
+        _service_check("string", instance)
+        _service_check("i64", wait_ms)
+        _args = _ApplicationsHoldArguments()
+        _args.application = application
+        _args.instance = instance
+        _args.wait_ms = wait_ms
+        _arguments = _service_encode(_write_oa_applications_hold_arguments, _args, 1)
+        _service_decode(_read_oa_applications_hold_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Hold", _arguments), "abstraction.facade/applications@3", "Hold")
+        _result = _service_decode(_read_oa_applications_hold_result, _payload, 1)
         return _result.value
 
     def observe(self, query: Query) -> Page:
@@ -7907,9 +11505,20 @@ class ApplicationsClient(Applications):
         _args.query = query
         _arguments = _service_encode(_write_oa_applications_observe_arguments, _args, 1)
         _service_decode(_read_oa_applications_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Observe", _arguments), "abstraction.facade/applications@3", "Observe")
         _result = _service_decode(_read_oa_applications_observe_result, _payload, 1)
+        return _result.value
+
+    def observe_own(self, cursor: str, wait_ms: int) -> OwnRegistrationPage:
+        _service_check("string", cursor)
+        _service_check("i64", wait_ms)
+        _args = _ApplicationsObserveOwnArguments()
+        _args.cursor = cursor
+        _args.wait_ms = wait_ms
+        _arguments = _service_encode(_write_oa_applications_observe_own_arguments, _args, 1)
+        _service_decode(_read_oa_applications_observe_own_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "ObserveOwn", _arguments), "abstraction.facade/applications@3", "ObserveOwn")
+        _result = _service_decode(_read_oa_applications_observe_own_result, _payload, 1)
         return _result.value
 
     def activate(self, key: str, request: ActivateRequest) -> ActivationResult:
@@ -7920,19 +11529,17 @@ class ApplicationsClient(Applications):
         _args.request = request
         _arguments = _service_encode(_write_oa_applications_activate_arguments, _args, 1)
         _service_decode(_read_oa_applications_activate_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Activate", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Activate")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Activate", _arguments), "abstraction.facade/applications@3", "Activate")
         _result = _service_decode(_read_oa_applications_activate_result, _payload, 1)
         return _result.value
 
     def describe(self, query: _dependency_appmodel.ApplicationsQuery) -> DescribeResult:
-        _service_check("OAImported8", query)
+        _service_check("OAImported10", query)
         _args = _ApplicationsDescribeArguments()
         _args.query = query
         _arguments = _service_encode(_write_oa_applications_describe_arguments, _args, 1)
         _service_decode(_read_oa_applications_describe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Describe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Describe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Describe", _arguments), "abstraction.facade/applications@3", "Describe")
         _result = _service_decode(_read_oa_applications_describe_result, _payload, 1)
         return _result.value
 
@@ -7944,52 +11551,59 @@ class ApplicationsClient(Applications):
         _args.request = request
         _arguments = _service_encode(_write_oa_applications_open_arguments, _args, 1)
         _service_decode(_read_oa_applications_open_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Open", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Open")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Open", _arguments), "abstraction.facade/applications@3", "Open")
         _result = _service_decode(_read_oa_applications_open_result, _payload, 1)
         return _result.value
 
     def describe_open(self, query: _dependency_appmodel.OpenHandleQuery) -> DescribeResult:
-        _service_check("OAImported9", query)
+        _service_check("OAImported11", query)
         _args = _ApplicationsDescribeOpenArguments()
         _args.query = query
         _arguments = _service_encode(_write_oa_applications_describe_open_arguments, _args, 1)
         _service_decode(_read_oa_applications_describe_open_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "DescribeOpen", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "DescribeOpen")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "DescribeOpen", _arguments), "abstraction.facade/applications@3", "DescribeOpen")
         _result = _service_decode(_read_oa_applications_describe_open_result, _payload, 1)
         return _result.value
 
     def commands(self, query: _dependency_appmodel.CommandsQuery) -> CommandsResult:
-        _service_check("OAImported10", query)
+        _service_check("OAImported12", query)
         _args = _ApplicationsCommandsArguments()
         _args.query = query
         _arguments = _service_encode(_write_oa_applications_commands_arguments, _args, 1)
         _service_decode(_read_oa_applications_commands_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Commands", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Commands")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Commands", _arguments), "abstraction.facade/applications@3", "Commands")
         _result = _service_decode(_read_oa_applications_commands_result, _payload, 1)
         return _result.value
 
     def call(self, key: str, call: _dependency_appmodel.GatewayCall) -> CallResult:
         _service_check("string", key)
-        _service_check("OAImported11", call)
+        _service_check("OAImported13", call)
         _args = _ApplicationsCallArguments()
         _args.key = key
         _args.call = call
         _arguments = _service_encode(_write_oa_applications_call_arguments, _args, 1)
         _service_decode(_read_oa_applications_call_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "Call", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "Call")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "Call", _arguments), "abstraction.facade/applications@3", "Call")
         _result = _service_decode(_read_oa_applications_call_result, _payload, 1)
+        return _result.value
+
+    def call_with_detail(self, key: str, call: _dependency_appmodel.GatewayCall) -> CallWithDetailResult:
+        _service_check("string", key)
+        _service_check("OAImported13", call)
+        _args = _ApplicationsCallWithDetailArguments()
+        _args.key = key
+        _args.call = call
+        _arguments = _service_encode(_write_oa_applications_call_with_detail_arguments, _args, 1)
+        _service_decode(_read_oa_applications_call_with_detail_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "CallWithDetail", _arguments), "abstraction.facade/applications@3", "CallWithDetail")
+        _result = _service_decode(_read_oa_applications_call_with_detail_result, _payload, 1)
         return _result.value
 
     def read_sign_in_start(self) -> SignInStartResult:
         _args = _ApplicationsReadSignInStartArguments()
         _arguments = _service_encode(_write_oa_applications_read_sign_in_start_arguments, _args, 1)
         _service_decode(_read_oa_applications_read_sign_in_start_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "ReadSignInStart", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "ReadSignInStart")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "ReadSignInStart", _arguments), "abstraction.facade/applications@3", "ReadSignInStart")
         _result = _service_decode(_read_oa_applications_read_sign_in_start_result, _payload, 1)
         return _result.value
 
@@ -7999,8 +11613,7 @@ class ApplicationsClient(Applications):
         _args.use = use
         _arguments = _service_encode(_write_oa_applications_request_setup_arguments, _args, 1)
         _service_decode(_read_oa_applications_request_setup_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "RequestSetup", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "RequestSetup")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "RequestSetup", _arguments), "abstraction.facade/applications@3", "RequestSetup")
         _result = _service_decode(_read_oa_applications_request_setup_result, _payload, 1)
         return _result.value
 
@@ -8010,8 +11623,7 @@ class ApplicationsClient(Applications):
         _args.after = after
         _arguments = _service_encode(_write_oa_applications_receive_setup_request_arguments, _args, 1)
         _service_decode(_read_oa_applications_receive_setup_request_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "ReceiveSetupRequest", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "ReceiveSetupRequest")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "ReceiveSetupRequest", _arguments), "abstraction.facade/applications@3", "ReceiveSetupRequest")
         _result = _service_decode(_read_oa_applications_receive_setup_request_result, _payload, 1)
         return _result.value
 
@@ -8021,18 +11633,561 @@ class ApplicationsClient(Applications):
         _args.receipt = receipt
         _arguments = _service_encode(_write_oa_applications_report_setup_step_arguments, _args, 1)
         _service_decode(_read_oa_applications_report_setup_step_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/applications@3", "ReportSetupStep", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@3", "ReportSetupStep")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "ReportSetupStep", _arguments), "abstraction.facade/applications@3", "ReportSetupStep")
         _result = _service_decode(_read_oa_applications_report_setup_step_result, _payload, 1)
         return _result.value
+
+    def declare_local_host(self, host: LocalHostDeclaration) -> DeclareLocalHostResult:
+        _service_check("LocalHostDeclaration", host)
+        _args = _ApplicationsDeclareLocalHostArguments()
+        _args.host = host
+        _arguments = _service_encode(_write_oa_applications_declare_local_host_arguments, _args, 1)
+        _service_decode(_read_oa_applications_declare_local_host_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "DeclareLocalHost", _arguments), "abstraction.facade/applications@3", "DeclareLocalHost")
+        _result = _service_decode(_read_oa_applications_declare_local_host_result, _payload, 1)
+        return _result.value
+
+
+class ApplicationsDispatcher:
+    """Answers abstraction.facade/applications@3 frames with handler, an object with Applications's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/applications@3"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/applications@3", True, ""
+        ok, why = ready()
+        return "abstraction.facade/applications@3", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/applications@3":
+            raise DispatchError("unknown_service")
+        if request.method == "FindAgentUpdate":
+            raise DispatchError("wrong_mode")
+        if request.method == "PrepareAgentUpdate":
+            raise DispatchError("wrong_mode")
+        if request.method == "CommitAgentUpdate":
+            raise DispatchError("wrong_mode")
+        if request.method == "SetActivation":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReconcileActivation":
+            raise DispatchError("wrong_mode")
+        if request.method == "ConfirmReceiverStart":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadAgentEnrollment":
+            raise DispatchError("wrong_mode")
+        if request.method == "SetAgentEnrollment":
+            raise DispatchError("wrong_mode")
+        if request.method == "Register":
+            raise DispatchError("wrong_mode")
+        if request.method == "AskConfirmation":
+            raise DispatchError("wrong_mode")
+        if request.method == "Remove":
+            raise DispatchError("wrong_mode")
+        if request.method == "Announce":
+            raise DispatchError("wrong_mode")
+        if request.method == "Withdraw":
+            raise DispatchError("wrong_mode")
+        if request.method == "Hold":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        if request.method == "ObserveOwn":
+            raise DispatchError("wrong_mode")
+        if request.method == "Activate":
+            raise DispatchError("wrong_mode")
+        if request.method == "Describe":
+            raise DispatchError("wrong_mode")
+        if request.method == "Open":
+            raise DispatchError("wrong_mode")
+        if request.method == "DescribeOpen":
+            raise DispatchError("wrong_mode")
+        if request.method == "Commands":
+            raise DispatchError("wrong_mode")
+        if request.method == "Call":
+            raise DispatchError("wrong_mode")
+        if request.method == "CallWithDetail":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadSignInStart":
+            raise DispatchError("wrong_mode")
+        if request.method == "RequestSetup":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReceiveSetupRequest":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReportSetupStep":
+            raise DispatchError("wrong_mode")
+        if request.method == "DeclareLocalHost":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/applications@3":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "FindAgentUpdate":
+                args = _service_decode(_read_oa_applications_find_agent_update_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_find_agent_update(args))
+            if request.method == "PrepareAgentUpdate":
+                args = _service_decode(_read_oa_applications_prepare_agent_update_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_prepare_agent_update(args))
+            if request.method == "CommitAgentUpdate":
+                args = _service_decode(_read_oa_applications_commit_agent_update_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_commit_agent_update(args))
+            if request.method == "SetActivation":
+                args = _service_decode(_read_oa_applications_set_activation_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_set_activation(args))
+            if request.method == "ReconcileActivation":
+                args = _service_decode(_read_oa_applications_reconcile_activation_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_reconcile_activation(args))
+            if request.method == "ConfirmReceiverStart":
+                args = _service_decode(_read_oa_applications_confirm_receiver_start_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_confirm_receiver_start(args))
+            if request.method == "ReadAgentEnrollment":
+                args = _service_decode(_read_oa_applications_read_agent_enrollment_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_agent_enrollment(args))
+            if request.method == "SetAgentEnrollment":
+                args = _service_decode(_read_oa_applications_set_agent_enrollment_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_set_agent_enrollment(args))
+            if request.method == "Register":
+                args = _service_decode(_read_oa_applications_register_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_register(args))
+            if request.method == "AskConfirmation":
+                args = _service_decode(_read_oa_applications_ask_confirmation_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_ask_confirmation(args))
+            if request.method == "Remove":
+                args = _service_decode(_read_oa_applications_remove_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_remove(args))
+            if request.method == "Announce":
+                args = _service_decode(_read_oa_applications_announce_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_announce(args))
+            if request.method == "Withdraw":
+                args = _service_decode(_read_oa_applications_withdraw_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_withdraw(args))
+            if request.method == "Hold":
+                args = _service_decode(_read_oa_applications_hold_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_hold(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_applications_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            if request.method == "ObserveOwn":
+                args = _service_decode(_read_oa_applications_observe_own_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe_own(args))
+            if request.method == "Activate":
+                args = _service_decode(_read_oa_applications_activate_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_activate(args))
+            if request.method == "Describe":
+                args = _service_decode(_read_oa_applications_describe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_describe(args))
+            if request.method == "Open":
+                args = _service_decode(_read_oa_applications_open_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_open(args))
+            if request.method == "DescribeOpen":
+                args = _service_decode(_read_oa_applications_describe_open_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_describe_open(args))
+            if request.method == "Commands":
+                args = _service_decode(_read_oa_applications_commands_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_commands(args))
+            if request.method == "Call":
+                args = _service_decode(_read_oa_applications_call_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_call(args))
+            if request.method == "CallWithDetail":
+                args = _service_decode(_read_oa_applications_call_with_detail_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_call_with_detail(args))
+            if request.method == "ReadSignInStart":
+                args = _service_decode(_read_oa_applications_read_sign_in_start_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_sign_in_start(args))
+            if request.method == "RequestSetup":
+                args = _service_decode(_read_oa_applications_request_setup_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_request_setup(args))
+            if request.method == "ReceiveSetupRequest":
+                args = _service_decode(_read_oa_applications_receive_setup_request_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_receive_setup_request(args))
+            if request.method == "ReportSetupStep":
+                args = _service_decode(_read_oa_applications_report_setup_step_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_report_setup_step(args))
+            if request.method == "DeclareLocalHost":
+                args = _service_decode(_read_oa_applications_declare_local_host_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_declare_local_host(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_find_agent_update(self, args):
+        try:
+            result = self.handler.find_agent_update(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "FindAgentUpdate")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsFindAgentUpdateResult, _write_oa_applications_find_agent_update_result, _read_oa_applications_find_agent_update_result, "AgentUpdateResult", result)
+        return payload
+
+    def _invoke_prepare_agent_update(self, args):
+        try:
+            result = self.handler.prepare_agent_update(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "PrepareAgentUpdate")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsPrepareAgentUpdateResult, _write_oa_applications_prepare_agent_update_result, _read_oa_applications_prepare_agent_update_result, "AgentUpdateResult", result)
+        return payload
+
+    def _invoke_commit_agent_update(self, args):
+        try:
+            result = self.handler.commit_agent_update(args.intent)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "CommitAgentUpdate")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsCommitAgentUpdateResult, _write_oa_applications_commit_agent_update_result, _read_oa_applications_commit_agent_update_result, "AgentUpdateResult", result)
+        return payload
+
+    def _invoke_set_activation(self, args):
+        try:
+            result = self.handler.set_activation(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "SetActivation")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsSetActivationResult, _write_oa_applications_set_activation_result, _read_oa_applications_set_activation_result, "OAImported8", result)
+        return payload
+
+    def _invoke_reconcile_activation(self, args):
+        try:
+            result = self.handler.reconcile_activation(args.expected)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "ReconcileActivation")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsReconcileActivationResult, _write_oa_applications_reconcile_activation_result, _read_oa_applications_reconcile_activation_result, "OAImported8", result)
+        return payload
+
+    def _invoke_confirm_receiver_start(self, args):
+        try:
+            result = self.handler.confirm_receiver_start(args.recipe_digest)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "ConfirmReceiverStart")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsConfirmReceiverStartResult, _write_oa_applications_confirm_receiver_start_result, _read_oa_applications_confirm_receiver_start_result, "OAImported8", result)
+        return payload
+
+    def _invoke_read_agent_enrollment(self, args):
+        try:
+            result = self.handler.read_agent_enrollment(args.application)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "ReadAgentEnrollment")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsReadAgentEnrollmentResult, _write_oa_applications_read_agent_enrollment_result, _read_oa_applications_read_agent_enrollment_result, "AgentEnrollmentResult", result)
+        return payload
+
+    def _invoke_set_agent_enrollment(self, args):
+        try:
+            result = self.handler.set_agent_enrollment(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "SetAgentEnrollment")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsSetAgentEnrollmentResult, _write_oa_applications_set_agent_enrollment_result, _read_oa_applications_set_agent_enrollment_result, "AgentEnrollmentResult", result)
+        return payload
+
+    def _invoke_register(self, args):
+        try:
+            result = self.handler.register(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Register")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsRegisterResult, _write_oa_applications_register_result, _read_oa_applications_register_result, "Change", result)
+        return payload
+
+    def _invoke_ask_confirmation(self, args):
+        try:
+            result = self.handler.ask_confirmation(args.application)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "AskConfirmation")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsAskConfirmationResult, _write_oa_applications_ask_confirmation_result, _read_oa_applications_ask_confirmation_result, "OAImported8", result)
+        return payload
+
+    def _invoke_remove(self, args):
+        try:
+            result = self.handler.remove(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Remove")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsRemoveResult, _write_oa_applications_remove_result, _read_oa_applications_remove_result, "Change", result)
+        return payload
+
+    def _invoke_announce(self, args):
+        try:
+            result = self.handler.announce(args.key, args.presence)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Announce")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsAnnounceResult, _write_oa_applications_announce_result, _read_oa_applications_announce_result, "OAImported8", result)
+        return payload
+
+    def _invoke_withdraw(self, args):
+        try:
+            result = self.handler.withdraw(args.application, args.instance)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Withdraw")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsWithdrawResult, _write_oa_applications_withdraw_result, _read_oa_applications_withdraw_result, "OAImported8", result)
+        return payload
+
+    def _invoke_hold(self, args):
+        try:
+            result = self.handler.hold(args.application, args.instance, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Hold")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsHoldResult, _write_oa_applications_hold_result, _read_oa_applications_hold_result, "OAImported8", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.query)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsObserveResult, _write_oa_applications_observe_result, _read_oa_applications_observe_result, "Page", result)
+        return payload
+
+    def _invoke_observe_own(self, args):
+        try:
+            result = self.handler.observe_own(args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "ObserveOwn")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsObserveOwnResult, _write_oa_applications_observe_own_result, _read_oa_applications_observe_own_result, "OwnRegistrationPage", result)
+        return payload
+
+    def _invoke_activate(self, args):
+        try:
+            result = self.handler.activate(args.key, args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Activate")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsActivateResult, _write_oa_applications_activate_result, _read_oa_applications_activate_result, "ActivationResult", result)
+        return payload
+
+    def _invoke_describe(self, args):
+        try:
+            result = self.handler.describe(args.query)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Describe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsDescribeResult, _write_oa_applications_describe_result, _read_oa_applications_describe_result, "DescribeResult", result)
+        return payload
+
+    def _invoke_open(self, args):
+        try:
+            result = self.handler.open(args.key, args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Open")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOpenResult, _write_oa_applications_open_result, _read_oa_applications_open_result, "OpenResult", result)
+        return payload
+
+    def _invoke_describe_open(self, args):
+        try:
+            result = self.handler.describe_open(args.query)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "DescribeOpen")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsDescribeOpenResult, _write_oa_applications_describe_open_result, _read_oa_applications_describe_open_result, "DescribeResult", result)
+        return payload
+
+    def _invoke_commands(self, args):
+        try:
+            result = self.handler.commands(args.query)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Commands")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsCommandsResult, _write_oa_applications_commands_result, _read_oa_applications_commands_result, "CommandsResult", result)
+        return payload
+
+    def _invoke_call(self, args):
+        try:
+            result = self.handler.call(args.key, args.call)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "Call")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsCallResult, _write_oa_applications_call_result, _read_oa_applications_call_result, "CallResult", result)
+        return payload
+
+    def _invoke_call_with_detail(self, args):
+        try:
+            result = self.handler.call_with_detail(args.key, args.call)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "CallWithDetail")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsCallWithDetailResult, _write_oa_applications_call_with_detail_result, _read_oa_applications_call_with_detail_result, "CallWithDetailResult", result)
+        return payload
+
+    def _invoke_read_sign_in_start(self, args):
+        try:
+            result = self.handler.read_sign_in_start()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "ReadSignInStart")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsReadSignInStartResult, _write_oa_applications_read_sign_in_start_result, _read_oa_applications_read_sign_in_start_result, "SignInStartResult", result)
+        return payload
+
+    def _invoke_request_setup(self, args):
+        try:
+            result = self.handler.request_setup(args.use)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "RequestSetup")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsRequestSetupResult, _write_oa_applications_request_setup_result, _read_oa_applications_request_setup_result, "SetupResult", result)
+        return payload
+
+    def _invoke_receive_setup_request(self, args):
+        try:
+            result = self.handler.receive_setup_request(args.after)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "ReceiveSetupRequest")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsReceiveSetupRequestResult, _write_oa_applications_receive_setup_request_result, _read_oa_applications_receive_setup_request_result, "SetupRequestRead", result)
+        return payload
+
+    def _invoke_report_setup_step(self, args):
+        try:
+            result = self.handler.report_setup_step(args.receipt)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "ReportSetupStep")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsReportSetupStepResult, _write_oa_applications_report_setup_step_result, _read_oa_applications_report_setup_step_result, "SetupStepReport", result)
+        return payload
+
+    def _invoke_declare_local_host(self, args):
+        try:
+            result = self.handler.declare_local_host(args.host)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "DeclareLocalHost")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsDeclareLocalHostResult, _write_oa_applications_declare_local_host_result, _read_oa_applications_declare_local_host_result, "DeclareLocalHostResult", result)
+        return payload
 
 
 class ApplicationsOperator:
     """Operator-only applications service. Admission is the receiving same-account
-    Program proof and the runtime's trusted typed-peer operator check, narrowed
-    to the OpenAbstractions Panel program; every other caller is forbidden.
-    Applications and the MCP gateway use abstraction.facade/applications@3,
-    which does not carry these methods."""
+    Program proof and the runtime's trusted typed-peer operator check.
+    ExpectConnect admits the OpenAbstractions Panel program alone. ReadBox,
+    SetBox, ReadPanel, ReadBoxGrants and GrantBoxFolder admit the person's
+    operator programs, the Panel and openabstractions. A caller inside a box and
+    every other program are forbidden. Applications and the MCP gateway use
+    abstraction.facade/applications@3, which does not carry these methods."""
+
+    def list_model_offers(self, cursor: str) -> ModelOfferPage:
+        """The bound Panel alone reads its Download rows in pages (ruling AP). The
+        rows are the kept registrations' declared offers and the installed
+        packages' offers ReadModelOffer also reads. An empty cursor starts a
+        reading. The cursor binds the caller, the runtime epoch, the offers
+        reading and the last row returned. Family.offered is Router's relation
+        and is not merged in. No readiness, grant, plan or download follows from
+        this read. An older runtime returns unknown_method."""
+        raise NotImplementedError
+
+    def read_model_offer(self, provider: str, model: str, engine: str) -> ModelOfferDownloadPlan:
+        """The bound Panel alone reads the exact selected model offer and obtains
+        an opaque plan. A kept registration is the normal source. The first
+        model may use only the separately authenticated installed package offer
+        when no kept registration exists. No readiness, grant or download
+        follows from this read."""
+        raise NotImplementedError
+
+    def reserve_offer_download(self, plan: str, key: str) -> _dependency_acceptance.SetAcceptance:
+        """The bound Panel reserves exactly the files of its native offer plan. The
+        checked plan supplies all pins and no caller file inputs. One Job set
+        acceptance is the consumption record. The same key recovers accepted
+        work even after the plan expires. A stale or unknown plan without
+        accepted work is invalid with offer_changed. The Panel forms one key per
+        click with this definition's generated key function. An older runtime
+        returns unknown_method."""
+        raise NotImplementedError
 
     def expect_connect(self, expectation: ConnectExpectation) -> _dependency_facade.ApplicationChange:
         """The Panel records the person's Connect click for one app (architect
@@ -8048,6 +12203,48 @@ class ApplicationsOperator:
         An older runtime returns unknown_method."""
         raise NotImplementedError
 
+    def read_box(self, application: str) -> ApplicationBox:
+        """Read one app's box state (box-by-declaration ruling 2026-11-23). The
+        person's choice wins; without one, the declaration of the adopter OA
+        ships for the app; without either, the app runs outside a box. An
+        application name outside the box grammar (1 to 40 lower-case letters,
+        digits and hyphens, not starting with a hyphen) is invalid. An older
+        runtime returns unknown_method."""
+        raise NotImplementedError
+
+    def set_box(self, application: str, boxed: bool) -> ApplicationBox:
+        """Record the person's choice for one app: true starts it in its box, false
+        outside one, from its next start. Only the person sets it, from the
+        Panel or from openabstractions box app run in their own terminal.
+        Another app, an agent and a box are forbidden. No app boxes or unboxes
+        another. A running app keeps how it started. An older runtime returns
+        unknown_method."""
+        raise NotImplementedError
+
+    def read_panel(self, application: str) -> PanelReading:
+        """Read one registered app's kept Panel manifest: its declared settings and
+        Panel sections (ruling 2026-11-27 panel-declarations ruling 0). Admits
+        the person's operator programs alone, as ReadBox does. A declaration
+        grants nothing. An older runtime returns unknown_method."""
+        raise NotImplementedError
+
+    def read_box_grants(self, application: str) -> BoxGrants:
+        """Read one app's boxes and the folders the person gave each (ruling
+        2026-11-27 panel-declarations item 3). Admits the person's operator
+        programs alone, as ReadBox does. An application name outside the box
+        grammar is invalid. An app with no box answers page with no workspaces.
+        An older runtime returns unknown_method."""
+        raise NotImplementedError
+
+    def grant_box_folder(self, application: str, workspace: str, folder: str, read: bool) -> BoxGrants:
+        """Give the box of application in workspace one folder the person picked,
+        as openabstractions box grant does: read gives read and run access,
+        otherwise change access. A running box opens it at once. The protected
+        folders and the application-data boundary of 2026-11-26 apply; a refused
+        folder is invalid with a reason. Admits the person's operator programs
+        alone. An older runtime returns unknown_method."""
+        raise NotImplementedError
+
 
 class ApplicationsOperatorClient(ApplicationsOperator):
     """Calls abstraction.applications/operator@1 through a transport that exchanges frames."""
@@ -8055,28 +12252,332 @@ class ApplicationsOperatorClient(ApplicationsOperator):
     def __init__(self, transport):
         self._transport = transport
 
+    def list_model_offers(self, cursor: str) -> ModelOfferPage:
+        _service_check("string", cursor)
+        _args = _ApplicationsOperatorListModelOffersArguments()
+        _args.cursor = cursor
+        _arguments = _service_encode(_write_oa_applications_operator_list_model_offers_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_list_model_offers_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "ListModelOffers", _arguments), "abstraction.applications/operator@1", "ListModelOffers")
+        _result = _service_decode(_read_oa_applications_operator_list_model_offers_result, _payload, 1)
+        return _result.value
+
+    def read_model_offer(self, provider: str, model: str, engine: str) -> ModelOfferDownloadPlan:
+        _service_check("string", provider)
+        _service_check("string", model)
+        _service_check("string", engine)
+        _args = _ApplicationsOperatorReadModelOfferArguments()
+        _args.provider = provider
+        _args.model = model
+        _args.engine = engine
+        _arguments = _service_encode(_write_oa_applications_operator_read_model_offer_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_read_model_offer_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "ReadModelOffer", _arguments), "abstraction.applications/operator@1", "ReadModelOffer")
+        _result = _service_decode(_read_oa_applications_operator_read_model_offer_result, _payload, 1)
+        return _result.value
+
+    def reserve_offer_download(self, plan: str, key: str) -> _dependency_acceptance.SetAcceptance:
+        _service_check("string", plan)
+        _service_check("string", key)
+        _args = _ApplicationsOperatorReserveOfferDownloadArguments()
+        _args.plan = plan
+        _args.key = key
+        _arguments = _service_encode(_write_oa_applications_operator_reserve_offer_download_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_reserve_offer_download_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "ReserveOfferDownload", _arguments), "abstraction.applications/operator@1", "ReserveOfferDownload")
+        _result = _service_decode(_read_oa_applications_operator_reserve_offer_download_result, _payload, 1)
+        return _result.value
+
     def expect_connect(self, expectation: ConnectExpectation) -> _dependency_facade.ApplicationChange:
         _service_check("ConnectExpectation", expectation)
         _args = _ApplicationsOperatorExpectConnectArguments()
         _args.expectation = expectation
         _arguments = _service_encode(_write_oa_applications_operator_expect_connect_arguments, _args, 1)
         _service_decode(_read_oa_applications_operator_expect_connect_arguments, _arguments, 1)
-        _request = _service_request("abstraction.applications/operator@1", "ExpectConnect", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.applications/operator@1", "ExpectConnect")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "ExpectConnect", _arguments), "abstraction.applications/operator@1", "ExpectConnect")
         _result = _service_decode(_read_oa_applications_operator_expect_connect_result, _payload, 1)
         return _result.value
+
+    def read_box(self, application: str) -> ApplicationBox:
+        _service_check("string", application)
+        _args = _ApplicationsOperatorReadBoxArguments()
+        _args.application = application
+        _arguments = _service_encode(_write_oa_applications_operator_read_box_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_read_box_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "ReadBox", _arguments), "abstraction.applications/operator@1", "ReadBox")
+        _result = _service_decode(_read_oa_applications_operator_read_box_result, _payload, 1)
+        return _result.value
+
+    def set_box(self, application: str, boxed: bool) -> ApplicationBox:
+        _service_check("string", application)
+        _service_check("bool", boxed)
+        _args = _ApplicationsOperatorSetBoxArguments()
+        _args.application = application
+        _args.boxed = boxed
+        _arguments = _service_encode(_write_oa_applications_operator_set_box_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_set_box_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "SetBox", _arguments), "abstraction.applications/operator@1", "SetBox")
+        _result = _service_decode(_read_oa_applications_operator_set_box_result, _payload, 1)
+        return _result.value
+
+    def read_panel(self, application: str) -> PanelReading:
+        _service_check("string", application)
+        _args = _ApplicationsOperatorReadPanelArguments()
+        _args.application = application
+        _arguments = _service_encode(_write_oa_applications_operator_read_panel_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_read_panel_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "ReadPanel", _arguments), "abstraction.applications/operator@1", "ReadPanel")
+        _result = _service_decode(_read_oa_applications_operator_read_panel_result, _payload, 1)
+        return _result.value
+
+    def read_box_grants(self, application: str) -> BoxGrants:
+        _service_check("string", application)
+        _args = _ApplicationsOperatorReadBoxGrantsArguments()
+        _args.application = application
+        _arguments = _service_encode(_write_oa_applications_operator_read_box_grants_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_read_box_grants_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "ReadBoxGrants", _arguments), "abstraction.applications/operator@1", "ReadBoxGrants")
+        _result = _service_decode(_read_oa_applications_operator_read_box_grants_result, _payload, 1)
+        return _result.value
+
+    def grant_box_folder(self, application: str, workspace: str, folder: str, read: bool) -> BoxGrants:
+        _service_check("string", application)
+        _service_check("string", workspace)
+        _service_check("string", folder)
+        _service_check("bool", read)
+        _args = _ApplicationsOperatorGrantBoxFolderArguments()
+        _args.application = application
+        _args.workspace = workspace
+        _args.folder = folder
+        _args.read = read
+        _arguments = _service_encode(_write_oa_applications_operator_grant_box_folder_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_grant_box_folder_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "GrantBoxFolder", _arguments), "abstraction.applications/operator@1", "GrantBoxFolder")
+        _result = _service_decode(_read_oa_applications_operator_grant_box_folder_result, _payload, 1)
+        return _result.value
+
+
+class ApplicationsOperatorDispatcher:
+    """Answers abstraction.applications/operator@1 frames with handler, an object with ApplicationsOperator's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.applications/operator@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.applications/operator@1", True, ""
+        ok, why = ready()
+        return "abstraction.applications/operator@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.applications/operator@1":
+            raise DispatchError("unknown_service")
+        if request.method == "ListModelOffers":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadModelOffer":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReserveOfferDownload":
+            raise DispatchError("wrong_mode")
+        if request.method == "ExpectConnect":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadBox":
+            raise DispatchError("wrong_mode")
+        if request.method == "SetBox":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadPanel":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadBoxGrants":
+            raise DispatchError("wrong_mode")
+        if request.method == "GrantBoxFolder":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.applications/operator@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "ListModelOffers":
+                args = _service_decode(_read_oa_applications_operator_list_model_offers_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_model_offers(args))
+            if request.method == "ReadModelOffer":
+                args = _service_decode(_read_oa_applications_operator_read_model_offer_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_model_offer(args))
+            if request.method == "ReserveOfferDownload":
+                args = _service_decode(_read_oa_applications_operator_reserve_offer_download_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_reserve_offer_download(args))
+            if request.method == "ExpectConnect":
+                args = _service_decode(_read_oa_applications_operator_expect_connect_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_expect_connect(args))
+            if request.method == "ReadBox":
+                args = _service_decode(_read_oa_applications_operator_read_box_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_box(args))
+            if request.method == "SetBox":
+                args = _service_decode(_read_oa_applications_operator_set_box_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_set_box(args))
+            if request.method == "ReadPanel":
+                args = _service_decode(_read_oa_applications_operator_read_panel_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_panel(args))
+            if request.method == "ReadBoxGrants":
+                args = _service_decode(_read_oa_applications_operator_read_box_grants_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_box_grants(args))
+            if request.method == "GrantBoxFolder":
+                args = _service_decode(_read_oa_applications_operator_grant_box_folder_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_grant_box_folder(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_list_model_offers(self, args):
+        try:
+            result = self.handler.list_model_offers(args.cursor)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "ListModelOffers")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorListModelOffersResult, _write_oa_applications_operator_list_model_offers_result, _read_oa_applications_operator_list_model_offers_result, "ModelOfferPage", result)
+        return payload
+
+    def _invoke_read_model_offer(self, args):
+        try:
+            result = self.handler.read_model_offer(args.provider, args.model, args.engine)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "ReadModelOffer")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorReadModelOfferResult, _write_oa_applications_operator_read_model_offer_result, _read_oa_applications_operator_read_model_offer_result, "ModelOfferDownloadPlan", result)
+        return payload
+
+    def _invoke_reserve_offer_download(self, args):
+        try:
+            result = self.handler.reserve_offer_download(args.plan, args.key)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "ReserveOfferDownload")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorReserveOfferDownloadResult, _write_oa_applications_operator_reserve_offer_download_result, _read_oa_applications_operator_reserve_offer_download_result, "OAImported14", result)
+        return payload
+
+    def _invoke_expect_connect(self, args):
+        try:
+            result = self.handler.expect_connect(args.expectation)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "ExpectConnect")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorExpectConnectResult, _write_oa_applications_operator_expect_connect_result, _read_oa_applications_operator_expect_connect_result, "OAImported8", result)
+        return payload
+
+    def _invoke_read_box(self, args):
+        try:
+            result = self.handler.read_box(args.application)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "ReadBox")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorReadBoxResult, _write_oa_applications_operator_read_box_result, _read_oa_applications_operator_read_box_result, "ApplicationBox", result)
+        return payload
+
+    def _invoke_set_box(self, args):
+        try:
+            result = self.handler.set_box(args.application, args.boxed)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "SetBox")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorSetBoxResult, _write_oa_applications_operator_set_box_result, _read_oa_applications_operator_set_box_result, "ApplicationBox", result)
+        return payload
+
+    def _invoke_read_panel(self, args):
+        try:
+            result = self.handler.read_panel(args.application)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "ReadPanel")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorReadPanelResult, _write_oa_applications_operator_read_panel_result, _read_oa_applications_operator_read_panel_result, "PanelReading", result)
+        return payload
+
+    def _invoke_read_box_grants(self, args):
+        try:
+            result = self.handler.read_box_grants(args.application)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "ReadBoxGrants")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorReadBoxGrantsResult, _write_oa_applications_operator_read_box_grants_result, _read_oa_applications_operator_read_box_grants_result, "BoxGrants", result)
+        return payload
+
+    def _invoke_grant_box_folder(self, args):
+        try:
+            result = self.handler.grant_box_folder(args.application, args.workspace, args.folder, args.read)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "GrantBoxFolder")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorGrantBoxFolderResult, _write_oa_applications_operator_grant_box_folder_result, _read_oa_applications_operator_grant_box_folder_result, "BoxGrants", result)
+        return payload
+
+
+def new_idempotency_key():
+    """A fresh key for the keyed methods of abstraction.facade/applications@3: a3.<unix ms>.<32 base64url characters from 24 random bytes>; the caller forms the key of Applications.ReportSetupStep, ApplicationsOperator.ReserveOfferDownload as its doc states.
+
+    Keep the key to retry the same request; a new operation needs a new key."""
+    import base64
+    import secrets
+    nonce = base64.urlsafe_b64encode(secrets.token_bytes(24)).decode("ascii").rstrip("=")
+    import time
+    return "a3." + str(time.time_ns() // 1000000) + "." + nonce
 
 
 def _write_oa_imported0(out, v, depth):
     try:
-        out += _dependency_registration._encode_registration_at(v, depth)
+        out += _dependency_registration._encode_panel_manifest_at(v, depth)
     except _dependency_registration.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
 def _read_oa_imported0(r):
     try:
-        v, n = _dependency_registration._decode_registration_at(r.buf[r.pos:], r.depth, r.limit)
+        v, n = _dependency_registration._decode_panel_manifest_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_registration.Refusal as e:
         raise Refusal(e.word, r.pos + e.offset) from e
     r.pos += n
@@ -8085,15 +12586,15 @@ def _read_oa_imported0(r):
 
 def _write_oa_imported1(out, v, depth):
     try:
-        out += _dependency_appmodel._encode_application_listing_at(v, depth)
-    except _dependency_appmodel.Refusal as e:
+        out += _dependency_registration._encode_registration_at(v, depth)
+    except _dependency_registration.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
 def _read_oa_imported1(r):
     try:
-        v, n = _dependency_appmodel._decode_application_listing_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_appmodel.Refusal as e:
+        v, n = _dependency_registration._decode_registration_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_registration.Refusal as e:
         raise Refusal(e.word, r.pos + e.offset) from e
     r.pos += n
     return v
@@ -8101,140 +12602,12 @@ def _read_oa_imported1(r):
 
 def _write_oa_imported10(out, v, depth):
     try:
-        out += _dependency_appmodel._encode_commands_query_at(v, depth)
-    except _dependency_appmodel.Refusal as e:
-        raise Refusal(e.word, e.offset) from e
-
-
-def _read_oa_imported10(r):
-    try:
-        v, n = _dependency_appmodel._decode_commands_query_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_appmodel.Refusal as e:
-        raise Refusal(e.word, r.pos + e.offset) from e
-    r.pos += n
-    return v
-
-
-def _write_oa_imported11(out, v, depth):
-    try:
-        out += _dependency_appmodel._encode_gateway_call_at(v, depth)
-    except _dependency_appmodel.Refusal as e:
-        raise Refusal(e.word, e.offset) from e
-
-
-def _read_oa_imported11(r):
-    try:
-        v, n = _dependency_appmodel._decode_gateway_call_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_appmodel.Refusal as e:
-        raise Refusal(e.word, r.pos + e.offset) from e
-    r.pos += n
-    return v
-
-
-def _write_oa_imported2(out, v, depth):
-    try:
-        out += _dependency_appmodel._encode_command_listing_at(v, depth)
-    except _dependency_appmodel.Refusal as e:
-        raise Refusal(e.word, e.offset) from e
-
-
-def _read_oa_imported2(r):
-    try:
-        v, n = _dependency_appmodel._decode_command_listing_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_appmodel.Refusal as e:
-        raise Refusal(e.word, r.pos + e.offset) from e
-    r.pos += n
-    return v
-
-
-def _write_oa_imported3(out, v, depth):
-    try:
-        out += _dependency_appmodel._encode_envelope_at(v, depth)
-    except _dependency_appmodel.Refusal as e:
-        raise Refusal(e.word, e.offset) from e
-
-
-def _read_oa_imported3(r):
-    try:
-        v, n = _dependency_appmodel._decode_envelope_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_appmodel.Refusal as e:
-        raise Refusal(e.word, r.pos + e.offset) from e
-    r.pos += n
-    return v
-
-
-def _write_oa_imported4(out, v, depth):
-    try:
-        out += _dependency_facade._encode_application_descriptor_at(v, depth)
-    except _dependency_facade.Refusal as e:
-        raise Refusal(e.word, e.offset) from e
-
-
-def _read_oa_imported4(r):
-    try:
-        v, n = _dependency_facade._decode_application_descriptor_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_facade.Refusal as e:
-        raise Refusal(e.word, r.pos + e.offset) from e
-    r.pos += n
-    return v
-
-
-def _write_oa_imported5(out, v, depth):
-    try:
-        out += _dependency_facade._encode_application_activation_recipe_at(v, depth)
-    except _dependency_facade.Refusal as e:
-        raise Refusal(e.word, e.offset) from e
-
-
-def _read_oa_imported5(r):
-    try:
-        v, n = _dependency_facade._decode_application_activation_recipe_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_facade.Refusal as e:
-        raise Refusal(e.word, r.pos + e.offset) from e
-    r.pos += n
-    return v
-
-
-def _write_oa_imported6(out, v, depth):
-    try:
-        out += _dependency_facade._encode_application_change_at(v, depth)
-    except _dependency_facade.Refusal as e:
-        raise Refusal(e.word, e.offset) from e
-
-
-def _read_oa_imported6(r):
-    try:
-        v, n = _dependency_facade._decode_application_change_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_facade.Refusal as e:
-        raise Refusal(e.word, r.pos + e.offset) from e
-    r.pos += n
-    return v
-
-
-def _write_oa_imported7(out, v, depth):
-    try:
-        out += _dependency_facade._encode_application_presence_at(v, depth)
-    except _dependency_facade.Refusal as e:
-        raise Refusal(e.word, e.offset) from e
-
-
-def _read_oa_imported7(r):
-    try:
-        v, n = _dependency_facade._decode_application_presence_at(r.buf[r.pos:], r.depth, r.limit)
-    except _dependency_facade.Refusal as e:
-        raise Refusal(e.word, r.pos + e.offset) from e
-    r.pos += n
-    return v
-
-
-def _write_oa_imported8(out, v, depth):
-    try:
         out += _dependency_appmodel._encode_applications_query_at(v, depth)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
-def _read_oa_imported8(r):
+def _read_oa_imported10(r):
     try:
         v, n = _dependency_appmodel._decode_applications_query_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_appmodel.Refusal as e:
@@ -8243,17 +12616,193 @@ def _read_oa_imported8(r):
     return v
 
 
-def _write_oa_imported9(out, v, depth):
+def _write_oa_imported11(out, v, depth):
     try:
         out += _dependency_appmodel._encode_open_handle_query_at(v, depth)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
-def _read_oa_imported9(r):
+def _read_oa_imported11(r):
     try:
         v, n = _dependency_appmodel._decode_open_handle_query_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported12(out, v, depth):
+    try:
+        out += _dependency_appmodel._encode_commands_query_at(v, depth)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported12(r):
+    try:
+        v, n = _dependency_appmodel._decode_commands_query_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported13(out, v, depth):
+    try:
+        out += _dependency_appmodel._encode_gateway_call_at(v, depth)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported13(r):
+    try:
+        v, n = _dependency_appmodel._decode_gateway_call_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported14(out, v, depth):
+    try:
+        out += _dependency_acceptance._encode_set_acceptance_at(v, depth)
+    except _dependency_acceptance.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported14(r):
+    try:
+        v, n = _dependency_acceptance._decode_set_acceptance_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_acceptance.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported2(out, v, depth):
+    try:
+        out += _dependency_appmodel._encode_application_listing_at(v, depth)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported2(r):
+    try:
+        v, n = _dependency_appmodel._decode_application_listing_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported3(out, v, depth):
+    try:
+        out += _dependency_appmodel._encode_command_listing_at(v, depth)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported3(r):
+    try:
+        v, n = _dependency_appmodel._decode_command_listing_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported4(out, v, depth):
+    try:
+        out += _dependency_appmodel._encode_envelope_at(v, depth)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported4(r):
+    try:
+        v, n = _dependency_appmodel._decode_envelope_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported5(out, v, depth):
+    try:
+        out += _dependency_facade._encode_application_descriptor_at(v, depth)
+    except _dependency_facade.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported5(r):
+    try:
+        v, n = _dependency_facade._decode_application_descriptor_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_facade.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported6(out, v, depth):
+    try:
+        out += _dependency_facade._encode_application_activation_recipe_at(v, depth)
+    except _dependency_facade.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported6(r):
+    try:
+        v, n = _dependency_facade._decode_application_activation_recipe_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_facade.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported7(out, v, depth):
+    try:
+        out += _dependency_registration._encode_model_offer_at(v, depth)
+    except _dependency_registration.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported7(r):
+    try:
+        v, n = _dependency_registration._decode_model_offer_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_registration.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported8(out, v, depth):
+    try:
+        out += _dependency_facade._encode_application_change_at(v, depth)
+    except _dependency_facade.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported8(r):
+    try:
+        v, n = _dependency_facade._decode_application_change_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_facade.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported9(out, v, depth):
+    try:
+        out += _dependency_facade._encode_application_presence_at(v, depth)
+    except _dependency_facade.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported9(r):
+    try:
+        v, n = _dependency_facade._decode_application_presence_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_facade.Refusal as e:
         raise Refusal(e.word, r.pos + e.offset) from e
     r.pos += n
     return v
@@ -8264,7 +12813,7 @@ _NAMED_IMPORTED = {}
 
 def _check_oa_imported0(v, depth, limit):
     try:
-        _dependency_registration._check_registration(v, depth, limit)
+        _dependency_registration._check_panel_manifest(v, depth, limit)
     except _dependency_registration.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
@@ -8274,8 +12823,8 @@ _NAMED_IMPORTED["OAImported0"] = (_Imported0, _check_oa_imported0)
 
 def _check_oa_imported1(v, depth, limit):
     try:
-        _dependency_appmodel._check_application_listing(v, depth, limit)
-    except _dependency_appmodel.Refusal as e:
+        _dependency_registration._check_registration(v, depth, limit)
+    except _dependency_registration.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
@@ -8284,7 +12833,7 @@ _NAMED_IMPORTED["OAImported1"] = (_Imported1, _check_oa_imported1)
 
 def _check_oa_imported10(v, depth, limit):
     try:
-        _dependency_appmodel._check_commands_query(v, depth, limit)
+        _dependency_appmodel._check_applications_query(v, depth, limit)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
@@ -8294,7 +12843,7 @@ _NAMED_IMPORTED["OAImported10"] = (_Imported10, _check_oa_imported10)
 
 def _check_oa_imported11(v, depth, limit):
     try:
-        _dependency_appmodel._check_gateway_call(v, depth, limit)
+        _dependency_appmodel._check_open_handle_query(v, depth, limit)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
@@ -8302,9 +12851,39 @@ def _check_oa_imported11(v, depth, limit):
 _NAMED_IMPORTED["OAImported11"] = (_Imported11, _check_oa_imported11)
 
 
+def _check_oa_imported12(v, depth, limit):
+    try:
+        _dependency_appmodel._check_commands_query(v, depth, limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+_NAMED_IMPORTED["OAImported12"] = (_Imported12, _check_oa_imported12)
+
+
+def _check_oa_imported13(v, depth, limit):
+    try:
+        _dependency_appmodel._check_gateway_call(v, depth, limit)
+    except _dependency_appmodel.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+_NAMED_IMPORTED["OAImported13"] = (_Imported13, _check_oa_imported13)
+
+
+def _check_oa_imported14(v, depth, limit):
+    try:
+        _dependency_acceptance._check_set_acceptance(v, depth, limit)
+    except _dependency_acceptance.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+_NAMED_IMPORTED["OAImported14"] = (_Imported14, _check_oa_imported14)
+
+
 def _check_oa_imported2(v, depth, limit):
     try:
-        _dependency_appmodel._check_command_listing(v, depth, limit)
+        _dependency_appmodel._check_application_listing(v, depth, limit)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
@@ -8314,7 +12893,7 @@ _NAMED_IMPORTED["OAImported2"] = (_Imported2, _check_oa_imported2)
 
 def _check_oa_imported3(v, depth, limit):
     try:
-        _dependency_appmodel._check_envelope(v, depth, limit)
+        _dependency_appmodel._check_command_listing(v, depth, limit)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
@@ -8324,8 +12903,8 @@ _NAMED_IMPORTED["OAImported3"] = (_Imported3, _check_oa_imported3)
 
 def _check_oa_imported4(v, depth, limit):
     try:
-        _dependency_facade._check_application_descriptor(v, depth, limit)
-    except _dependency_facade.Refusal as e:
+        _dependency_appmodel._check_envelope(v, depth, limit)
+    except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
@@ -8334,7 +12913,7 @@ _NAMED_IMPORTED["OAImported4"] = (_Imported4, _check_oa_imported4)
 
 def _check_oa_imported5(v, depth, limit):
     try:
-        _dependency_facade._check_application_activation_recipe(v, depth, limit)
+        _dependency_facade._check_application_descriptor(v, depth, limit)
     except _dependency_facade.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
@@ -8344,7 +12923,7 @@ _NAMED_IMPORTED["OAImported5"] = (_Imported5, _check_oa_imported5)
 
 def _check_oa_imported6(v, depth, limit):
     try:
-        _dependency_facade._check_application_change(v, depth, limit)
+        _dependency_facade._check_application_activation_recipe(v, depth, limit)
     except _dependency_facade.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
@@ -8354,8 +12933,8 @@ _NAMED_IMPORTED["OAImported6"] = (_Imported6, _check_oa_imported6)
 
 def _check_oa_imported7(v, depth, limit):
     try:
-        _dependency_facade._check_application_presence(v, depth, limit)
-    except _dependency_facade.Refusal as e:
+        _dependency_registration._check_model_offer(v, depth, limit)
+    except _dependency_registration.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
@@ -8364,8 +12943,8 @@ _NAMED_IMPORTED["OAImported7"] = (_Imported7, _check_oa_imported7)
 
 def _check_oa_imported8(v, depth, limit):
     try:
-        _dependency_appmodel._check_applications_query(v, depth, limit)
-    except _dependency_appmodel.Refusal as e:
+        _dependency_facade._check_application_change(v, depth, limit)
+    except _dependency_facade.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
@@ -8374,8 +12953,8 @@ _NAMED_IMPORTED["OAImported8"] = (_Imported8, _check_oa_imported8)
 
 def _check_oa_imported9(v, depth, limit):
     try:
-        _dependency_appmodel._check_open_handle_query(v, depth, limit)
-    except _dependency_appmodel.Refusal as e:
+        _dependency_facade._check_application_presence(v, depth, limit)
+    except _dependency_facade.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
@@ -8388,6 +12967,11 @@ _NAMED_RECORDS = {
     "HostActivationResult": (HostActivationResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
     "RegisterRequest": (RegisterRequest, [("program", "string", "never"), ("expected_revision", "string", "never"), ]),
     "ConnectExpectation": (ConnectExpectation, [("application", "string", "never"), ("program", "string", "never"), ("sha256", "string", "never"), ]),
+    "ApplicationBox": (ApplicationBox, [("outcome", "enum", "never"), ("application", "string", "never"), ("boxed", "bool", "never"), ("source", "enum", "never"), ("reason", "string", "never"), ]),
+    "BoxGrant": (BoxGrant, [("folder", "string", "never"), ("read", "bool", "never"), ("picked", "bool", "never"), ]),
+    "BoxWorkspace": (BoxWorkspace, [("workspace", "string", "never"), ("grants", "list<BoxGrant>", "never"), ]),
+    "BoxGrants": (BoxGrants, [("outcome", "enum", "never"), ("application", "string", "never"), ("workspaces", "list<BoxWorkspace>", "never"), ("omitted", "i64", "never"), ("reason", "string", "never"), ]),
+    "PanelReading": (PanelReading, [("outcome", "enum", "never"), ("application", "string", "never"), ("manifest", "OAImported0", "absent"), ("digest", "string", "zero"), ("reason", "string", "never"), ]),
     "ChangeRequest": (ChangeRequest, [("application", "string", "never"), ("expected_revision", "string", "never"), ]),
     "AgentEnrollmentRequest": (AgentEnrollmentRequest, [("application", "string", "never"), ("expected_revision", "string", "never"), ("enabled", "bool", "never"), ("bind_catalogue_host", "bool", "absent"), ]),
     "AgentEnrollment": (AgentEnrollment, [("application", "string", "never"), ("program", "string", "never"), ("revision", "string", "never"), ("state", "enum", "never"), ]),
@@ -8406,14 +12990,23 @@ _NAMED_RECORDS = {
     "ActivateRequest": (ActivateRequest, [("application", "string", "never"), ("verb", "string", "absent"), ("payload", "json", "never"), ("context", "string", "absent"), ("default_verb", "bool", "absent"), ]),
     "Query": (Query, [("application", "string", "never"), ("cursor", "string", "never"), ("limit", "i32", "never"), ("wait_ms", "i32", "never"), ]),
     "Change": (Change, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ]),
-    "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("registrations", "list<OAImported0>", "never"), ("reason", "string", "never"), ]),
+    "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("registrations", "list<OAImported1>", "never"), ("reason", "string", "never"), ]),
+    "OwnRegistrationKeep": (OwnRegistrationKeep, [("question", "string", "never"), ("requested_revision", "string", "never"), ("committed_revision", "string", "never"), ]),
+    "OwnRegistration": (OwnRegistration, [("name", "string", "never"), ("revision", "string", "never"), ("state", "enum", "never"), ("keep", "OwnRegistrationKeep", "absent"), ]),
+    "OwnRegistrationPage": (OwnRegistrationPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("registrations", "list<OwnRegistration>", "never"), ("reason", "string", "never"), ]),
     "ActivationResult": (ActivationResult, [("outcome", "enum", "never"), ("instance", "string", "never"), ("started", "bool", "never"), ("reason", "string", "never"), ("title", "string", "absent"), ]),
     "OpenRequest": (OpenRequest, [("request", "ActivateRequest", "never"), ("wait_ms", "i64", "absent"), ]),
     "OpenResult": (OpenResult, [("result", "ActivationResult", "never"), ("question", "string", "absent"), ("handle", "string", "absent"), ]),
-    "DescribeResult": (DescribeResult, [("outcome", "enum", "never"), ("answer", "OAImported1", "absent"), ("reason", "string", "never"), ]),
-    "CommandsResult": (CommandsResult, [("outcome", "enum", "never"), ("answer", "OAImported2", "absent"), ("reason", "string", "never"), ]),
-    "CallResult": (CallResult, [("outcome", "enum", "never"), ("answer", "OAImported3", "absent"), ("reason", "string", "never"), ]),
-    "ActivationConfiguration": (ActivationConfiguration, [("expected", "OAImported4", "never"), ("activation", "OAImported5", "absent"), ]),
+    "DescribeResult": (DescribeResult, [("outcome", "enum", "never"), ("answer", "OAImported2", "absent"), ("reason", "string", "never"), ]),
+    "CommandsResult": (CommandsResult, [("outcome", "enum", "never"), ("answer", "OAImported3", "absent"), ("reason", "string", "never"), ]),
+    "CallResult": (CallResult, [("outcome", "enum", "never"), ("answer", "OAImported4", "absent"), ("reason", "string", "never"), ]),
+    "CallWithDetailResult": (CallWithDetailResult, [("outcome", "enum", "never"), ("answer", "OAImported4", "absent"), ("reason", "string", "never"), ("detail", "string", "zero"), ]),
+    "ActivationConfiguration": (ActivationConfiguration, [("expected", "OAImported5", "never"), ("activation", "OAImported6", "absent"), ]),
+    "LocalHostDeclaration": (LocalHostDeclaration, [("base", "string", "never"), ("profiles", "list<string>", "never"), ("job", "i64", "absent"), ]),
+    "DeclareLocalHostResult": (DeclareLocalHostResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
+    "ModelOfferDownloadPlan": (ModelOfferDownloadPlan, [("outcome", "enum", "never"), ("reason", "string", "never"), ("offer", "OAImported7", "absent"), ("total_size", "i64", "absent"), ("token", "string", "absent"), ]),
+    "ModelOfferRow": (ModelOfferRow, [("provider", "string", "never"), ("model", "string", "never"), ("engine", "string", "never"), ("title", "string", "never"), ("total_size", "i64", "never"), ]),
+    "ModelOfferPage": (ModelOfferPage, [("outcome", "enum", "never"), ("reason", "string", "never"), ("cursor", "string", "never"), ("rows", "list<ModelOfferRow>", "never"), ]),
 }
 
 
@@ -8492,6 +13085,26 @@ def _check_connect_expectation(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ConnectExpectation", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_application_box(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationBox", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_grant(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxGrant", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_workspace(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxWorkspace", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_grants(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxGrants", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_panel_reading(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PanelReading", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_change_request(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ChangeRequest", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -8568,6 +13181,18 @@ def _check_page(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("Page", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_own_registration_keep(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OwnRegistrationKeep", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_own_registration(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OwnRegistration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_own_registration_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OwnRegistrationPage", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_activation_result(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ActivationResult", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -8592,8 +13217,32 @@ def _check_call_result(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("CallResult", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_call_with_detail_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("CallWithDetailResult", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_activation_configuration(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ActivationConfiguration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_local_host_declaration(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("LocalHostDeclaration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declare_local_host_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclareLocalHostResult", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_model_offer_download_plan(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ModelOfferDownloadPlan", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_model_offer_row(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ModelOfferRow", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_model_offer_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ModelOfferPage", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _decode_named_application_target_at(data, depth, limit):
@@ -8798,6 +13447,181 @@ def encode_connect_expectation(v):
 
 def decode_connect_expectation(data):
     v, n = _decode_connect_expectation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_box_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_box(r)
+    return v, r.pos
+
+
+def _encode_application_box_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_box(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_box(out, v, depth)
+    _decode_application_box_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_box(v):
+    return _encode_application_box_at(v, 0) + "\n".encode()
+
+
+def decode_application_box(data):
+    v, n = _decode_application_box_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_grant_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_grant(r)
+    return v, r.pos
+
+
+def _encode_box_grant_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_grant(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_grant(out, v, depth)
+    _decode_box_grant_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_grant(v):
+    return _encode_box_grant_at(v, 0) + "\n".encode()
+
+
+def decode_box_grant(data):
+    v, n = _decode_box_grant_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_workspace_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_workspace(r)
+    return v, r.pos
+
+
+def _encode_box_workspace_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_workspace(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_workspace(out, v, depth)
+    _decode_box_workspace_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_workspace(v):
+    return _encode_box_workspace_at(v, 0) + "\n".encode()
+
+
+def decode_box_workspace(data):
+    v, n = _decode_box_workspace_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_grants_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_grants(r)
+    return v, r.pos
+
+
+def _encode_box_grants_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_grants(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_grants(out, v, depth)
+    _decode_box_grants_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_grants(v):
+    return _encode_box_grants_at(v, 0) + "\n".encode()
+
+
+def decode_box_grants(data):
+    v, n = _decode_box_grants_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_panel_reading_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_panel_reading(r)
+    return v, r.pos
+
+
+def _encode_panel_reading_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_panel_reading(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_panel_reading(out, v, depth)
+    _decode_panel_reading_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_panel_reading(v):
+    return _encode_panel_reading_at(v, 0) + "\n".encode()
+
+
+def decode_panel_reading(data):
+    v, n = _decode_panel_reading_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()
@@ -9471,6 +14295,111 @@ def decode_page(data):
     return v
 
 
+def _decode_own_registration_keep_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_own_registration_keep(r)
+    return v, r.pos
+
+
+def _encode_own_registration_keep_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_own_registration_keep(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_own_registration_keep(out, v, depth)
+    _decode_own_registration_keep_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_own_registration_keep(v):
+    return _encode_own_registration_keep_at(v, 0) + "\n".encode()
+
+
+def decode_own_registration_keep(data):
+    v, n = _decode_own_registration_keep_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_own_registration_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_own_registration(r)
+    return v, r.pos
+
+
+def _encode_own_registration_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_own_registration(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_own_registration(out, v, depth)
+    _decode_own_registration_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_own_registration(v):
+    return _encode_own_registration_at(v, 0) + "\n".encode()
+
+
+def decode_own_registration(data):
+    v, n = _decode_own_registration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_own_registration_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_own_registration_page(r)
+    return v, r.pos
+
+
+def _encode_own_registration_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_own_registration_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_own_registration_page(out, v, depth)
+    _decode_own_registration_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_own_registration_page(v):
+    return _encode_own_registration_page_at(v, 0) + "\n".encode()
+
+
+def decode_own_registration_page(data):
+    v, n = _decode_own_registration_page_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 def _decode_activation_result_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -9681,6 +14610,41 @@ def decode_call_result(data):
     return v
 
 
+def _decode_call_with_detail_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_call_with_detail_result(r)
+    return v, r.pos
+
+
+def _encode_call_with_detail_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_call_with_detail_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_call_with_detail_result(out, v, depth)
+    _decode_call_with_detail_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_call_with_detail_result(v):
+    return _encode_call_with_detail_result_at(v, 0) + "\n".encode()
+
+
+def decode_call_with_detail_result(data):
+    v, n = _decode_call_with_detail_result_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 def _decode_activation_configuration_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -9708,6 +14672,181 @@ def encode_activation_configuration(v):
 
 def decode_activation_configuration(data):
     v, n = _decode_activation_configuration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_local_host_declaration_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_local_host_declaration(r)
+    return v, r.pos
+
+
+def _encode_local_host_declaration_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_local_host_declaration(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_local_host_declaration(out, v, depth)
+    _decode_local_host_declaration_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_local_host_declaration(v):
+    return _encode_local_host_declaration_at(v, 0) + "\n".encode()
+
+
+def decode_local_host_declaration(data):
+    v, n = _decode_local_host_declaration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declare_local_host_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declare_local_host_result(r)
+    return v, r.pos
+
+
+def _encode_declare_local_host_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declare_local_host_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declare_local_host_result(out, v, depth)
+    _decode_declare_local_host_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declare_local_host_result(v):
+    return _encode_declare_local_host_result_at(v, 0) + "\n".encode()
+
+
+def decode_declare_local_host_result(data):
+    v, n = _decode_declare_local_host_result_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_model_offer_download_plan_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_model_offer_download_plan(r)
+    return v, r.pos
+
+
+def _encode_model_offer_download_plan_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_model_offer_download_plan(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_model_offer_download_plan(out, v, depth)
+    _decode_model_offer_download_plan_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_model_offer_download_plan(v):
+    return _encode_model_offer_download_plan_at(v, 0) + "\n".encode()
+
+
+def decode_model_offer_download_plan(data):
+    v, n = _decode_model_offer_download_plan_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_model_offer_row_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_model_offer_row(r)
+    return v, r.pos
+
+
+def _encode_model_offer_row_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_model_offer_row(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_model_offer_row(out, v, depth)
+    _decode_model_offer_row_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_model_offer_row(v):
+    return _encode_model_offer_row_at(v, 0) + "\n".encode()
+
+
+def decode_model_offer_row(data):
+    v, n = _decode_model_offer_row_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_model_offer_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_model_offer_page(r)
+    return v, r.pos
+
+
+def _encode_model_offer_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_model_offer_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_model_offer_page(out, v, depth)
+    _decode_model_offer_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_model_offer_page(v):
+    return _encode_model_offer_page_at(v, 0) + "\n".encode()
+
+
+def decode_model_offer_page(data):
+    v, n = _decode_model_offer_page_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

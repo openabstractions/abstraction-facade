@@ -15,6 +15,102 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestStopKeepsUnsignaledRootAndJobUntilObservation(t *testing.T) {
+	// A manual event supplies the root wait edge. The disposable Job is
+	// empty and the test neither creates nor terminates a process.
+	control, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.CloseHandle(control) })
+	var root windows.Handle
+	self := windows.CurrentProcess()
+	if err := windows.DuplicateHandle(self, control, self, &root, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		t.Fatal(err)
+	}
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		windows.CloseHandle(root)
+		t.Fatal(err)
+	}
+	p := &Process{handle: root, job: job, budget: time.Second, waitDone: make(chan struct{})}
+	result := make(chan error, 1)
+	go func() {
+		_, err := p.Wait()
+		result <- err
+	}()
+	t.Cleanup(func() {
+		if err := windows.SetEvent(control); err != nil {
+			t.Error(err)
+		}
+		<-p.waitDone
+	})
+	if err := p.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	<-time.After(time.Until(p.terminationDeadline))
+	select {
+	case early := <-result:
+		t.Fatal("the force deadline fabricated root completion", early)
+	default:
+	}
+	if _, err := handleFlags(root); err != nil {
+		t.Fatal("the exact root handle was dropped before signaling", err)
+	}
+	if _, err := handleFlags(job); err != nil {
+		t.Fatal("the exact Job handle was dropped before signaling", err)
+	}
+	if err := windows.SetEvent(control); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err == nil {
+		t.Fatal("a signaled event was incorrectly accepted as a process exit")
+	}
+	if exit, observed := p.Exit(); !observed || exit.Unknown == "" {
+		t.Fatal("the native owner did not retain the exact observation failure", exit, observed)
+	}
+}
+
+func TestExpiredForceDeadlineChecksEveryHeldMemberWithoutWaiting(t *testing.T) {
+	first, err := windows.CreateEvent(nil, 1, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(first)
+	last, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(last)
+	deadline := time.Time{}
+	members := []windows.Handle{first, last}
+	if err := waitStoppedMembers(members, deadline); err == nil {
+		t.Fatal("the unsignaled last member was accepted as confirmed")
+	}
+	if err := windows.SetEvent(last); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitStoppedMembers(members, deadline); err != nil {
+		t.Fatal("exact signals could not be confirmed without waiting", err)
+	}
+}
+
+func TestActiveProcessOutsideJobIsNotAWaitableMember(t *testing.T) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.CloseHandle(job) })
+	process := &Process{job: job}
+	handle, err := process.openMemberHandle(uint32(os.Getpid()))
+	if handle != 0 {
+		windows.CloseHandle(handle)
+	}
+	if err == nil || handle != 0 {
+		t.Fatalf("the running test process is outside the empty job: %v, %v", handle, err)
+	}
+}
+
 func TestWindowsEnvironmentBlockOrdersNamesWithoutMutatingInput(t *testing.T) {
 	input := []string{"Z_PARENT=one", "Path=folder", "a_DESKTOP=override", "PROCESS=value"}
 	before := append([]string(nil), input...)

@@ -81,9 +81,11 @@ func TestAppModelArgumentsAreOpaque(t *testing.T) {
 	}
 }
 
-// [FAC-M33] An envelope holds exactly one member. The generated codec accepts
-// an empty document and a document with two members, since the definition
-// language has no union; DecodeOne refuses both with member_count.
+// [FAC-M33] An envelope holds exactly one member. The definition language has
+// no union; members = "one" has the generated document decoders (Decode and
+// DecodeEnvelope) refuse an empty document and a document with two members
+// with member_count at byte 0. DecodeEnvelopeAt, which reads an envelope
+// inside another record, leaves the count to its caller.
 func TestAppModelEnvelopeHoldsOneMember(t *testing.T) {
 	const job = `"job": {"instance": "i1", "job": "j1"}`
 	const reveal = `"reveal": {"context": {"instance": "i1", "context": "w1", "epoch": "e1"}, "entities": ["9"], "style": "frame"}`
@@ -91,16 +93,31 @@ func TestAppModelEnvelopeHoldsOneMember(t *testing.T) {
 		"no member":   "{}\n",
 		"two members": "{" + reveal + ", " + job + "}\n",
 	} {
-		if _, err := appmodel.Decode([]byte(doc)); err != nil {
-			t.Fatalf("%s: the codec itself refused %v; the member check would be unreachable", name, err)
+		for decoder, decode := range map[string]func([]byte) (*appmodel.Envelope, error){"Decode": appmodel.Decode, "DecodeEnvelope": appmodel.DecodeEnvelope} {
+			_, err := decode([]byte(doc))
+			var refusal *appmodel.Refusal
+			if !errors.As(err, &refusal) || refusal.Word != "member_count" || refusal.Offset != 0 {
+				t.Errorf("%s %s: got %v, want %s at byte 0", decoder, name, err, "member_count")
+			}
 		}
-		_, err := appmodel.DecodeOne([]byte(doc))
+		var fromJSON appmodel.Envelope
+		err := appmodel.FromJSON([]byte(doc), &fromJSON)
 		var refusal *appmodel.Refusal
-		if !errors.As(err, &refusal) || refusal.Word != appmodel.WordMemberCount || refusal.Offset != 0 {
-			t.Errorf("%s: got %v, want %s at byte 0", name, err, appmodel.WordMemberCount)
+		if !errors.As(err, &refusal) || refusal.Word != "member_count" || refusal.Offset != 0 {
+			t.Errorf("FromJSON %s: got %v, want %s at byte 0", name, err, "member_count")
+		}
+		if _, _, err := appmodel.DecodeEnvelopeAt([]byte(doc), 0, 1000); err != nil {
+			t.Errorf("DecodeEnvelopeAt %s: %v", name, err)
 		}
 	}
-	env, err := appmodel.DecodeOne([]byte("{" + job + "}\n"))
+	if env, err := appmodel.DecodeEnvelope([]byte("{" + job + "}")); err != nil || env.Job == nil {
+		t.Fatalf("DecodeEnvelope one member: %+v, %v", env, err)
+	}
+	var one appmodel.Envelope
+	if err := appmodel.FromJSON([]byte("{"+job+"}"), &one); err != nil || one.Job == nil {
+		t.Fatalf("FromJSON one member: %+v, %v", one, err)
+	}
+	env, err := appmodel.Decode([]byte("{" + job + "}\n"))
 	if err != nil || env.Job == nil || env.Job.Instance != "i1" {
 		t.Fatalf("one member: %+v, %v", env, err)
 	}
@@ -126,7 +143,7 @@ func TestAppModelCallRecordForAnUndeclaredCommand(t *testing.T) {
 	}
 	for name, record := range records {
 		encoded := appmodel.Encode(&appmodel.Envelope{Record: record})
-		back, err := appmodel.DecodeOne(encoded)
+		back, err := appmodel.Decode(encoded)
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, encoded)
 		}
@@ -246,7 +263,7 @@ func TestAppModelListingCarriesTheVersionPerInstance(t *testing.T) {
 			{Instance: "i2", Contexts: []appmodel.ContextEntry{}, Reason: "version:appmodel@2"},
 		},
 	}}}
-	back, err := appmodel.DecodeOne(appmodel.Encode(&appmodel.Envelope{Applications: listing}))
+	back, err := appmodel.Decode(appmodel.Encode(&appmodel.Envelope{Applications: listing}))
 	if err != nil {
 		t.Fatal(err)
 	}

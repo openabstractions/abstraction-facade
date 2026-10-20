@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -157,7 +156,7 @@ func (*admissionBlocker) Serve(ctx context.Context, _ job.Store) error {
 // store's root past JobDrainBound, and a second host gets the root only after
 // that call returns.
 func TestUpgradeDrainWaitsForAdmittedCalls(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof unavailable on current shared transport")
 	}
 	blocker := &admissionBlocker{entered: make(chan struct{}, 1), release: make(chan struct{})}
@@ -280,7 +279,7 @@ func drainHeld(t *testing.T, held chan drainHolding, n int, within time.Duration
 // epoch, from the checkpoint the predecessor proved, with one output each, and
 // the stuck step's late write at its old epoch is refused.
 func TestUpgradeDrainHandsLeasesOverByEpoch(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof unavailable on current shared transport")
 	}
 	out := t.TempDir()

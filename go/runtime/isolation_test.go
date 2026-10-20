@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"context"
 	"errors"
 	"os"
 	"strings"
@@ -15,13 +14,15 @@ import (
 	"github.com/openabstractions/abstraction-identity/listen"
 )
 
+// Occupied stream endpoints drive these startup failures, so the fixture uses
+// the stream transport: AF_UNIX on macOS.
 func TestStartupCapabilityIsolation(t *testing.T) {
-	if assertDarwinNativeSocketRefusal(t, jobOptions(t)) {
+	if assertDarwinNativeSocketRefusal(t, socketJobOptions(t)) {
 		return
 	}
 	for _, failure := range []string{"logging", "config", "jobs", "job-store", "nil-sink", "all"} {
 		t.Run(failure, func(t *testing.T) {
-			o := jobOptions(t)
+			o := socketJobOptions(t)
 			if failure == "nil-sink" {
 				o.Sink = nil
 			}
@@ -73,7 +74,7 @@ func TestStartupCapabilityIsolation(t *testing.T) {
 					t.Fatalf("lost listener cause: %v", err)
 				}
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := testContext(t)
 			done := make(chan error, 1)
 			go func() { done <- h.Serve(ctx) }()
 			defer func() {
@@ -88,7 +89,7 @@ func TestStartupCapabilityIsolation(t *testing.T) {
 					t.Error("host did not stop")
 				}
 			}()
-			m := client.New(o.Endpoint)
+			m := fixtureMachine(t, o.Endpoint)
 			for _, entry := range []struct{ name, capability, contract string }{{"logging", "abstraction.logging", "abstraction.logging/sink@1"}, {"config", "abstraction.config", "abstraction.config/reader@1"}, {"jobs", "abstraction.job", "abstraction.job/acceptance@1"}, {"jobs", "abstraction.job", "abstraction.job/operations@1"}} {
 				expected := wire.ResolutionStatusResolved
 				if failure == entry.name || failure == "all" || failure == "job-store" && entry.name == "jobs" || failure == "nil-sink" && entry.name == "logging" {
@@ -106,25 +107,25 @@ func TestStartupCapabilityIsolation(t *testing.T) {
 				}
 			}
 			if h.logging != nil {
-				c, err := m.ResolveLog(ctx, client.Requirements{})
+				c, err := m.ResolveLoggingSink(ctx, client.Requirements{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = c.Log(20, "healthy sibling", nil); err != nil {
+				if err = c.Write(logRecord(20, "healthy sibling", nil)); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if h.config != nil {
-				c, err := m.ResolveConfig(ctx, client.Requirements{})
+				c, err := m.ResolveConfigReader(ctx, client.Requirements{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = c.ReadWithOverrides(configwire.RunOverrides{}); err != nil {
+				if _, err = c.Read(configwire.RunOverrides{}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if h.jobs != nil {
-				c, err := m.ResolveJobs(ctx, client.Requirements{})
+				c, err := m.ResolveJobAcceptance(ctx, client.Requirements{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -137,7 +138,7 @@ func TestStartupCapabilityIsolation(t *testing.T) {
 }
 
 func TestResolverStartupFailureClosesHealthyProviders(t *testing.T) {
-	o := jobOptions(t)
+	o := socketJobOptions(t)
 	if assertDarwinNativeSocketRefusal(t, o) {
 		return
 	}

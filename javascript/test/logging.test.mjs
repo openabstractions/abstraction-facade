@@ -3,6 +3,7 @@
 // From javascript/: node --test test/logging.test.mjs
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
+import {register} from 'node:module';
 import test from 'node:test';
 import {ResolutionError, runtimeUnavailable} from '../index.js';
 import {ResolvedSink, failureClass, gapMessage, instant} from '../logging.js';
@@ -279,4 +280,113 @@ test('ResolvedSink.resolve raises the resolution error with no runtime and rebin
 
 test('instants are fixed width', () => {
   assert.equal(instant(new Date(Date.UTC(2026, 8, 16, 1, 2, 3, 45))), '2026-09-16T01:02:03.045000Z');
+});
+
+// conformance/faults/sink-outage/oversized-record.json [LOG-S12; ruling
+// 2026-11-24 generated-only 4(b)]: the record the connector refuses before
+// sending, for exceeding a frame, is counted failed and leaves the queue, and
+// both ordinary records around it arrive with no rebind and no transition.
+const oversizedPath = new URL('../../../../conformance/faults/sink-outage/oversized-record.json', import.meta.url);
+
+// The native connector package, @openabstractions/ipc, is the sibling
+// abstraction-identity/javascript in this tree: a resolve hook names it for
+// the writer's import, as an installed package would be found.
+const nativeConnector = new URL('../../../abstraction-identity/javascript/index.js', import.meta.url);
+register('data:text/javascript,' + encodeURIComponent(
+  `export async function resolve(specifier, context, next) {
+     if (specifier === '@openabstractions/ipc') return {url: ${JSON.stringify(nativeConnector.href)}, shortCircuit: true};
+     return next(specifier, context);
+   }`));
+test('oversized-record fixture', {skip: !existsSync(oversizedPath) && 'conformance/faults/sink-outage is not beside this package'}, async () => {
+  const {FrameError, Status} = await import('@openabstractions/ipc');
+  const {options, refuse, steps, expect} = JSON.parse(readFileSync(oversizedPath, 'utf8'));
+  for (const reporter of [false, true]) {
+    const delivered = [];
+    let rebinds = 0;
+    const sink = {
+      async write(record) {
+        if (record.msg === refuse) throw new FrameError(Status.InvalidArgument, 'frame must be bounded Uint8Array');
+        delivered.push(record.msg);
+      },
+    };
+    const transitions = [];
+    const [final, lines] = await withStderr(async () => {
+      const handler = new ResolvedSink(sink, {rebind: async () => { rebinds += 1; return sink; }, capacity: options.capacity,
+        initialBackoff: options.initial_backoff_ms, maxBackoff: options.max_backoff_ms, program: options.program});
+      if (!reporter) {
+        for (const name of ['failure', 'overflow', 'recovery']) handler.on(name, () => transitions.push(name));
+      }
+      let last;
+      for (const [index, step] of steps.entries()) {
+        if (step.log) for (const message of step.log) handler.log(0, message);
+        else if (step.await === 'settled') {
+          await eventually('settled', () => {
+            const c = handler.counts();
+            return c.queued === 0 && c.written + c.failed + c.abandoned === c.accepted;
+          });
+        } else if (step.close) last = await handler.close(5000);
+        else assert.fail(`step ${index} is unknown`);
+      }
+      return last;
+    });
+    assert.deepEqual(countsOf(final), expect.counts, `reporter ${reporter}`);
+    assert.match(final.lastError, /frame must be bounded/);
+    assert.deepEqual(delivered, expect.delivered);
+    assert.equal(rebinds, expect.rebinds);
+    assert.deepEqual(lines, expect.reporter);
+    assert.deepEqual(transitions, expect.transitions);
+  }
+});
+
+// An error that only looks like the connector's refusal, with its status and
+// no bytes transferred, is retried [security review B2].
+test('a look-alike frame refusal is retried', async () => {
+  const {Status} = await import('@openabstractions/ipc');
+  const delivered = [];
+  let refusals = 1, rebinds = 0;
+  const sink = {async write(record) {
+    if (refusals > 0) {
+      refusals -= 1;
+      throw Object.assign(new Error('frame must be bounded Uint8Array'), {status: Status.InvalidArgument, transferred: 0});
+    }
+    delivered.push(record.msg);
+  }};
+  const handler = new ResolvedSink(sink, {rebind: async () => { rebinds += 1; return sink; }, initialBackoff: 5, maxBackoff: 10});
+  handler.on('failure', () => {});
+  handler.on('recovery', () => {});
+  handler.log(0, 'one');
+  const final = await handler.close(5000);
+  assert.deepEqual([final.failed, rebinds >= 1, delivered.includes('one')], [0, true, true]);
+});
+
+test('a record the codec refuses leaves the queue', async () => {
+  const {Refusal} = await import('../js/abstraction/logging/client/index.mjs');
+  const delivered = [];
+  const handler = new ResolvedSink({async write(record) {
+    if (record.msg === 'bad') throw new Refusal('bad_string', 0);
+    delivered.push(record.msg);
+  }});
+  handler.on('failure', () => assert.fail('a refused record reported a failure'));
+  for (const message of ['one', 'bad', 'two']) handler.log(0, message);
+  const final = await handler.close(5000);
+  assert.deepEqual([final.written, final.failed, final.failing], [2, 1, false]);
+  assert.deepEqual(delivered, ['one', 'two']);
+});
+
+// write() cuts a message over maxMessageBytes on a UTF-8 character boundary and
+// marks the record truncated [LOG-R8; ruling 2026-11-24 generated-only 4(c)].
+test('write cuts the message at maxMessageBytes', async () => {
+  const {maxMessageBytes} = await import('../js/abstraction/logging/client/index.mjs');
+  const delivered = [];
+  const handler = new ResolvedSink({async write(record) { delivered.push(record); }});
+  const attrs = {k: 'v'};
+  handler.log(0, 'a'.repeat(maxMessageBytes - 1) + '€' + 'z'.repeat(20 * 1024 - maxMessageBytes - 2), attrs);
+  handler.log(0, 'b'.repeat(maxMessageBytes));
+  await handler.close(5000);
+  assert.equal(delivered.length, 2);
+  assert.equal(delivered[0].msg, 'a'.repeat(maxMessageBytes - 1));
+  assert.deepEqual([delivered[0].attrs['logging.truncated'], delivered[0].attrs.k], ['true', 'v']);
+  assert.equal(attrs['logging.truncated'], undefined);
+  assert.equal(delivered[1].msg.length, maxMessageBytes);
+  assert.equal(delivered[1].attrs['logging.truncated'], undefined);
 });

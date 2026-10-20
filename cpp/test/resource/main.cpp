@@ -1,10 +1,10 @@
 // resolve_resource_table/resolve_resource_leases bind through the same
-// ResolutionClient path as resolve_rights. An explicit endpoint nobody listens
+// ResolutionClient path as resolve_rights_authorization. An explicit endpoint nobody listens
 // on needs no fixture server: resolution fails runtime_unavailable, naming the
 // capability and contract this accessor asked for, exactly as
 // abstraction-facade/cpp/test/binding/resolution_error.cpp proves for
-// resolve_config.
-#include <abstraction/facade/resource.hpp>
+// resolve_config_reader.
+#include <abstraction/facade/client.hpp>
 #include <functional>
 #include <iostream>
 #include <stdexcept>

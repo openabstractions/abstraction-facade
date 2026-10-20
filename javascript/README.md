@@ -23,8 +23,7 @@ const log = binding.client(SinkClient);
 The [binding](https://openabstractions.github.io/reference.html#concept-facade.service-binding)'s `reference` names the provider that answered, read-only, so an
 application can say which provider served it (CONTRACT.md `FAC-B4`). It is the
 resolver's frozen [`ServiceReference`](https://openabstractions.github.io/reference.html#concept-facade.service-reference): `provider`, `capability`, `contract`,
-`guarantees` (a guarantee is a contract-specific promise; see the
-[reference vocabulary](https://openabstractions.org/reference.html#vocabulary)), `scope`, `transport` and `endpoint`. It grants nothing, and a
+[`guarantees`](https://openabstractions.org/reference.html#vocabulary), `scope`, `transport` and `endpoint`. It grants nothing, and a
 `Binding` constructed from a caller-retained endpoint has `null`.
 
 ```js
@@ -64,21 +63,16 @@ error is rethrown as it is.
 
 Resolution checks capability, contract, provider, scope, guarantees and supported
 transport before creating the capability binding. Its selected endpoint stays
-fixed. No automatic retry, activation or provider fallback occurs. The reference
-identifies a selected provider; durable logical operation ownership comes from
-the capability's receipt.
+fixed. No automatic retry, activation or provider fallback occurs.
 
 Waiting uses monotonic `performance.now()` milliseconds and AbortSignal
 cancellation. Default bindings provide a fresh five-second budget for each call.
-An explicit `deadline` remains fixed across resolution and calls. Obtain
-`machine.callScope()` for one budget across selection and a composite operation;
-`binding.callScope()` similarly freezes one budget for several capability calls.
-`withWaiting()` explicitly replaces a binding's waiting policy without changing
-its selection. Reusable objects are immutable. Generated protocols alone make
-no claim that a provider implements every method or that one-way writes persist.
-
+An explicit `deadline` remains fixed across resolution and calls.
+`machine.callScope()` freezes one budget across selection and a composite
+operation, and `binding.callScope()` one budget for several capability calls.
+`withWaiting()` replaces a binding's waiting policy and keeps its selection.
 `binding.withCallDeadline(limit)` bounds one call by any earlier retained
-deadline while keeping cancellation, server expectation, frame limit and reference.
+deadline. Reusable objects are immutable.
 
 ## Build from source
 
@@ -103,9 +97,5 @@ cmake --install build/ipc-node --config Release
 npm install ./abstraction-identity/javascript ./abstraction-facade/javascript
 ```
 
-Set `NODE_IMPORT_LIBRARY` to the matching architecture's official `node.lib`
-on Windows. The outside fixture uses an isolated package tree and this
-installed native addon, with an alternate pure connector test proving no
-native import requirement. Initial behavioral proof covers logging on
-Windows/MSVC; other capabilities/platforms require their own service
-evidence.
+On Windows, set `NODE_IMPORT_LIBRARY` to the matching architecture's official
+`node.lib`.

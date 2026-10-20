@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	credentials "github.com/openabstractions/abstraction-credentials/go"
-	logging "github.com/openabstractions/abstraction-logging/go"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	wire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 )
@@ -34,7 +34,7 @@ func TestSelectorDefinitionsPreserveGrammarAndFreezeFiniteBundle(t *testing.T) {
 	if _, err = unserved.PrepareSelection(selection); !errors.Is(err, rights.ErrPermissionUnavailable) {
 		t.Fatal(err)
 	}
-	for _, d := range []wire.PermissionKey{{Action: credentials.ActionApply, ResourceProfile: credentials.NamedUseResourceProfile}, {Action: logging.ApplicationLogReadAction, ResourceProfile: rights.LegacyExactResourceProfile}} {
+	for _, d := range []wire.PermissionKey{{Action: credentials.ActionApply, ResourceProfile: credentials.NamedUseResourceProfile}, {Action: logstore.ApplicationLogReadAction, ResourceProfile: rights.LegacyExactResourceProfile}} {
 		row, ok := served.SelectorDefinition(d)
 		if !ok || len(row.SupportedSelectors) != 0 {
 			t.Fatal("legacy full-key meaning overwritten", row)
@@ -68,7 +68,7 @@ func TestSelectorProductionDefinitionsBidirectionalBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := wire.Subject{Account: "test-account", Program: exe}
-	p, err := rights.LoadDecisionPolicyWithDefinitions(filepath.Join(t.TempDir(), "rights.json"), []string{credentials.ActionApply, credentials.ActionManage, credentials.ActionSecretRead, credentials.ActionSecretRotate, logging.ApplicationLogReadAction}, catalog)
+	p, err := rights.LoadDecisionPolicyWithDefinitions(filepath.Join(t.TempDir(), "rights.json"), []string{credentials.ActionApply, credentials.ActionManage, credentials.ActionSecretRead, credentials.ActionSecretRotate, logstore.ApplicationLogReadAction}, catalog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +116,9 @@ func TestSelectorProductionDefinitionsBidirectionalBlocks(t *testing.T) {
 	if v := p.CheckBatchContext(context.Background(), s, wire.CheckBatchRequest{Resources: []wire.ConcreteResource{{Permission: read, Target: target}}}); v.Outcomes[0] != wire.DecisionOutcomePermitted {
 		t.Fatal("raw Read manufactured legacy equivalent", v)
 	}
-	log := wire.PermissionKey{Action: logging.ApplicationLogReadAction, ResourceProfile: logging.ApplicationLogResourceProfile}
+	log := wire.PermissionKey{Action: logstore.ApplicationLogReadAction, ResourceProfile: logstore.ApplicationLogResourceProfile}
 	set(wire.PermissionSelection{Permission: log, Selector: wire.ResourceSelector{Kind: wire.ResourceSelectorKindAll}}, true)
-	if err = p.Set(s, logging.ApplicationLogReadAction, "source:windows/security", false); err != nil {
+	if err = p.Set(s, logstore.ApplicationLogReadAction, "source:windows/security", false); err != nil {
 		t.Fatal(err)
 	}
 	if v := p.CheckBatchContext(context.Background(), s, wire.CheckBatchRequest{CollectionAdmission: &log}); *v.CollectionOutcome != wire.DecisionOutcomePermitted {

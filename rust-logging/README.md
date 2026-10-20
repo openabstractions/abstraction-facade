@@ -4,19 +4,17 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-This optional development crate depends on the pure facade core and generated
-logging API. It has no native dependency. Import `LoggingMachine` for resolved
-sink and history access. Choose the separate native connector for installed IPC:
-
-The native example uses `rust-native::discover()`. Each resolution selects the
-installed runtime's identity through the shared C ABI selector and requires that
-identity on both resolver and provider connections.
+This optional crate depends on the pure facade core and the generated logging
+API. Its default `native` feature adds
+[`abstraction-facade-native`](../rust-native/README.md) for `start`; a crate
+with its own connector sets `default-features = false` and has no native
+dependency. Import `LoggingMachine` for resolved sink and history access:
 
 ```rust
 use abstraction_facade_logging::{LoggingMachine, logging::{Record, Sink}};
 use abstraction_facade_native::Scope;
 let machine = abstraction_facade_native::discover();
-let log = machine.resolve_log(vec![], Scope::Local).expect("logging");
+let log = machine.resolve_logging_sink(vec![], Scope::Local).expect("logging");
 log.write(Record { schema: 1, time: "2026-09-13T00:00:00Z".into(),
     msg: "service client".into(), ..Default::default() }).expect("submission");
 ```
@@ -39,6 +37,24 @@ let log = AsyncWriter::new(sink, AsyncOptions { program: "app".into(), ..Default
 log.log(0, "service client", Default::default());
 ```
 
-Default bindings receive a fresh budget per call. Explicit absolute deadlines
-remain fixed; with_waiting replaces waiting policy while retaining the binding.
-History validates bounds, continuation and explicit gap/refusal outcomes.
+One-line adoption is generated from logging.thrift into `src/adopt.rs`
+(LOG-S17, LOG-S18). `start(program)` resolves the sink and
+`abstraction.logging/crash@1` through the installed runtime;
+`start_with(machine, program)` takes any machine. The returned `Started`
+queues records through an `AsyncWriter` and waits for the queue when dropped.
+The first start also sets `logger()`, the process's `Started`, for code that
+does not hold the handle. The generated panic hook reports a panic with its
+backtrace after the queued records and then runs the hook it replaced. With
+no runtime, `start` returns the facade's resolution error.
+
+```rust
+let log = abstraction_facade_logging::start("my-app")?;
+log.info("worker started", &[("component", "indexer")]);
+```
+
+Default bindings receive a fresh budget per call. An explicit absolute deadline
+stays fixed; `with_waiting` replaces the waiting policy on the same binding.
+History validates bounds, continuation and explicit gap and refusal outcomes.
+
+The crate's own tests run with `cargo test --no-default-features` where no
+static `abstraction_ipc` prefix is installed.

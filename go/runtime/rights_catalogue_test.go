@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -25,9 +24,6 @@ import (
 // A resolved Go operator registers an action no definition lists, a storage
 // enforcement point enforces it, and the rule's expiry and provenance read back.
 func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current Program proof limitation")
-	}
 	const registered = "fixture.app/content.read"
 	body := bytes.Repeat([]byte("registered-action-content"), 400)
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(body))
@@ -43,7 +39,7 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 	var offset atomic.Int64
 	policy.Clock = func() time.Time { return base.Add(time.Duration(offset.Load())) }
 	o := jobOptions(t)
-	o.RightsPolicy, o.RightsEndpoint = policy, o.JobEndpoint+"-rights"
+	o.RightsPolicy, o.RightsEndpoint = policy, fixtureSibling(t, o.JobEndpoint, "-rights")
 	o.RightsActions = ResourceRightsActions()
 	samePID := func(peer *identity.Peer) bool {
 		process, err := peer.Process.AtLeast(listen.Program.Process)
@@ -59,13 +55,13 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 		return samePID(peer) && a == registered && ctx.Err() == nil
 	}
 	o.Storage = &contentFixture{path: path, digest: digest, size: int64(len(body))}
-	o.StorageEndpoint = o.JobEndpoint + "-storage"
-	o.StoragePolicy = ContentPolicyFromRights(rightsclient.New(o.RightsEndpoint), registered)
+	o.StorageEndpoint = fixtureSibling(t, o.JobEndpoint, "-storage")
+	o.StoragePolicy = ContentPolicyFromRights(newIPCDecider(o.RightsEndpoint), registered)
 	_, stop := runJobRuntime(t, o)
 	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	m := client.New(o.Endpoint)
+	m := fixtureMachine(t, o.Endpoint)
 	content, err := m.ResolveStorage(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)

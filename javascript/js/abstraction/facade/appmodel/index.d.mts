@@ -2,6 +2,17 @@
 
 // abstraction.facade.appmodel: declarations for index.mjs.
 
+// The cause of a context the application closed with context_close_cause
+// (FAC-M11). reason is app:<word>, where word is 1..64 bytes of a-z 0-9 _
+// starting with a letter. detail is the application's one sentence, at most 256
+// bytes of UTF-8 with no control characters, from its own fixed wording. For
+// the rest of the context's epoch the core answers a call naming that context
+// unavailable with this reason and detail.
+export interface ApplicationCause {
+  reason: string;
+  detail: string;
+}
+
 // The answer of oa_applications_describe (FAC-M22). open is present exactly
 // when the listing DescribeOpen answers has outcome page. page lists at most 64
 // applications in name order: those whose command.read the caller's subject is
@@ -407,10 +418,17 @@ export declare const FieldRole: Readonly<{ Ordinary: "ordinary"; Derived: "deriv
 // ReadRequest, app_changes a ChangesRequest, app_reveal a Reveal, app_undo an
 // UndoRequest and app_job a JobRequest; for app_describe and app_contexts the
 // empty object. Members 5 to 9 are empty for a binding tool.
-// require_read_permit is accepted only for app_read. When true it requires a
-// current read permit at authorization and dispatch without admitting a consent
-// question. Only the opaque members inside arguments stay unread. Every
-// instance a ContextRef or JobRequest in arguments names equals instance.
+// require_read_permit is accepted on the binding tools of class read:
+// app_describe, app_contexts, app_read, app_changes and app_job; a command,
+// app_reveal and app_undo answer invalid with reason require_read_permit. When
+// true it requires a current read permit at authorization and again at reply
+// without admitting a consent question; a permit withdrawn while app_changes
+// waits answers not_permitted and releases no ChangeBatch. Only the opaque
+// members inside arguments stay unread. Every instance a ContextRef or
+// JobRequest in arguments names equals instance. A kept agent's apply of an
+// edit command carries its own expected_revision and otherwise reads invalid
+// with reason expected_revision; the kept manifest's class decides it
+// (architect rulings 2026-11-22 review item 2 and 2026-11-24 item 37).
 export interface GatewayCall {
   application: string;
   instance: string;
@@ -496,6 +514,7 @@ export interface JsonRecords {
   CommandsQuery: CommandsQuery;
   CommandListing: CommandListing;
   GatewayCall: GatewayCall;
+  ApplicationCause: ApplicationCause;
   CallRecord: CallRecord;
   Envelope: Envelope;
 }
@@ -596,7 +615,7 @@ export declare const ReadingOutcome: Readonly<{ Page: "page"; Gap: "gap"; Confli
 
 export declare class Refusal extends Error {
   constructor(word: string, offset: number);
-  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "bad_value" | "encoded_size" | "trailing_bytes";
+  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "bad_value" | "encoded_size" | "trailing_bytes" | "member_count";
   offset: number;
 }
 
@@ -637,6 +656,8 @@ export declare const bindingTools: readonly ["app_describe", "app_contexts", "ap
 export declare const commandActions: readonly ["abstraction.facade/command.read", "abstraction.facade/command.reveal", "abstraction.facade/command.propose", "abstraction.facade/command.edit", "abstraction.facade/command.commit", "abstraction.facade/command.destroy", "abstraction.facade/command.spend", "abstraction.facade/command.send"];
 
 export declare function decode(data: Uint8Array): Envelope;
+
+export declare function decodeApplicationCause(data: Uint8Array): ApplicationCause;
 
 export declare function decodeApplicationListing(data: Uint8Array): ApplicationListing;
 
@@ -714,6 +735,8 @@ export declare function decodeUndoRequest(data: Uint8Array): UndoRequest;
 
 export declare function encode(v: Envelope): Uint8Array;
 
+export declare function encodeApplicationCause(v: ApplicationCause): Uint8Array;
+
 export declare function encodeApplicationListing(v: ApplicationListing): Uint8Array;
 
 export declare function encodeApplicationOpenVerbs(v: ApplicationOpenVerbs): Uint8Array;
@@ -788,13 +811,15 @@ export declare function encodeSelection(v: Selection): Uint8Array;
 
 export declare function encodeUndoRequest(v: UndoRequest): Uint8Array;
 
-export declare const extensions: readonly ["collection_delta", "undo", "proposal", "async"];
+export declare const extensions: readonly ["collection_delta", "undo", "proposal", "async", "by_person", "detail"];
 
 export declare const fromJson: <K extends keyof JsonRecords>(kind: K, data: Uint8Array) => JsonRecords[K];
 
 export declare const gatewayTools: readonly ["oa_applications_describe", "oa_applications_commands_list", "oa_applications_command_call", "oa_applications_open"];
 
 export declare const metaKeys: readonly ["org.openabstractions/appmodel", "org.openabstractions/untrusted"];
+
+export declare function newApplicationCause(): ApplicationCause;
 
 export declare function newApplicationListing(): ApplicationListing;
 

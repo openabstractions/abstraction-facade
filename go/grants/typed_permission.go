@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	"slices"
 	"strings"
 	"unicode"
@@ -12,7 +13,6 @@ import (
 
 	asks "github.com/openabstractions/abstraction-asks/go"
 	askswire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
-	askclient "github.com/openabstractions/abstraction-asks/go/client"
 	"github.com/openabstractions/abstraction-facade/go/abstraction/facade/appmodel"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	rightswire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
@@ -134,7 +134,7 @@ func ApplicationPermissionRules(effect rightswire.PermissionEffect) ([]rightswir
 }
 
 type PermissionQuestionOperator interface {
-	askclient.PermissionDetailsReader
+	typedpermission.PermissionDetailsReader
 	AnswerPermissionIfPendingContext(ctx context.Context, id, option string) (askswire.OperatorDecision, error)
 }
 type PermissionRuleOperator interface {
@@ -149,7 +149,7 @@ type PermissionEffectUndoOperator interface {
 
 // UndoPermissionQuestion addresses only the retained occurrence. The receiving
 // owner validates its full effect and actual actor before removing current rules.
-func UndoPermissionQuestion(ctx context.Context, questions askclient.PermissionDetailsReader, policy PermissionEffectUndoOperator, account, id string) (rightswire.SelectorEdit, error) {
+func UndoPermissionQuestion(ctx context.Context, questions typedpermission.PermissionDetailsReader, policy PermissionEffectUndoOperator, account, id string) (rightswire.SelectorEdit, error) {
 	details, err := readTypedPermissionDetails(ctx, questions, account, id)
 	if err != nil {
 		return rightswire.SelectorEdit{}, err
@@ -198,10 +198,10 @@ func AnswerPermissionQuestion(ctx context.Context, questions PermissionQuestionO
 	}
 	return completePermission(ctx, questions, policy, account, id, result)
 }
-func RetryPermissionEffect(ctx context.Context, questions askclient.PermissionDetailsReader, policy PermissionRuleOperator, account, id string) (PermissionAnswered, error) {
+func RetryPermissionEffect(ctx context.Context, questions typedpermission.PermissionDetailsReader, policy PermissionRuleOperator, account, id string) (PermissionAnswered, error) {
 	return completePermission(ctx, questions, policy, account, id, PermissionAnswered{})
 }
-func completePermission(ctx context.Context, questions askclient.PermissionDetailsReader, policy PermissionRuleOperator, account, id string, result PermissionAnswered) (PermissionAnswered, error) {
+func completePermission(ctx context.Context, questions typedpermission.PermissionDetailsReader, policy PermissionRuleOperator, account, id string, result PermissionAnswered) (PermissionAnswered, error) {
 	details, err := readTypedPermissionDetails(ctx, questions, account, id)
 	if err != nil {
 		return result, err
@@ -239,7 +239,7 @@ func completePermission(ctx context.Context, questions askclient.PermissionDetai
 	return result, nil
 }
 
-func allowReleased(ctx context.Context, questions askclient.PermissionDetailsReader, account, id string) bool {
+func allowReleased(ctx context.Context, questions typedpermission.PermissionDetailsReader, account, id string) bool {
 	return questionReleased(ctx, func(ctx context.Context) (askswire.OperatorQuestionOutcome, error) {
 		details, err := readTypedPermissionDetails(ctx, questions, account, id)
 		return details.Question.Question.Outcome, err

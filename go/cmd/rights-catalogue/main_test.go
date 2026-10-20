@@ -153,7 +153,15 @@ func TestProjectionPreservesFullKeysCodecsAndFiniteBundle(t *testing.T) {
 	if err != nil || len(bundle.Members) != 6 || bundle.BundleRef != "abstraction.credentials/full-control@1" || bundle.DefinitionDigest == "" {
 		t.Fatalf("finite bundle changed: %+v, %v", bundle, err)
 	}
-	for _, owner := range []string{"cas", "identity", "watch", "download", "rights"} {
+	// The download layer owns its operator's two actions (DL-O1).
+	var downloads catalogue
+	if err := json.Unmarshal(files[filepath.Join("openabstractions-flat", "abstraction-download", "RIGHTS.json")], &downloads); err != nil {
+		t.Fatal(err)
+	}
+	if len(downloads.Definitions) != 2 || len(downloads.Bundles) != 0 {
+		t.Fatalf("download projection: %d definitions, %d bundles; want its operator's two actions", len(downloads.Definitions), len(downloads.Bundles))
+	}
+	for _, owner := range []string{"cas", "identity", "watch", "rights"} {
 		var empty catalogue
 		base := filepath.Join("openabstractions-flat", "abstraction-"+owner)
 		if err := json.Unmarshal(files[filepath.Join(base, "RIGHTS.json")], &empty); err != nil {

@@ -17,14 +17,6 @@ import (
 	"github.com/openabstractions/abstraction-facade/go-core/childproc"
 )
 
-// exitUpgradeInProgress is `openabstractions start`'s refusal while an
-// installer holds the upgrade exclusion for its installation.
-const exitUpgradeInProgress = 3
-
-// exitVirtualizedProfile is `openabstractions start`'s refusal from a caller
-// that sees a packaged app's private copy of AppData.
-const exitVirtualizedProfile = 4
-
 type activationEnv struct {
 	elevated func() (bool, error)
 	stat     func(string) (os.FileInfo, error)
@@ -73,16 +65,7 @@ func activateWith(ctx context.Context, selection Selection, env activationEnv) e
 	if err != nil {
 		return fmt.Errorf("bootstrap: run %s start: %w", program, err)
 	}
-	detail := strings.Join(strings.Fields(output), " ")
-	switch code {
-	case 0:
-		return nil
-	case exitUpgradeInProgress:
-		return fmt.Errorf("%w: %s", ErrUpgradeInProgress, detail)
-	case exitVirtualizedProfile:
-		return fmt.Errorf("%w: %s", ErrActivationRefused, detail)
-	}
-	return fmt.Errorf("bootstrap: %s start exited %d: %s", program, code, detail)
+	return startOutcome(code, strings.Join(strings.Fields(output), " "), program)
 }
 
 func runActivationCommand(ctx context.Context, program string, args ...string) (string, int, error) {

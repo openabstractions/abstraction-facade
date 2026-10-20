@@ -500,7 +500,7 @@ pub mod open_handle_state {
 
 pub const VERSIONS: [&str; 1] = ["appmodel@1"];
 
-pub const EXTENSIONS: [&str; 4] = ["collection_delta", "undo", "proposal", "async"];
+pub const EXTENSIONS: [&str; 6] = ["collection_delta", "undo", "proposal", "async", "by_person", "detail"];
 
 pub const BINDING_TOOLS: [&str; 7] = ["app_describe", "app_contexts", "app_read", "app_changes", "app_reveal", "app_undo", "app_job"];
 
@@ -1022,11 +1022,17 @@ pub struct CommandListing {
 /// app_read a ReadRequest, app_changes a ChangesRequest, app_reveal a Reveal,
 /// app_undo an UndoRequest and app_job a JobRequest; for app_describe and
 /// app_contexts the empty object. Members 5 to 9 are empty for a binding tool.
-/// require_read_permit is accepted only for app_read. When true it requires a
-/// current read permit at authorization and dispatch without admitting a
-/// consent question. Only the opaque members inside arguments stay unread.
-/// Every instance a ContextRef or JobRequest in arguments names equals
-/// instance.
+/// require_read_permit is accepted on the binding tools of class read:
+/// app_describe, app_contexts, app_read, app_changes and app_job; a command,
+/// app_reveal and app_undo answer invalid with reason require_read_permit. When
+/// true it requires a current read permit at authorization and again at reply
+/// without admitting a consent question; a permit withdrawn while app_changes
+/// waits answers not_permitted and releases no ChangeBatch. Only the opaque
+/// members inside arguments stay unread. Every instance a ContextRef or
+/// JobRequest in arguments names equals instance. A kept agent's apply of an
+/// edit command carries its own expected_revision and otherwise reads invalid
+/// with reason expected_revision; the kept manifest's class decides it
+/// (architect rulings 2026-11-22 review item 2 and 2026-11-24 item 37).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GatewayCall {
     pub application: ::std::string::String,
@@ -1039,6 +1045,18 @@ pub struct GatewayCall {
     pub context: ::std::string::String,
     pub proposal: ::std::string::String,
     pub require_read_permit: ::std::option::Option<bool>,
+}
+
+/// The cause of a context the application closed with context_close_cause
+/// (FAC-M11). reason is app:<word>, where word is 1..64 bytes of a-z 0-9 _
+/// starting with a letter. detail is the application's one sentence, at most
+/// 256 bytes of UTF-8 with no control characters, from its own fixed wording.
+/// For the rest of the context's epoch the core answers a call naming that
+/// context unavailable with this reason and detail.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApplicationCause {
+    pub reason: ::std::string::String,
+    pub detail: ::std::string::String,
 }
 
 /// One record per call of oa_applications_command_call (FAC-M24). subject is
@@ -2274,6 +2292,32 @@ fn enc_gateway_call(out: &mut ::std::vec::Vec<u8>, v: &GatewayCall, depth: i32) 
         esc(out, "require_read_permit");
         out.extend_from_slice(b": ");
         out.extend_from_slice(if *value { b"true" } else { b"false" });
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_application_cause(out: &mut ::std::vec::Vec<u8>, v: &ApplicationCause, depth: i32) {
+    let n = v.reason.len();
+    if !(5..=68).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !v.reason.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b':' || c == b'_' || c == b'.' || c == b'-') { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.detail.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.detail.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out.extend_from_slice(b": ");
+    esc(out, &v.reason);
+    if !v.detail.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "detail");
+        out.extend_from_slice(b": ");
+        esc(out, &v.detail);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -5964,6 +6008,75 @@ fn decode_gateway_call(r: &mut Reader) -> ::std::result::Result<GatewayCall, Ref
     })
 }
 
+fn decode_application_cause(r: &mut Reader) -> ::std::result::Result<ApplicationCause, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_reason: ::std::string::String = ::std::default::Default::default();
+    let mut field_detail: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "reason" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_reason = r.string()?;
+                }
+                "detail" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_detail = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let n = field_reason.len();
+    if !(5..=68).contains(&n) { return r.refuse("bad_value"); }
+    if !field_reason.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b':' || c == b'_' || c == b'.' || c == b'-') { return r.refuse("bad_value"); }
+    let n = field_detail.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if field_detail.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(ApplicationCause {
+        reason: field_reason,
+        detail: field_detail,
+    })
+}
+
 fn decode_call_record(r: &mut Reader) -> ::std::result::Result<CallRecord, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -6353,6 +6466,10 @@ pub fn decode(data: &[u8]) -> ::std::result::Result<Envelope, Refusal> {
     r.skip_ws();
     if r.pos < r.buf.len() {
         return r.refuse("trailing_bytes");
+    }
+    if usize::from(v.description.is_some()) + usize::from(v.contexts.is_some()) + usize::from(v.read.is_some()) + usize::from(v.snapshot.is_some()) + usize::from(v.changes_request.is_some()) + usize::from(v.changes.is_some()) + usize::from(v.invocation.is_some()) + usize::from(v.result.is_some()) + usize::from(v.reveal.is_some()) + usize::from(v.undo.is_some()) + usize::from(v.job.is_some()) + usize::from(v.declaration.is_some()) + usize::from(v.record.is_some()) + usize::from(v.applications_query.is_some()) + usize::from(v.applications.is_some()) + usize::from(v.commands_query.is_some()) + usize::from(v.commands.is_some()) + usize::from(v.call.is_some()) != 1 {
+        r.pos = 0;
+        return r.refuse("member_count");
     }
     Ok(v)
 }
@@ -6994,6 +7111,24 @@ impl JsonRecord for GatewayCall {
     }
 }
 
+impl JsonRecord for ApplicationCause {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_application_cause(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_application_cause(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for CallRecord {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -7025,6 +7160,10 @@ impl JsonRecord for Envelope {
         r.skip_ws();
         if r.pos < r.buf.len() {
             return r.refuse("trailing_bytes");
+        }
+        if usize::from(v.description.is_some()) + usize::from(v.contexts.is_some()) + usize::from(v.read.is_some()) + usize::from(v.snapshot.is_some()) + usize::from(v.changes_request.is_some()) + usize::from(v.changes.is_some()) + usize::from(v.invocation.is_some()) + usize::from(v.result.is_some()) + usize::from(v.reveal.is_some()) + usize::from(v.undo.is_some()) + usize::from(v.job.is_some()) + usize::from(v.declaration.is_some()) + usize::from(v.record.is_some()) + usize::from(v.applications_query.is_some()) + usize::from(v.applications.is_some()) + usize::from(v.commands_query.is_some()) + usize::from(v.commands.is_some()) + usize::from(v.call.is_some()) != 1 {
+            r.pos = 0;
+            return r.refuse("member_count");
         }
         Ok(v)
     }
@@ -9025,6 +9164,63 @@ pub fn decode_gateway_call_document(data: &[u8]) -> ::std::result::Result<Gatewa
     Ok(v)
 }
 
+fn named_encode_application_cause(v: &ApplicationCause, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_application_cause(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_application_cause_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ApplicationCause, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_application_cause(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_application_cause(v: &ApplicationCause, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_application_cause(v, depth)?;
+    decode_application_cause_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_application_cause_at(v: &ApplicationCause, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_application_cause(v, depth)?;
+    decode_application_cause_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_application_cause_document(v: &ApplicationCause) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_application_cause_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_application_cause_document(data: &[u8]) -> ::std::result::Result<ApplicationCause, Refusal> {
+    let (v, n) = decode_application_cause_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_call_record(v: &CallRecord, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -9135,6 +9331,10 @@ pub fn decode_envelope_document(data: &[u8]) -> ::std::result::Result<Envelope, 
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
+    }
+    if usize::from(v.description.is_some()) + usize::from(v.contexts.is_some()) + usize::from(v.read.is_some()) + usize::from(v.snapshot.is_some()) + usize::from(v.changes_request.is_some()) + usize::from(v.changes.is_some()) + usize::from(v.invocation.is_some()) + usize::from(v.result.is_some()) + usize::from(v.reveal.is_some()) + usize::from(v.undo.is_some()) + usize::from(v.job.is_some()) + usize::from(v.declaration.is_some()) + usize::from(v.record.is_some()) + usize::from(v.applications_query.is_some()) + usize::from(v.applications.is_some()) + usize::from(v.commands_query.is_some()) + usize::from(v.commands.is_some()) + usize::from(v.call.is_some()) != 1 {
+        r.pos = 0;
+        return r.refuse("member_count");
     }
     Ok(v)
 }
@@ -9560,6 +9760,18 @@ pub mod internal {
 
     pub fn encode_gateway_call_at(v: &super::GatewayCall, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_gateway_call_at(v, depth)
+    }
+
+    pub fn decode_application_cause_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ApplicationCause, usize), super::Refusal> {
+        super::decode_application_cause_at(data, depth, limit)
+    }
+
+    pub fn check_application_cause(v: &super::ApplicationCause, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_application_cause(v, depth, limit)
+    }
+
+    pub fn encode_application_cause_at(v: &super::ApplicationCause, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_application_cause_at(v, depth)
     }
 
     pub fn decode_call_record_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::CallRecord, usize), super::Refusal> {

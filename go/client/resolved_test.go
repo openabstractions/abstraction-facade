@@ -41,7 +41,7 @@ func TestBindingDoesNotSubstituteTransport(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.Serve(ctx) }()
 	defer func() { cancel(); h.Close(); <-done }()
-	_, err = New(endpoint).ResolveLog(ctx, Requirements{})
+	_, err = New(endpoint).ResolveLoggingSink(ctx, Requirements{})
 	var binding *ResolutionError
 	if !errors.As(err, &binding) || binding.Status != "unsupported_transport" {
 		t.Fatalf("remote substituted: %v", err)
@@ -55,13 +55,13 @@ func TestBindingDoesNotSubstituteTransport(t *testing.T) {
 	if err = h.Update(catalog); err != nil {
 		t.Fatal(err)
 	}
-	_, err = New(endpoint).ResolveLog(ctx, Requirements{})
+	_, err = New(endpoint).ResolveLoggingSink(ctx, Requirements{})
 	if !errors.As(err, &binding) || binding.Status != "unsupported_transport" {
 		t.Fatalf("unknown transport substituted: %v", err)
 	}
 	canceled, cancelCall := context.WithCancel(ctx)
 	cancelCall()
-	_, err = New(endpoint).ResolveLog(canceled, Requirements{})
+	_, err = New(endpoint).ResolveLoggingSink(canceled, Requirements{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("lost caller cancellation: %v", err)
 	}

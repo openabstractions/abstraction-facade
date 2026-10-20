@@ -1,9 +1,10 @@
 package runtime
 
 import (
-	"context"
 	"errors"
 	"fmt"
+	logwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,16 +17,14 @@ import (
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	client "github.com/openabstractions/abstraction-facade/go/client"
 	"github.com/openabstractions/abstraction-facade/go/resolution"
-	identity "github.com/openabstractions/abstraction-identity"
-	logging "github.com/openabstractions/abstraction-logging/go"
 )
 
 type sink struct {
-	records          chan logging.Record
+	records          chan logstore.Record
 	entered, release chan struct{}
 }
 
-func (s sink) Write(r logging.Record) error {
+func (s sink) Write(r logstore.Record) error {
 	if r.Msg == "blocked" {
 		close(s.entered)
 		<-s.release
@@ -34,11 +33,11 @@ func (s sink) Write(r logging.Record) error {
 	return nil
 }
 
-// The installed Darwin runtime uses XPC. These explicit Unix-socket fixtures
-// assert its fail-closed Program ceiling before exercising stream-only behavior.
+// The Darwin runtime uses XPC. A fixture on Unix sockets there asserts the
+// pid refusal of ruling 11 before exercising stream-only behavior.
 func assertDarwinNativeSocketRefusal(t *testing.T, options Options) bool {
 	t.Helper()
-	if runtime.GOOS != "darwin" {
+	if !afUnixOnDarwin(options.Endpoint) {
 		return false
 	}
 	h, err := Listen(options)
@@ -46,9 +45,7 @@ func assertDarwinNativeSocketRefusal(t *testing.T, options Options) bool {
 		h.Close()
 		t.Fatal("insufficiently proven caller created a runtime")
 	}
-	if !errors.Is(err, identity.ErrNotProven) {
-		t.Fatalf("expected startup proof refusal, got %v", err)
-	}
+	assertPIDRefusal(t, err)
 	for _, path := range []string{options.Endpoint, options.Endpoint + ".lock"} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("proof refusal created resolver artifact %q: %v", path, err)
@@ -70,7 +67,7 @@ func TestResolvedRuntime(t *testing.T) {
 		}
 		return filepath.Join(dir, name+".sock")
 	}
-	out := sink{make(chan logging.Record, 4), make(chan struct{}), make(chan struct{})}
+	out := sink{make(chan logstore.Record, 4), make(chan struct{}), make(chan struct{})}
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(out.release) }) }
 	options := Options{Endpoint: endpoint("runtime"), LogEndpoint: endpoint("selected-log"), ConfigEndpoint: endpoint("selected-config"), Sink: out}
@@ -81,7 +78,7 @@ func TestResolvedRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := testContext(t)
 	done := make(chan error, 1)
 	go func() { done <- h.Serve(ctx) }()
 	defer func() {
@@ -97,12 +94,12 @@ func TestResolvedRuntime(t *testing.T) {
 			t.Error("runtime did not stop")
 		}
 	}()
-	m := client.New(options.Endpoint)
-	log, err := m.ResolveLog(ctx, client.Requirements{})
+	m := fixtureMachine(t, options.Endpoint)
+	log, err := m.ResolveLoggingSink(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := log.Log(20, "selected endpoint", nil); err != nil {
+	if err := log.Write(logRecord(20, "selected endpoint", nil)); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -113,11 +110,11 @@ func TestResolvedRuntime(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	config, err := m.ResolveConfig(ctx, client.Requirements{})
+	config, err := m.ResolveConfigReader(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = config.ReadWithOverrides(configwire.RunOverrides{}); err != nil {
+	if _, err = config.Read(configwire.RunOverrides{}); err != nil {
 		t.Fatal(err)
 	}
 	if probe := os.Getenv("OA_CPP_RESOLUTION_PROBE"); probe != "" {
@@ -142,14 +139,14 @@ func TestResolvedRuntime(t *testing.T) {
 	if !errors.As(err, &refused) || refused.Status != client.ResolutionErrorStatus(wire.ResolutionStatusUnavailable.String()) {
 		t.Fatalf("missing router: %v", err)
 	}
-	_, err = m.ResolveLog(ctx, client.Requirements{Guarantees: []string{"not-promised"}})
+	_, err = m.ResolveLoggingSink(ctx, client.Requirements{Guarantees: []string{"not-promised"}})
 	if !errors.As(err, &refused) || refused.Status != client.ResolutionErrorStatus(wire.ResolutionStatusUnmetRequirements.String()) {
 		t.Fatalf("weakened demands: %v", err)
 	}
 	// Keep the installed binding stable: a stopped provider is not replaced by
 	// another provider or a local file sink, while the config sibling still works.
 	blockedCall := make(chan error, 1)
-	go func() { blockedCall <- log.Log(20, "blocked", nil) }()
+	go func() { blockedCall <- log.Write(logRecord(20, "blocked", nil)) }()
 	select {
 	case <-out.entered:
 	case <-ctx.Done():
@@ -158,7 +155,7 @@ func TestResolvedRuntime(t *testing.T) {
 	h.logging.Close()
 	deadline := time.Now().Add(time.Second)
 	for {
-		_, err = m.ResolveLog(ctx, client.Requirements{})
+		_, err = m.ResolveLoggingSink(ctx, client.Requirements{})
 		if errors.As(err, &refused) && refused.Status == client.ResolutionErrorStatus(wire.ResolutionStatusNotReady.String()) {
 			break
 		}
@@ -167,10 +164,10 @@ func TestResolvedRuntime(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if err := log.Log(20, "must fail", nil); err == nil {
+	if err := log.Write(logRecord(20, "must fail", nil)); err == nil {
 		t.Fatal("stale binding succeeded")
 	}
-	if _, err = config.ReadWithOverrides(configwire.RunOverrides{}); err != nil {
+	if _, err = config.Read(configwire.RunOverrides{}); err != nil {
 		t.Fatal(err)
 	}
 	release()
@@ -185,4 +182,11 @@ func TestResolvedRuntime(t *testing.T) {
 	if _, err := resolution.Listen(endpoint("invalid"), nil, nil); err == nil {
 		t.Fatal("accepted missing policy")
 	}
+}
+
+// logRecord is one record as a writer sends it to sink@1, with the writer's
+// unverified self claim.
+func logRecord(level int64, msg string, attrs map[string]string) logwire.Record {
+	return logwire.Record{Schema: 1, Time: logwire.FormatTimestamp(time.Now()), Level: level, Msg: msg, Attrs: attrs,
+		Identity: []logwire.Attestation{{By: "self", UID: -1, GID: -1, PID: -1}}}
 }

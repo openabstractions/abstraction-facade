@@ -20,8 +20,8 @@ fn machines_last_call_optional_codec() {
 
 #[derive(Clone)]
 struct Activating {
-    attempts: Rc<RefCell<Vec<Instant>>>,
-    activations: Rc<RefCell<Vec<Instant>>>,
+    attempts: Rc<RefCell<Vec<Option<Instant>>>>,
+    activations: Rc<RefCell<Vec<Option<Instant>>>>,
     allow: bool,
 }
 impl FrameTransport for Activating {
@@ -36,24 +36,28 @@ impl Connector for Activating {
     type Transport = Self;
     type Cancellation = ();
     fn supports(&self, _: wire::Scope, _: &str) -> bool { true }
-    fn connect(&self, _: &str, deadline: Instant, _: Option<()>, _: usize) -> Result<Self, ()> {
+    fn connect(&self, _: &str, deadline: Option<Instant>, _: Option<()>, _: usize) -> Result<Self, ()> {
         self.attempts.borrow_mut().push(deadline); Ok(self.clone())
     }
     fn runtime_endpoint(&self) -> Result<String, ()> { Ok("resolver".into()) }
     fn platform(&self) -> &str { "linux" }
-    fn activate_runtime(&self, _: &str, _: &(), deadline: Instant, _: Option<()>) -> Result<bool, ()> {
+    fn activate_runtime(&self, _: &str, _: &(), deadline: Option<Instant>, _: Option<()>) -> Result<bool, ()> {
         self.activations.borrow_mut().push(deadline); Ok(self.allow)
     }
 }
 #[test]
 fn installed_activation_retries_once_under_the_original_budget() {
-    let connector = Activating { attempts: Default::default(), activations: Default::default(), allow: true };
-    let end = Instant::now() + Duration::from_millis(500);
-    Machine::installed_with_connector(connector.clone()).with_deadline(end)
-        .resolve_service("abstraction.job/acceptance@1", vec!["required".into()], wire::Scope::Remote).unwrap();
-    assert_eq!(*connector.activations.borrow(), vec![end]);
-    let calls = connector.attempts.borrow();
-    assert_eq!(calls[0], end); assert_eq!(calls[1], end);
+    let end = Instant::now() + Duration::from_secs(8);
+    for deadline in [None, Some(end)] {
+        let connector = Activating { attempts: Default::default(), activations: Default::default(), allow: true };
+        let mut machine = Machine::installed_with_connector(connector.clone());
+        if let Some(deadline) = deadline {
+            machine = machine.with_deadline(deadline);
+        }
+        machine.resolve_service("abstraction.job/acceptance@1", vec!["required".into()], wire::Scope::Remote).unwrap();
+        assert_eq!(*connector.activations.borrow(), vec![deadline]);
+        assert_eq!(*connector.attempts.borrow(), vec![deadline; 3]);
+    }
 }
 #[test]
 fn explicit_connector_never_requests_activation() {
@@ -63,7 +67,7 @@ fn explicit_connector_never_requests_activation() {
     assert!(connector.activations.borrow().is_empty());
 }
 /// Each exchange the fixture saw: endpoint, deadline, cancellation byte, frame size.
-type Calls = Rc<RefCell<Vec<(String, Instant, Option<u8>, usize)>>>;
+type Calls = Rc<RefCell<Vec<(String, Option<Instant>, Option<u8>, usize)>>>;
 #[derive(Clone)]
 struct Alternate {
     calls: Calls,
@@ -88,7 +92,7 @@ impl Connector for Alternate {
     fn supports(&self, s: wire::Scope, t: &str) -> bool {
         s == "remote" && t == "test-framed@1"
     }
-    fn connect(&self, e: &str, d: Instant, c: Option<u8>, n: usize) -> Result<Self, ()> {
+    fn connect(&self, e: &str, d: Option<Instant>, c: Option<u8>, n: usize) -> Result<Self, ()> {
         self.calls.borrow_mut().push((e.into(), d, c, n));
         Ok(self.clone())
     }
@@ -188,12 +192,12 @@ fn alternate_connector_preserves_one_budget_and_fixed_binding() {
     assert_eq!(
         *c.calls.borrow(),
         vec![
-            ("resolver".into(), d, Some(7), 1048576),
-            ("selected".into(), d, Some(7), 1048576)
+            ("resolver".into(), Some(d), Some(7), 1048576),
+            ("selected".into(), Some(d), Some(7), 1048576)
         ]
     );
     let b = b.with_limit(2097152).unwrap();
-    assert_eq!(c.calls.borrow().last().unwrap().1, d);
+    assert_eq!(c.calls.borrow().last().unwrap().1, Some(d));
     let later = d + Duration::from_secs(2);
     let fresh = b.with_waiting(Some(later), Some(9)).unwrap();
     assert_eq!(fresh.endpoint(), "selected");
@@ -203,7 +207,7 @@ fn alternate_connector_preserves_one_budget_and_fixed_binding() {
     );
     assert_eq!(
         c.calls.borrow().last().unwrap(),
-        &("selected".into(), later, Some(9), 2097152)
+        &("selected".into(), Some(later), Some(9), 2097152)
     );
     let restored = Binding::restore(c.clone(), fresh.endpoint(), Some(d), None, 2097152).unwrap();
     assert!(restored.reference().is_none());
@@ -258,22 +262,32 @@ fn invalid_requirements_do_not_connect() {
     assert!(c.calls.borrow().is_empty());
 }
 
+struct FixtureCaller {
+    configured_budget: Duration,
+    cancellation: u8,
+}
+
 #[test]
-fn reusable_defaults_and_scoped_composite_waiting() {
+fn configured_budget_and_scoped_composite_waiting() {
+    let caller = FixtureCaller {
+        configured_budget: Duration::from_secs(1),
+        cancellation: 7,
+    };
     let c = connector(Some(reference()), "resolved");
     let b = Machine::with_connector("resolver", c.clone())
-        .with_cancellation(7)
+        .with_cancellation(caller.cancellation)
         .resolve_service("abstraction.job/acceptance@1", vec![], wire::Scope::Remote)
         .unwrap();
+    let b = b.with_call_budget(caller.configured_budget);
     let created = c.calls.borrow().last().unwrap().1;
     b.exchange_frame(b"first").unwrap();
     let first = c.calls.borrow().last().unwrap().1;
-    assert!(first > created, "default call must start a fresh budget");
+    assert!(first > created, "configured call must start a fresh budget");
     b.exchange_frame(b"second").unwrap();
     assert!(c.calls.borrow().last().unwrap().1 > first);
     let scoped = b.call_scope().unwrap();
     let budget = c.calls.borrow().last().unwrap().clone();
-    assert_eq!(budget.2, Some(7));
+    assert_eq!(budget.2, Some(caller.cancellation));
     assert_eq!(scoped.reference().unwrap().provider, "implementation");
     let count = c.calls.borrow().len();
     scoped.exchange_frame(b"chunk1").unwrap();
@@ -290,7 +304,7 @@ fn reusable_defaults_and_scoped_composite_waiting() {
         .unwrap()
         .exchange_frame(b"expired")
         .unwrap();
-    assert_eq!(c.calls.borrow().last().unwrap().1, explicit);
+    assert_eq!(c.calls.borrow().last().unwrap().1, Some(explicit));
     assert_eq!(c.calls.borrow().last().unwrap().2, Some(9));
 }
 
@@ -305,13 +319,95 @@ fn bounded_call_keeps_waiting_and_selected_binding() {
         let call = binding.with_call_deadline(candidate).unwrap();
         assert_eq!(call.endpoint(), binding.endpoint());
         assert_eq!(call.reference().unwrap().provider, binding.reference().unwrap().provider);
-        assert_eq!(c.calls.borrow().last().unwrap(), &("selected".into(), retained.min(candidate), Some(7), 2097152));
+        assert_eq!(c.calls.borrow().last().unwrap(), &("selected".into(), Some(retained.min(candidate)), Some(7), 2097152));
     }
     let replaced = binding.with_waiting(None, Some(9)).unwrap();
     let candidate = Instant::now() + Duration::from_secs(30);
     replaced.with_call_deadline(candidate).unwrap();
-    assert_eq!(c.calls.borrow().last().unwrap().1, candidate);
+    assert_eq!(c.calls.borrow().last().unwrap().1, Some(candidate));
     assert_eq!(c.calls.borrow().last().unwrap().2, Some(9));
+}
+
+#[test]
+fn caller_budget_reaches_resolver_and_selected_transport() {
+    let caller = FixtureCaller {
+        configured_budget: Duration::from_secs(8),
+        cancellation: 7,
+    };
+    let caller_limit = Duration::from_secs(3);
+    // Sample immediately after each recorded exchange. Allow up to one
+    // second for the fixture to be scheduled between samples under load.
+    let measurement_margin = Duration::from_secs(1);
+    let c = connector(Some(reference()), "resolved");
+    let binding = Machine::with_connector("resolver", c.clone())
+        .with_cancellation(caller.cancellation)
+        .resolve_service("abstraction.job/acceptance@1", vec![], wire::Scope::Remote)
+        .unwrap();
+    binding.exchange_frame(b"without budget").unwrap();
+    assert_eq!(&*c.calls.borrow(), &[
+        ("resolver".into(), None, Some(caller.cancellation), DEFAULT_MAX_FRAME),
+        ("selected".into(), None, Some(caller.cancellation), DEFAULT_MAX_FRAME),
+        ("selected".into(), None, Some(caller.cancellation), DEFAULT_MAX_FRAME),
+    ]);
+    let scoped = binding.call_scope().unwrap();
+    scoped.exchange_frame(b"scoped without budget").unwrap();
+    assert_eq!(c.calls.borrow().last().unwrap().1, None);
+
+    let configured = binding.with_call_budget(caller.configured_budget);
+    let before = Instant::now();
+    configured.exchange_frame(b"configured").unwrap();
+    let deadline = c.calls.borrow().last().unwrap().1.expect("configured deadline");
+    assert!(deadline > before + (caller.configured_budget - measurement_margin));
+    assert!(deadline <= Instant::now() + caller.configured_budget);
+
+    let deadline = Instant::now() + caller_limit;
+    let fixed = configured.with_waiting(Some(deadline), Some(caller.cancellation)).unwrap();
+    fixed.exchange_frame(b"caller deadline").unwrap();
+    assert_eq!(c.calls.borrow().last().unwrap().1, Some(deadline));
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    assert!(caller_limit - measurement_margin < remaining && remaining <= caller_limit);
+
+    let cleared = configured.with_call_budget(Duration::ZERO);
+    cleared.exchange_frame(b"zero limit").unwrap();
+    assert_eq!(c.calls.borrow().last().unwrap().1, None);
+}
+
+#[test]
+fn unbudgeted_scope_reuses_the_eager_connector_transport() {
+    type Opened = Vec<(Option<Instant>, Option<u8>)>;
+
+    #[derive(Clone, Default)]
+    struct Eager(Rc<RefCell<Opened>>);
+
+    #[derive(Clone)]
+    struct Connection(u8);
+
+    impl FrameTransport for Connection {
+        type Error = ();
+        fn write_frame(&self, _: &[u8]) -> Result<(), ()> { Ok(()) }
+        fn exchange_frame(&self, _: &[u8]) -> Result<Vec<u8>, ()> { Ok(vec![self.0]) }
+    }
+
+    impl Connector for Eager {
+        type Transport = Connection;
+        type Cancellation = u8;
+        fn supports(&self, _: wire::Scope, _: &str) -> bool { true }
+        fn connect(&self, _: &str, deadline: Option<Instant>, cancellation: Option<u8>, _: usize)
+            -> Result<Connection, ()> {
+            let mut opened = self.0.borrow_mut();
+            opened.push((deadline, cancellation));
+            Ok(Connection(u8::try_from(opened.len()).unwrap()))
+        }
+        fn runtime_endpoint(&self) -> Result<String, ()> { Err(()) }
+    }
+
+    let c = Eager::default();
+    let binding = Binding::restore(c.clone(), "selected", None, Some(7), DEFAULT_MAX_FRAME).unwrap();
+    let scope = binding.call_scope().unwrap();
+    scope.write_frame(b"begin").unwrap();
+    assert_eq!(scope.exchange_frame(b"read").unwrap(), vec![2]);
+    assert_eq!(scope.clone().exchange_frame_timed(b"end", b"", b"").unwrap(), vec![2]);
+    assert_eq!(*c.0.borrow(), vec![(None, Some(7)); 2]);
 }
 
 /// A transport failure with a message, so `source()` has something to show.
@@ -366,7 +462,7 @@ impl Connector for Scripted {
     fn supports(&self, s: wire::Scope, t: &str) -> bool {
         s == wire::Scope::Local && t == "oa-framed-local@1"
     }
-    fn connect(&self, _: &str, _: Instant, _: Option<()>, _: usize) -> Result<Self, Down> {
+    fn connect(&self, _: &str, _: Option<Instant>, _: Option<()>, _: usize) -> Result<Self, Down> {
         Ok(self.clone())
     }
     fn runtime_endpoint(&self) -> Result<String, Down> {
@@ -586,7 +682,7 @@ impl Connector for Selecting {
     fn supports(&self, s: wire::Scope, t: &str) -> bool {
         s == wire::Scope::Local && t == "oa-framed-local@1"
     }
-    fn connect(&self, e: &str, _: Instant, _: Option<()>, _: usize) -> Result<Self, Down> {
+    fn connect(&self, e: &str, _: Option<Instant>, _: Option<()>, _: usize) -> Result<Self, Down> {
         let as_whom = self.identity.unwrap_or("unverified");
         self.log
             .borrow_mut()
@@ -598,7 +694,7 @@ impl Connector for Selecting {
         self.log.borrow_mut().push(format!("endpoint as {as_whom}"));
         Ok("installed-pipe".into())
     }
-    fn select_installed(&self, _: Instant, _: Option<()>) -> Result<Self, Down> {
+    fn select_installed(&self, _: Option<Instant>, _: Option<()>) -> Result<Self, Down> {
         self.log.borrow_mut().push("select".into());
         match self.refusal {
             Some(word) => Err(Down(word)),

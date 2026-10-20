@@ -37,7 +37,83 @@ const Placeholder = "[redacted]"
 // secret word is key or token (tokens: 4096), and a sha256:<64 hex> digest.
 // Every such choice is a row of redacttest.Cases.
 func Line(text string, limit int) string {
-	text = normalize(text)
+	return LineWithSecrets(text, limit, nil)
+}
+
+// LineWithSecrets applies Line's display rules and also redacts the normalized
+// spelling of each known value. Exact matching precedes heuristic redaction and
+// the byte limit, which could otherwise hide part of a match.
+func LineWithSecrets(text string, limit int, exact []string) string {
+	text = redactLongTokens(values(redactExact(normalize(text), exact)))
+	if limit > 0 && len(text) > limit {
+		cut := limit
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = strings.TrimSpace(text[:cut])
+	}
+	return text
+}
+
+func redactExact(text string, exact []string) string {
+	var matches []int
+	for _, value := range exact {
+		secret := normalize(value)
+		if secret == "" {
+			continue
+		}
+		for offset := 0; offset < len(text); {
+			at := strings.Index(text[offset:], secret)
+			if at < 0 {
+				break
+			}
+			begin := offset + at
+			if matches == nil {
+				matches = make([]int, len(text)+1)
+			}
+			matches[begin]++
+			matches[begin+len(secret)]--
+			offset = begin + 1
+		}
+	}
+	if matches == nil {
+		return text
+	}
+	// Render the union once. Overlap between known values cannot leave a
+	// partial match behind, and replacements never enter the match scan.
+	var visible strings.Builder
+	active := 0
+	for i := range len(text) {
+		previous := active
+		active += matches[i]
+		if active == 0 {
+			visible.WriteByte(text[i])
+		} else if previous == 0 {
+			visible.WriteString(Placeholder)
+		}
+	}
+	return visible.String()
+}
+
+// Values redacts the credential-shaped values Line redacts, line by line,
+// and keeps every other character of text: nothing is normalised or cut,
+// and a long run of letters and digits stays unless a credential's name or
+// prefix marks it. The logging service applies it to every record's message
+// and attribute values (logging LOG-S19).
+func Values(text string) string {
+	if !strings.Contains(text, "\n") {
+		return values(text)
+	}
+	lines := strings.SplitAfter(text, "\n")
+	for i, line := range lines {
+		body := strings.TrimRight(line, "\r\n")
+		lines[i] = values(body) + line[len(body):]
+	}
+	return strings.Join(lines, "")
+}
+
+// values is the redaction of one line, before Line's long-run rule.
+func values(text string) string {
 	text = redactValues(text, authorizationName, valueRest)
 	text = redactValues(text, authorizationBare, valueSchemeRest)
 	text = urlCredentials.ReplaceAllString(text, "${1}"+Placeholder+"@")
@@ -47,16 +123,7 @@ func Line(text string, limit int) string {
 	text = redactValues(text, bearerName, valueWord)
 	text = prefixedKey.ReplaceAllString(text, "${1}"+Placeholder)
 	text = jwt.ReplaceAllString(text, Placeholder)
-	text = awsKeyID.ReplaceAllString(text, Placeholder)
-	text = redactLongTokens(text)
-	if limit > 0 && len(text) > limit {
-		cut := limit
-		for cut > 0 && !utf8.RuneStart(text[cut]) {
-			cut--
-		}
-		text = strings.TrimSpace(text[:cut])
-	}
-	return text
+	return awsKeyID.ReplaceAllString(text, Placeholder)
 }
 
 // Escape sequences a terminal reads: CSI (ESC [ ... final), OSC (ESC ] ...
@@ -146,7 +213,9 @@ var (
 var authSchemes = map[string]bool{"bearer": true, "basic": true, "digest": true, "token": true, "negotiate": true}
 
 var (
-	urlCredentials = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@`)
+	// User information holds no quote or backslash, so a match never runs
+	// from one quoted JSON value into the next.
+	urlCredentials = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@"'\\]+@`)
 	prefixedKey    = regexp.MustCompile(`\b(hf_|sk-|gh[pousr]_|github_pat_|glpat-|xox[abprs]-)[A-Za-z0-9_\-]+`)
 	jwt            = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*`)
 	awsKeyID       = regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)

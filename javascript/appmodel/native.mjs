@@ -4,7 +4,7 @@ const require = createRequire(import.meta.url);
 let component;
 export function nativeComponent(explicit) {
   if (explicit) {
-    if (explicit.abiVersion?.() !== 2 || typeof explicit.sessionActivation!=='function' || typeof explicit.callbackFault!=='function') throw new Error('unsupported AppModel native component ABI');
+    if (explicit.abiVersion?.() !== 3 || typeof explicit.watch!=='function' || typeof explicit.watchRef!=='function' || typeof explicit.sessionActivation!=='function' || typeof explicit.callbackFault!=='function') throw new Error('unsupported AppModel native component ABI');
     return explicit;
   }
   if (!component) {
@@ -13,7 +13,7 @@ export function nativeComponent(explicit) {
       const metadata = require('../package.json');
       if (!Object.hasOwn(metadata.optionalDependencies ?? {}, name)) throw new Error('unsupported platform');
       component = require(name);
-      if (component.abiVersion?.() !== 2 || typeof component.sessionActivation!=='function' || typeof component.callbackFault!=='function') throw new Error('unsupported ABI exports');
+      if (component.abiVersion?.() !== 3 || typeof component.watch!=='function' || typeof component.watchRef!=='function' || typeof component.sessionActivation!=='function' || typeof component.callbackFault!=='function') throw new Error('unsupported ABI exports');
     } catch (cause) {
       component = undefined;
       throw new Error(`AppModel native component unavailable: ${name}`, {cause});

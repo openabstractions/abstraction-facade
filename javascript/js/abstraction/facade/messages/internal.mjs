@@ -83,6 +83,22 @@ function esc(out, s) {
   out.byte(0x22);
 }
 
+function strmap(out, m, depth) {
+  const keys = Object.keys(m).sort(byteLess);
+  if (keys.length === 0) { out.ascii("{}"); return; }
+  out.ascii("{\n");
+  for (let i = 0; i < keys.length; i++) {
+    pad(out, depth + 1);
+    esc(out, keys[i]);
+    out.ascii(": ");
+    esc(out, m[keys[i]]);
+    if (i + 1 < keys.length) out.byte(0x2c);
+    out.byte(0x0a);
+  }
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeList(out, v, depth, enc) {
   if (v.length === 0) { out.ascii("[]"); return; }
   out.ascii("[\n");
@@ -125,6 +141,7 @@ export const UndeliveredReason = Object.freeze({
   PeerRemoved: "peer_removed",
   Lost: "lost",
   Unconfirmed: "unconfirmed",
+  ReceiverGone: "receiver_gone",
 });
 
 export const DeliveryObservationOutcome = Object.freeze({
@@ -161,6 +178,15 @@ export const InboxReach = Object.freeze({
   StartsOnQuestion: "starts_on_question",
 });
 
+export const FullToolsOutcome = Object.freeze({
+  Allowed: "allowed",
+  Pending: "pending",
+  NotAllowed: "not_allowed",
+  Forbidden: "forbidden",
+  Invalid: "invalid",
+  Unavailable: "unavailable",
+});
+
 export const ChatOrigin = Object.freeze({
   Desktop: "desktop",
   Cli: "cli",
@@ -180,6 +206,49 @@ export const ServiceErrorCode = Object.freeze({
   UnknownService: "unknown_service",
   UnknownMethod: "unknown_method",
   WrongMode: "wrong_mode",
+  Internal: "internal",
+});
+
+export const EndpointServiceReadiness = Object.freeze({
+  Ready: "ready",
+  NotReady: "not_ready",
+  Unknown: "unknown",
+});
+
+export const EndpointRefusalSource = Object.freeze({
+  Rights: "rights",
+  Credentials: "credentials",
+  License: "license",
+  Terms: "terms",
+  Identity: "identity",
+  Os: "os",
+});
+
+export const EndpointRefusalDecision = Object.freeze({
+  Denied: "denied",
+  NotGranted: "not_granted",
+  PersonOnly: "person_only",
+});
+
+export const EndpointRefusalAsk = Object.freeze({
+  Available: "available",
+  None: "none",
+});
+
+export const EndpointProducerCheckState = Object.freeze({
+  Current: "current",
+  Repaired: "repaired",
+  Stale: "stale",
+  Refused: "refused",
+  Unverified: "unverified",
+});
+
+export const EndpointDescriptionOutcome = Object.freeze({
+  Described: "described",
+  Forbidden: "forbidden",
+  Unavailable: "unavailable",
+  Invalid: "invalid",
+  Unsupported: "unsupported",
 });
 
 function writeObserveDeliveryResult(out, v, depth) {
@@ -511,6 +580,7 @@ function writeSendResult(out, v, depth) {
   { const n = ENC.encode(v.context).length; if (n > 64) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.context)) throw new Refusal("bad_value",0);
   { const n = ENC.encode(v.chatTitle).length; if (n > 800) throw new Refusal("bad_value",0); }
+  if (v.loopReplies < 0n || v.loopReplies > 1000n) throw new Refusal("bad_value",0);
     if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw new Refusal("bad_enum",0); }
   out.byte(0x7b);
@@ -596,6 +666,14 @@ function writeSendResult(out, v, depth) {
     esc(out, "chat_title");
     out.ascii(": ");
     esc(out, v.chatTitle);
+  }
+  if (v.loopReplies !== 0n) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "loop_replies");
+    out.ascii(": ");
+    num(out, v.loopReplies);
   }
   out.byte(0x0a);
   pad(out, depth);
@@ -773,6 +851,67 @@ function writeTurnWakeResult(out, v, depth) {
     esc(out, "reason");
     out.ascii(": ");
     esc(out, v.reason);
+  }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeFullToolsRequest(out, v, depth) {
+  { const n = ENC.encode(v.sender).length; if (n < 1 || n > 68) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sender)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.senderContext).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.senderContext)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "sender");
+  out.ascii(": ");
+  esc(out, v.sender);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "sender_context");
+  out.ascii(": ");
+  esc(out, v.senderContext);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "ask");
+  out.ascii(": ");
+  out.ascii(v.ask ? "true" : "false");
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeFullToolsResult(out, v, depth) {
+  if (v.untilUnixMs < 0n || v.untilUnixMs > 9223372036854775807n) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.question).length; if (n !== 0 && (n < 1 || n > 128)) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.question)) throw new Refusal("bad_value",0);
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "allowed" && v.outcome !== "pending" && v.outcome !== "not_allowed" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "unavailable") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  if (v.untilUnixMs !== 0n) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "until_unix_ms");
+    out.ascii(": ");
+    num(out, v.untilUnixMs);
+  }
+  if (v.question !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "question");
+    out.ascii(": ");
+    esc(out, v.question);
   }
   out.byte(0x0a);
   pad(out, depth);
@@ -1066,6 +1205,179 @@ function writeProgramChats(out, v, depth) {
   esc(out, "chats");
   out.ascii(": ");
   num(out, v.chats);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeLoopStop(out, v, depth) {
+  { const n = ENC.encode(v.conversation).length; if (n < 64 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.conversation)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.id).length; if (n < 48 || n > 48) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.id)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "conversation");
+  out.ascii(": ");
+  esc(out, v.conversation);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "id");
+  out.ascii(": ");
+  esc(out, v.id);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "stopped_at_unix_ms");
+  out.ascii(": ");
+  num(out, v.stoppedAtUnixMs);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeLoopPair(out, v, depth) {
+  if (v.replies !== undefined && (typeof v.replies !== "number" || !Number.isInteger(v.replies))) throw new Refusal("wrong_type", 0);
+  if (v.replies !== undefined && v.replies !== null && (v.replies < -2147483648 || v.replies > 2147483647)) throw new Refusal("number_spelling", 0);
+  { const n = ENC.encode(v.id).length; if (n < 64 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.id)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.firstApplication).length; if (n < 1 || n > 68) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.firstApplication)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.secondApplication).length; if (n < 1 || n > 68) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.secondApplication)) throw new Refusal("bad_value",0);
+  if (v.replies !== undefined && v.replies !== null) {
+  if (v.replies < 0 || v.replies > 24) throw new Refusal("bad_value",0);
+  }
+  { const n = v.stops.length; if (n > 1024) throw new Refusal("bad_value",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "id");
+  out.ascii(": ");
+  esc(out, v.id);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "first_application");
+  out.ascii(": ");
+  esc(out, v.firstApplication);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "second_application");
+  out.ascii(": ");
+  esc(out, v.secondApplication);
+  if (v.replies !== undefined) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "replies");
+    out.ascii(": ");
+    num(out, v.replies);
+  }
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "stops");
+  out.ascii(": ");
+  writeList(out, v.stops, depth + 1, writeLoopStop);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeLoopPage(out, v, depth) {
+  { const n = ENC.encode(v.revision).length; if (n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw new Refusal("bad_value",0);
+  if (v.replies < 0 || v.replies > 24) throw new Refusal("bad_value",0);
+  { const n = v.pairs.length; if (n > 2080) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.cursor).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw new Refusal("bad_value",0);
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "revision");
+  out.ascii(": ");
+  esc(out, v.revision);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "replies");
+  out.ascii(": ");
+  num(out, v.replies);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "pairs");
+  out.ascii(": ");
+  writeList(out, v.pairs, depth + 1, writeLoopPair);
+  if (v.cursor !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out.ascii(": ");
+    esc(out, v.cursor);
+  }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeLoopRepliesEdit(out, v, depth) {
+  if (v.replies !== undefined && (typeof v.replies !== "number" || !Number.isInteger(v.replies))) throw new Refusal("wrong_type", 0);
+  if (v.replies !== undefined && v.replies !== null && (v.replies < -2147483648 || v.replies > 2147483647)) throw new Refusal("number_spelling", 0);
+  { const n = ENC.encode(v.revision).length; if (n < 64 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.pair).length; if (n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.pair)) throw new Refusal("bad_value",0);
+  if (v.replies !== undefined && v.replies !== null) {
+  if (v.replies < 0 || v.replies > 24) throw new Refusal("bad_value",0);
+  }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "revision");
+  out.ascii(": ");
+  esc(out, v.revision);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "pair");
+  out.ascii(": ");
+  esc(out, v.pair);
+  if (v.replies !== undefined) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "replies");
+    out.ascii(": ");
+    num(out, v.replies);
+  }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeLoopEditResult(out, v, depth) {
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -1471,6 +1783,263 @@ function writePage(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeEndpointRefusalDetail(out, v, depth) {
+  { const n = ENC.encode(v.action).length; if (n !== 0 && (n < 1 || n > 128)) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.question).length; if (n !== 0 && (n < 1 || n > 128)) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.credential).length; if (n !== 0 && (n < 1 || n > 64)) throw new Refusal("bad_value",0); }
+  if (v.retryAfterMs < 0n || v.retryAfterMs > 86400000n) throw new Refusal("bad_value",0);
+    if (typeof v.source !== "string") throw new Refusal("wrong_type",0);
+    if (typeof v.decision !== "string") throw new Refusal("wrong_type",0);
+    if (v.decision !== "denied" && v.decision !== "not_granted" && v.decision !== "person_only") { throw new Refusal("bad_enum",0); }
+    if (typeof v.ask !== "string") throw new Refusal("wrong_type",0);
+    if (v.ask !== "available" && v.ask !== "none") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "source");
+  out.ascii(": ");
+  esc(out, v.source);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "decision");
+  out.ascii(": ");
+  esc(out, v.decision);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "ask");
+  out.ascii(": ");
+  esc(out, v.ask);
+  if (v.action !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "action");
+    out.ascii(": ");
+    esc(out, v.action);
+  }
+  if (v.question !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "question");
+    out.ascii(": ");
+    esc(out, v.question);
+  }
+  if (v.credential !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "credential");
+    out.ascii(": ");
+    esc(out, v.credential);
+  }
+  if (v.retryAfterMs !== 0n) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "retry_after_ms");
+    out.ascii(": ");
+    num(out, v.retryAfterMs);
+  }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeEndpointProducerCheck(out, v, depth) {
+  { const n = ENC.encode(v.kind).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.kind)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.copy).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.copy)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw new Refusal("bad_value",0);
+    if (typeof v.state !== "string") throw new Refusal("wrong_type",0);
+    if (v.state !== "current" && v.state !== "repaired" && v.state !== "stale" && v.state !== "refused" && v.state !== "unverified") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "kind");
+  out.ascii(": ");
+  esc(out, v.kind);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "copy");
+  out.ascii(": ");
+  esc(out, v.copy);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "state");
+  out.ascii(": ");
+  esc(out, v.state);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "reason");
+  out.ascii(": ");
+  esc(out, v.reason);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "checked");
+  out.ascii(": ");
+  esc(out, writeTimestamp(v.checked));
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeEndpointServiceState(out, v, depth) {
+  { const n = ENC.encode(v.service).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.service)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw new Refusal("bad_value",0);
+  { const n = v.guarantees.length; if (n > 64) throw new Refusal("bad_value",0); }
+  if (Array.isArray(v.guarantees)) { for (const oaElement of v.guarantees) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  } } }
+  if (Array.isArray(v.guarantees)) { for (const oaElement of v.guarantees) { if (typeof oaElement === "string") {
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(oaElement)) throw new Refusal("bad_value",0);
+  } } }
+  { const n = Object.keys(v.capabilities).length; if (n > 32) throw new Refusal("bad_value",0); }
+  if (v.capabilities && typeof v.capabilities === "object" && !Array.isArray(v.capabilities)) { for (const oaElement of Object.keys(v.capabilities)) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  } } }
+  if (v.capabilities && typeof v.capabilities === "object" && !Array.isArray(v.capabilities)) { for (const oaElement of Object.keys(v.capabilities)) { if (typeof oaElement === "string") {
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(oaElement)) throw new Refusal("bad_value",0);
+  } } }
+  if (v.capabilities && typeof v.capabilities === "object" && !Array.isArray(v.capabilities)) { for (const oaElement of Object.values(v.capabilities)) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n > 256) throw new Refusal("bad_value",0); }
+  } } }
+  { const n = ENC.encode(v.definitionHash).length; if (n < 71 || n > 71) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.definitionHash)) throw new Refusal("bad_value",0);
+    if (typeof v.readiness !== "string") throw new Refusal("wrong_type",0);
+    if (v.readiness !== "ready" && v.readiness !== "not_ready" && v.readiness !== "unknown") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "service");
+  out.ascii(": ");
+  esc(out, v.service);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "readiness");
+  out.ascii(": ");
+  esc(out, v.readiness);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "reason");
+  out.ascii(": ");
+  esc(out, v.reason);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "guarantees");
+  out.ascii(": ");
+  strs(out, v.guarantees, depth + 1);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "capabilities");
+  out.ascii(": ");
+  strmap(out, v.capabilities, depth + 1);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "definition_hash");
+  out.ascii(": ");
+  esc(out, v.definitionHash);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeEndpointDescription(out, v, depth) {
+  const encodedCounter = new CompactEncodedCounter(out.b.length);
+  { const n = ENC.encode(v.program).length; if (n > 256) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.version).length; if (n > 256) throw new Refusal("bad_value",0); }
+  { const n = v.services.length; if (n > 64) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw new Refusal("bad_value",0);
+  { const n = v.checks.length; if (n > 64) throw new Refusal("bad_value",0); }
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "described" && v.outcome !== "forbidden" && v.outcome !== "unavailable" && v.outcome !== "invalid" && v.outcome !== "unsupported") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  encodedCounter.check(out.b, 1048576);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "program");
+  out.ascii(": ");
+  esc(out, v.program);
+  encodedCounter.check(out.b, 1048576);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "version");
+  out.ascii(": ");
+  esc(out, v.version);
+  encodedCounter.check(out.b, 1048576);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "services");
+  out.ascii(": ");
+  writeList(out, v.services, depth + 1, writeEndpointServiceState);
+  encodedCounter.check(out.b, 1048576);
+  if (v.refusal !== undefined && v.refusal !== null) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "refusal");
+    out.ascii(": ");
+    writeEndpointRefusalDetail(out, v.refusal, depth + 1);
+  }
+  encodedCounter.check(out.b, 1048576);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "reason");
+  out.ascii(": ");
+  esc(out, v.reason);
+  encodedCounter.check(out.b, 1048576);
+  if (v.checks.length !== 0) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "checks");
+    out.ascii(": ");
+    writeList(out, v.checks, depth + 1, writeEndpointProducerCheck);
+  }
+  encodedCounter.check(out.b, 1048576);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+  encodedCounter.check(out.b, 1048576);
+}
+
+function writeEndpointDescriptionResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeEndpointDescription(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOAMessagesObserveDeliveryArguments(out, v, depth) {
   { const n = ENC.encode(v.pairingEpoch).length; if (n < 64 || n > 64) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.pairingEpoch)) throw new Refusal("bad_value",0);
@@ -1505,12 +2074,65 @@ function writeOAMessagesInboxesForPersonArguments(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOAMessagesLoopsForPersonArguments(out, v, depth) {
+  { const n = ENC.encode(v.cursor).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  let first = true;
+  if (v.cursor !== "") {
+    first = false;
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out.ascii(": ");
+    esc(out, v.cursor);
+  }
+  if (!first) { out.byte(0x0a); pad(out, depth); }
+  out.byte(0x7d);
+}
+
+function writeOAMessagesSetLoopRepliesForPersonArguments(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "edit");
+  out.ascii(": ");
+  writeLoopRepliesEdit(out, v.edit, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesContinueLoopForPersonArguments(out, v, depth) {
+  { const n = ENC.encode(v.conversation).length; if (n < 64 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.conversation)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.stop).length; if (n < 48 || n > 48) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.stop)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "conversation");
+  out.ascii(": ");
+  esc(out, v.conversation);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "stop");
+  out.ascii(": ");
+  esc(out, v.stop);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOAMessagesInboxOpenChatArguments(out, v, depth) {
   { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw new Refusal("bad_value",0);
   { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw new Refusal("bad_value",0);
   { const n = ENC.encode(v.status).length; if (n > 800) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.predecessor).length; if (n !== 0 && (n < 1 || n > 256)) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.predecessor)) throw new Refusal("bad_value",0);
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -1535,6 +2157,14 @@ function writeOAMessagesInboxOpenChatArguments(out, v, depth) {
   esc(out, "binding");
   out.ascii(": ");
   writeChatBinding(out, v.binding, depth + 1);
+  if (v.predecessor !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "predecessor");
+    out.ascii(": ");
+    esc(out, v.predecessor);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -1783,6 +2413,34 @@ function writeOAMessagesStopForPersonArguments(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOAMessagesRequestFullToolsArguments(out, v, depth) {
+  { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "instance");
+  out.ascii(": ");
+  esc(out, v.instance);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "source_context");
+  out.ascii(": ");
+  esc(out, v.sourceContext);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "request");
+  out.ascii(": ");
+  writeFullToolsRequest(out, v.request, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOAMessagesTurnWakeArguments(out, v, depth) {
   { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw new Refusal("bad_value",0);
@@ -1813,7 +2471,31 @@ function writeOAMessagesTurnWakeArguments(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOAMessagesPersonTurnArguments(out, v, depth) {
+  { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "instance");
+  out.ascii(": ");
+  esc(out, v.instance);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "source_context");
+  out.ascii(": ");
+  esc(out, v.sourceContext);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOAServiceFrame(out, v, depth) {
+  if (v.timeoutMs !== undefined && (typeof v.timeoutMs !== "bigint")) throw new Refusal("wrong_type", 0);
+  if (v.timeoutMs !== undefined && v.timeoutMs !== null && (v.timeoutMs < -9223372036854775808n || v.timeoutMs > 9223372036854775807n)) throw new Refusal("number_spelling", 0);
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -1838,6 +2520,14 @@ function writeOAServiceFrame(out, v, depth) {
   esc(out, "arguments");
   out.ascii(": ");
   for (const byte of (typeof v.arguments === "string" ? ENC.encode(v.arguments) : v.arguments)) out.byte(byte);
+  if (v.timeoutMs !== undefined) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "timeout_ms");
+    out.ascii(": ");
+    num(out, v.timeoutMs);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -1916,6 +2606,42 @@ function writeOAMessagesInboxesForPersonResult(out, v, depth) {
   esc(out, "value");
   out.ascii(": ");
   writeInboxPage(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesLoopsForPersonResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeLoopPage(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesSetLoopRepliesForPersonResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeLoopEditResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesContinueLoopForPersonResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeLoopEditResult(out, v.value, depth + 1);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -2041,7 +2767,31 @@ function writeOAMessagesStopForPersonResult(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOAMessagesRequestFullToolsResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeFullToolsResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOAMessagesTurnWakeResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeTurnWakeResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesPersonTurnResult(out, v, depth) {
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -2333,6 +3083,34 @@ class Reader {
   }
 }
 
+function strMap(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const out = Object.create(null);
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const k = r.string();
+      if (k in out) throw r.refuse("duplicate_key");
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      out[k] = r.string();
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  return out;
+}
+
 function readList(r, elem) {
   if (r.at() !== 0x5b) throw r.refuse("wrong_type");
   r.enter();
@@ -2352,6 +3130,115 @@ function readList(r, elem) {
   r.pos++;
   r.depth--;
   return out;
+}
+
+const isDigits = (s, i, n) => {
+  if (s.length < i + n) return false;
+  for (let k = 0; k < n; k++) if (s[i + k] < "0" || s[i + k] > "9") return false;
+  return true;
+};
+
+const datePart = (s) =>
+  s.length >= 19 && isDigits(s, 0, 4) && s[4] === "-" && isDigits(s, 5, 2) && s[7] === "-" &&
+  isDigits(s, 8, 2) && isDigits(s, 11, 2) && s[13] === ":" && isDigits(s, 14, 2) && s[16] === ":" &&
+  isDigits(s, 17, 2);
+
+// [DEF-G1] rfc3339-wide: what a reader accepts. Any fraction of one to nine
+// digits or none, either case of the separators, and a numeric offset.
+function lexicalTimestamp(s) {
+  if (!datePart(s) || (s[10] !== "T" && s[10] !== "t")) return false;
+  let i = 19;
+  if (i < s.length && s[i] === ".") {
+    i++;
+    const start = i;
+    while (i < s.length && s[i] >= "0" && s[i] <= "9") i++;
+    if (i - start < 1 || i - start > 9) return false;
+  }
+  if (i >= s.length) return false;
+  if (s[i] === "Z" || s[i] === "z") return i + 1 === s.length;
+  if (s[i] !== "+" && s[i] !== "-") return false;
+  return s.length === i + 6 && isDigits(s, i + 1, 2) && s[i + 3] === ":" && isDigits(s, i + 4, 2);
+}
+
+// [DEF-G2] rfc3339-micros: what a writer emits. Exactly six fractional digits,
+// upper-case separators, UTC.
+export function microsTimestamp(s) {
+  return s.length === 27 && normalizedTimestamp(s) === s;
+}
+
+function readTimestamp(r) {
+  const at = r.pos;
+  const s = r.string();
+  if (!wideTimestamp(s)) {
+    r.pos = at;
+    throw r.refuse("bad_timestamp");
+  }
+  return s;
+}
+
+function timestampDays(y, m) {
+  if (m === 2) return y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28;
+  return [4, 6, 9, 11].includes(m) ? 30 : 31;
+}
+function normalizedTimestamp(s) {
+  if (!lexicalTimestamp(s)) return "";
+  let y=Number(s.slice(0,4)), m=Number(s.slice(5,7)), d=Number(s.slice(8,10));
+  const h=Number(s.slice(11,13)), minute=Number(s.slice(14,16)), sec=Number(s.slice(17,19));
+  if (m<1 || m>12 || d<1 || d>timestampDays(y,m) || h>23 || minute>59 || sec>59) return "";
+  let i=19, fraction="";
+  if (s[i]===".") { const start=++i; while(s[i]>="0" && s[i]<="9") i++; fraction=s.slice(start,i); }
+  let total=h*60+minute;
+  if(s[i]==="+" || s[i]==="-") {
+    const oh=Number(s.slice(i+1,i+3)), om=Number(s.slice(i+4,i+6));
+    if(oh>23 || om>59) return "";
+    total += (s[i]==="+" ? -1 : 1)*(oh*60+om);
+  }
+  if(total<0) {total+=1440; d--;} else if(total>=1440) {total-=1440; d++;}
+  if(d===0) {m--; if(m===0) {y--; m=12;} d=timestampDays(y,m);}
+  if(d>timestampDays(y,m)) {d=1; m++; if(m===13) {y++; m=1;}}
+  if(y<0 || y>9999) return "";
+  const pad=(n,w)=>String(n).padStart(w,"0");
+  return pad(y,4)+"-"+pad(m,2)+"-"+pad(d,2)+"T"+pad(Math.floor(total/60),2)+":"+pad(total%60,2)+":"+pad(sec,2)+"."+(fraction+"000000").slice(0,6)+"Z";
+}
+export function wideTimestamp(s) { return normalizedTimestamp(s)!==""; }
+function writeTimestamp(s) {
+  const result=normalizedTimestamp(s);
+  if(result==="") throw new Refusal("bad_timestamp",0);
+  return result;
+}
+
+class CompactEncodedCounter {
+  constructor(start) { this.start = this.pos = start; this.count = 0; this.quoted = this.escaped = false; }
+  check(out, limit) {
+    if (out.length-this.start > 1048576) throw new Refusal("encoded_size", 0);
+    for (; this.pos < out.length; this.pos++) {
+      const b = out[this.pos];
+      if (!this.quoted && (b === 32 || b === 9 || b === 10 || b === 13)) continue;
+      if (++this.count > limit) throw new Refusal("encoded_size", 0);
+      if (this.quoted) {
+        if (this.escaped) this.escaped = false;
+        else if (b === 0x5c) this.escaped = true;
+        else if (b === 0x22) this.quoted = false;
+      } else if (b === 0x22) this.quoted = true;
+    }
+  }
+}
+
+function checkEncodedSize(r, limit) {
+  let depth = r.depth, quoted = false, escaped = false, count = 0;
+  for (let i = r.pos; i < r.buf.length; i++) {
+    if (i-r.pos >= 1048576) throw r.refuse("encoded_size");
+    const c = r.buf[i];
+    if (!quoted && (c === 32 || c === 9 || c === 10 || c === 13)) continue;
+    if (++count > limit) throw r.refuse("encoded_size");
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (c === 0x5c) escaped = true;
+      else if (c === 0x22) quoted = false;
+    } else if (c === 0x22) quoted = true;
+    else if (c === 0x7b || c === 0x5b) { if (++depth > 64) throw r.refuse("depth_exceeded"); }
+    else if (c === 0x7d || c === 0x5d) { if (--depth <= r.depth) return; }
+  }
 }
 
 // Body-free observation of one previously accepted delivery. observed carries
@@ -2404,9 +3291,11 @@ export function newInboxQuery() {
 // values and320 UTF-8 bytes; CR, LF and Unicode line/paragraph separators
 // refuse. Headers sanitize remaining controls and bidi formatting. body is at
 // most8192 UTF-8 bytes. Times are Unix milliseconds; expiry is future and at
-// most7 days. Questions require answer_by_unix_ms no later than expiry. Reply
-// and withdrawal references supply no authority. Text is untrusted agent
-// content.
+// most7 days. Questions require answer_by_unix_ms no later than expiry.
+// reply_to on a reply names the question answered; on a note it names a local
+// note addressed to the source chat, the note goes back to that note's sender
+// chat and joins its thread. Reply and withdrawal references supply no
+// authority. Text is untrusted agent content.
 export function newSendRequest() {
   return { to: "", context: "", kind: "", subject: "", body: "", idempotencyKey: "", expiresUnixMs: 0n, replyTo: "", withdraw: "", answerByUnixMs: 0n, peerKey: "", origin: null, replyReference: null, withdrawReference: null, pairingEpoch: "", notifyDelivered: undefined };
 }
@@ -2435,9 +3324,11 @@ export function newChatSendRequest() {
 // Zero-wait observation never establishes watching; no durable lease, idle
 // delivery or rearm is implied. A local sent result names the chat it reached:
 // context is the receiving chat context and chat_title its listed title when
-// known. Both are display data and grant no authority.
+// known. Both are display data and grant no authority. loop_replies is the
+// configured display threshold for forbidden with reason loop and is absent on
+// other results.
 export function newSendResult() {
-  return { outcome: "", messageId: "", contextId: "", receiverWatching: false, awaitingPermission: false, retryAfterMs: 0n, reference: null, reason: "", refused: false, refusal: null, context: "", chatTitle: "" };
+  return { outcome: "", messageId: "", contextId: "", receiverWatching: false, awaitingPermission: false, retryAfterMs: 0n, reference: null, reason: "", refused: false, refusal: null, context: "", chatTitle: "", loopReplies: 0n };
 }
 
 // receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -2473,6 +3364,25 @@ export function newStopResult() {
 // none when wake was empty. Other outcomes change nothing.
 export function newTurnWakeResult() {
   return { outcome: "", reason: "" };
+}
+
+// sender is the exact app:<name> of a local agent whose message started a
+// reply-only turn in the caller's chat, and sender_context its chat in that
+// thread. ask raises the person's question when no answer stands; without ask
+// the call only reads. The record supplies no authority.
+export function newFullToolsRequest() {
+  return { sender: "", senderContext: "", ask: false };
+}
+
+// question is the open Asks question's id, set with pending, which the agent
+// tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed means
+// the person allowed this sender's messages full use of the caller's tools in
+// this one thread until until_unix_ms. pending means the person's question is
+// open. not_allowed means no answer allows it: never asked, Not now, expired or
+// closed. forbidden means the caller does not own the chat or the two chats
+// share no thread. The answer grants no Messages, Rights or other permission.
+export function newFullToolsResult() {
+  return { outcome: "", untilUnixMs: 0n, question: "" };
 }
 
 // Per-chat host correlation the native adapter supplies only from the host
@@ -2546,6 +3456,38 @@ export function newProgramChats() {
   return { program: "", chats: 0 };
 }
 
+// The current stop of one local conversation. The opaque conversation and stop
+// generation select one exact continuation.
+export function newLoopStop() {
+  return { conversation: "", id: "", stoppedAtUnixMs: 0n };
+}
+
+// One runtime-observed local program pair. Absent replies inherits the global
+// setting. Zero turns the loop limit off.
+export function newLoopPair() {
+  return { id: "", firstApplication: "", secondApplication: "", replies: undefined, stops: [] };
+}
+
+// One page of at most 256 current stops and at most 960 KiB encoded. A page
+// carries the exact revision and private settings. A pair with stops on two
+// pages repeats its metadata. An empty cursor ends the listing. Other outcomes
+// carry an empty revision, cursor and pairs. Ignore replies on those outcomes.
+export function newLoopPage() {
+  return { outcome: "", revision: "", replies: 0, pairs: [], cursor: "" };
+}
+
+// Conditional global or pair edit. An empty pair selects the global value.
+// Absent replies removes a pair override. Values are 0, 6, 12 or 24.
+export function newLoopRepliesEdit() {
+  return { revision: "", pair: "", replies: undefined };
+}
+
+// Page means the edit applied. Conflict, invalid, forbidden and unavailable
+// carry no private settings.
+export function newLoopEditResult() {
+  return { outcome: "" };
+}
+
 // Permission-filtered stable snapshot pages of at most64 inboxes. The first
 // local page also carries at most64 current enrolled agent applications this
 // kept caller may ask the person to message, with only program and sanitized
@@ -2613,18 +3555,75 @@ export function newMessage() {
 // deadlines, or nonrefused unexpired replies, for the exact receiving context.
 // Notes and outgoing or terminal events contribute neither hint. Body pages
 // omit both hints. Hints schedule expiry only. wake is the bytewise ordered
-// opaque durable identity of the newest authorized eligible incoming record for
-// this native actor/context, computed before header projection. Empty means no
-// eligible record. oldest_wake is the least key from the same set, absent when
-// empty or unsupported. Hosts persist a binding-scoped submitted high-water
-// mark and submit only a greater current wake, rechecking at submission. ACK or
-// completion may reveal an older wake that never exceeds a prior submitted
-// high-water mark. Body pages omit wake. The token grants no authority,
-// delivery or consent. Lost body replies acknowledge nothing. after
-// acknowledges only an earlier received page for this exact native owning
-// inbox; foreign/lost cursor is gap.
+// opaque durable identity of the newest authorized eligible incoming record or
+// unacknowledged outgoing undelivered report for this native actor/context,
+// computed before header projection; delivered reports project none. Empty
+// means no eligible record. oldest_wake is the least key from the same set,
+// absent when empty or unsupported. Hosts persist a binding-scoped submitted
+// high-water mark and submit only a greater current wake, rechecking at
+// submission. ACK or completion may reveal an older wake that never exceeds a
+// prior submitted high-water mark. Body pages omit wake. The token grants no
+// authority, delivery or consent. Lost body replies acknowledge nothing. after
+// acknowledges a received page of this inbox for its current native owner,
+// skipping expired entries; the last 8 acknowledged cursors are no-op
+// positions; an unknown cursor answers gap with the live unacknowledged page
+// and acknowledges nothing.
 export function newPage() {
   return { outcome: "", cursor: "", revision: "", messages: [], headers: [], pendingUntilUnixMs: 0n, replyUntilUnixMs: 0n, wake: "", unread: undefined, pendingQuestions: undefined, oldestUnreadUnixMs: undefined, newestUnreadUnixMs: undefined, awaitedReplies: undefined, oldestWake: "" };
+}
+
+// The one refusal record every OA service carries beside a refusing outcome
+// (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
+// rights, credentials, license, terms, identity or os. decision is denied for
+// an explicit refusal, not_granted where no rule permits, and person_only where
+// only the person may answer the question. ask says whether asking can change
+// the answer: available, or none. action is the exact registered
+// <owner>/<name>; question the pending question's id; credential the
+// credential's name; retry_after_ms the earliest useful retry in milliseconds,
+// omitted when zero. Stop asking is denied with ask none. Current carriers
+// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
+// config.thrift, messages.thrift, registration.thrift and inference.thrift.
+// Other services adopt it in their scheduled versions.
+export function newEndpointRefusalDetail() {
+  return { source: "", decision: "", ask: "", action: "", question: "", credential: "", retryAfterMs: 0n };
+}
+
+// Producer assertion validated by the runtime. Kind is the governed open
+// build-time vocabulary <owner>/<name>, not a display string or an authority
+// claim. copy identifies one copy within the kind. reason follows D87
+// domain:word:detail as open display text. checked is the producer's claimed
+// check time. Custom/unknown copies are unverified; readiness remains
+// independent. No runtime kind-registration method is introduced.
+export function newEndpointProducerCheck() {
+  return { kind: "", copy: "", state: "", reason: "", checked: "" };
+}
+
+// endpoint@2 service observation. definition_hash is sha256: plus64 lowercase
+// hex over this service version's canonical wire form (CONV-V2), verified by
+// the definition-hash owner. reason retains readiness errors and is empty when
+// ready. capabilities remain display-only. Program-level producer checks belong
+// to EndpointDescription and are independent of service readiness.
+export function newEndpointServiceState() {
+  return { service: "", readiness: "", reason: "", guarantees: [], capabilities: {}, definitionHash: "" };
+}
+
+// Complete endpoint@2 description with each advertised service's definition
+// hash and one program-level producer-check list. Checks are independent of
+// service readiness; absence means unobserved, never verified.
+// Forbidden/unavailable authority refusals carry the single Rights-owned
+// EndpointRefusalDetail; other outcomes omit it. Unsupported carries the
+// existing bounded reason with D87 unsupported:not_implemented words; no closed
+// staged-reason vocabulary is frozen. Non-described replies disclose no
+// program/version/services/checks. Endpoint@1 and its closed
+// EndpointDescription/EndpointServiceState remain unchanged. The compact value
+// ceiling excluding insignificant JSON whitespace is IPC-F1; an oversized whole
+// reply is unavailable/bound:reply_bytes without truncation.
+export function newEndpointDescription() {
+  return { outcome: "", program: "", version: "", services: [], refusal: null, reason: "", checks: [] };
+}
+
+export function newEndpointDescriptionResult() {
+  return { value: newEndpointDescription() };
 }
 
 function newOAMessagesObserveDeliveryArguments() {
@@ -2635,8 +3634,20 @@ function newOAMessagesInboxesForPersonArguments() {
   return { cursor: "" };
 }
 
+function newOAMessagesLoopsForPersonArguments() {
+  return { cursor: "" };
+}
+
+function newOAMessagesSetLoopRepliesForPersonArguments() {
+  return { edit: newLoopRepliesEdit() };
+}
+
+function newOAMessagesContinueLoopForPersonArguments() {
+  return { conversation: "", stop: "" };
+}
+
 function newOAMessagesInboxOpenChatArguments() {
-  return { instance: "", sourceContext: "", status: "", binding: newChatBinding() };
+  return { instance: "", sourceContext: "", status: "", binding: newChatBinding(), predecessor: "" };
 }
 
 function newOAMessagesSendChatArguments() {
@@ -2675,12 +3686,20 @@ function newOAMessagesStopForPersonArguments() {
   return { messageId: "" };
 }
 
+function newOAMessagesRequestFullToolsArguments() {
+  return { instance: "", sourceContext: "", request: newFullToolsRequest() };
+}
+
 function newOAMessagesTurnWakeArguments() {
   return { instance: "", sourceContext: "", wake: "" };
 }
 
+function newOAMessagesPersonTurnArguments() {
+  return { instance: "", sourceContext: "" };
+}
+
 function newOAServiceFrame() {
-  return { version: 0, service: "", method: "", arguments: "" };
+  return { version: 0, service: "", method: "", arguments: "", timeoutMs: undefined };
 }
 
 function newOAServiceReply() {
@@ -2697,6 +3716,18 @@ function newOAMessagesObserveDeliveryResult() {
 
 function newOAMessagesInboxesForPersonResult() {
   return { value: newInboxPage() };
+}
+
+function newOAMessagesLoopsForPersonResult() {
+  return { value: newLoopPage() };
+}
+
+function newOAMessagesSetLoopRepliesForPersonResult() {
+  return { value: newLoopEditResult() };
+}
+
+function newOAMessagesContinueLoopForPersonResult() {
+  return { value: newLoopEditResult() };
 }
 
 function newOAMessagesInboxOpenChatResult() {
@@ -2739,7 +3770,15 @@ function newOAMessagesStopForPersonResult() {
   return { value: newStopResult() };
 }
 
+function newOAMessagesRequestFullToolsResult() {
+  return { value: newFullToolsResult() };
+}
+
 function newOAMessagesTurnWakeResult() {
+  return { value: newTurnWakeResult() };
+}
+
+function newOAMessagesPersonTurnResult() {
   return { value: newTurnWakeResult() };
 }
 
@@ -3205,6 +4244,10 @@ function readSendResult(r) {
         if (seen & 2048) throw r.refuse("duplicate_field");
         seen |= 2048;
         v.chatTitle = r.string();
+      } else if (key === "loop_replies") {
+        if (seen & 4096) throw r.refuse("duplicate_field");
+        seen |= 4096;
+        v.loopReplies = r.integer(-9223372036854775808n, 9223372036854775807n);
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -3228,6 +4271,7 @@ function readSendResult(r) {
   { const n = ENC.encode(v.context).length; if (n > 64) throw r.refuse("bad_value"); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.context)) throw r.refuse("bad_value");
   { const n = ENC.encode(v.chatTitle).length; if (n > 800) throw r.refuse("bad_value"); }
+  if (v.loopReplies < 0n || v.loopReplies > 1000n) throw r.refuse("bad_value");
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw r.refuse("bad_enum"); }
   return v;
 }
@@ -3450,6 +4494,103 @@ function readTurnWakeResult(r) {
   { const n = ENC.encode(v.reason).length; if (n > 64) throw r.refuse("bad_value"); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw r.refuse("bad_value");
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readFullToolsRequest(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newFullToolsRequest();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "sender") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.sender = r.string();
+      } else if (key === "sender_context") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.senderContext = r.string();
+      } else if (key === "ask") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.ask = r.boolean();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.sender).length; if (n < 1 || n > 68) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sender)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.senderContext).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.senderContext)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readFullToolsResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newFullToolsResult();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "until_unix_ms") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.untilUnixMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else if (key === "question") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.question = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  if (v.untilUnixMs < 0n || v.untilUnixMs > 9223372036854775807n) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.question).length; if (n !== 0 && (n < 1 || n > 128)) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.question)) throw r.refuse("bad_value");
+    if (v.outcome !== "allowed" && v.outcome !== "pending" && v.outcome !== "not_allowed" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "unavailable") { throw r.refuse("bad_enum"); }
   return v;
 }
 
@@ -3853,6 +4994,270 @@ function readProgramChats(r) {
   return v;
 }
 
+function readLoopStop(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newLoopStop();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "conversation") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.conversation = r.string();
+      } else if (key === "id") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.id = r.string();
+      } else if (key === "stopped_at_unix_ms") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.stoppedAtUnixMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.conversation).length; if (n < 64 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.conversation)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.id).length; if (n < 48 || n > 48) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.id)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readLoopPair(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newLoopPair();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "id") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.id = r.string();
+      } else if (key === "first_application") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.firstApplication = r.string();
+      } else if (key === "second_application") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.secondApplication = r.string();
+      } else if (key === "replies") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.replies = Number(r.integer(-2147483648n, 2147483647n));
+      } else if (key === "stops") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.stops = readList(r, readLoopStop);
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 23) >>> 0) !== 23) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.id).length; if (n < 64 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.id)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.firstApplication).length; if (n < 1 || n > 68) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.firstApplication)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.secondApplication).length; if (n < 1 || n > 68) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.secondApplication)) throw r.refuse("bad_value");
+  if (v.replies !== undefined && v.replies !== null) {
+  if (v.replies < 0 || v.replies > 24) throw r.refuse("bad_value");
+  }
+  { const n = v.stops.length; if (n > 1024) throw r.refuse("bad_value"); }
+  return v;
+}
+
+function readLoopPage(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newLoopPage();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "revision") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.revision = r.string();
+      } else if (key === "replies") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.replies = Number(r.integer(-2147483648n, 2147483647n));
+      } else if (key === "pairs") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.pairs = readList(r, readLoopPair);
+      } else if (key === "cursor") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.cursor = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 15) >>> 0) !== 15) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.revision).length; if (n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw r.refuse("bad_value");
+  if (v.replies < 0 || v.replies > 24) throw r.refuse("bad_value");
+  { const n = v.pairs.length; if (n > 2080) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.cursor).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw r.refuse("bad_value");
+    if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readLoopRepliesEdit(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newLoopRepliesEdit();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "revision") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.revision = r.string();
+      } else if (key === "pair") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.pair = r.string();
+      } else if (key === "replies") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.replies = Number(r.integer(-2147483648n, 2147483647n));
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.revision).length; if (n < 64 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.pair).length; if (n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.pair)) throw r.refuse("bad_value");
+  if (v.replies !== undefined && v.replies !== null) {
+  if (v.replies < 0 || v.replies > 24) throw r.refuse("bad_value");
+  }
+  return v;
+}
+
+function readLoopEditResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newLoopEditResult();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+    if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
 function readInboxPage(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -4219,6 +5624,319 @@ function readPage(r) {
   return v;
 }
 
+function readEndpointRefusalDetail(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newEndpointRefusalDetail();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "source") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.source = r.string();
+      } else if (key === "decision") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.decision = r.string();
+      } else if (key === "ask") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.ask = r.string();
+      } else if (key === "action") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.action = r.string();
+      } else if (key === "question") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.question = r.string();
+      } else if (key === "credential") {
+        if (seen & 32) throw r.refuse("duplicate_field");
+        seen |= 32;
+        v.credential = r.string();
+      } else if (key === "retry_after_ms") {
+        if (seen & 64) throw r.refuse("duplicate_field");
+        seen |= 64;
+        v.retryAfterMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.action).length; if (n !== 0 && (n < 1 || n > 128)) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.question).length; if (n !== 0 && (n < 1 || n > 128)) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.credential).length; if (n !== 0 && (n < 1 || n > 64)) throw r.refuse("bad_value"); }
+  if (v.retryAfterMs < 0n || v.retryAfterMs > 86400000n) throw r.refuse("bad_value");
+    if (v.decision !== "denied" && v.decision !== "not_granted" && v.decision !== "person_only") { throw r.refuse("bad_enum"); }
+    if (v.ask !== "available" && v.ask !== "none") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readEndpointProducerCheck(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newEndpointProducerCheck();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "kind") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.kind = r.string();
+      } else if (key === "copy") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.copy = r.string();
+      } else if (key === "state") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.state = r.string();
+      } else if (key === "reason") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.reason = r.string();
+      } else if (key === "checked") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.checked = readTimestamp(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 31) >>> 0) !== 31) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.kind).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.kind)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.copy).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.copy)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw r.refuse("bad_value");
+    if (v.state !== "current" && v.state !== "repaired" && v.state !== "stale" && v.state !== "refused" && v.state !== "unverified") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readEndpointServiceState(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newEndpointServiceState();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "service") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.service = r.string();
+      } else if (key === "readiness") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.readiness = r.string();
+      } else if (key === "reason") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.reason = r.string();
+      } else if (key === "guarantees") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.guarantees = r.strList();
+      } else if (key === "capabilities") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.capabilities = strMap(r);
+      } else if (key === "definition_hash") {
+        if (seen & 32) throw r.refuse("duplicate_field");
+        seen |= 32;
+        v.definitionHash = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 63) >>> 0) !== 63) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.service).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.service)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw r.refuse("bad_value");
+  { const n = v.guarantees.length; if (n > 64) throw r.refuse("bad_value"); }
+  if (Array.isArray(v.guarantees)) { for (const oaElement of v.guarantees) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  } } }
+  if (Array.isArray(v.guarantees)) { for (const oaElement of v.guarantees) { if (typeof oaElement === "string") {
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(oaElement)) throw r.refuse("bad_value");
+  } } }
+  { const n = Object.keys(v.capabilities).length; if (n > 32) throw r.refuse("bad_value"); }
+  if (v.capabilities && typeof v.capabilities === "object" && !Array.isArray(v.capabilities)) { for (const oaElement of Object.keys(v.capabilities)) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  } } }
+  if (v.capabilities && typeof v.capabilities === "object" && !Array.isArray(v.capabilities)) { for (const oaElement of Object.keys(v.capabilities)) { if (typeof oaElement === "string") {
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(oaElement)) throw r.refuse("bad_value");
+  } } }
+  if (v.capabilities && typeof v.capabilities === "object" && !Array.isArray(v.capabilities)) { for (const oaElement of Object.values(v.capabilities)) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n > 256) throw r.refuse("bad_value"); }
+  } } }
+  { const n = ENC.encode(v.definitionHash).length; if (n < 71 || n > 71) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.definitionHash)) throw r.refuse("bad_value");
+    if (v.readiness !== "ready" && v.readiness !== "not_ready" && v.readiness !== "unknown") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readEndpointDescription(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  checkEncodedSize(r, 1048576);
+  r.enter();
+  r.pos++;
+  const v = newEndpointDescription();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "program") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.program = r.string();
+      } else if (key === "version") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.version = r.string();
+      } else if (key === "services") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.services = readList(r, readEndpointServiceState);
+      } else if (key === "refusal") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.refusal = readEndpointRefusalDetail(r);
+      } else if (key === "reason") {
+        if (seen & 32) throw r.refuse("duplicate_field");
+        seen |= 32;
+        v.reason = r.string();
+      } else if (key === "checks") {
+        if (seen & 64) throw r.refuse("duplicate_field");
+        seen |= 64;
+        v.checks = readList(r, readEndpointProducerCheck);
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 47) >>> 0) !== 47) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.program).length; if (n > 256) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.version).length; if (n > 256) throw r.refuse("bad_value"); }
+  { const n = v.services.length; if (n > 64) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw r.refuse("bad_value");
+  { const n = v.checks.length; if (n > 64) throw r.refuse("bad_value"); }
+    if (v.outcome !== "described" && v.outcome !== "forbidden" && v.outcome !== "unavailable" && v.outcome !== "invalid" && v.outcome !== "unsupported") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readEndpointDescriptionResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newEndpointDescriptionResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readEndpointDescription(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
 function readOAMessagesObserveDeliveryArguments(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -4297,6 +6015,120 @@ function readOAMessagesInboxesForPersonArguments(r) {
   return v;
 }
 
+function readOAMessagesLoopsForPersonArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesLoopsForPersonArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "cursor") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.cursor = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  { const n = ENC.encode(v.cursor).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readOAMessagesSetLoopRepliesForPersonArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesSetLoopRepliesForPersonArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "edit") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.edit = readLoopRepliesEdit(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAMessagesContinueLoopForPersonArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesContinueLoopForPersonArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "conversation") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.conversation = r.string();
+      } else if (key === "stop") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.stop = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.conversation).length; if (n < 64 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.conversation)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.stop).length; if (n < 48 || n > 48) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.stop)) throw r.refuse("bad_value");
+  return v;
+}
+
 function readOAMessagesInboxOpenChatArguments(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -4329,6 +6161,10 @@ function readOAMessagesInboxOpenChatArguments(r) {
         if (seen & 8) throw r.refuse("duplicate_field");
         seen |= 8;
         v.binding = readChatBinding(r);
+      } else if (key === "predecessor") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.predecessor = r.string();
       } else {
         throw r.refuse("unknown_field");
       }
@@ -4346,6 +6182,8 @@ function readOAMessagesInboxOpenChatArguments(r) {
   { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw r.refuse("bad_value");
   { const n = ENC.encode(v.status).length; if (n > 800) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.predecessor).length; if (n !== 0 && (n < 1 || n > 256)) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.predecessor)) throw r.refuse("bad_value");
   return v;
 }
 
@@ -4766,6 +6604,53 @@ function readOAMessagesStopForPersonArguments(r) {
   return v;
 }
 
+function readOAMessagesRequestFullToolsArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesRequestFullToolsArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "instance") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.instance = r.string();
+      } else if (key === "source_context") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.sourceContext = r.string();
+      } else if (key === "request") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.request = readFullToolsRequest(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw r.refuse("bad_value");
+  return v;
+}
+
 function readOAMessagesTurnWakeArguments(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -4815,6 +6700,49 @@ function readOAMessagesTurnWakeArguments(r) {
   return v;
 }
 
+function readOAMessagesPersonTurnArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesPersonTurnArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "instance") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.instance = r.string();
+      } else if (key === "source_context") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.sourceContext = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw r.refuse("bad_value");
+  return v;
+}
+
 function readOAServiceFrame(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -4847,6 +6775,10 @@ function readOAServiceFrame(r) {
         if (seen & 8) throw r.refuse("duplicate_field");
         seen |= 8;
         v.arguments = r.rawValue();
+      } else if (key === "timeout_ms") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.timeoutMs = r.integer(-9223372036854775808n, 9223372036854775807n);
       } else {
         throw r.refuse("unknown_field");
       }
@@ -5007,6 +6939,111 @@ function readOAMessagesInboxesForPersonResult(r) {
         if (seen & 1) throw r.refuse("duplicate_field");
         seen |= 1;
         v.value = readInboxPage(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAMessagesLoopsForPersonResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesLoopsForPersonResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readLoopPage(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAMessagesSetLoopRepliesForPersonResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesSetLoopRepliesForPersonResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readLoopEditResult(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAMessagesContinueLoopForPersonResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesContinueLoopForPersonResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readLoopEditResult(r);
       } else {
         throw r.refuse("unknown_field");
       }
@@ -5372,11 +7409,81 @@ function readOAMessagesStopForPersonResult(r) {
   return v;
 }
 
+function readOAMessagesRequestFullToolsResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesRequestFullToolsResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readFullToolsResult(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
 function readOAMessagesTurnWakeResult(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
   r.pos++;
   const v = newOAMessagesTurnWakeResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readTurnWakeResult(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAMessagesPersonTurnResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesPersonTurnResult();
   let seen = 0;
   r.ws();
   if (r.at() !== 0x7d) {
@@ -5429,6 +7536,8 @@ const JSON_RECORDS = Object.freeze({
   PrepareResult: [writePrepareResult, readPrepareResult],
   StopResult: [writeStopResult, readStopResult],
   TurnWakeResult: [writeTurnWakeResult, readTurnWakeResult],
+  FullToolsRequest: [writeFullToolsRequest, readFullToolsRequest],
+  FullToolsResult: [writeFullToolsResult, readFullToolsResult],
   ChatLaunch: [writeChatLaunch, readChatLaunch],
   ChatBinding: [writeChatBinding, readChatBinding],
   InboxChange: [writeInboxChange, readInboxChange],
@@ -5436,10 +7545,20 @@ const JSON_RECORDS = Object.freeze({
   Inbox: [writeInbox, readInbox],
   AgentApplication: [writeAgentApplication, readAgentApplication],
   ProgramChats: [writeProgramChats, readProgramChats],
+  LoopStop: [writeLoopStop, readLoopStop],
+  LoopPair: [writeLoopPair, readLoopPair],
+  LoopPage: [writeLoopPage, readLoopPage],
+  LoopRepliesEdit: [writeLoopRepliesEdit, readLoopRepliesEdit],
+  LoopEditResult: [writeLoopEditResult, readLoopEditResult],
   InboxPage: [writeInboxPage, readInboxPage],
   Header: [writeHeader, readHeader],
   Message: [writeMessage, readMessage],
   Page: [writePage, readPage],
+  EndpointRefusalDetail: [writeEndpointRefusalDetail, readEndpointRefusalDetail],
+  EndpointProducerCheck: [writeEndpointProducerCheck, readEndpointProducerCheck],
+  EndpointServiceState: [writeEndpointServiceState, readEndpointServiceState],
+  EndpointDescription: [writeEndpointDescription, readEndpointDescription],
+  EndpointDescriptionResult: [writeEndpointDescriptionResult, readEndpointDescriptionResult],
 });
 
 // toJson writes one record, named by kind, as JSON laid out as this module's
@@ -5534,11 +7653,13 @@ _serviceRecords["MessageRef"] = [["ownerPeerKey","string","never"],["messageId",
 _serviceRecords["InboxQuery"] = [["cursor","string","never"],["peerKey","string","zero"],["pairingEpoch","string","zero"],["receiver","string","zero"],];
 _serviceRecords["SendRequest"] = [["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["body","string","never"],["idempotencyKey","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["withdraw","string","zero"],["answerByUnixMs","i64","zero"],["peerKey","string","zero"],["origin","OriginClaim","absent"],["replyReference","MessageRef","absent"],["withdrawReference","MessageRef","absent"],["pairingEpoch","string","zero"],["notifyDelivered","bool","absent"],];
 _serviceRecords["ChatSendRequest"] = [["request","SendRequest","never"],["returnContext","string","never"],];
-_serviceRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],];
+_serviceRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],];
 _serviceRecords["PrepareRequest"] = [["receiver","string","never"],["body","string","never"],["context","string","zero"],["kind","string","absent"],["subject","string","zero"],["ttlMs","i64","zero"],["answerWithinMs","i64","zero"],["contextTitle","string","zero"],];
 _serviceRecords["PrepareResult"] = [["outcome","string","never"],["sendRequest","SendRequest","absent"],["reason","string","zero"],["choices","list<Inbox>","zero"],["chatTitle","string","zero"],];
 _serviceRecords["StopResult"] = [["outcome","string","never"],["reason","string","zero"],];
 _serviceRecords["TurnWakeResult"] = [["outcome","string","never"],["reason","string","zero"],];
+_serviceRecords["FullToolsRequest"] = [["sender","string","never"],["senderContext","string","never"],["ask","bool","never"],];
+_serviceRecords["FullToolsResult"] = [["outcome","string","never"],["untilUnixMs","i64","zero"],["question","string","zero"],];
 _serviceRecords["ChatLaunch"] = [["session","string","never"],["origin","string","never"],["cwd","string","never"],["mode","string","never"],];
 _serviceRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
 _serviceRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
@@ -5546,13 +7667,26 @@ _serviceRecords["ChatInboxChange"] = [["outcome","string","never"],["context","s
 _serviceRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],];
 _serviceRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
 _serviceRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
+_serviceRecords["LoopStop"] = [["conversation","string","never"],["id","string","never"],["stoppedAtUnixMs","i64","never"],];
+_serviceRecords["LoopPair"] = [["id","string","never"],["firstApplication","string","never"],["secondApplication","string","never"],["replies","i32","absent"],["stops","list<LoopStop>","never"],];
+_serviceRecords["LoopPage"] = [["outcome","string","never"],["revision","string","never"],["replies","i32","never"],["pairs","list<LoopPair>","never"],["cursor","string","zero"],];
+_serviceRecords["LoopRepliesEdit"] = [["revision","string","never"],["pair","string","never"],["replies","i32","absent"],];
+_serviceRecords["LoopEditResult"] = [["outcome","string","never"],];
 _serviceRecords["InboxPage"] = [["outcome","string","never"],["cursor","string","never"],["inboxes","list<Inbox>","never"],["reason","string","zero"],["needsPermission","list<AgentApplication>","zero"],["otherChats","list<ProgramChats>","zero"],];
 _serviceRecords["Header"] = [["messageId","string","never"],["from","string","never"],["fromContext","string","never"],["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["contextId","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["answerByUnixMs","i64","zero"],["taskState","string","absent"],["refused","bool","never"],["reference","MessageRef","absent"],["remoteOrigin","RemoteOrigin","absent"],["replyReference","MessageRef","absent"],["delivery","string","absent"],["undelivered","string","absent"],["count","i64","absent"],];
 _serviceRecords["Message"] = [["header","Header","never"],["idempotencyKey","string","never"],["body","string","never"],];
 _serviceRecords["Page"] = [["outcome","string","never"],["cursor","string","never"],["revision","string","never"],["messages","list<Message>","never"],["headers","list<Header>","never"],["pendingUntilUnixMs","i64","zero"],["replyUntilUnixMs","i64","zero"],["wake","string","zero"],["unread","i64","absent"],["pendingQuestions","i64","absent"],["oldestUnreadUnixMs","i64","absent"],["newestUnreadUnixMs","i64","absent"],["awaitedReplies","i64","absent"],["oldestWake","string","zero"],];
+_serviceRecords["EndpointRefusalDetail"] = [["source","string","never"],["decision","string","never"],["ask","string","never"],["action","string","absent"],["question","string","absent"],["credential","string","absent"],["retryAfterMs","i64","zero"],];
+_serviceRecords["EndpointProducerCheck"] = [["kind","string","never"],["copy","string","never"],["state","string","never"],["reason","string","never"],["checked","string","never"],];
+_serviceRecords["EndpointServiceState"] = [["service","string","never"],["readiness","string","never"],["reason","string","never"],["guarantees","list<string>","never"],["capabilities","map<string,string>","never"],["definitionHash","string","never"],];
+_serviceRecords["EndpointDescription"] = [["outcome","string","never"],["program","string","never"],["version","string","never"],["services","list<EndpointServiceState>","never"],["refusal","EndpointRefusalDetail","absent"],["reason","string","never"],["checks","list<EndpointProducerCheck>","zero"],];
+_serviceRecords["EndpointDescriptionResult"] = [["value","EndpointDescription","never"],];
 _serviceRecords["OAMessagesObserveDeliveryArguments"] = [["reference","MessageRef","never"],["pairingEpoch","string","never"],];
 _serviceRecords["OAMessagesInboxesForPersonArguments"] = [["cursor","string","never"],];
-_serviceRecords["OAMessagesInboxOpenChatArguments"] = [["instance","string","never"],["sourceContext","string","never"],["status","string","never"],["binding","ChatBinding","never"],];
+_serviceRecords["OAMessagesLoopsForPersonArguments"] = [["cursor","string","absent"],];
+_serviceRecords["OAMessagesSetLoopRepliesForPersonArguments"] = [["edit","LoopRepliesEdit","never"],];
+_serviceRecords["OAMessagesContinueLoopForPersonArguments"] = [["conversation","string","never"],["stop","string","never"],];
+_serviceRecords["OAMessagesInboxOpenChatArguments"] = [["instance","string","never"],["sourceContext","string","never"],["status","string","never"],["binding","ChatBinding","never"],["predecessor","string","absent"],];
 _serviceRecords["OAMessagesSendChatArguments"] = [["instance","string","never"],["sourceContext","string","never"],["request","ChatSendRequest","never"],];
 _serviceRecords["OAMessagesPrepareArguments"] = [["instance","string","never"],["sourceContext","string","never"],["request","PrepareRequest","never"],];
 _serviceRecords["OAMessagesReplyArguments"] = [["instance","string","never"],["sourceContext","string","never"],["messageId","string","never"],["body","string","never"],];
@@ -5562,12 +7696,17 @@ _serviceRecords["OAMessagesSendArguments"] = [["instance","string","never"],["so
 _serviceRecords["OAMessagesWaitArguments"] = [["instance","string","never"],["context","string","never"],["view","string","never"],["after","string","never"],["revision","string","never"],["waitMs","i64","never"],];
 _serviceRecords["OAMessagesReadForPersonArguments"] = [["messageId","string","never"],];
 _serviceRecords["OAMessagesStopForPersonArguments"] = [["messageId","string","never"],];
+_serviceRecords["OAMessagesRequestFullToolsArguments"] = [["instance","string","never"],["sourceContext","string","never"],["request","FullToolsRequest","never"],];
 _serviceRecords["OAMessagesTurnWakeArguments"] = [["instance","string","never"],["sourceContext","string","never"],["wake","string","never"],];
-_serviceRecords["OAServiceFrame"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["arguments","json","never"],];
+_serviceRecords["OAMessagesPersonTurnArguments"] = [["instance","string","never"],["sourceContext","string","never"],];
+_serviceRecords["OAServiceFrame"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["arguments","json","never"],["timeoutMs","i64","absent"],];
 _serviceRecords["OAServiceReply"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["ok","bool","never"],["payload","json","never"],];
 _serviceRecords["OAServiceError"] = [["code","string","never"],["message","string","never"],];
 _serviceRecords["OAMessagesObserveDeliveryResult"] = [["value","ObserveDeliveryResult","never"],];
 _serviceRecords["OAMessagesInboxesForPersonResult"] = [["value","InboxPage","never"],];
+_serviceRecords["OAMessagesLoopsForPersonResult"] = [["value","LoopPage","never"],];
+_serviceRecords["OAMessagesSetLoopRepliesForPersonResult"] = [["value","LoopEditResult","never"],];
+_serviceRecords["OAMessagesContinueLoopForPersonResult"] = [["value","LoopEditResult","never"],];
 _serviceRecords["OAMessagesInboxOpenChatResult"] = [["value","ChatInboxChange","never"],];
 _serviceRecords["OAMessagesSendChatResult"] = [["value","SendResult","never"],];
 _serviceRecords["OAMessagesPrepareResult"] = [["value","PrepareResult","never"],];
@@ -5578,14 +7717,28 @@ _serviceRecords["OAMessagesSendResult"] = [["value","SendResult","never"],];
 _serviceRecords["OAMessagesWaitResult"] = [["value","Page","never"],];
 _serviceRecords["OAMessagesReadForPersonResult"] = [["value","Page","never"],];
 _serviceRecords["OAMessagesStopForPersonResult"] = [["value","StopResult","never"],];
+_serviceRecords["OAMessagesRequestFullToolsResult"] = [["value","FullToolsResult","never"],];
 _serviceRecords["OAMessagesTurnWakeResult"] = [["value","TurnWakeResult","never"],];
+_serviceRecords["OAMessagesPersonTurnResult"] = [["value","TurnWakeResult","never"],];
 
-function _serviceRequest(service, method, argumentsBytes) {
+function _serviceRequest(service, method, argumentsBytes, timeoutMs) {
   return _serviceEncode(writeOAServiceFrame, {
-    version:1, service, method, arguments:new TextDecoder("utf-8",{fatal:true}).decode(argumentsBytes)
+    version:1, service, method, arguments:new TextDecoder("utf-8",{fatal:true}).decode(argumentsBytes), timeoutMs
   },0);
 }
 
+function _serviceExchange(transport, frame, service, method, argumentsBytes) {
+  const timedExchange = transport.exchangeFrameTimed;
+  if (typeof timedExchange !== "function") return transport.exchangeFrame(frame);
+  const timed = _serviceRequest(service, method, argumentsBytes, 0n);
+  const decoded = _serviceDecode(readOAServiceFrame, timed, 0);
+  // The generated depth-zero writer ends its last member with 0, LF, and }.
+  const at = timed.length - 3;
+  if (decoded.timeoutMs !== 0n || timed[at] !== 0x30 || timed[at+1] !== 0x0a || timed[at+2] !== 0x7d) {
+    throw new Refusal("malformed", Math.max(0,at));
+  }
+  return timedExchange.call(transport, frame, timed.subarray(0,at), timed.subarray(at+1));
+}
 function _serviceResponse(frame, service, method) {
   if (!(frame instanceof Uint8Array)) throw new TypeError("transport frame must be Uint8Array");
   const reply = _serviceDecode(readOAServiceReply, frame, 0);
@@ -5599,8 +7752,25 @@ function _serviceResponse(frame, service, method) {
   return reply.payload;
 }
 
+function _sessionDescriptionArguments(description, contract) {
+  if (description?.outcome !== "described") return new Set();
+  const services = description.services.filter(service => service.service === contract);
+  if (services.length !== 1 || services[0].readiness !== "ready") return new Set();
+  return new Set(Object.entries(services[0].capabilities).filter(([, value]) => value === "true").map(([key]) => key));
+}
+
 export class MessagesClient {
   constructor(transport) { this._transport = transport; }
+  #describedArguments = new Set();
+  #describedTransport;
+  /** Use the Describe result of this retained session. */
+  withDescription(description) {
+    const transport = this._transport;
+    const client = new MessagesClient(transport);
+    client.#describedArguments = _sessionDescriptionArguments(description, "abstraction.facade/messages@1");
+    client.#describedTransport = transport;
+    return client;
+  }
 
   async observeDelivery(reference, pairingEpoch) {
     const _args = newOAMessagesObserveDeliveryArguments();
@@ -5610,7 +7780,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesObserveDeliveryArguments, _args, 1);
     _serviceDecode(readOAMessagesObserveDeliveryArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "ObserveDelivery", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "ObserveDelivery");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "ObserveDelivery", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "ObserveDelivery");
     const _result = _serviceDecode(readOAMessagesObserveDeliveryResult, _reply, 1);
     return _result.value;
   }
@@ -5622,22 +7793,85 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesInboxesForPersonArguments, _args, 1);
     _serviceDecode(readOAMessagesInboxesForPersonArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "InboxesForPerson", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "InboxesForPerson");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "InboxesForPerson", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InboxesForPerson");
     const _result = _serviceDecode(readOAMessagesInboxesForPersonResult, _reply, 1);
     return _result.value;
   }
 
+  async loopsForPerson() {
+    return this.#sendLoopsForPerson(undefined, this._transport);
+  }
+
+  async loopsForPersonWithCursor(cursor) {
+    if (this._transport !== this.#describedTransport || !this.#describedArguments.has("LoopsForPerson.cursor")) throw new DispatchError("unknown_field");
+    return this.#sendLoopsForPerson(cursor,this.#describedTransport);
+  }
+
+  async #sendLoopsForPerson(cursor,_sessionTransport) {
+    const _args = newOAMessagesLoopsForPersonArguments();
+    if (cursor !== undefined) _serviceCheck("string", cursor);
+    if (cursor !== undefined) _args.cursor = cursor;
+    _serviceCheck("OAMessagesLoopsForPersonArguments", _args);
+    const _payload = _serviceEncode(writeOAMessagesLoopsForPersonArguments, _args, 1);
+    _serviceDecode(readOAMessagesLoopsForPersonArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/messages@1", "LoopsForPerson", _payload);
+    const _frame = await _serviceExchange(_sessionTransport, _request, "abstraction.facade/messages@1", "LoopsForPerson", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "LoopsForPerson");
+    const _result = _serviceDecode(readOAMessagesLoopsForPersonResult, _reply, 1);
+    return _result.value;
+  }
+
+  async setLoopRepliesForPerson(edit) {
+    const _args = newOAMessagesSetLoopRepliesForPersonArguments();
+    _args.edit = edit;
+    _serviceCheck("OAMessagesSetLoopRepliesForPersonArguments", _args);
+    const _payload = _serviceEncode(writeOAMessagesSetLoopRepliesForPersonArguments, _args, 1);
+    _serviceDecode(readOAMessagesSetLoopRepliesForPersonArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/messages@1", "SetLoopRepliesForPerson", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "SetLoopRepliesForPerson", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "SetLoopRepliesForPerson");
+    const _result = _serviceDecode(readOAMessagesSetLoopRepliesForPersonResult, _reply, 1);
+    return _result.value;
+  }
+
+  async continueLoopForPerson(conversation, stop) {
+    const _args = newOAMessagesContinueLoopForPersonArguments();
+    _args.conversation = conversation;
+    _args.stop = stop;
+    _serviceCheck("OAMessagesContinueLoopForPersonArguments", _args);
+    const _payload = _serviceEncode(writeOAMessagesContinueLoopForPersonArguments, _args, 1);
+    _serviceDecode(readOAMessagesContinueLoopForPersonArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/messages@1", "ContinueLoopForPerson", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "ContinueLoopForPerson", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "ContinueLoopForPerson");
+    const _result = _serviceDecode(readOAMessagesContinueLoopForPersonResult, _reply, 1);
+    return _result.value;
+  }
+
   async inboxOpenChat(instance, sourceContext, status, binding) {
+    return this.#sendInboxOpenChat(instance, sourceContext, status, binding,undefined, this._transport);
+  }
+
+  async inboxOpenChatWithPredecessor(instance, sourceContext, status, binding, predecessor) {
+    if (this._transport !== this.#describedTransport || !this.#describedArguments.has("InboxOpenChat.predecessor")) throw new DispatchError("unknown_field");
+    return this.#sendInboxOpenChat(instance, sourceContext, status, binding, predecessor,this.#describedTransport);
+  }
+
+  async #sendInboxOpenChat(instance, sourceContext, status, binding, predecessor,_sessionTransport) {
     const _args = newOAMessagesInboxOpenChatArguments();
     _args.instance = instance;
     _args.sourceContext = sourceContext;
     _args.status = status;
     _args.binding = binding;
+    if (predecessor !== undefined) _serviceCheck("string", predecessor);
+    if (predecessor !== undefined) _args.predecessor = predecessor;
     _serviceCheck("OAMessagesInboxOpenChatArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesInboxOpenChatArguments, _args, 1);
     _serviceDecode(readOAMessagesInboxOpenChatArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "InboxOpenChat", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "InboxOpenChat");
+    const _frame = await _serviceExchange(_sessionTransport, _request, "abstraction.facade/messages@1", "InboxOpenChat", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InboxOpenChat");
     const _result = _serviceDecode(readOAMessagesInboxOpenChatResult, _reply, 1);
     return _result.value;
   }
@@ -5651,7 +7885,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesSendChatArguments, _args, 1);
     _serviceDecode(readOAMessagesSendChatArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "SendChat", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "SendChat");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "SendChat", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "SendChat");
     const _result = _serviceDecode(readOAMessagesSendChatResult, _reply, 1);
     return _result.value;
   }
@@ -5665,7 +7900,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesPrepareArguments, _args, 1);
     _serviceDecode(readOAMessagesPrepareArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "Prepare", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "Prepare");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "Prepare", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Prepare");
     const _result = _serviceDecode(readOAMessagesPrepareResult, _reply, 1);
     return _result.value;
   }
@@ -5680,7 +7916,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesReplyArguments, _args, 1);
     _serviceDecode(readOAMessagesReplyArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "Reply", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "Reply");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "Reply", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Reply");
     const _result = _serviceDecode(readOAMessagesReplyResult, _reply, 1);
     return _result.value;
   }
@@ -5694,7 +7931,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesInboxOpenArguments, _args, 1);
     _serviceDecode(readOAMessagesInboxOpenArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "InboxOpen", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "InboxOpen");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "InboxOpen", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InboxOpen");
     const _result = _serviceDecode(readOAMessagesInboxOpenResult, _reply, 1);
     return _result.value;
   }
@@ -5706,7 +7944,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesInboxesListArguments, _args, 1);
     _serviceDecode(readOAMessagesInboxesListArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "InboxesList", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "InboxesList");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "InboxesList", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InboxesList");
     const _result = _serviceDecode(readOAMessagesInboxesListResult, _reply, 1);
     return _result.value;
   }
@@ -5720,7 +7959,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesSendArguments, _args, 1);
     _serviceDecode(readOAMessagesSendArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "Send", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "Send");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "Send", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Send");
     const _result = _serviceDecode(readOAMessagesSendResult, _reply, 1);
     return _result.value;
   }
@@ -5737,7 +7977,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesWaitArguments, _args, 1);
     _serviceDecode(readOAMessagesWaitArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "Wait", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "Wait");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "Wait", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Wait");
     const _result = _serviceDecode(readOAMessagesWaitResult, _reply, 1);
     return _result.value;
   }
@@ -5749,7 +7990,8 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesReadForPersonArguments, _args, 1);
     _serviceDecode(readOAMessagesReadForPersonArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "ReadForPerson", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "ReadForPerson");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "ReadForPerson", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "ReadForPerson");
     const _result = _serviceDecode(readOAMessagesReadForPersonResult, _reply, 1);
     return _result.value;
   }
@@ -5761,8 +8003,24 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesStopForPersonArguments, _args, 1);
     _serviceDecode(readOAMessagesStopForPersonArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "StopForPerson", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "StopForPerson");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "StopForPerson", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "StopForPerson");
     const _result = _serviceDecode(readOAMessagesStopForPersonResult, _reply, 1);
+    return _result.value;
+  }
+
+  async requestFullTools(instance, sourceContext, request) {
+    const _args = newOAMessagesRequestFullToolsArguments();
+    _args.instance = instance;
+    _args.sourceContext = sourceContext;
+    _args.request = request;
+    _serviceCheck("OAMessagesRequestFullToolsArguments", _args);
+    const _payload = _serviceEncode(writeOAMessagesRequestFullToolsArguments, _args, 1);
+    _serviceDecode(readOAMessagesRequestFullToolsArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/messages@1", "RequestFullTools", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "RequestFullTools", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "RequestFullTools");
+    const _result = _serviceDecode(readOAMessagesRequestFullToolsResult, _reply, 1);
     return _result.value;
   }
 
@@ -5775,12 +8033,43 @@ export class MessagesClient {
     const _payload = _serviceEncode(writeOAMessagesTurnWakeArguments, _args, 1);
     _serviceDecode(readOAMessagesTurnWakeArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "TurnWake", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/messages@1", "TurnWake");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "TurnWake", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "TurnWake");
     const _result = _serviceDecode(readOAMessagesTurnWakeResult, _reply, 1);
+    return _result.value;
+  }
+
+  async personTurn(instance, sourceContext) {
+    const _args = newOAMessagesPersonTurnArguments();
+    _args.instance = instance;
+    _args.sourceContext = sourceContext;
+    _serviceCheck("OAMessagesPersonTurnArguments", _args);
+    const _payload = _serviceEncode(writeOAMessagesPersonTurnArguments, _args, 1);
+    _serviceDecode(readOAMessagesPersonTurnArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/messages@1", "PersonTurn", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "PersonTurn", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "PersonTurn");
+    const _result = _serviceDecode(readOAMessagesPersonTurnResult, _reply, 1);
     return _result.value;
   }
 }
 export const MessagesService = Object.freeze({wireName:"abstraction.facade/messages@1",Client:MessagesClient});
+
+/** A fresh key for the keyed methods of abstraction.facade/messages@1: 32 base64url characters from 24 random bytes. Keep the key to retry the same request; a new operation needs a new key. */
+export function newIdempotencyKey() {
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(24));
+  const text = btoa(String.fromCharCode(...nonce)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return text;
+}
+
+/** The contract identity resolveMessages requests. */
+export const messagesContract = "abstraction.facade/messages@1";
+/** Bind abstraction.facade/messages@1 through a facade Machine. PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host. */
+export async function resolveMessages(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(messagesContract, {guarantees, scope, waitMs: 30000});
+  return new MessagesClient(binding);
+}
 
 function newOAImported0() { return dependencyRights.newRefusalDetail(); }
 
@@ -5826,11 +8115,13 @@ _namedRecords["MessageRef"] = [["ownerPeerKey","string","never"],["messageId","s
 _namedRecords["InboxQuery"] = [["cursor","string","never"],["peerKey","string","zero"],["pairingEpoch","string","zero"],["receiver","string","zero"],];
 _namedRecords["SendRequest"] = [["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["body","string","never"],["idempotencyKey","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["withdraw","string","zero"],["answerByUnixMs","i64","zero"],["peerKey","string","zero"],["origin","OriginClaim","absent"],["replyReference","MessageRef","absent"],["withdrawReference","MessageRef","absent"],["pairingEpoch","string","zero"],["notifyDelivered","bool","absent"],];
 _namedRecords["ChatSendRequest"] = [["request","SendRequest","never"],["returnContext","string","never"],];
-_namedRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],];
+_namedRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],];
 _namedRecords["PrepareRequest"] = [["receiver","string","never"],["body","string","never"],["context","string","zero"],["kind","string","absent"],["subject","string","zero"],["ttlMs","i64","zero"],["answerWithinMs","i64","zero"],["contextTitle","string","zero"],];
 _namedRecords["PrepareResult"] = [["outcome","string","never"],["sendRequest","SendRequest","absent"],["reason","string","zero"],["choices","list<Inbox>","zero"],["chatTitle","string","zero"],];
 _namedRecords["StopResult"] = [["outcome","string","never"],["reason","string","zero"],];
 _namedRecords["TurnWakeResult"] = [["outcome","string","never"],["reason","string","zero"],];
+_namedRecords["FullToolsRequest"] = [["sender","string","never"],["senderContext","string","never"],["ask","bool","never"],];
+_namedRecords["FullToolsResult"] = [["outcome","string","never"],["untilUnixMs","i64","zero"],["question","string","zero"],];
 _namedRecords["ChatLaunch"] = [["session","string","never"],["origin","string","never"],["cwd","string","never"],["mode","string","never"],];
 _namedRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
 _namedRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
@@ -5838,6 +8129,11 @@ _namedRecords["ChatInboxChange"] = [["outcome","string","never"],["context","str
 _namedRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],];
 _namedRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
 _namedRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
+_namedRecords["LoopStop"] = [["conversation","string","never"],["id","string","never"],["stoppedAtUnixMs","i64","never"],];
+_namedRecords["LoopPair"] = [["id","string","never"],["firstApplication","string","never"],["secondApplication","string","never"],["replies","i32","absent"],["stops","list<LoopStop>","never"],];
+_namedRecords["LoopPage"] = [["outcome","string","never"],["revision","string","never"],["replies","i32","never"],["pairs","list<LoopPair>","never"],["cursor","string","zero"],];
+_namedRecords["LoopRepliesEdit"] = [["revision","string","never"],["pair","string","never"],["replies","i32","absent"],];
+_namedRecords["LoopEditResult"] = [["outcome","string","never"],];
 _namedRecords["InboxPage"] = [["outcome","string","never"],["cursor","string","never"],["inboxes","list<Inbox>","never"],["reason","string","zero"],["needsPermission","list<AgentApplication>","zero"],["otherChats","list<ProgramChats>","zero"],];
 _namedRecords["Header"] = [["messageId","string","never"],["from","string","never"],["fromContext","string","never"],["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["contextId","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["answerByUnixMs","i64","zero"],["taskState","string","absent"],["refused","bool","never"],["reference","MessageRef","absent"],["remoteOrigin","RemoteOrigin","absent"],["replyReference","MessageRef","absent"],["delivery","string","absent"],["undelivered","string","absent"],["count","i64","absent"],];
 _namedRecords["Message"] = [["header","Header","never"],["idempotencyKey","string","never"],["body","string","never"],];
@@ -5929,6 +8225,14 @@ export function checkTurnWakeResult(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("TurnWakeResult", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
 
+export function checkFullToolsRequest(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("FullToolsRequest", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkFullToolsResult(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("FullToolsResult", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
 export function checkChatLaunch(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("ChatLaunch", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
@@ -5955,6 +8259,26 @@ export function checkAgentApplication(v, depth = 0, limit = DEPTH_LIMIT) {
 
 export function checkProgramChats(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("ProgramChats", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkLoopStop(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("LoopStop", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkLoopPair(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("LoopPair", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkLoopPage(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("LoopPage", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkLoopRepliesEdit(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("LoopRepliesEdit", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkLoopEditResult(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("LoopEditResult", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
 
 export function checkInboxPage(v, depth = 0, limit = DEPTH_LIMIT) {
@@ -6417,6 +8741,80 @@ export function decodeTurnWakeResult(data) {
   return v;
 }
 
+export function decodeFullToolsRequestAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readFullToolsRequest(r);
+  return [v, r.pos];
+}
+
+export function encodeFullToolsRequestAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkFullToolsRequest(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeFullToolsRequest(out, v, depth);
+  const bytes = out.bytes();
+  decodeFullToolsRequestAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeFullToolsRequest(v) {
+  const bytes = encodeFullToolsRequestAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeFullToolsRequest(data) {
+  const [v, n] = decodeFullToolsRequestAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeFullToolsResultAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readFullToolsResult(r);
+  return [v, r.pos];
+}
+
+export function encodeFullToolsResultAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkFullToolsResult(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeFullToolsResult(out, v, depth);
+  const bytes = out.bytes();
+  decodeFullToolsResultAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeFullToolsResult(v) {
+  const bytes = encodeFullToolsResultAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeFullToolsResult(data) {
+  const [v, n] = decodeFullToolsResultAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
 export function decodeChatLaunchAt(data, depth, limit) {
   const r = new Reader(data);
   if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
@@ -6669,6 +9067,191 @@ export function encodeProgramChats(v) {
 
 export function decodeProgramChats(data) {
   const [v, n] = decodeProgramChatsAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeLoopStopAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readLoopStop(r);
+  return [v, r.pos];
+}
+
+export function encodeLoopStopAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkLoopStop(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeLoopStop(out, v, depth);
+  const bytes = out.bytes();
+  decodeLoopStopAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeLoopStop(v) {
+  const bytes = encodeLoopStopAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeLoopStop(data) {
+  const [v, n] = decodeLoopStopAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeLoopPairAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readLoopPair(r);
+  return [v, r.pos];
+}
+
+export function encodeLoopPairAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkLoopPair(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeLoopPair(out, v, depth);
+  const bytes = out.bytes();
+  decodeLoopPairAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeLoopPair(v) {
+  const bytes = encodeLoopPairAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeLoopPair(data) {
+  const [v, n] = decodeLoopPairAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeLoopPageAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readLoopPage(r);
+  return [v, r.pos];
+}
+
+export function encodeLoopPageAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkLoopPage(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeLoopPage(out, v, depth);
+  const bytes = out.bytes();
+  decodeLoopPageAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeLoopPage(v) {
+  const bytes = encodeLoopPageAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeLoopPage(data) {
+  const [v, n] = decodeLoopPageAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeLoopRepliesEditAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readLoopRepliesEdit(r);
+  return [v, r.pos];
+}
+
+export function encodeLoopRepliesEditAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkLoopRepliesEdit(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeLoopRepliesEdit(out, v, depth);
+  const bytes = out.bytes();
+  decodeLoopRepliesEditAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeLoopRepliesEdit(v) {
+  const bytes = encodeLoopRepliesEditAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeLoopRepliesEdit(data) {
+  const [v, n] = decodeLoopRepliesEditAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeLoopEditResultAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readLoopEditResult(r);
+  return [v, r.pos];
+}
+
+export function encodeLoopEditResultAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkLoopEditResult(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeLoopEditResult(out, v, depth);
+  const bytes = out.bytes();
+  decodeLoopEditResultAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeLoopEditResult(v) {
+  const bytes = encodeLoopEditResultAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeLoopEditResult(data) {
+  const [v, n] = decodeLoopEditResultAt(data, 0, DEPTH_LIMIT);
   const r = new Reader(data);
   r.pos = n;
   r.ws();

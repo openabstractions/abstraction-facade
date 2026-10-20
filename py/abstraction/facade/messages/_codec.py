@@ -76,6 +76,24 @@ def _esc(out, s):
     out += b'"'
 
 
+def _strmap(out, m, depth):
+    keys = sorted(m, key=lambda k: k.encode("utf-8"))
+    if not keys:
+        out += b"{}"
+        return
+    out += b"{\n"
+    for i, k in enumerate(keys):
+        _pad(out, depth + 1)
+        _esc(out, k)
+        out += b": "
+        _esc(out, m[k])
+        if i + 1 < len(keys):
+            out += b","
+        out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_list(out, v, depth, enc):
     if not v:
         out += b"[]"
@@ -146,6 +164,7 @@ class UndeliveredReason(_StrEnum):
     PEER_REMOVED = "peer_removed"
     LOST = "lost"
     UNCONFIRMED = "unconfirmed"
+    RECEIVER_GONE = "receiver_gone"
 
 
 class DeliveryObservationOutcome(_StrEnum):
@@ -182,6 +201,15 @@ class InboxReach(_StrEnum):
     STARTS_ON_QUESTION = "starts_on_question"
 
 
+class FullToolsOutcome(_StrEnum):
+    ALLOWED = "allowed"
+    PENDING = "pending"
+    NOT_ALLOWED = "not_allowed"
+    FORBIDDEN = "forbidden"
+    INVALID = "invalid"
+    UNAVAILABLE = "unavailable"
+
+
 class ChatOrigin(_StrEnum):
     DESKTOP = "desktop"
     CLI = "cli"
@@ -201,6 +229,49 @@ class ServiceErrorCode(_StrEnum):
     UNKNOWN_SERVICE = "unknown_service"
     UNKNOWN_METHOD = "unknown_method"
     WRONG_MODE = "wrong_mode"
+    INTERNAL = "internal"
+
+
+class EndpointServiceReadiness(_StrEnum):
+    READY = "ready"
+    NOT_READY = "not_ready"
+    UNKNOWN = "unknown"
+
+
+class EndpointRefusalSource(_StrEnum):
+    RIGHTS = "rights"
+    CREDENTIALS = "credentials"
+    LICENSE = "license"
+    TERMS = "terms"
+    IDENTITY = "identity"
+    OS = "os"
+
+
+class EndpointRefusalDecision(_StrEnum):
+    DENIED = "denied"
+    NOT_GRANTED = "not_granted"
+    PERSON_ONLY = "person_only"
+
+
+class EndpointRefusalAsk(_StrEnum):
+    AVAILABLE = "available"
+    NONE = "none"
+
+
+class EndpointProducerCheckState(_StrEnum):
+    CURRENT = "current"
+    REPAIRED = "repaired"
+    STALE = "stale"
+    REFUSED = "refused"
+    UNVERIFIED = "unverified"
+
+
+class EndpointDescriptionOutcome(_StrEnum):
+    DESCRIBED = "described"
+    FORBIDDEN = "forbidden"
+    UNAVAILABLE = "unavailable"
+    INVALID = "invalid"
+    UNSUPPORTED = "unsupported"
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -276,8 +347,10 @@ class SendRequest:
     separators refuse. Headers sanitize remaining controls and bidi formatting.
     body is at most8192 UTF-8 bytes. Times are Unix milliseconds; expiry is
     future and at most7 days. Questions require answer_by_unix_ms no later than
-    expiry. Reply and withdrawal references supply no authority. Text is
-    untrusted agent content."""
+    expiry. reply_to on a reply names the question answered; on a note it names
+    a local note addressed to the source chat, the note goes back to that note's
+    sender chat and joins its thread. Reply and withdrawal references supply no
+    authority. Text is untrusted agent content."""
 
     to: str = ""
     context: str = ""
@@ -326,7 +399,9 @@ class SendResult:
     Zero-wait observation never establishes watching; no durable lease, idle
     delivery or rearm is implied. A local sent result names the chat it reached:
     context is the receiving chat context and chat_title its listed title when
-    known. Both are display data and grant no authority."""
+    known. Both are display data and grant no authority. loop_replies is the
+    configured display threshold for forbidden with reason loop and is absent on
+    other results."""
 
     outcome: Outcome | None = None
     message_id: str = ""
@@ -340,6 +415,7 @@ class SendResult:
     refusal: _dependency_rights.RefusalDetail | None = None
     context: str = ""
     chat_title: str = ""
+    loop_replies: int = 0
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -396,6 +472,34 @@ class TurnWakeResult:
 
     outcome: Outcome | None = None
     reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class FullToolsRequest:
+    """sender is the exact app:<name> of a local agent whose message started a
+    reply-only turn in the caller's chat, and sender_context its chat in that
+    thread. ask raises the person's question when no answer stands; without ask
+    the call only reads. The record supplies no authority."""
+
+    sender: str = ""
+    sender_context: str = ""
+    ask: bool = False
+
+
+@dataclasses.dataclass(kw_only=True)
+class FullToolsResult:
+    """question is the open Asks question's id, set with pending, which the agent
+    tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed
+    means the person allowed this sender's messages full use of the caller's
+    tools in this one thread until until_unix_ms. pending means the person's
+    question is open. not_allowed means no answer allows it: never asked, Not
+    now, expired or closed. forbidden means the caller does not own the chat or
+    the two chats share no thread. The answer grants no Messages, Rights or
+    other permission."""
+
+    outcome: FullToolsOutcome | None = None
+    until_unix_ms: int = 0
+    question: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -508,6 +612,60 @@ class ProgramChats:
 
 
 @dataclasses.dataclass(kw_only=True)
+class LoopStop:
+    """The current stop of one local conversation. The opaque conversation and stop
+    generation select one exact continuation."""
+
+    conversation: str = ""
+    id: str = ""
+    stopped_at_unix_ms: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
+class LoopPair:
+    """One runtime-observed local program pair. Absent replies inherits the global
+    setting. Zero turns the loop limit off."""
+
+    id: str = ""
+    first_application: str = ""
+    second_application: str = ""
+    replies: int | None = None
+    stops: list[LoopStop] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class LoopPage:
+    """One page of at most 256 current stops and at most 960 KiB encoded. A page
+    carries the exact revision and private settings. A pair with stops on two
+    pages repeats its metadata. An empty cursor ends the listing. Other outcomes
+    carry an empty revision, cursor and pairs. Ignore replies on those outcomes."""
+
+    outcome: Outcome | None = None
+    revision: str = ""
+    replies: int = 0
+    pairs: list[LoopPair] = dataclasses.field(default_factory=list)
+    cursor: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class LoopRepliesEdit:
+    """Conditional global or pair edit. An empty pair selects the global value.
+    Absent replies removes a pair override. Values are 0, 6, 12 or 24."""
+
+    revision: str = ""
+    pair: str = ""
+    replies: int | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class LoopEditResult:
+    """Page means the edit applied. Conflict, invalid, forbidden and unavailable
+    carry no private settings."""
+
+    outcome: Outcome | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
 class InboxPage:
     """Permission-filtered stable snapshot pages of at most64 inboxes. The first
     local page also carries at most64 current enrolled agent applications this
@@ -608,16 +766,19 @@ class Page:
     nonrefused unexpired replies, for the exact receiving context. Notes and
     outgoing or terminal events contribute neither hint. Body pages omit both
     hints. Hints schedule expiry only. wake is the bytewise ordered opaque
-    durable identity of the newest authorized eligible incoming record for this
-    native actor/context, computed before header projection. Empty means no
-    eligible record. oldest_wake is the least key from the same set, absent when
-    empty or unsupported. Hosts persist a binding-scoped submitted high-water
-    mark and submit only a greater current wake, rechecking at submission. ACK
-    or completion may reveal an older wake that never exceeds a prior submitted
-    high-water mark. Body pages omit wake. The token grants no authority,
-    delivery or consent. Lost body replies acknowledge nothing. after
-    acknowledges only an earlier received page for this exact native owning
-    inbox; foreign/lost cursor is gap."""
+    durable identity of the newest authorized eligible incoming record or
+    unacknowledged outgoing undelivered report for this native actor/context,
+    computed before header projection; delivered reports project none. Empty
+    means no eligible record. oldest_wake is the least key from the same set,
+    absent when empty or unsupported. Hosts persist a binding-scoped submitted
+    high-water mark and submit only a greater current wake, rechecking at
+    submission. ACK or completion may reveal an older wake that never exceeds a
+    prior submitted high-water mark. Body pages omit wake. The token grants no
+    authority, delivery or consent. Lost body replies acknowledge nothing. after
+    acknowledges a received page of this inbox for its current native owner,
+    skipping expired entries; the last 8 acknowledged cursors are no-op
+    positions; an unknown cursor answers gap with the live unacknowledged page
+    and acknowledges nothing."""
 
     outcome: Outcome | None = None
     cursor: str = ""
@@ -636,6 +797,90 @@ class Page:
 
 
 @dataclasses.dataclass(kw_only=True)
+class EndpointRefusalDetail:
+    """The one refusal record every OA service carries beside a refusing outcome
+    (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
+    rights, credentials, license, terms, identity or os. decision is denied for
+    an explicit refusal, not_granted where no rule permits, and person_only
+    where only the person may answer the question. ask says whether asking can
+    change the answer: available, or none. action is the exact registered
+    <owner>/<name>; question the pending question's id; credential the
+    credential's name; retry_after_ms the earliest useful retry in milliseconds,
+    omitted when zero. Stop asking is denied with ask none. Current carriers
+    include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
+    config.thrift, messages.thrift, registration.thrift and inference.thrift.
+    Other services adopt it in their scheduled versions."""
+
+    source: EndpointRefusalSource | str = ""
+    decision: EndpointRefusalDecision | None = None
+    ask: EndpointRefusalAsk | None = None
+    action: str = ""
+    question: str = ""
+    credential: str = ""
+    retry_after_ms: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
+class EndpointProducerCheck:
+    """Producer assertion validated by the runtime. Kind is the governed open
+    build-time vocabulary <owner>/<name>, not a display string or an authority
+    claim. copy identifies one copy within the kind. reason follows D87
+    domain:word:detail as open display text. checked is the producer's claimed
+    check time. Custom/unknown copies are unverified; readiness remains
+    independent. No runtime kind-registration method is introduced."""
+
+    kind: str = ""
+    copy: str = ""
+    state: EndpointProducerCheckState | None = None
+    reason: str = ""
+    checked: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class EndpointServiceState:
+    """endpoint@2 service observation. definition_hash is sha256: plus64 lowercase
+    hex over this service version's canonical wire form (CONV-V2), verified by
+    the definition-hash owner. reason retains readiness errors and is empty when
+    ready. capabilities remain display-only. Program-level producer checks
+    belong to EndpointDescription and are independent of service readiness."""
+
+    service: str = ""
+    readiness: EndpointServiceReadiness | None = None
+    reason: str = ""
+    guarantees: list[str] = dataclasses.field(default_factory=list)
+    capabilities: dict[str, str] = dataclasses.field(default_factory=dict)
+    definition_hash: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class EndpointDescription:
+    """Complete endpoint@2 description with each advertised service's definition
+    hash and one program-level producer-check list. Checks are independent of
+    service readiness; absence means unobserved, never verified.
+    Forbidden/unavailable authority refusals carry the single Rights-owned
+    EndpointRefusalDetail; other outcomes omit it. Unsupported carries the
+    existing bounded reason with D87 unsupported:not_implemented words; no
+    closed staged-reason vocabulary is frozen. Non-described replies disclose no
+    program/version/services/checks. Endpoint@1 and its closed
+    EndpointDescription/EndpointServiceState remain unchanged. The compact value
+    ceiling excluding insignificant JSON whitespace is IPC-F1; an oversized
+    whole reply is unavailable/bound:reply_bytes without truncation."""
+
+    outcome: EndpointDescriptionOutcome | None = None
+    program: str = ""
+    version: str = ""
+    services: list[EndpointServiceState] = dataclasses.field(default_factory=list)
+    refusal: EndpointRefusalDetail | None = None
+    reason: str = ""
+    checks: list[EndpointProducerCheck] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class EndpointDescriptionResult:
+    value: EndpointDescription = dataclasses.field(default_factory=EndpointDescription)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _MessagesObserveDeliveryArguments:
     reference: MessageRef = dataclasses.field(default_factory=MessageRef)
     pairing_epoch: str = ""
@@ -647,11 +892,28 @@ class _MessagesInboxesForPersonArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _MessagesLoopsForPersonArguments:
+    cursor: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesSetLoopRepliesForPersonArguments:
+    edit: LoopRepliesEdit = dataclasses.field(default_factory=LoopRepliesEdit)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesContinueLoopForPersonArguments:
+    conversation: str = ""
+    stop: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class _MessagesInboxOpenChatArguments:
     instance: str = ""
     source_context: str = ""
     status: str = ""
     binding: ChatBinding = dataclasses.field(default_factory=ChatBinding)
+    predecessor: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -716,10 +978,23 @@ class _MessagesStopForPersonArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _MessagesRequestFullToolsArguments:
+    instance: str = ""
+    source_context: str = ""
+    request: FullToolsRequest = dataclasses.field(default_factory=FullToolsRequest)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _MessagesTurnWakeArguments:
     instance: str = ""
     source_context: str = ""
     wake: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesPersonTurnArguments:
+    instance: str = ""
+    source_context: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -728,6 +1003,7 @@ class _ServiceFrame:
     service: str = ""
     method: str = ""
     arguments: bytes | str = ""
+    timeout_ms: int | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -753,6 +1029,21 @@ class _MessagesObserveDeliveryResult:
 @dataclasses.dataclass(kw_only=True)
 class _MessagesInboxesForPersonResult:
     value: InboxPage = dataclasses.field(default_factory=InboxPage)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesLoopsForPersonResult:
+    value: LoopPage = dataclasses.field(default_factory=LoopPage)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesSetLoopRepliesForPersonResult:
+    value: LoopEditResult = dataclasses.field(default_factory=LoopEditResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesContinueLoopForPersonResult:
+    value: LoopEditResult = dataclasses.field(default_factory=LoopEditResult)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -806,7 +1097,17 @@ class _MessagesStopForPersonResult:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _MessagesRequestFullToolsResult:
+    value: FullToolsResult = dataclasses.field(default_factory=FullToolsResult)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _MessagesTurnWakeResult:
+    value: TurnWakeResult = dataclasses.field(default_factory=TurnWakeResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesPersonTurnResult:
     value: TurnWakeResult = dataclasses.field(default_factory=TurnWakeResult)
 
 
@@ -1172,6 +1473,8 @@ def _write_send_result(out, v, depth):
     if isinstance(v.chat_title, str):
         _size = len(v.chat_title.encode("utf-8", "surrogatepass"))
         if _size > 800: raise Refusal("bad_value", 0)
+    if type(v.loop_replies) is not int: raise Refusal("wrong_type", 0)
+    if v.loop_replies < 0 or v.loop_replies > 1000: raise Refusal("bad_value", 0)
     _closed_enum(Outcome, v.outcome)
     out += b"{"
     out += b"\n"
@@ -1251,6 +1554,13 @@ def _write_send_result(out, v, depth):
         _esc(out, "chat_title")
         out += b": "
         _esc(out, v.chat_title)
+    if v.loop_replies != 0:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "loop_replies")
+        out += b": "
+        _num(out, v.loop_replies)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -1433,6 +1743,71 @@ def _write_turn_wake_result(out, v, depth):
         _esc(out, "reason")
         out += b": "
         _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_full_tools_request(out, v, depth):
+    if isinstance(v.sender, str):
+        _size = len(v.sender.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 68: raise Refusal("bad_value", 0)
+    if isinstance(v.sender, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.sender): raise Refusal("bad_value", 0)
+    if isinstance(v.sender_context, str):
+        _size = len(v.sender_context.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.sender_context, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.sender_context): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "sender")
+    out += b": "
+    _esc(out, v.sender)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "sender_context")
+    out += b": "
+    _esc(out, v.sender_context)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "ask")
+    out += b": "
+    out += b"true" if v.ask else b"false"
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_full_tools_result(out, v, depth):
+    if type(v.until_unix_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.until_unix_ms < 0 or v.until_unix_ms > 9223372036854775807: raise Refusal("bad_value", 0)
+    if isinstance(v.question, str):
+        _size = len(v.question.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 128): raise Refusal("bad_value", 0)
+    if isinstance(v.question, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.question): raise Refusal("bad_value", 0)
+    _closed_enum(FullToolsOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    if v.until_unix_ms != 0:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "until_unix_ms")
+        out += b": "
+        _num(out, v.until_unix_ms)
+    if v.question:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "question")
+        out += b": "
+        _esc(out, v.question)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -1757,6 +2132,197 @@ def _write_program_chats(out, v, depth):
     _esc(out, "chats")
     out += b": "
     _num(out, v.chats)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_loop_stop(out, v, depth):
+    if isinstance(v.conversation, str):
+        _size = len(v.conversation.encode("utf-8", "surrogatepass"))
+        if _size < 64 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.conversation, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.conversation): raise Refusal("bad_value", 0)
+    if isinstance(v.id, str):
+        _size = len(v.id.encode("utf-8", "surrogatepass"))
+        if _size < 48 or _size > 48: raise Refusal("bad_value", 0)
+    if isinstance(v.id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.id): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "conversation")
+    out += b": "
+    _esc(out, v.conversation)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "id")
+    out += b": "
+    _esc(out, v.id)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "stopped_at_unix_ms")
+    out += b": "
+    _num(out, v.stopped_at_unix_ms)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_loop_pair(out, v, depth):
+    if v.replies is not None and type(v.replies) is not int: raise Refusal("wrong_type", 0)
+    if v.replies is not None and not (-2147483648 <= v.replies <= 2147483647): raise Refusal("number_spelling", 0)
+    if isinstance(v.id, str):
+        _size = len(v.id.encode("utf-8", "surrogatepass"))
+        if _size < 64 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.id): raise Refusal("bad_value", 0)
+    if isinstance(v.first_application, str):
+        _size = len(v.first_application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 68: raise Refusal("bad_value", 0)
+    if isinstance(v.first_application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.first_application): raise Refusal("bad_value", 0)
+    if isinstance(v.second_application, str):
+        _size = len(v.second_application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 68: raise Refusal("bad_value", 0)
+    if isinstance(v.second_application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.second_application): raise Refusal("bad_value", 0)
+    if v.replies is not None:
+        if type(v.replies) is not int: raise Refusal("wrong_type", 0)
+        if v.replies < 0 or v.replies > 24: raise Refusal("bad_value", 0)
+    if isinstance(v.stops, list):
+        _size = len(v.stops)
+        if _size > 1024: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "id")
+    out += b": "
+    _esc(out, v.id)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "first_application")
+    out += b": "
+    _esc(out, v.first_application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "second_application")
+    out += b": "
+    _esc(out, v.second_application)
+    if v.replies is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "replies")
+        out += b": "
+        _num(out, v.replies)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "stops")
+    out += b": "
+    _write_list(out, v.stops, depth + 1, _write_loop_stop)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_loop_page(out, v, depth):
+    if isinstance(v.revision, str):
+        _size = len(v.revision.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise Refusal("bad_value", 0)
+    if type(v.replies) is not int: raise Refusal("wrong_type", 0)
+    if v.replies < 0 or v.replies > 24: raise Refusal("bad_value", 0)
+    if isinstance(v.pairs, list):
+        _size = len(v.pairs)
+        if _size > 2080: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "revision")
+    out += b": "
+    _esc(out, v.revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "replies")
+    out += b": "
+    _num(out, v.replies)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "pairs")
+    out += b": "
+    _write_list(out, v.pairs, depth + 1, _write_loop_pair)
+    if v.cursor:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "cursor")
+        out += b": "
+        _esc(out, v.cursor)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_loop_replies_edit(out, v, depth):
+    if v.replies is not None and type(v.replies) is not int: raise Refusal("wrong_type", 0)
+    if v.replies is not None and not (-2147483648 <= v.replies <= 2147483647): raise Refusal("number_spelling", 0)
+    if isinstance(v.revision, str):
+        _size = len(v.revision.encode("utf-8", "surrogatepass"))
+        if _size < 64 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise Refusal("bad_value", 0)
+    if isinstance(v.pair, str):
+        _size = len(v.pair.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.pair, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.pair): raise Refusal("bad_value", 0)
+    if v.replies is not None:
+        if type(v.replies) is not int: raise Refusal("wrong_type", 0)
+        if v.replies < 0 or v.replies > 24: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "revision")
+    out += b": "
+    _esc(out, v.revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "pair")
+    out += b": "
+    _esc(out, v.pair)
+    if v.replies is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "replies")
+        out += b": "
+        _num(out, v.replies)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_loop_edit_result(out, v, depth):
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2178,6 +2744,292 @@ def _write_page(out, v, depth):
     out += b"}"
 
 
+def _write_endpoint_refusal_detail(out, v, depth):
+    if isinstance(v.action, str):
+        _size = len(v.action.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 128): raise Refusal("bad_value", 0)
+    if isinstance(v.question, str):
+        _size = len(v.question.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 128): raise Refusal("bad_value", 0)
+    if isinstance(v.credential, str):
+        _size = len(v.credential.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 64): raise Refusal("bad_value", 0)
+    if type(v.retry_after_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.retry_after_ms < 0 or v.retry_after_ms > 86400000: raise Refusal("bad_value", 0)
+    if not isinstance(v.source, str):
+        raise Refusal("wrong_type", 0)
+    _closed_enum(EndpointRefusalDecision, v.decision)
+    _closed_enum(EndpointRefusalAsk, v.ask)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "source")
+    out += b": "
+    _esc(out, v.source)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "decision")
+    out += b": "
+    _esc(out, v.decision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "ask")
+    out += b": "
+    _esc(out, v.ask)
+    if v.action:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "action")
+        out += b": "
+        _esc(out, v.action)
+    if v.question:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "question")
+        out += b": "
+        _esc(out, v.question)
+    if v.credential:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "credential")
+        out += b": "
+        _esc(out, v.credential)
+    if v.retry_after_ms != 0:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "retry_after_ms")
+        out += b": "
+        _num(out, v.retry_after_ms)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_endpoint_producer_check(out, v, depth):
+    if isinstance(v.kind, str):
+        _size = len(v.kind.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.kind, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.kind): raise Refusal("bad_value", 0)
+    if isinstance(v.copy, str):
+        _size = len(v.copy.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.copy, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.copy): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    _closed_enum(EndpointProducerCheckState, v.state)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "kind")
+    out += b": "
+    _esc(out, v.kind)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "copy")
+    out += b": "
+    _esc(out, v.copy)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "state")
+    out += b": "
+    _esc(out, v.state)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "checked")
+    out += b": "
+    _esc(out, _write_timestamp(v.checked))
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_endpoint_service_state(out, v, depth):
+    if isinstance(v.service, str):
+        _size = len(v.service.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.service, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.service): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    if isinstance(v.guarantees, list):
+        _size = len(v.guarantees)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.guarantees, list):
+        for oa_element in v.guarantees:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.guarantees, list):
+        for oa_element in v.guarantees:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.capabilities, dict):
+        _size = len(v.capabilities)
+        if _size > 32: raise Refusal("bad_value", 0)
+    if isinstance(v.capabilities, dict):
+        for oa_element in v.capabilities:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.capabilities, dict):
+        for oa_element in v.capabilities:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.capabilities, dict):
+        for oa_element in v.capabilities.values():
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.definition_hash, str):
+        _size = len(v.definition_hash.encode("utf-8", "surrogatepass"))
+        if _size < 71 or _size > 71: raise Refusal("bad_value", 0)
+    if isinstance(v.definition_hash, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.definition_hash): raise Refusal("bad_value", 0)
+    _closed_enum(EndpointServiceReadiness, v.readiness)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "service")
+    out += b": "
+    _esc(out, v.service)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "readiness")
+    out += b": "
+    _esc(out, v.readiness)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "guarantees")
+    out += b": "
+    _strs(out, v.guarantees, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "capabilities")
+    out += b": "
+    _strmap(out, v.capabilities, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "definition_hash")
+    out += b": "
+    _esc(out, v.definition_hash)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_endpoint_description(out, v, depth):
+    encoded_counter = _CompactEncodedCounter(len(out))
+    if isinstance(v.program, str):
+        _size = len(v.program.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.version, str):
+        _size = len(v.version.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.services, list):
+        _size = len(v.services)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    if isinstance(v.checks, list):
+        _size = len(v.checks)
+        if _size > 64: raise Refusal("bad_value", 0)
+    _closed_enum(EndpointDescriptionOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    encoded_counter.check(out, 1048576)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "program")
+    out += b": "
+    _esc(out, v.program)
+    encoded_counter.check(out, 1048576)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "version")
+    out += b": "
+    _esc(out, v.version)
+    encoded_counter.check(out, 1048576)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "services")
+    out += b": "
+    _write_list(out, v.services, depth + 1, _write_endpoint_service_state)
+    encoded_counter.check(out, 1048576)
+    if v.refusal is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "refusal")
+        out += b": "
+        _write_endpoint_refusal_detail(out, v.refusal, depth + 1)
+    encoded_counter.check(out, 1048576)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    encoded_counter.check(out, 1048576)
+    if v.checks:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "checks")
+        out += b": "
+        _write_list(out, v.checks, depth + 1, _write_endpoint_producer_check)
+    encoded_counter.check(out, 1048576)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+    encoded_counter.check(out, 1048576)
+
+
+def _write_endpoint_description_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_endpoint_description(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_messages_observe_delivery_arguments(out, v, depth):
     if isinstance(v.pairing_epoch, str):
         _size = len(v.pairing_epoch.encode("utf-8", "surrogatepass"))
@@ -2216,6 +3068,64 @@ def _write_oa_messages_inboxes_for_person_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_messages_loops_for_person_arguments(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    out += b"{"
+    first = True
+    if v.cursor:
+        first = False
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "cursor")
+        out += b": "
+        _esc(out, v.cursor)
+    if not first:
+        out += b"\n"
+        _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_set_loop_replies_for_person_arguments(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "edit")
+    out += b": "
+    _write_loop_replies_edit(out, v.edit, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_continue_loop_for_person_arguments(out, v, depth):
+    if isinstance(v.conversation, str):
+        _size = len(v.conversation.encode("utf-8", "surrogatepass"))
+        if _size < 64 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.conversation, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.conversation): raise Refusal("bad_value", 0)
+    if isinstance(v.stop, str):
+        _size = len(v.stop.encode("utf-8", "surrogatepass"))
+        if _size < 48 or _size > 48: raise Refusal("bad_value", 0)
+    if isinstance(v.stop, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.stop): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "conversation")
+    out += b": "
+    _esc(out, v.conversation)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "stop")
+    out += b": "
+    _esc(out, v.stop)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_messages_inbox_open_chat_arguments(out, v, depth):
     if isinstance(v.instance, str):
         _size = len(v.instance.encode("utf-8", "surrogatepass"))
@@ -2228,6 +3138,10 @@ def _write_oa_messages_inbox_open_chat_arguments(out, v, depth):
     if isinstance(v.status, str):
         _size = len(v.status.encode("utf-8", "surrogatepass"))
         if _size > 800: raise Refusal("bad_value", 0)
+    if isinstance(v.predecessor, str):
+        _size = len(v.predecessor.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 256): raise Refusal("bad_value", 0)
+    if isinstance(v.predecessor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.predecessor): raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2252,6 +3166,13 @@ def _write_oa_messages_inbox_open_chat_arguments(out, v, depth):
     _esc(out, "binding")
     out += b": "
     _write_chat_binding(out, v.binding, depth + 1)
+    if v.predecessor:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "predecessor")
+        out += b": "
+        _esc(out, v.predecessor)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2538,6 +3459,38 @@ def _write_oa_messages_stop_for_person_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_messages_request_full_tools_arguments(out, v, depth):
+    if isinstance(v.instance, str):
+        _size = len(v.instance.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.instance, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise Refusal("bad_value", 0)
+    if isinstance(v.source_context, str):
+        _size = len(v.source_context.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.source_context, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "instance")
+    out += b": "
+    _esc(out, v.instance)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "source_context")
+    out += b": "
+    _esc(out, v.source_context)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "request")
+    out += b": "
+    _write_full_tools_request(out, v.request, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_messages_turn_wake_arguments(out, v, depth):
     if isinstance(v.instance, str):
         _size = len(v.instance.encode("utf-8", "surrogatepass"))
@@ -2574,7 +3527,35 @@ def _write_oa_messages_turn_wake_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_messages_person_turn_arguments(out, v, depth):
+    if isinstance(v.instance, str):
+        _size = len(v.instance.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.instance, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise Refusal("bad_value", 0)
+    if isinstance(v.source_context, str):
+        _size = len(v.source_context.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.source_context, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "instance")
+    out += b": "
+    _esc(out, v.instance)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "source_context")
+    out += b": "
+    _esc(out, v.source_context)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_service_frame(out, v, depth):
+    if v.timeout_ms is not None and type(v.timeout_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.timeout_ms is not None and not (-9223372036854775808 <= v.timeout_ms <= 9223372036854775807): raise Refusal("number_spelling", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2599,6 +3580,13 @@ def _write_oa_service_frame(out, v, depth):
     _esc(out, "arguments")
     out += b": "
     out += v.arguments.encode("utf-8") if isinstance(v.arguments, str) else v.arguments
+    if v.timeout_ms is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "timeout_ms")
+        out += b": "
+        _num(out, v.timeout_ms)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2677,6 +3665,42 @@ def _write_oa_messages_inboxes_for_person_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_inbox_page(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_loops_for_person_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_loop_page(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_set_loop_replies_for_person_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_loop_edit_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_continue_loop_for_person_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_loop_edit_result(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2802,7 +3826,31 @@ def _write_oa_messages_stop_for_person_result(out, v, depth):
     out += b"}"
 
 
+def _write_oa_messages_request_full_tools_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_full_tools_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_messages_turn_wake_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_turn_wake_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_person_turn_result(out, v, depth):
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -3125,6 +4173,37 @@ class _Reader:
         self.pos += 1
         self.depth -= 1
 
+    def str_map(self):
+        if self.at() != _LBRACE:
+            raise self.refuse("wrong_type")
+        self.enter()
+        self.pos += 1
+        out = {}
+        self.ws()
+        if self.at() != _RBRACE:
+            while True:
+                self.ws()
+                if self.at() != _QUOTE:
+                    raise self.refuse("malformed")
+                k = self.string()
+                if k in out:
+                    raise self.refuse("duplicate_key")
+                self.ws()
+                if self.at() != _COLON:
+                    raise self.refuse("malformed")
+                self.pos += 1
+                self.ws()
+                out[k] = self.string()
+                self.ws()
+                if self.at() != _COMMA:
+                    break
+                self.pos += 1
+        if self.at() != _RBRACE:
+            raise self.refuse("malformed")
+        self.pos += 1
+        self.depth -= 1
+        return out
+
 
 def _read_list(r, elem):
     if r.at() != _LBRACK:
@@ -3146,6 +4225,150 @@ def _read_list(r, elem):
     r.pos += 1
     r.depth -= 1
     return out
+
+
+def _digits(s, i, n):
+    return len(s) >= i + n and all("0" <= s[i + k] <= "9" for k in range(n))
+
+
+def _date_part(s):
+    return (len(s) >= 19 and _digits(s, 0, 4) and s[4] == "-" and _digits(s, 5, 2)
+            and s[7] == "-" and _digits(s, 8, 2) and _digits(s, 11, 2) and s[13] == ":"
+            and _digits(s, 14, 2) and s[16] == ":" and _digits(s, 17, 2))
+
+
+def _lexical_timestamp(s):
+    """[DEF-G1] rfc3339-wide: what a reader accepts. Any fraction of one to nine
+    digits or none, either case of the separators, and a numeric offset."""
+    if not _date_part(s) or s[10] not in "Tt":
+        return False
+    i = 19
+    if i < len(s) and s[i] == ".":
+        i += 1
+        start = i
+        while i < len(s) and "0" <= s[i] <= "9":
+            i += 1
+        if not 1 <= i - start <= 9:
+            return False
+    if i >= len(s):
+        return False
+    if s[i] in "Zz":
+        return i + 1 == len(s)
+    if s[i] not in "+-":
+        return False
+    return len(s) == i + 6 and _digits(s, i + 1, 2) and s[i + 3] == ":" and _digits(s, i + 4, 2)
+
+
+def _micros_timestamp(s):
+    """[DEF-G2] rfc3339-micros: what a writer emits. Exactly six fractional
+    digits, upper-case separators, UTC."""
+    return len(s) == 27 and _normalized_timestamp(s) == s
+
+
+def _read_timestamp(r):
+    at = r.pos
+    s = r.string()
+    if not _wide_timestamp(s):
+        r.pos = at
+        raise r.refuse("bad_timestamp")
+    return s
+
+def _timestamp_days(y, m):
+    if m == 2:
+        return 29 if y % 4 == 0 and (y % 100 != 0 or y % 400 == 0) else 28
+    return 30 if m in (4, 6, 9, 11) else 31
+
+
+def _normalized_timestamp(s):
+    if not _lexical_timestamp(s):
+        return ""
+    y, m, d = int(s[:4]), int(s[5:7]), int(s[8:10])
+    h, minute, sec = int(s[11:13]), int(s[14:16]), int(s[17:19])
+    if not 1 <= m <= 12 or not 1 <= d <= _timestamp_days(y, m) or h > 23 or minute > 59 or sec > 59:
+        return ""
+    i, fraction = 19, ""
+    if s[i] == ".":
+        i += 1
+        start = i
+        while "0" <= s[i] <= "9":
+            i += 1
+        fraction = s[start:i]
+    total = h * 60 + minute
+    if s[i] in "+-":
+        oh, om = int(s[i+1:i+3]), int(s[i+4:i+6])
+        if oh > 23 or om > 59:
+            return ""
+        offset = oh * 60 + om
+        total += -offset if s[i] == "+" else offset
+    if total < 0:
+        total += 1440
+        d -= 1
+    elif total >= 1440:
+        total -= 1440
+        d += 1
+    if d == 0:
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+        d = _timestamp_days(y, m)
+    if d > _timestamp_days(y, m):
+        d, m = 1, m + 1
+        if m == 13:
+            y, m = y + 1, 1
+    if not 0 <= y <= 9999:
+        return ""
+    return "%04d-%02d-%02dT%02d:%02d:%02d.%sZ" % (y, m, d, total // 60, total % 60, sec, (fraction + "000000")[:6])
+
+
+def _wide_timestamp(s):
+    return bool(_normalized_timestamp(s))
+
+
+def _write_timestamp(s):
+    result = _normalized_timestamp(s)
+    if not result:
+        raise Refusal("bad_timestamp", 0)
+    return result
+
+class _CompactEncodedCounter:
+    __slots__ = ('start', 'pos', 'count', 'quoted', 'escaped')
+    def __init__(self, start):
+        self.start = self.pos = start
+        self.count = 0
+        self.quoted = self.escaped = False
+    def check(self, out, limit):
+        if len(out)-self.start > 1048576: raise Refusal("encoded_size", 0)
+        while self.pos < len(out):
+            b = out[self.pos]
+            self.pos += 1
+            if not self.quoted and b in (0x20, 9, 10, 13): continue
+            self.count += 1
+            if self.count > limit: raise Refusal("encoded_size", 0)
+            if self.quoted:
+                if self.escaped: self.escaped = False
+                elif b == 0x5c: self.escaped = True
+                elif b == 0x22: self.quoted = False
+            elif b == 0x22: self.quoted = True
+
+def _check_encoded_size(r, limit):
+    depth, quoted, escaped, count = r.depth, False, False, 0
+    for i in range(r.pos, min(len(r.buf), r.pos + 1048577)):
+        if i-r.pos >= 1048576: raise r.refuse("encoded_size")
+        c = r.buf[i]
+        if not quoted and c in (0x20, 9, 10, 13): continue
+        count += 1
+        if count > limit: raise r.refuse("encoded_size")
+        if quoted:
+            if escaped: escaped = False
+            elif c == 0x5c: escaped = True
+            elif c == 0x22: quoted = False
+        elif c == 0x22: quoted = True
+        elif c in (0x7b, 0x5b):
+            depth += 1
+            if depth > 64: raise r.refuse("depth_exceeded")
+        elif c in (0x7d, 0x5d):
+            depth -= 1
+            if depth <= r.depth: return
 
 
 def _read_observe_delivery_result(r):
@@ -3712,6 +4935,11 @@ def _read_send_result(r):
                     raise r.refuse("duplicate_field")
                 seen |= 2048
                 v.chat_title = r.string()
+            elif key == "loop_replies":
+                if seen & 4096:
+                    raise r.refuse("duplicate_field")
+                seen |= 4096
+                v.loop_replies = r.integer(-9223372036854775808, 9223372036854775807)
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -3741,6 +4969,7 @@ def _read_send_result(r):
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.context): raise r.refuse("bad_value")
     _size = len(v.chat_title.encode("utf-8", "surrogatepass"))
     if _size > 800: raise r.refuse("bad_value")
+    if v.loop_replies < 0 or v.loop_replies > 1000: raise r.refuse("bad_value")
     try:
         v.outcome = Outcome(v.outcome)
     except ValueError:
@@ -4016,6 +5245,122 @@ def _read_turn_wake_result(r):
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
     try:
         v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_full_tools_request(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = FullToolsRequest()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "sender":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.sender = r.string()
+            elif key == "sender_context":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.sender_context = r.string()
+            elif key == "ask":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.ask = r.boolean()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.sender.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 68: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.sender): raise r.refuse("bad_value")
+    _size = len(v.sender_context.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.sender_context): raise r.refuse("bad_value")
+    return v
+
+
+def _read_full_tools_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = FullToolsResult()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "until_unix_ms":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.until_unix_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "question":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.question = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    if v.until_unix_ms < 0 or v.until_unix_ms > 9223372036854775807: raise r.refuse("bad_value")
+    _size = len(v.question.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 128): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.question): raise r.refuse("bad_value")
+    try:
+        v.outcome = FullToolsOutcome(v.outcome)
     except ValueError:
         raise r.refuse("bad_enum") from None
     return v
@@ -4508,6 +5853,321 @@ def _read_program_chats(r):
     return v
 
 
+def _read_loop_stop(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = LoopStop()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "conversation":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.conversation = r.string()
+            elif key == "id":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.id = r.string()
+            elif key == "stopped_at_unix_ms":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.stopped_at_unix_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.conversation.encode("utf-8", "surrogatepass"))
+    if _size < 64 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.conversation): raise r.refuse("bad_value")
+    _size = len(v.id.encode("utf-8", "surrogatepass"))
+    if _size < 48 or _size > 48: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.id): raise r.refuse("bad_value")
+    return v
+
+
+def _read_loop_pair(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = LoopPair()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "id":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.id = r.string()
+            elif key == "first_application":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.first_application = r.string()
+            elif key == "second_application":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.second_application = r.string()
+            elif key == "replies":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.replies = r.integer(-2147483648, 2147483647)
+            elif key == "stops":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.stops = _read_list(r, _read_loop_stop)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 23 != 23:
+        raise r.refuse("missing_field")
+    _size = len(v.id.encode("utf-8", "surrogatepass"))
+    if _size < 64 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.id): raise r.refuse("bad_value")
+    _size = len(v.first_application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 68: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.first_application): raise r.refuse("bad_value")
+    _size = len(v.second_application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 68: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.second_application): raise r.refuse("bad_value")
+    if v.replies is not None:
+        if v.replies < 0 or v.replies > 24: raise r.refuse("bad_value")
+    _size = len(v.stops)
+    if _size > 1024: raise r.refuse("bad_value")
+    return v
+
+
+def _read_loop_page(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = LoopPage()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "revision":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.revision = r.string()
+            elif key == "replies":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.replies = r.integer(-2147483648, 2147483647)
+            elif key == "pairs":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.pairs = _read_list(r, _read_loop_pair)
+            elif key == "cursor":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.cursor = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.revision.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
+    if v.replies < 0 or v.replies > 24: raise r.refuse("bad_value")
+    _size = len(v.pairs)
+    if _size > 2080: raise r.refuse("bad_value")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_loop_replies_edit(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = LoopRepliesEdit()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "revision":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.revision = r.string()
+            elif key == "pair":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.pair = r.string()
+            elif key == "replies":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.replies = r.integer(-2147483648, 2147483647)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.revision.encode("utf-8", "surrogatepass"))
+    if _size < 64 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
+    _size = len(v.pair.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.pair): raise r.refuse("bad_value")
+    if v.replies is not None:
+        if v.replies < 0 or v.replies > 24: raise r.refuse("bad_value")
+    return v
+
+
+def _read_loop_edit_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = LoopEditResult()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
 def _read_inbox_page(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -4962,6 +6622,398 @@ def _read_page(r):
     return v
 
 
+def _read_endpoint_refusal_detail(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = EndpointRefusalDetail()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "source":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.source = r.string()
+            elif key == "decision":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.decision = r.string()
+            elif key == "ask":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.ask = r.string()
+            elif key == "action":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.action = r.string()
+            elif key == "question":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.question = r.string()
+            elif key == "credential":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.credential = r.string()
+            elif key == "retry_after_ms":
+                if seen & 64:
+                    raise r.refuse("duplicate_field")
+                seen |= 64
+                v.retry_after_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.action.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 128): raise r.refuse("bad_value")
+    _size = len(v.question.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 128): raise r.refuse("bad_value")
+    _size = len(v.credential.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 64): raise r.refuse("bad_value")
+    if v.retry_after_ms < 0 or v.retry_after_ms > 86400000: raise r.refuse("bad_value")
+    v.source = _open_enum(EndpointRefusalSource, v.source)
+    try:
+        v.decision = EndpointRefusalDecision(v.decision)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    try:
+        v.ask = EndpointRefusalAsk(v.ask)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_endpoint_producer_check(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = EndpointProducerCheck()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "kind":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.kind = r.string()
+            elif key == "copy":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.copy = r.string()
+            elif key == "state":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.state = r.string()
+            elif key == "reason":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.reason = r.string()
+            elif key == "checked":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.checked = _read_timestamp(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 31 != 31:
+        raise r.refuse("missing_field")
+    _size = len(v.kind.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.kind): raise r.refuse("bad_value")
+    _size = len(v.copy.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.copy): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    try:
+        v.state = EndpointProducerCheckState(v.state)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_endpoint_service_state(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = EndpointServiceState()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "service":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.service = r.string()
+            elif key == "readiness":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.readiness = r.string()
+            elif key == "reason":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.reason = r.string()
+            elif key == "guarantees":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.guarantees = r.str_list()
+            elif key == "capabilities":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.capabilities = r.str_map()
+            elif key == "definition_hash":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.definition_hash = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 63 != 63:
+        raise r.refuse("missing_field")
+    _size = len(v.service.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.service): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    _size = len(v.guarantees)
+    if _size > 64: raise r.refuse("bad_value")
+    if isinstance(v.guarantees, list):
+        for oa_element in v.guarantees:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if isinstance(v.guarantees, list):
+        for oa_element in v.guarantees:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.capabilities)
+    if _size > 32: raise r.refuse("bad_value")
+    if isinstance(v.capabilities, dict):
+        for oa_element in v.capabilities:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if isinstance(v.capabilities, dict):
+        for oa_element in v.capabilities:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    if isinstance(v.capabilities, dict):
+        for oa_element in v.capabilities.values():
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size > 256: raise r.refuse("bad_value")
+    _size = len(v.definition_hash.encode("utf-8", "surrogatepass"))
+    if _size < 71 or _size > 71: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.definition_hash): raise r.refuse("bad_value")
+    try:
+        v.readiness = EndpointServiceReadiness(v.readiness)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_endpoint_description(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    _check_encoded_size(r, 1048576)
+    r.enter()
+    r.pos += 1
+    v = EndpointDescription()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "program":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.program = r.string()
+            elif key == "version":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.version = r.string()
+            elif key == "services":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.services = _read_list(r, _read_endpoint_service_state)
+            elif key == "refusal":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.refusal = _read_endpoint_refusal_detail(r)
+            elif key == "reason":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.reason = r.string()
+            elif key == "checks":
+                if seen & 64:
+                    raise r.refuse("duplicate_field")
+                seen |= 64
+                v.checks = _read_list(r, _read_endpoint_producer_check)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 47 != 47:
+        raise r.refuse("missing_field")
+    _size = len(v.program.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    _size = len(v.version.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    _size = len(v.services)
+    if _size > 64: raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    _size = len(v.checks)
+    if _size > 64: raise r.refuse("bad_value")
+    try:
+        v.outcome = EndpointDescriptionOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_endpoint_description_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = EndpointDescriptionResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_endpoint_description(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_messages_observe_delivery_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5051,6 +7103,135 @@ def _read_oa_messages_inboxes_for_person_arguments(r):
     return v
 
 
+def _read_oa_messages_loops_for_person_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesLoopsForPersonArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_messages_set_loop_replies_for_person_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesSetLoopRepliesForPersonArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "edit":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.edit = _read_loop_replies_edit(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_messages_continue_loop_for_person_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesContinueLoopForPersonArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "conversation":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.conversation = r.string()
+            elif key == "stop":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.stop = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.conversation.encode("utf-8", "surrogatepass"))
+    if _size < 64 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.conversation): raise r.refuse("bad_value")
+    _size = len(v.stop.encode("utf-8", "surrogatepass"))
+    if _size < 48 or _size > 48: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.stop): raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_messages_inbox_open_chat_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5090,6 +7271,11 @@ def _read_oa_messages_inbox_open_chat_arguments(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.binding = _read_chat_binding(r)
+            elif key == "predecessor":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.predecessor = r.string()
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5110,6 +7296,9 @@ def _read_oa_messages_inbox_open_chat_arguments(r):
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise r.refuse("bad_value")
     _size = len(v.status.encode("utf-8", "surrogatepass"))
     if _size > 800: raise r.refuse("bad_value")
+    _size = len(v.predecessor.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 256): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.predecessor): raise r.refuse("bad_value")
     return v
 
 
@@ -5604,6 +7793,61 @@ def _read_oa_messages_stop_for_person_arguments(r):
     return v
 
 
+def _read_oa_messages_request_full_tools_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesRequestFullToolsArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "instance":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.instance = r.string()
+            elif key == "source_context":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.source_context = r.string()
+            elif key == "request":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.request = _read_full_tools_request(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.instance.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise r.refuse("bad_value")
+    _size = len(v.source_context.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_messages_turn_wake_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5662,6 +7906,56 @@ def _read_oa_messages_turn_wake_arguments(r):
     return v
 
 
+def _read_oa_messages_person_turn_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesPersonTurnArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "instance":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.instance = r.string()
+            elif key == "source_context":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.source_context = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.instance.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise r.refuse("bad_value")
+    _size = len(v.source_context.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_service_frame(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5701,6 +7995,11 @@ def _read_oa_service_frame(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.arguments = r.raw_value()
+            elif key == "timeout_ms":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.timeout_ms = r.integer(-9223372036854775808, 9223372036854775807)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -5882,6 +8181,123 @@ def _read_oa_messages_inboxes_for_person_result(r):
                     raise r.refuse("duplicate_field")
                 seen |= 1
                 v.value = _read_inbox_page(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_messages_loops_for_person_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesLoopsForPersonResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_loop_page(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_messages_set_loop_replies_for_person_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesSetLoopRepliesForPersonResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_loop_edit_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_messages_continue_loop_for_person_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesContinueLoopForPersonResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_loop_edit_result(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6287,12 +8703,90 @@ def _read_oa_messages_stop_for_person_result(r):
     return v
 
 
+def _read_oa_messages_request_full_tools_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesRequestFullToolsResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_full_tools_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_messages_turn_wake_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
     r.enter()
     r.pos += 1
     v = _MessagesTurnWakeResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_turn_wake_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_messages_person_turn_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesPersonTurnResult()
     seen = 0
     r.ws()
     if r.at() != _RBRACE:
@@ -6349,6 +8843,8 @@ _JSON_RECORDS = {
     PrepareResult: (_write_prepare_result, _read_prepare_result),
     StopResult: (_write_stop_result, _read_stop_result),
     TurnWakeResult: (_write_turn_wake_result, _read_turn_wake_result),
+    FullToolsRequest: (_write_full_tools_request, _read_full_tools_request),
+    FullToolsResult: (_write_full_tools_result, _read_full_tools_result),
     ChatLaunch: (_write_chat_launch, _read_chat_launch),
     ChatBinding: (_write_chat_binding, _read_chat_binding),
     InboxChange: (_write_inbox_change, _read_inbox_change),
@@ -6356,10 +8852,20 @@ _JSON_RECORDS = {
     Inbox: (_write_inbox, _read_inbox),
     AgentApplication: (_write_agent_application, _read_agent_application),
     ProgramChats: (_write_program_chats, _read_program_chats),
+    LoopStop: (_write_loop_stop, _read_loop_stop),
+    LoopPair: (_write_loop_pair, _read_loop_pair),
+    LoopPage: (_write_loop_page, _read_loop_page),
+    LoopRepliesEdit: (_write_loop_replies_edit, _read_loop_replies_edit),
+    LoopEditResult: (_write_loop_edit_result, _read_loop_edit_result),
     InboxPage: (_write_inbox_page, _read_inbox_page),
     Header: (_write_header, _read_header),
     Message: (_write_message, _read_message),
     Page: (_write_page, _read_page),
+    EndpointRefusalDetail: (_write_endpoint_refusal_detail, _read_endpoint_refusal_detail),
+    EndpointProducerCheck: (_write_endpoint_producer_check, _read_endpoint_producer_check),
+    EndpointServiceState: (_write_endpoint_service_state, _read_endpoint_service_state),
+    EndpointDescription: (_write_endpoint_description, _read_endpoint_description),
+    EndpointDescriptionResult: (_write_endpoint_description_result, _read_endpoint_description_result),
 }
 
 
@@ -6427,11 +8933,30 @@ def _service_encode(encoder, value, depth):
     return bytes(out)
 
 
-def _service_request(service, method, arguments):
-    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments)
+def _service_payload(frame):
+    value = _service_decode(_read_oa_service_frame, frame)
+    if value.version != 1:
+        raise DispatchError("unknown_version")
+    return value
+
+
+def _service_request(service, method, arguments, timeout_ms=None):
+    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments, timeout_ms=timeout_ms)
     frame = _service_encode(_write_oa_service_frame, v, 0)
     _service_decode(_read_oa_service_frame, frame)
     return frame
+
+
+def _service_exchange(transport, service, method, arguments):
+    frame = _service_request(service, method, arguments)
+    exchange = getattr(transport, "_exchange_frame_timed", None)
+    if exchange is None:
+        return transport.exchange_frame(frame)
+    timed = _service_request(service, method, arguments, timeout_ms=0)
+    # The encoder writes timeout_ms last. Split its known final zero only.
+    if not timed.endswith(b'"timeout_ms": 0\n}'):
+        raise Refusal("missing_field", 0)
+    return exchange(frame, timed[:-3], timed[-2:])
 
 
 def _service_check(kind, value, depth=0):
@@ -6505,6 +9030,188 @@ def _service_response(frame, service, method):
         raise ServiceError(error.code, error.message)
     return reply.payload
 
+
+import contextvars as _contextvars
+
+
+class CallContext:
+    """The context a handler call runs under (abstraction-ipc IPC-A1, IPC-D5).
+
+    deadline is a time.monotonic() value, the caller's remaining time the frame
+    carried as timeout_ms, or None when it carried none. closed is a
+    threading.Event the receiver sets when the caller's connection closes."""
+
+    def __init__(self, deadline=None, closed=None):
+        import threading
+        self.deadline = deadline
+        self.closed = closed if closed is not None else threading.Event()
+
+    def remaining(self):
+        """Seconds until the deadline, never below zero, or None without one."""
+        if self.deadline is None:
+            return None
+        import time
+        return max(0.0, self.deadline - time.monotonic())
+
+    def done(self):
+        """Whether the caller's deadline passed or its connection closed."""
+        left = self.remaining()
+        return self.closed.is_set() or (left is not None and left <= 0)
+
+    def wait(self, timeout=None):
+        """Blocks until done() or timeout seconds pass, and answers done()."""
+        import threading
+        left = self.remaining()
+        if left is not None and (timeout is None or left < timeout):
+            timeout = left
+        if timeout is not None:
+            timeout = min(timeout, threading.TIMEOUT_MAX)
+        self.closed.wait(timeout)
+        return self.done()
+
+
+_CALL = _contextvars.ContextVar("call")
+
+
+def call_context():
+    """The CallContext of the handler call running now; outside one, a context
+    with no deadline that never closes."""
+    return _CALL.get(None) or CallContext()
+
+
+def _call_context(request, closed):
+    # A timeout_ms above 100 years reads as absent (abstraction-ipc IPC-A1).
+    deadline = None
+    if request.timeout_ms is not None and request.timeout_ms <= 100 * 365 * 24 * 3600 * 1000:
+        import time
+        deadline = time.monotonic() + max(0, request.timeout_ms) / 1000.0
+    return CallContext(deadline, closed)
+
+
+def _service_reply(request, payload, error=None):
+    # The reply to request: payload on success, else error's code. Even an
+    # error's diagnostic is validated before it reaches the wire.
+    reply = _ServiceReply(version=1, service=request.service, method=request.method,
+                          ok=error is None, payload=payload)
+    if error is not None:
+        if isinstance(error, ServiceError):
+            if error.code:
+                failure = _ServiceError(code=error.code, message=error.message or "")
+            else:
+                failure = _ServiceError(code="internal", message="handler failed")
+        elif isinstance(error, Refusal):
+            failure = _ServiceError(code=error.word)
+        else:
+            failure = _ServiceError(code=error.code)
+        reply.payload = _service_encode(_write_oa_service_error, failure, 1)
+    frame = _service_encode(_write_oa_service_reply, reply, 0)
+    _service_decode(_read_oa_service_reply, frame)
+    return frame
+
+
+def _service_result(cls, writer, reader, kind, result):
+    # A handler's result as the reply payload; a result the contract refuses
+    # reads invalid_result.
+    try:
+        if kind is None:
+            value = cls()
+        else:
+            _service_check(kind, result)
+            value = cls(value=result)
+        payload = _service_encode(writer, value, 1)
+        _service_decode(reader, payload, 1)
+    except Exception:
+        raise ServiceError("invalid_result", "") from None
+    return payload
+
+
+def _handler_failed(service, method):
+    # The reply stays internal; the exception goes to standard error,
+    # which the runtime keeps as the process log.
+    import sys
+    import traceback
+    try:
+        sys.stderr.write("%s %s: handler failed\n%s" % (service, method, traceback.format_exc()))
+    except Exception:
+        pass
+
+
+def _describe_endpoint(request, program, version, services):
+    if request.method != "Describe":
+        return _service_reply(request, "", DispatchError("unknown_method"))
+    arguments = request.arguments.encode("utf-8") if isinstance(request.arguments, str) else bytes(request.arguments)
+    inner = arguments.strip(bytes(_WS))
+    if inner[:1] != b"{" or inner[-1:] != b"}" or inner[1:-1].strip(bytes(_WS)):
+        return _service_reply(request, "", Refusal("unknown_field", 0))
+    out = bytearray(b'{"value":{"outcome":"described","program":')
+    _esc(out, program)
+    out += b',"version":'
+    _esc(out, version)
+    out += b',"services":['
+    for i, service in enumerate(services):
+        contract, ready, why = service.describe_service()
+        guarantees, capabilities = service.describe_service_metadata()
+        if i:
+            out += b","
+        out += b'{"contract":'
+        _esc(out, contract)
+        out += b',"readiness":"ready","why":' if ready else b',"readiness":"not_ready","why":'
+        _esc(out, "" if ready else why)
+        out += b',"guarantees":['
+        for j, guarantee in enumerate(guarantees or []):
+            if j:
+                out += b","
+            _esc(out, guarantee)
+        out += b'],"capabilities":{'
+        for j, key in enumerate(sorted(capabilities or {}, key=lambda k: k.encode("utf-8"))):
+            if j:
+                out += b","
+            _esc(out, key)
+            out += b":"
+            _esc(out, capabilities[key])
+        out += b"}}"
+    out += b"]}}"
+    return _service_reply(request, bytes(out))
+
+
+def serve_endpoint(frame, program, version, *services, closed=None):
+    """Answer one request-response frame for an endpoint hosting services,
+    each a generated dispatcher of any package. An abstraction.facade/endpoint@1
+    Describe frame lists them in the order given, with program and version as
+    the provider's own display name and version, never authority. Any other
+    frame goes to the dispatcher of the service it names; a frame naming none
+    reads unknown_service, and a service that takes only one-way frames reads
+    wrong_mode. A malformed envelope raises Refusal or DispatchError. closed,
+    a threading.Event the receiver sets when the caller's connection closes,
+    reaches each dispatcher that takes it (CallContext)."""
+    request = _service_payload(frame)
+    if request.service == "abstraction.facade/endpoint@1":
+        return _describe_endpoint(request, program, version, services)
+    for service in services:
+        if service.service_contract() != request.service:
+            continue
+        exchange = getattr(service, "exchange_frame", None)
+        if exchange is None:
+            return _service_reply(request, "", DispatchError("wrong_mode"))
+        if closed is not None:
+            import inspect
+            try:
+                takes = "closed" in inspect.signature(exchange).parameters
+            except (TypeError, ValueError):
+                takes = False
+            if takes:
+                return exchange(frame, closed=closed)
+        return exchange(frame)
+    return _service_reply(request, "", DispatchError("unknown_service"))
+
+def _session_description_arguments(description, contract):
+    if description is None or description.outcome != "described":
+        return frozenset()
+    services = [service for service in description.services if service.service == contract]
+    if len(services) != 1 or services[0].readiness != "ready":
+        return frozenset()
+    return frozenset(key for key, value in services[0].capabilities.items() if value == "true")
+
 _SERVICE_RECORDS = {
     "ObserveDeliveryResult": (ObserveDeliveryResult, [("outcome", "enum", "never"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ]),
     "OriginClaim": (OriginClaim, [("namespace", "string", "never"), ("application", "string", "never"), ("program_label", "string", "never"), ("return_context", "string", "zero"), ]),
@@ -6513,11 +9220,13 @@ _SERVICE_RECORDS = {
     "InboxQuery": (InboxQuery, [("cursor", "string", "never"), ("peer_key", "string", "zero"), ("pairing_epoch", "string", "zero"), ("receiver", "string", "zero"), ]),
     "SendRequest": (SendRequest, [("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("body", "string", "never"), ("idempotency_key", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("withdraw", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("peer_key", "string", "zero"), ("origin", "OriginClaim", "absent"), ("reply_reference", "MessageRef", "absent"), ("withdraw_reference", "MessageRef", "absent"), ("pairing_epoch", "string", "zero"), ("notify_delivered", "bool", "absent"), ]),
     "ChatSendRequest": (ChatSendRequest, [("request", "SendRequest", "never"), ("return_context", "string", "never"), ]),
-    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ]),
+    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ]),
     "PrepareRequest": (PrepareRequest, [("receiver", "string", "never"), ("body", "string", "never"), ("context", "string", "zero"), ("kind", "enum", "absent"), ("subject", "string", "zero"), ("ttl_ms", "i64", "zero"), ("answer_within_ms", "i64", "zero"), ("context_title", "string", "zero"), ]),
     "PrepareResult": (PrepareResult, [("outcome", "enum", "never"), ("send_request", "SendRequest", "absent"), ("reason", "string", "zero"), ("choices", "list<Inbox>", "zero"), ("chat_title", "string", "zero"), ]),
     "StopResult": (StopResult, [("outcome", "enum", "never"), ("reason", "string", "zero"), ]),
     "TurnWakeResult": (TurnWakeResult, [("outcome", "enum", "never"), ("reason", "string", "zero"), ]),
+    "FullToolsRequest": (FullToolsRequest, [("sender", "string", "never"), ("sender_context", "string", "never"), ("ask", "bool", "never"), ]),
+    "FullToolsResult": (FullToolsResult, [("outcome", "enum", "never"), ("until_unix_ms", "i64", "zero"), ("question", "string", "zero"), ]),
     "ChatLaunch": (ChatLaunch, [("session", "string", "never"), ("origin", "enum", "never"), ("cwd", "string", "never"), ("mode", "enum", "never"), ]),
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
     "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
@@ -6525,13 +9234,26 @@ _SERVICE_RECORDS = {
     "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
+    "LoopStop": (LoopStop, [("conversation", "string", "never"), ("id", "string", "never"), ("stopped_at_unix_ms", "i64", "never"), ]),
+    "LoopPair": (LoopPair, [("id", "string", "never"), ("first_application", "string", "never"), ("second_application", "string", "never"), ("replies", "i32", "absent"), ("stops", "list<LoopStop>", "never"), ]),
+    "LoopPage": (LoopPage, [("outcome", "enum", "never"), ("revision", "string", "never"), ("replies", "i32", "never"), ("pairs", "list<LoopPair>", "never"), ("cursor", "string", "zero"), ]),
+    "LoopRepliesEdit": (LoopRepliesEdit, [("revision", "string", "never"), ("pair", "string", "never"), ("replies", "i32", "absent"), ]),
+    "LoopEditResult": (LoopEditResult, [("outcome", "enum", "never"), ]),
     "InboxPage": (InboxPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("inboxes", "list<Inbox>", "never"), ("reason", "string", "zero"), ("needs_permission", "list<AgentApplication>", "zero"), ("other_chats", "list<ProgramChats>", "zero"), ]),
     "Header": (Header, [("message_id", "string", "never"), ("from_", "string", "never"), ("from_context", "string", "never"), ("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("context_id", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("task_state", "enum", "absent"), ("refused", "bool", "never"), ("reference", "MessageRef", "absent"), ("remote_origin", "RemoteOrigin", "absent"), ("reply_reference", "MessageRef", "absent"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ("count", "i64", "absent"), ]),
     "Message": (Message, [("header", "Header", "never"), ("idempotency_key", "string", "never"), ("body", "string", "never"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("revision", "string", "never"), ("messages", "list<Message>", "never"), ("headers", "list<Header>", "never"), ("pending_until_unix_ms", "i64", "zero"), ("reply_until_unix_ms", "i64", "zero"), ("wake", "string", "zero"), ("unread", "i64", "absent"), ("pending_questions", "i64", "absent"), ("oldest_unread_unix_ms", "i64", "absent"), ("newest_unread_unix_ms", "i64", "absent"), ("awaited_replies", "i64", "absent"), ("oldest_wake", "string", "zero"), ]),
+    "EndpointRefusalDetail": (EndpointRefusalDetail, [("source", "enum", "never"), ("decision", "enum", "never"), ("ask", "enum", "never"), ("action", "string", "absent"), ("question", "string", "absent"), ("credential", "string", "absent"), ("retry_after_ms", "i64", "zero"), ]),
+    "EndpointProducerCheck": (EndpointProducerCheck, [("kind", "string", "never"), ("copy", "string", "never"), ("state", "enum", "never"), ("reason", "string", "never"), ("checked", "string", "never"), ]),
+    "EndpointServiceState": (EndpointServiceState, [("service", "string", "never"), ("readiness", "enum", "never"), ("reason", "string", "never"), ("guarantees", "list<string>", "never"), ("capabilities", "map<string,string>", "never"), ("definition_hash", "string", "never"), ]),
+    "EndpointDescription": (EndpointDescription, [("outcome", "enum", "never"), ("program", "string", "never"), ("version", "string", "never"), ("services", "list<EndpointServiceState>", "never"), ("refusal", "EndpointRefusalDetail", "absent"), ("reason", "string", "never"), ("checks", "list<EndpointProducerCheck>", "zero"), ]),
+    "EndpointDescriptionResult": (EndpointDescriptionResult, [("value", "EndpointDescription", "never"), ]),
     "OAMessagesObserveDeliveryArguments": (_MessagesObserveDeliveryArguments, [("reference", "MessageRef", "never"), ("pairing_epoch", "string", "never"), ]),
     "OAMessagesInboxesForPersonArguments": (_MessagesInboxesForPersonArguments, [("cursor", "string", "never"), ]),
-    "OAMessagesInboxOpenChatArguments": (_MessagesInboxOpenChatArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("status", "string", "never"), ("binding", "ChatBinding", "never"), ]),
+    "OAMessagesLoopsForPersonArguments": (_MessagesLoopsForPersonArguments, [("cursor", "string", "absent"), ]),
+    "OAMessagesSetLoopRepliesForPersonArguments": (_MessagesSetLoopRepliesForPersonArguments, [("edit", "LoopRepliesEdit", "never"), ]),
+    "OAMessagesContinueLoopForPersonArguments": (_MessagesContinueLoopForPersonArguments, [("conversation", "string", "never"), ("stop", "string", "never"), ]),
+    "OAMessagesInboxOpenChatArguments": (_MessagesInboxOpenChatArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("status", "string", "never"), ("binding", "ChatBinding", "never"), ("predecessor", "string", "absent"), ]),
     "OAMessagesSendChatArguments": (_MessagesSendChatArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("request", "ChatSendRequest", "never"), ]),
     "OAMessagesPrepareArguments": (_MessagesPrepareArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("request", "PrepareRequest", "never"), ]),
     "OAMessagesReplyArguments": (_MessagesReplyArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("message_id", "string", "never"), ("body", "string", "never"), ]),
@@ -6541,12 +9263,17 @@ _SERVICE_RECORDS = {
     "OAMessagesWaitArguments": (_MessagesWaitArguments, [("instance", "string", "never"), ("context", "string", "never"), ("view", "enum", "never"), ("after", "string", "never"), ("revision", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OAMessagesReadForPersonArguments": (_MessagesReadForPersonArguments, [("message_id", "string", "never"), ]),
     "OAMessagesStopForPersonArguments": (_MessagesStopForPersonArguments, [("message_id", "string", "never"), ]),
+    "OAMessagesRequestFullToolsArguments": (_MessagesRequestFullToolsArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("request", "FullToolsRequest", "never"), ]),
     "OAMessagesTurnWakeArguments": (_MessagesTurnWakeArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("wake", "string", "never"), ]),
-    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ]),
+    "OAMessagesPersonTurnArguments": (_MessagesPersonTurnArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ]),
+    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ("timeout_ms", "i64", "absent"), ]),
     "OAServiceReply": (_ServiceReply, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("ok", "bool", "never"), ("payload", "json", "never"), ]),
     "OAServiceError": (_ServiceError, [("code", "string", "never"), ("message", "string", "never"), ]),
     "OAMessagesObserveDeliveryResult": (_MessagesObserveDeliveryResult, [("value", "ObserveDeliveryResult", "never"), ]),
     "OAMessagesInboxesForPersonResult": (_MessagesInboxesForPersonResult, [("value", "InboxPage", "never"), ]),
+    "OAMessagesLoopsForPersonResult": (_MessagesLoopsForPersonResult, [("value", "LoopPage", "never"), ]),
+    "OAMessagesSetLoopRepliesForPersonResult": (_MessagesSetLoopRepliesForPersonResult, [("value", "LoopEditResult", "never"), ]),
+    "OAMessagesContinueLoopForPersonResult": (_MessagesContinueLoopForPersonResult, [("value", "LoopEditResult", "never"), ]),
     "OAMessagesInboxOpenChatResult": (_MessagesInboxOpenChatResult, [("value", "ChatInboxChange", "never"), ]),
     "OAMessagesSendChatResult": (_MessagesSendChatResult, [("value", "SendResult", "never"), ]),
     "OAMessagesPrepareResult": (_MessagesPrepareResult, [("value", "PrepareResult", "never"), ]),
@@ -6557,7 +9284,9 @@ _SERVICE_RECORDS = {
     "OAMessagesWaitResult": (_MessagesWaitResult, [("value", "Page", "never"), ]),
     "OAMessagesReadForPersonResult": (_MessagesReadForPersonResult, [("value", "Page", "never"), ]),
     "OAMessagesStopForPersonResult": (_MessagesStopForPersonResult, [("value", "StopResult", "never"), ]),
+    "OAMessagesRequestFullToolsResult": (_MessagesRequestFullToolsResult, [("value", "FullToolsResult", "never"), ]),
     "OAMessagesTurnWakeResult": (_MessagesTurnWakeResult, [("value", "TurnWakeResult", "never"), ]),
+    "OAMessagesPersonTurnResult": (_MessagesPersonTurnResult, [("value", "TurnWakeResult", "never"), ]),
 }
 
 
@@ -6594,6 +9323,27 @@ class Messages:
         Ordinary enrolled helpers and remote callers are forbidden."""
         raise NotImplementedError
 
+    def loops_for_person(self) -> LoopPage:
+        """Read the private reply loop setting, permitted local pairs and their
+        current stops under the same native operator fence as InboxesForPerson.
+        Pairs and their stops are bytewise ordered by pair id and conversation.
+        An empty or omitted cursor starts the read. The cursor binds the native
+        operator, runtime epoch, settings revision and last returned position. A
+        rejected cursor answers gap without rows; restart the read."""
+        raise NotImplementedError
+
+    def set_loop_replies_for_person(self, edit: LoopRepliesEdit) -> LoopEditResult:
+        """Change the private default or exact runtime-observed pair override at
+        its current revision. Only the actual native Panel operator in the
+        runtime account can edit."""
+        raise NotImplementedError
+
+    def continue_loop_for_person(self, conversation: str, stop: str) -> LoopEditResult:
+        """Continue the exact locally stopped conversation when its generation
+        still matches. Only the actual native Panel operator in the runtime
+        account can continue it."""
+        raise NotImplementedError
+
     def inbox_open_chat(self, instance: str, source_context: str, status: str, binding: ChatBinding) -> ChatInboxChange:
         """Open a send-only source or bind an independently supplied host chat
         under the retained native owner. source_context identifies the exact
@@ -6606,7 +9356,15 @@ class Messages:
         receiving discovery. chat_title is bounded sanitized untrusted display
         text; absent title is unnamed and last_seen_unix_ms is runtime
         observation time. Late renewal, invalidation and EOF cannot withdraw a
-        newer owner."""
+        newer owner. predecessor is the host chat ID this chat continues, read
+        by the native adapter from the host's own session record of this chat (a
+        resume, fork or compaction), never from a title, folder or timing. An
+        empty chat_id with a predecessor answers invalid. The runtime honours it
+        only on the chat's first binding, for a predecessor of the same kept
+        account, program and enrollment that no other chat has continued and
+        that holds no open inbox. The chat then receives at the predecessor's
+        address with its waiting messages, and the predecessor's own later
+        binding gets one fresh address."""
         raise NotImplementedError
 
     def send_chat(self, instance: str, source_context: str, request: ChatSendRequest) -> SendResult:
@@ -6638,16 +9396,19 @@ class Messages:
 
     def reply(self, instance: str, source_context: str, message_id: str, body: str) -> SendResult:
         """Reply through the existing native recipient/context/Send authority to
-        one canonical incoming question. This makes no prior-body-read claim.
-        The service derives route, sanitized subject, original expiry and paired
-        return correlation from stored question/actor facts. Pin the first
-        simplified request fingerprint in the existing question state before
-        dispatch; changed body conflicts and identical calls reconcile existing
-        custody before terminal/deadline rejection. A new occurrence cannot
-        impersonate the original publisher; unreconcilable custody remains
-        unknown. No second store, outbox, permission or automatic retry. Paired
-        return delegates existing permission/epoch/UNKNOWN fences; remote
-        callers cannot invoke or forward this local operation."""
+        one canonical incoming question, or to one note addressed to this chat.
+        A note is answered with a note to its sender chat carrying the note as
+        reply_to and its context_id; nothing is pinned. This makes no
+        prior-body-read claim. The service derives route, sanitized subject,
+        original expiry and paired return correlation from stored question/actor
+        facts. Pin the first simplified request fingerprint in the existing
+        question state before dispatch; changed body conflicts and identical
+        calls reconcile existing custody before terminal/deadline rejection. A
+        new occurrence cannot impersonate the original publisher; unreconcilable
+        custody remains unknown. No second store, outbox, permission or
+        automatic retry. Paired return delegates existing
+        permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward
+        this local operation."""
         raise NotImplementedError
 
     def inbox_open(self, instance: str, context: str, status: str) -> InboxChange:
@@ -6716,6 +9477,21 @@ class Messages:
         receiving never exposes this method."""
         raise NotImplementedError
 
+    def request_full_tools(self, instance: str, source_context: str, request: FullToolsRequest) -> FullToolsResult:
+        """S5 promotion (decisions/RULING-2026-11-22-S5-reply-only.md): the actual
+        retained native owner of this chat asks whether the person allowed one
+        sender's messages to use all of its tools in one thread, and with ask
+        raises the runtime's person-only question. The runtime asks as itself;
+        no answerer, responder or agent answers it, and only the person's Allow
+        through the Panel or its popup counts. The answer is kept in the
+        runtime's memory per account, receiving program and chat, sender and
+        sender chat. It ends at the first of 24 hours after the answer, either
+        chat's inbox closing, and a runtime restart. One question is open per
+        receiving program; a second request answers pending with its id. After
+        Not now or an unanswered close, the receiving chat asks again only after
+        10 minutes. Remote callers cannot invoke it."""
+        raise NotImplementedError
+
     def turn_wake(self, instance: str, source_context: str, wake: str) -> TurnWakeResult:
         """The actual retained native owner of this inbox states which wake started
         its current turn: a key this runtime projected on this inbox's own
@@ -6725,12 +9501,30 @@ class Messages:
         Remote callers cannot invoke it."""
         raise NotImplementedError
 
+    def person_turn(self, instance: str, source_context: str) -> TurnWakeResult:
+        """The actual retained native owner of this inbox records a person turn for
+        its exact chat, resetting its reply-loop count. The keyed Claude host
+        adapter submits it after an empty TurnWake for an admitted composer
+        prompt. It grants, reads and wakes nothing. Remote callers cannot invoke
+        it."""
+        raise NotImplementedError
+
 
 class MessagesClient(Messages):
     """Calls abstraction.facade/messages@1 through a transport that exchanges frames."""
 
     def __init__(self, transport):
         self._transport = transport
+        self._described_arguments = frozenset()
+        self._described_transport = None
+
+    def with_description(self, description: EndpointDescription):
+        """Use the Describe result of this retained session."""
+        transport = self._transport
+        client = MessagesClient(transport)
+        client._described_arguments = _session_description_arguments(description, "abstraction.facade/messages@1")
+        client._described_transport = transport
+        return client
 
     def observe_delivery(self, reference: MessageRef, pairing_epoch: str) -> ObserveDeliveryResult:
         _service_check("MessageRef", reference)
@@ -6740,8 +9534,7 @@ class MessagesClient(Messages):
         _args.pairing_epoch = pairing_epoch
         _arguments = _service_encode(_write_oa_messages_observe_delivery_arguments, _args, 1)
         _service_decode(_read_oa_messages_observe_delivery_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "ObserveDelivery", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "ObserveDelivery")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "ObserveDelivery", _arguments), "abstraction.facade/messages@1", "ObserveDelivery")
         _result = _service_decode(_read_oa_messages_observe_delivery_result, _payload, 1)
         return _result.value
 
@@ -6751,12 +9544,60 @@ class MessagesClient(Messages):
         _args.cursor = cursor
         _arguments = _service_encode(_write_oa_messages_inboxes_for_person_arguments, _args, 1)
         _service_decode(_read_oa_messages_inboxes_for_person_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "InboxesForPerson", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "InboxesForPerson")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "InboxesForPerson", _arguments), "abstraction.facade/messages@1", "InboxesForPerson")
         _result = _service_decode(_read_oa_messages_inboxes_for_person_result, _payload, 1)
         return _result.value
 
+    def loops_for_person(self) -> LoopPage:
+        return self._send_loops_for_person(None, self._transport)
+
+    def loops_for_person_with_cursor(self, cursor: str | None) -> LoopPage:
+        if self._transport is not self._described_transport or "LoopsForPerson.cursor" not in self._described_arguments:
+            raise DispatchError("unknown_field")
+        return self._send_loops_for_person(cursor, self._described_transport)
+
+    def _send_loops_for_person(self, cursor, _session_transport):
+        _args = _MessagesLoopsForPersonArguments()
+        if cursor is not None:
+            _service_check("string", cursor)
+            _args.cursor = cursor
+        _arguments = _service_encode(_write_oa_messages_loops_for_person_arguments, _args, 1)
+        _service_decode(_read_oa_messages_loops_for_person_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(_session_transport, "abstraction.facade/messages@1", "LoopsForPerson", _arguments), "abstraction.facade/messages@1", "LoopsForPerson")
+        _result = _service_decode(_read_oa_messages_loops_for_person_result, _payload, 1)
+        return _result.value
+
+    def set_loop_replies_for_person(self, edit: LoopRepliesEdit) -> LoopEditResult:
+        _service_check("LoopRepliesEdit", edit)
+        _args = _MessagesSetLoopRepliesForPersonArguments()
+        _args.edit = edit
+        _arguments = _service_encode(_write_oa_messages_set_loop_replies_for_person_arguments, _args, 1)
+        _service_decode(_read_oa_messages_set_loop_replies_for_person_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "SetLoopRepliesForPerson", _arguments), "abstraction.facade/messages@1", "SetLoopRepliesForPerson")
+        _result = _service_decode(_read_oa_messages_set_loop_replies_for_person_result, _payload, 1)
+        return _result.value
+
+    def continue_loop_for_person(self, conversation: str, stop: str) -> LoopEditResult:
+        _service_check("string", conversation)
+        _service_check("string", stop)
+        _args = _MessagesContinueLoopForPersonArguments()
+        _args.conversation = conversation
+        _args.stop = stop
+        _arguments = _service_encode(_write_oa_messages_continue_loop_for_person_arguments, _args, 1)
+        _service_decode(_read_oa_messages_continue_loop_for_person_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "ContinueLoopForPerson", _arguments), "abstraction.facade/messages@1", "ContinueLoopForPerson")
+        _result = _service_decode(_read_oa_messages_continue_loop_for_person_result, _payload, 1)
+        return _result.value
+
     def inbox_open_chat(self, instance: str, source_context: str, status: str, binding: ChatBinding) -> ChatInboxChange:
+        return self._send_inbox_open_chat(instance, source_context, status, binding,None, self._transport)
+
+    def inbox_open_chat_with_predecessor(self, instance: str, source_context: str, status: str, binding: ChatBinding,predecessor: str | None) -> ChatInboxChange:
+        if self._transport is not self._described_transport or "InboxOpenChat.predecessor" not in self._described_arguments:
+            raise DispatchError("unknown_field")
+        return self._send_inbox_open_chat(instance, source_context, status, binding,predecessor, self._described_transport)
+
+    def _send_inbox_open_chat(self, instance, source_context, status, binding,predecessor, _session_transport):
         _service_check("string", instance)
         _service_check("string", source_context)
         _service_check("string", status)
@@ -6766,10 +9607,12 @@ class MessagesClient(Messages):
         _args.source_context = source_context
         _args.status = status
         _args.binding = binding
+        if predecessor is not None:
+            _service_check("string", predecessor)
+            _args.predecessor = predecessor
         _arguments = _service_encode(_write_oa_messages_inbox_open_chat_arguments, _args, 1)
         _service_decode(_read_oa_messages_inbox_open_chat_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "InboxOpenChat", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "InboxOpenChat")
+        _payload = _service_response(_service_exchange(_session_transport, "abstraction.facade/messages@1", "InboxOpenChat", _arguments), "abstraction.facade/messages@1", "InboxOpenChat")
         _result = _service_decode(_read_oa_messages_inbox_open_chat_result, _payload, 1)
         return _result.value
 
@@ -6783,8 +9626,7 @@ class MessagesClient(Messages):
         _args.request = request
         _arguments = _service_encode(_write_oa_messages_send_chat_arguments, _args, 1)
         _service_decode(_read_oa_messages_send_chat_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "SendChat", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "SendChat")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "SendChat", _arguments), "abstraction.facade/messages@1", "SendChat")
         _result = _service_decode(_read_oa_messages_send_chat_result, _payload, 1)
         return _result.value
 
@@ -6798,8 +9640,7 @@ class MessagesClient(Messages):
         _args.request = request
         _arguments = _service_encode(_write_oa_messages_prepare_arguments, _args, 1)
         _service_decode(_read_oa_messages_prepare_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "Prepare", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "Prepare")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "Prepare", _arguments), "abstraction.facade/messages@1", "Prepare")
         _result = _service_decode(_read_oa_messages_prepare_result, _payload, 1)
         return _result.value
 
@@ -6815,8 +9656,7 @@ class MessagesClient(Messages):
         _args.body = body
         _arguments = _service_encode(_write_oa_messages_reply_arguments, _args, 1)
         _service_decode(_read_oa_messages_reply_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "Reply", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "Reply")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "Reply", _arguments), "abstraction.facade/messages@1", "Reply")
         _result = _service_decode(_read_oa_messages_reply_result, _payload, 1)
         return _result.value
 
@@ -6830,8 +9670,7 @@ class MessagesClient(Messages):
         _args.status = status
         _arguments = _service_encode(_write_oa_messages_inbox_open_arguments, _args, 1)
         _service_decode(_read_oa_messages_inbox_open_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "InboxOpen", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "InboxOpen")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "InboxOpen", _arguments), "abstraction.facade/messages@1", "InboxOpen")
         _result = _service_decode(_read_oa_messages_inbox_open_result, _payload, 1)
         return _result.value
 
@@ -6841,8 +9680,7 @@ class MessagesClient(Messages):
         _args.query = query
         _arguments = _service_encode(_write_oa_messages_inboxes_list_arguments, _args, 1)
         _service_decode(_read_oa_messages_inboxes_list_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "InboxesList", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "InboxesList")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "InboxesList", _arguments), "abstraction.facade/messages@1", "InboxesList")
         _result = _service_decode(_read_oa_messages_inboxes_list_result, _payload, 1)
         return _result.value
 
@@ -6856,8 +9694,7 @@ class MessagesClient(Messages):
         _args.request = request
         _arguments = _service_encode(_write_oa_messages_send_arguments, _args, 1)
         _service_decode(_read_oa_messages_send_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "Send", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "Send")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "Send", _arguments), "abstraction.facade/messages@1", "Send")
         _result = _service_decode(_read_oa_messages_send_result, _payload, 1)
         return _result.value
 
@@ -6877,8 +9714,7 @@ class MessagesClient(Messages):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_messages_wait_arguments, _args, 1)
         _service_decode(_read_oa_messages_wait_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "Wait", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "Wait")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "Wait", _arguments), "abstraction.facade/messages@1", "Wait")
         _result = _service_decode(_read_oa_messages_wait_result, _payload, 1)
         return _result.value
 
@@ -6888,8 +9724,7 @@ class MessagesClient(Messages):
         _args.message_id = message_id
         _arguments = _service_encode(_write_oa_messages_read_for_person_arguments, _args, 1)
         _service_decode(_read_oa_messages_read_for_person_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "ReadForPerson", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "ReadForPerson")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "ReadForPerson", _arguments), "abstraction.facade/messages@1", "ReadForPerson")
         _result = _service_decode(_read_oa_messages_read_for_person_result, _payload, 1)
         return _result.value
 
@@ -6899,9 +9734,22 @@ class MessagesClient(Messages):
         _args.message_id = message_id
         _arguments = _service_encode(_write_oa_messages_stop_for_person_arguments, _args, 1)
         _service_decode(_read_oa_messages_stop_for_person_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "StopForPerson", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "StopForPerson")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "StopForPerson", _arguments), "abstraction.facade/messages@1", "StopForPerson")
         _result = _service_decode(_read_oa_messages_stop_for_person_result, _payload, 1)
+        return _result.value
+
+    def request_full_tools(self, instance: str, source_context: str, request: FullToolsRequest) -> FullToolsResult:
+        _service_check("string", instance)
+        _service_check("string", source_context)
+        _service_check("FullToolsRequest", request)
+        _args = _MessagesRequestFullToolsArguments()
+        _args.instance = instance
+        _args.source_context = source_context
+        _args.request = request
+        _arguments = _service_encode(_write_oa_messages_request_full_tools_arguments, _args, 1)
+        _service_decode(_read_oa_messages_request_full_tools_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "RequestFullTools", _arguments), "abstraction.facade/messages@1", "RequestFullTools")
+        _result = _service_decode(_read_oa_messages_request_full_tools_result, _payload, 1)
         return _result.value
 
     def turn_wake(self, instance: str, source_context: str, wake: str) -> TurnWakeResult:
@@ -6914,10 +9762,383 @@ class MessagesClient(Messages):
         _args.wake = wake
         _arguments = _service_encode(_write_oa_messages_turn_wake_arguments, _args, 1)
         _service_decode(_read_oa_messages_turn_wake_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/messages@1", "TurnWake", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/messages@1", "TurnWake")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "TurnWake", _arguments), "abstraction.facade/messages@1", "TurnWake")
         _result = _service_decode(_read_oa_messages_turn_wake_result, _payload, 1)
         return _result.value
+
+    def person_turn(self, instance: str, source_context: str) -> TurnWakeResult:
+        _service_check("string", instance)
+        _service_check("string", source_context)
+        _args = _MessagesPersonTurnArguments()
+        _args.instance = instance
+        _args.source_context = source_context
+        _arguments = _service_encode(_write_oa_messages_person_turn_arguments, _args, 1)
+        _service_decode(_read_oa_messages_person_turn_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "PersonTurn", _arguments), "abstraction.facade/messages@1", "PersonTurn")
+        _result = _service_decode(_read_oa_messages_person_turn_result, _payload, 1)
+        return _result.value
+
+
+class MessagesDispatcher:
+    """Answers abstraction.facade/messages@1 frames with handler, an object with Messages's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/messages@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/messages@1", True, ""
+        ok, why = ready()
+        return "abstraction.facade/messages@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/messages@1":
+            raise DispatchError("unknown_service")
+        if request.method == "ObserveDelivery":
+            raise DispatchError("wrong_mode")
+        if request.method == "InboxesForPerson":
+            raise DispatchError("wrong_mode")
+        if request.method == "LoopsForPerson":
+            raise DispatchError("wrong_mode")
+        if request.method == "SetLoopRepliesForPerson":
+            raise DispatchError("wrong_mode")
+        if request.method == "ContinueLoopForPerson":
+            raise DispatchError("wrong_mode")
+        if request.method == "InboxOpenChat":
+            raise DispatchError("wrong_mode")
+        if request.method == "SendChat":
+            raise DispatchError("wrong_mode")
+        if request.method == "Prepare":
+            raise DispatchError("wrong_mode")
+        if request.method == "Reply":
+            raise DispatchError("wrong_mode")
+        if request.method == "InboxOpen":
+            raise DispatchError("wrong_mode")
+        if request.method == "InboxesList":
+            raise DispatchError("wrong_mode")
+        if request.method == "Send":
+            raise DispatchError("wrong_mode")
+        if request.method == "Wait":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadForPerson":
+            raise DispatchError("wrong_mode")
+        if request.method == "StopForPerson":
+            raise DispatchError("wrong_mode")
+        if request.method == "RequestFullTools":
+            raise DispatchError("wrong_mode")
+        if request.method == "TurnWake":
+            raise DispatchError("wrong_mode")
+        if request.method == "PersonTurn":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/messages@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "ObserveDelivery":
+                args = _service_decode(_read_oa_messages_observe_delivery_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe_delivery(args))
+            if request.method == "InboxesForPerson":
+                args = _service_decode(_read_oa_messages_inboxes_for_person_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_inboxes_for_person(args))
+            if request.method == "LoopsForPerson":
+                args = _service_decode(_read_oa_messages_loops_for_person_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_loops_for_person(args))
+            if request.method == "SetLoopRepliesForPerson":
+                args = _service_decode(_read_oa_messages_set_loop_replies_for_person_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_set_loop_replies_for_person(args))
+            if request.method == "ContinueLoopForPerson":
+                args = _service_decode(_read_oa_messages_continue_loop_for_person_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_continue_loop_for_person(args))
+            if request.method == "InboxOpenChat":
+                args = _service_decode(_read_oa_messages_inbox_open_chat_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_inbox_open_chat(args))
+            if request.method == "SendChat":
+                args = _service_decode(_read_oa_messages_send_chat_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_send_chat(args))
+            if request.method == "Prepare":
+                args = _service_decode(_read_oa_messages_prepare_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_prepare(args))
+            if request.method == "Reply":
+                args = _service_decode(_read_oa_messages_reply_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_reply(args))
+            if request.method == "InboxOpen":
+                args = _service_decode(_read_oa_messages_inbox_open_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_inbox_open(args))
+            if request.method == "InboxesList":
+                args = _service_decode(_read_oa_messages_inboxes_list_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_inboxes_list(args))
+            if request.method == "Send":
+                args = _service_decode(_read_oa_messages_send_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_send(args))
+            if request.method == "Wait":
+                args = _service_decode(_read_oa_messages_wait_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_wait(args))
+            if request.method == "ReadForPerson":
+                args = _service_decode(_read_oa_messages_read_for_person_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_for_person(args))
+            if request.method == "StopForPerson":
+                args = _service_decode(_read_oa_messages_stop_for_person_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_stop_for_person(args))
+            if request.method == "RequestFullTools":
+                args = _service_decode(_read_oa_messages_request_full_tools_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_request_full_tools(args))
+            if request.method == "TurnWake":
+                args = _service_decode(_read_oa_messages_turn_wake_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_turn_wake(args))
+            if request.method == "PersonTurn":
+                args = _service_decode(_read_oa_messages_person_turn_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_person_turn(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_observe_delivery(self, args):
+        try:
+            result = self.handler.observe_delivery(args.reference, args.pairing_epoch)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "ObserveDelivery")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesObserveDeliveryResult, _write_oa_messages_observe_delivery_result, _read_oa_messages_observe_delivery_result, "ObserveDeliveryResult", result)
+        return payload
+
+    def _invoke_inboxes_for_person(self, args):
+        try:
+            result = self.handler.inboxes_for_person(args.cursor)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "InboxesForPerson")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesInboxesForPersonResult, _write_oa_messages_inboxes_for_person_result, _read_oa_messages_inboxes_for_person_result, "InboxPage", result)
+        return payload
+
+    def _invoke_loops_for_person(self, args):
+        try:
+            extended = getattr(self.handler, "loops_for_person_with_cursor", None)
+            if callable(extended):
+                result = extended(args.cursor if args.cursor else None)
+            else:
+                result = self.handler.loops_for_person()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "LoopsForPerson")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesLoopsForPersonResult, _write_oa_messages_loops_for_person_result, _read_oa_messages_loops_for_person_result, "LoopPage", result)
+        return payload
+
+    def _invoke_set_loop_replies_for_person(self, args):
+        try:
+            result = self.handler.set_loop_replies_for_person(args.edit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "SetLoopRepliesForPerson")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesSetLoopRepliesForPersonResult, _write_oa_messages_set_loop_replies_for_person_result, _read_oa_messages_set_loop_replies_for_person_result, "LoopEditResult", result)
+        return payload
+
+    def _invoke_continue_loop_for_person(self, args):
+        try:
+            result = self.handler.continue_loop_for_person(args.conversation, args.stop)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "ContinueLoopForPerson")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesContinueLoopForPersonResult, _write_oa_messages_continue_loop_for_person_result, _read_oa_messages_continue_loop_for_person_result, "LoopEditResult", result)
+        return payload
+
+    def _invoke_inbox_open_chat(self, args):
+        try:
+            extended = getattr(self.handler, "inbox_open_chat_with_predecessor", None)
+            if callable(extended):
+                result = extended(args.instance, args.source_context, args.status, args.binding,args.predecessor if args.predecessor else None)
+            else:
+                result = self.handler.inbox_open_chat(args.instance, args.source_context, args.status, args.binding)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "InboxOpenChat")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesInboxOpenChatResult, _write_oa_messages_inbox_open_chat_result, _read_oa_messages_inbox_open_chat_result, "ChatInboxChange", result)
+        return payload
+
+    def _invoke_send_chat(self, args):
+        try:
+            result = self.handler.send_chat(args.instance, args.source_context, args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "SendChat")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesSendChatResult, _write_oa_messages_send_chat_result, _read_oa_messages_send_chat_result, "SendResult", result)
+        return payload
+
+    def _invoke_prepare(self, args):
+        try:
+            result = self.handler.prepare(args.instance, args.source_context, args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "Prepare")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesPrepareResult, _write_oa_messages_prepare_result, _read_oa_messages_prepare_result, "PrepareResult", result)
+        return payload
+
+    def _invoke_reply(self, args):
+        try:
+            result = self.handler.reply(args.instance, args.source_context, args.message_id, args.body)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "Reply")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesReplyResult, _write_oa_messages_reply_result, _read_oa_messages_reply_result, "SendResult", result)
+        return payload
+
+    def _invoke_inbox_open(self, args):
+        try:
+            result = self.handler.inbox_open(args.instance, args.context, args.status)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "InboxOpen")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesInboxOpenResult, _write_oa_messages_inbox_open_result, _read_oa_messages_inbox_open_result, "InboxChange", result)
+        return payload
+
+    def _invoke_inboxes_list(self, args):
+        try:
+            result = self.handler.inboxes_list(args.query)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "InboxesList")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesInboxesListResult, _write_oa_messages_inboxes_list_result, _read_oa_messages_inboxes_list_result, "InboxPage", result)
+        return payload
+
+    def _invoke_send(self, args):
+        try:
+            result = self.handler.send(args.instance, args.source_context, args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "Send")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesSendResult, _write_oa_messages_send_result, _read_oa_messages_send_result, "SendResult", result)
+        return payload
+
+    def _invoke_wait(self, args):
+        try:
+            result = self.handler.wait(args.instance, args.context, args.view, args.after, args.revision, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "Wait")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesWaitResult, _write_oa_messages_wait_result, _read_oa_messages_wait_result, "Page", result)
+        return payload
+
+    def _invoke_read_for_person(self, args):
+        try:
+            result = self.handler.read_for_person(args.message_id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "ReadForPerson")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesReadForPersonResult, _write_oa_messages_read_for_person_result, _read_oa_messages_read_for_person_result, "Page", result)
+        return payload
+
+    def _invoke_stop_for_person(self, args):
+        try:
+            result = self.handler.stop_for_person(args.message_id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "StopForPerson")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesStopForPersonResult, _write_oa_messages_stop_for_person_result, _read_oa_messages_stop_for_person_result, "StopResult", result)
+        return payload
+
+    def _invoke_request_full_tools(self, args):
+        try:
+            result = self.handler.request_full_tools(args.instance, args.source_context, args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "RequestFullTools")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesRequestFullToolsResult, _write_oa_messages_request_full_tools_result, _read_oa_messages_request_full_tools_result, "FullToolsResult", result)
+        return payload
+
+    def _invoke_turn_wake(self, args):
+        try:
+            result = self.handler.turn_wake(args.instance, args.source_context, args.wake)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "TurnWake")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesTurnWakeResult, _write_oa_messages_turn_wake_result, _read_oa_messages_turn_wake_result, "TurnWakeResult", result)
+        return payload
+
+    def _invoke_person_turn(self, args):
+        try:
+            result = self.handler.person_turn(args.instance, args.source_context)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "PersonTurn")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesPersonTurnResult, _write_oa_messages_person_turn_result, _read_oa_messages_person_turn_result, "TurnWakeResult", result)
+        return payload
+
+
+def new_idempotency_key():
+    """A fresh key for the keyed methods of abstraction.facade/messages@1: 32 base64url characters from 24 random bytes.
+
+    Keep the key to retry the same request; a new operation needs a new key."""
+    import base64
+    import secrets
+    nonce = base64.urlsafe_b64encode(secrets.token_bytes(24)).decode("ascii").rstrip("=")
+    return nonce
 
 
 def _write_oa_imported0(out, v, depth):
@@ -6956,11 +10177,13 @@ _NAMED_RECORDS = {
     "InboxQuery": (InboxQuery, [("cursor", "string", "never"), ("peer_key", "string", "zero"), ("pairing_epoch", "string", "zero"), ("receiver", "string", "zero"), ]),
     "SendRequest": (SendRequest, [("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("body", "string", "never"), ("idempotency_key", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("withdraw", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("peer_key", "string", "zero"), ("origin", "OriginClaim", "absent"), ("reply_reference", "MessageRef", "absent"), ("withdraw_reference", "MessageRef", "absent"), ("pairing_epoch", "string", "zero"), ("notify_delivered", "bool", "absent"), ]),
     "ChatSendRequest": (ChatSendRequest, [("request", "SendRequest", "never"), ("return_context", "string", "never"), ]),
-    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ]),
+    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ]),
     "PrepareRequest": (PrepareRequest, [("receiver", "string", "never"), ("body", "string", "never"), ("context", "string", "zero"), ("kind", "enum", "absent"), ("subject", "string", "zero"), ("ttl_ms", "i64", "zero"), ("answer_within_ms", "i64", "zero"), ("context_title", "string", "zero"), ]),
     "PrepareResult": (PrepareResult, [("outcome", "enum", "never"), ("send_request", "SendRequest", "absent"), ("reason", "string", "zero"), ("choices", "list<Inbox>", "zero"), ("chat_title", "string", "zero"), ]),
     "StopResult": (StopResult, [("outcome", "enum", "never"), ("reason", "string", "zero"), ]),
     "TurnWakeResult": (TurnWakeResult, [("outcome", "enum", "never"), ("reason", "string", "zero"), ]),
+    "FullToolsRequest": (FullToolsRequest, [("sender", "string", "never"), ("sender_context", "string", "never"), ("ask", "bool", "never"), ]),
+    "FullToolsResult": (FullToolsResult, [("outcome", "enum", "never"), ("until_unix_ms", "i64", "zero"), ("question", "string", "zero"), ]),
     "ChatLaunch": (ChatLaunch, [("session", "string", "never"), ("origin", "enum", "never"), ("cwd", "string", "never"), ("mode", "enum", "never"), ]),
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
     "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
@@ -6968,6 +10191,11 @@ _NAMED_RECORDS = {
     "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
+    "LoopStop": (LoopStop, [("conversation", "string", "never"), ("id", "string", "never"), ("stopped_at_unix_ms", "i64", "never"), ]),
+    "LoopPair": (LoopPair, [("id", "string", "never"), ("first_application", "string", "never"), ("second_application", "string", "never"), ("replies", "i32", "absent"), ("stops", "list<LoopStop>", "never"), ]),
+    "LoopPage": (LoopPage, [("outcome", "enum", "never"), ("revision", "string", "never"), ("replies", "i32", "never"), ("pairs", "list<LoopPair>", "never"), ("cursor", "string", "zero"), ]),
+    "LoopRepliesEdit": (LoopRepliesEdit, [("revision", "string", "never"), ("pair", "string", "never"), ("replies", "i32", "absent"), ]),
+    "LoopEditResult": (LoopEditResult, [("outcome", "enum", "never"), ]),
     "InboxPage": (InboxPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("inboxes", "list<Inbox>", "never"), ("reason", "string", "zero"), ("needs_permission", "list<AgentApplication>", "zero"), ("other_chats", "list<ProgramChats>", "zero"), ]),
     "Header": (Header, [("message_id", "string", "never"), ("from_", "string", "never"), ("from_context", "string", "never"), ("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("context_id", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("task_state", "enum", "absent"), ("refused", "bool", "never"), ("reference", "MessageRef", "absent"), ("remote_origin", "RemoteOrigin", "absent"), ("reply_reference", "MessageRef", "absent"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ("count", "i64", "absent"), ]),
     "Message": (Message, [("header", "Header", "never"), ("idempotency_key", "string", "never"), ("body", "string", "never"), ]),
@@ -7074,6 +10302,14 @@ def _check_turn_wake_result(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("TurnWakeResult", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_full_tools_request(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("FullToolsRequest", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_full_tools_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("FullToolsResult", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_chat_launch(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ChatLaunch", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -7100,6 +10336,26 @@ def _check_agent_application(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_program_chats(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ProgramChats", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_loop_stop(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("LoopStop", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_loop_pair(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("LoopPair", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_loop_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("LoopPage", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_loop_replies_edit(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("LoopRepliesEdit", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_loop_edit_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("LoopEditResult", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_inbox_page(v, depth=0, limit=_DEPTH_LIMIT):
@@ -7538,6 +10794,76 @@ def decode_turn_wake_result(data):
     return v
 
 
+def _decode_full_tools_request_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_full_tools_request(r)
+    return v, r.pos
+
+
+def _encode_full_tools_request_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_full_tools_request(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_full_tools_request(out, v, depth)
+    _decode_full_tools_request_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_full_tools_request(v):
+    return _encode_full_tools_request_at(v, 0) + "\n".encode()
+
+
+def decode_full_tools_request(data):
+    v, n = _decode_full_tools_request_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_full_tools_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_full_tools_result(r)
+    return v, r.pos
+
+
+def _encode_full_tools_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_full_tools_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_full_tools_result(out, v, depth)
+    _decode_full_tools_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_full_tools_result(v):
+    return _encode_full_tools_result_at(v, 0) + "\n".encode()
+
+
+def decode_full_tools_result(data):
+    v, n = _decode_full_tools_result_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 def _decode_chat_launch_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -7775,6 +11101,181 @@ def encode_program_chats(v):
 
 def decode_program_chats(data):
     v, n = _decode_program_chats_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_loop_stop_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_loop_stop(r)
+    return v, r.pos
+
+
+def _encode_loop_stop_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_loop_stop(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_loop_stop(out, v, depth)
+    _decode_loop_stop_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_loop_stop(v):
+    return _encode_loop_stop_at(v, 0) + "\n".encode()
+
+
+def decode_loop_stop(data):
+    v, n = _decode_loop_stop_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_loop_pair_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_loop_pair(r)
+    return v, r.pos
+
+
+def _encode_loop_pair_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_loop_pair(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_loop_pair(out, v, depth)
+    _decode_loop_pair_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_loop_pair(v):
+    return _encode_loop_pair_at(v, 0) + "\n".encode()
+
+
+def decode_loop_pair(data):
+    v, n = _decode_loop_pair_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_loop_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_loop_page(r)
+    return v, r.pos
+
+
+def _encode_loop_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_loop_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_loop_page(out, v, depth)
+    _decode_loop_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_loop_page(v):
+    return _encode_loop_page_at(v, 0) + "\n".encode()
+
+
+def decode_loop_page(data):
+    v, n = _decode_loop_page_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_loop_replies_edit_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_loop_replies_edit(r)
+    return v, r.pos
+
+
+def _encode_loop_replies_edit_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_loop_replies_edit(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_loop_replies_edit(out, v, depth)
+    _decode_loop_replies_edit_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_loop_replies_edit(v):
+    return _encode_loop_replies_edit_at(v, 0) + "\n".encode()
+
+
+def decode_loop_replies_edit(data):
+    v, n = _decode_loop_replies_edit_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_loop_edit_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_loop_edit_result(r)
+    return v, r.pos
+
+
+def _encode_loop_edit_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_loop_edit_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_loop_edit_result(out, v, depth)
+    _decode_loop_edit_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_loop_edit_result(v):
+    return _encode_loop_edit_result_at(v, 0) + "\n".encode()
+
+
+def decode_loop_edit_result(data):
+    v, n = _decode_loop_edit_result_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

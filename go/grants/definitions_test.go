@@ -11,6 +11,7 @@ import (
 	askswire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	credentials "github.com/openabstractions/abstraction-credentials/go"
 	cwire "github.com/openabstractions/abstraction-credentials/go/abstraction/credentials/api"
+	dwire "github.com/openabstractions/abstraction-download/go/abstraction/download/operators"
 	host "github.com/openabstractions/abstraction-facade/go/runtime"
 	iwire "github.com/openabstractions/abstraction-inference/go/abstraction/inference/api"
 	jwire "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
@@ -82,7 +83,7 @@ func TestHoldsDefinitionDoesNotAdmitPermissionEffects(t *testing.T) {
 }
 
 func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(t *testing.T) {
-	for _, owner := range [][]string{askswire.ResourceActions, cwire.ResourceActions, iwire.ResourceActions, jwire.ResourceActions, wire.ResourceActions} {
+	for _, owner := range [][]string{askswire.ResourceActions, cwire.ResourceActions, iwire.ResourceActions, jwire.ResourceActions, wire.ResourceActions, dwire.ResourceActions} {
 		for _, action := range owner {
 			if _, ok := PermissionDefinition(action); !ok {
 				t.Fatalf("generated owner action %s lacks a definition", action)
@@ -90,8 +91,8 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 		}
 	}
 	remove, ok := PermissionDefinition("abstraction.storage/content.remove")
-	if !ok || !remove.Served || len(remove.EnforcedBy) != 1 || remove.EnforcedBy[0] != "abstraction.storage/content-remover@1" || remove.FirstUse != wire.PermissionFirstUseNone {
-		t.Fatal("ContentRemover must disclose its exact receiving service without first-use grants")
+	if !ok || !remove.Served || len(remove.EnforcedBy) != 1 || remove.EnforcedBy[0] != "abstraction.storage/content-remover@1" || remove.FirstUse != wire.PermissionFirstUseExact || FirstUseMode(ContentRemoveAction, "store:runtime-content") != wire.PermissionFirstUseNone || FirstUseMode(ContentRemoveAction, ContentRemoveAccount) != wire.PermissionFirstUseExact {
+		t.Fatal("ContentRemover must disclose its exact receiving service and ask once, on the account")
 	}
 	lookup, _ := PermissionDefinition(ModelLookupAction)
 	if !strings.Contains(lookup.Disclosure, "manifest@1 profile is defined and unserved") {
@@ -102,8 +103,8 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 			t.Fatal("lookup claims an unserved operation")
 		}
 	}
-	if len(PermissionDefinitions()) != 55 {
-		t.Fatal("expected 55 definitions including the self-only Holds action and the person-only message full-tools rule")
+	if len(PermissionDefinitions()) != 60 {
+		t.Fatal("expected 60 definitions including the self-only Holds action, the person-only message full-tools rule, the boxed app message retention, the download operator's two actions, the model borrow and the resource lend")
 	}
 	read, ok := PermissionDefinition(host.ConfigKeyReadAction)
 	if !ok || read.OwnerContract != "abstraction.config/reader@2" || read.FirstUse != wire.PermissionFirstUseNone || len(read.EnforcedBy) != 2 {

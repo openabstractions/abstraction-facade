@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,7 +22,7 @@ import (
 
 func TestExistingRightsPolicyPreparesResponderBeforeBook(t *testing.T) {
 	bookPath := filepath.Join(t.TempDir(), "questions.json")
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("native Program fixture; no XPC proof")
 	}
 	book, err := asks.LoadApplicationBook(bookPath)
@@ -47,8 +46,8 @@ func TestExistingRightsPolicyPreparesResponderBeforeBook(t *testing.T) {
 		return err
 	}
 	o := jobOptions(t)
-	o.RightsPolicy, o.RightsEndpoint = policy, o.JobEndpoint+"-rights"
-	o.QuestionBook, o.QuestionEndpoint = book, o.JobEndpoint+"-asks"
+	o.RightsPolicy, o.RightsEndpoint = policy, fixtureSibling(t, o.JobEndpoint, "-rights")
+	o.QuestionBook, o.QuestionEndpoint = book, fixtureSibling(t, o.JobEndpoint, "-asks")
 	target := rwire.Subject{Account: "test-account", Program: filepath.Join(t.TempDir(), "answerer.exe")}
 	o.QuestionResponder = func(ctx context.Context, _ *identity.Peer, _ asks.Record, _, _ string) (asksservice.ResponderEffect, error) {
 		decision := policy.ExplainForContext(ctx, target, rights.MetaAnswerAction, rights.MetaScopeApps)
@@ -58,28 +57,44 @@ func TestExistingRightsPolicyPreparesResponderBeforeBook(t *testing.T) {
 		return nil, nil
 	}
 	o.QuestionResponderWait = func(context.Context, *identity.Peer) (bool, error) { return true, nil }
+	var admissions atomic.Int64
+	o.QuestionResponderAdmission = func(ctx context.Context, peer *identity.Peer) error {
+		admissions.Add(1)
+		decision := policy.ExplainForContext(ctx, target, rights.MetaAnswerAction, rights.MetaScopeApps)
+		if peer == nil || decision.Outcome != rwire.DecisionOutcomeNotGranted {
+			return errors.New("responder admission lost its peer or prepared context")
+		}
+		return ctx.Err()
+	}
+	withoutResponder := o
+	withoutResponder.QuestionResponder = nil
+	withoutResponder.QuestionResponderWait = nil
+	if unexpected, err := Listen(withoutResponder); err == nil {
+		_ = unexpected.Close()
+		t.Fatal("responder admission configured without a responder authority")
+	}
 	_, stop := runJobRuntime(t, o)
 	defer stop()
-	m := client.New(o.Endpoint)
-	binding, err := m.ResolveService(t.Context(), askclient.ResponderWaitContract, client.Requirements{Scope: client.ScopeLocal})
+	m := fixtureMachine(t, o.Endpoint)
+	binding, err := m.ResolveService(t.Context(), client.AsksResponderWaitContract, client.Requirements{Scope: client.ScopeLocal})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, release := book.ObserveQuestionWait(record.ID)
 	defer release()
 	page, err := askclient.NewResponderWaitWithTransport(binding.Transport()).ListWaitingContext(t.Context(), "", 64)
-	if err != nil || page.Outcome.String() != "page" || len(page.IDs) != 1 || page.IDs[0] != record.ID || refreshes.Load() != 1 {
-		t.Fatal(page, err, refreshes.Load())
+	if err != nil || page.Outcome.String() != "page" || len(page.IDs) != 1 || page.IDs[0] != record.ID || refreshes.Load() != 1 || admissions.Load() != 0 {
+		t.Fatal(page, err, refreshes.Load(), admissions.Load())
 	}
 	refreshes.Store(0)
-	got, err := askclient.NewResponder(o.QuestionEndpoint).AnswerContext(t.Context(), record.ID, "allow")
-	if err != nil || got.Outcome.String() != "answered" || refreshes.Load() != 1 {
-		t.Fatal(got, err, refreshes.Load())
+	got, err := askclient.NewResponderWithTransport(listen.FrameClient{Endpoint: o.QuestionEndpoint, Server: fixtureServer(o.QuestionEndpoint)}).AnswerContext(t.Context(), record.ID, "allow")
+	if err != nil || got.Outcome.String() != "answered" || refreshes.Load() != 1 || admissions.Load() != 1 {
+		t.Fatal(got, err, refreshes.Load(), admissions.Load())
 	}
 }
 
 func TestResolvedQuestionOperatorAuthorityAndRestart(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	path := filepath.Join(t.TempDir(), "questions.json")
@@ -88,7 +103,7 @@ func TestResolvedQuestionOperatorAuthorityAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := jobOptions(t)
-	o.QuestionBook, o.QuestionEndpoint = book, o.JobEndpoint+"-asks"
+	o.QuestionBook, o.QuestionEndpoint = book, fixtureSibling(t, o.JobEndpoint, "-asks")
 	var allow atomic.Bool
 	o.QuestionOperator = func(ctx context.Context, peer *identity.Peer) error {
 		process, err := peer.Process.AtLeast(listen.Program.Process)
@@ -104,8 +119,8 @@ func TestResolvedQuestionOperatorAuthorityAndRestart(t *testing.T) {
 	func() {
 		h, stop := runJobRuntime(t, o)
 		defer stop()
-		m := client.New(o.Endpoint)
-		app, err := m.ResolveAsks(ctx, client.Requirements{})
+		m := fixtureMachine(t, o.Endpoint)
+		app, err := m.ResolveAsksApplication(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -183,7 +198,7 @@ func TestResolvedQuestionOperatorAuthorityAndRestart(t *testing.T) {
 		if !errors.As(err, &refusal) || refusal.Status != "not_ready" {
 			t.Fatalf("stopped operator: %v", err)
 		}
-		if _, err = m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+		if _, err = m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 			t.Fatal("questions disabled config", err)
 		}
 	}()
@@ -195,7 +210,7 @@ func TestResolvedQuestionOperatorAuthorityAndRestart(t *testing.T) {
 	o.QuestionBook = book
 	_, stop := runJobRuntime(t, o)
 	defer stop()
-	m := client.New(o.Endpoint)
+	m := fixtureMachine(t, o.Endpoint)
 	operator, err := m.ResolveAsksOperator(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)

@@ -2,12 +2,12 @@
 
 *For Go applications.*
 
-Install status: published; 0.3.0 shipped `go/v0.6.1`, and `go get github.com/openabstractions/abstraction-facade/go@v0.6.1` fetches it.
+Install: `go get github.com/openabstractions/abstraction-facade/go@v0.8.0`.
 
 Package `client` binds an application to capability services through the
 installed runtime. `Discover` authenticates the runtime from installation
 evidence; `NewVerified` takes an explicit endpoint and server expectation.
-`ResolveJobs` and `ResolveJobOperations` return a `JobsClient` for recoverable
+`ResolveJobAcceptance` and `ResolveJobOperations` return a `JobsClient` for recoverable
 job acceptance, observation and result reads.
 
 ## Naming the provider that served you
@@ -38,9 +38,9 @@ facts it observes on the connection:
 - the absolute path of the calling program's executable, as the operating system
   reports it for the running process.
 
-Caller scope is this job-filing identity. `Requirements.Scope` names placement
-(`local`, `remote` or `any`), a separate field on a separate type. Request
-fields, process IDs and code signatures play no part. Identity keys,
+`Requirements.Scope` is a separate field that names placement (`local`,
+`remote` or `any`). Request fields, process IDs and code signatures play no
+part in the caller scope. Identity keys,
 receipts, observation and result bytes are visible only inside the scope that
 submitted them. `runtime.OwnerProgramScope` defines the scope value.
 
@@ -74,10 +74,7 @@ shares a scope.
    installation directory, where reinstall leaves them.
 3. After a restart or reinstall, restore the binding and continue with the saved
    identity. `RestoreJobs` authenticates the saved endpoint through the machine's
-   trust, refuses a different logical owner and never resubmits. This is Go's
-   form of resuming work after restart; in C++ it is client reconstruction, in
-   Python it is `Jobs.restore_installed()` / `Jobs.restore()`, and in Rust it
-   is `Jobs::restore()`.
+   trust, refuses a different logical owner and never resubmits.
 
 ```go
 jobs, err := client.Discover().RestoreJobs(ctx, saved.Binding)
@@ -91,6 +88,4 @@ result, err := jobs.Reconcile(ctx, saved.Identity)
 `saved` is the application's own persisted record. A reinstall that must change
 the executable path gives up the unfinished work of the old path: read results
 before moving, or run the old executable once more to collect them. The runtime
-has no transfer between program scopes. `acceptanceprovider.MigrateLegacy` is an
-operator tool for unowned legacy job directories and assigns no work between
-program scopes.
+has no transfer between program scopes.

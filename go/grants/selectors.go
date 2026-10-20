@@ -8,7 +8,7 @@ import (
 
 	credentials "github.com/openabstractions/abstraction-credentials/go"
 	"github.com/openabstractions/abstraction-facade/go/abstraction/facade/applications"
-	logging "github.com/openabstractions/abstraction-logging/go"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	wire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 )
@@ -57,17 +57,17 @@ func savedSecretDefinitions(served bool) []wire.SelectorPermissionDefinition {
 // identity; compiled links import live explicit blocks in both directions only.
 func SelectorPermissionDefinitions(services SelectorServices) (*rights.DefinitionCatalog, error) {
 	defs := savedSecretDefinitions(services.Credentials)
-	log := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: logging.ApplicationLogReadAction, OwnerContract: "abstraction.logging/reader@2", Operations: []string{"abstraction.logging/reader@2#Read", "abstraction.logging/observer@2#Observe"}, ResourceProfile: logging.ApplicationLogResourceProfile, ResourceType: "abstraction.logging.ApplicationLogResource", EnforcedBy: []string{}, Disclosure: "Read or observe retained OA application events. One-app selection excludes unknown and unattributed records. All-app selection includes retained records under account binding and per-emitter blocks. Supplies no native OS source authority or helper launch permission.", Lifecycle: "Captures normalized program and file identity once; retained emitter identity is never reopened. Replaced executable follows the captured identity rules. Deleted targets remain removable using retained rule bytes.", FirstUse: wire.PermissionFirstUseNone, Served: services.ApplicationLogs}, Label: "Read application logs", SupportedSelectors: []wire.ResourceSelectorKind{}, FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: "abstraction.logging/applications@1", RequestType: "abstraction.logging.ApplicationLogResource"}
+	log := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: logstore.ApplicationLogReadAction, OwnerContract: "abstraction.logging/reader@2", Operations: []string{"abstraction.logging/reader@2#Read", "abstraction.logging/reader@2#ReadMemory", "abstraction.logging/observer@2#Observe"}, ResourceProfile: logstore.ApplicationLogResourceProfile, ResourceType: "abstraction.logging.ApplicationLogResource", EnforcedBy: []string{}, Disclosure: "Read or observe OA application events, retained on disk or held in memory. One-app selection excludes unknown and unattributed records. All-app selection includes retained and in-memory records under account binding and per-emitter blocks. Supplies no native OS source authority or helper launch permission.", Lifecycle: "Captures normalized program and file identity once; retained emitter identity is never reopened. Replaced executable follows the captured identity rules. Deleted targets remain removable using retained rule bytes.", FirstUse: wire.PermissionFirstUseNone, Served: services.ApplicationLogs}, Label: "Read application logs", SupportedSelectors: []wire.ResourceSelectorKind{}, FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: "abstraction.logging/applications@1", RequestType: "abstraction.logging.ApplicationLogResource"}
 	if services.ApplicationLogs {
 		log.Definition.EnforcedBy = []string{"abstraction.logging/reader@2", "abstraction.logging/observer@2"}
 		log.SupportedSelectors = []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne, wire.ResourceSelectorKindAll}
 		log.FirstUseSelectors = slices.Clone(log.SupportedSelectors)
-		log.AllEffect = "All current and future applications' retained OA logs in this receiving account and runtime. Explicit app blocks filter matching emitters; native protected OS channels remain separate."
+		log.AllEffect = "All current and future applications' OA logs, retained or in memory, in this receiving account and runtime. Explicit app blocks filter matching emitters; native protected OS channels remain separate."
 	}
 	defs = append(defs, log)
 	// caller-log@1 is narrower than one app: only what the runtime recorded
 	// about the subject's own requests. Its one target is the subject itself.
-	callerLog := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: logging.ApplicationLogReadAction, OwnerContract: "abstraction.logging/reader@2", Operations: []string{"abstraction.logging/reader@2#ReadAboutCaller"}, ResourceProfile: logging.CallerLogResourceProfile, ResourceType: "abstraction.logging.ApplicationLogResource", EnforcedBy: []string{}, Disclosure: "Read what OpenAbstractions recorded about this app's own requests: request and application command records with their outcomes. Excludes other apps' records and records other programs wrote. Supplies no native OS source authority and no action.", Lifecycle: "Fixed to the rule subject; no program or target can be named. Removing the rule ends access at the next page.", FirstUse: wire.PermissionFirstUseNone, Served: services.ApplicationLogs}, Label: "Read records about its own requests", SupportedSelectors: []wire.ResourceSelectorKind{}, FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: "abstraction.logging/caller-requests@1", RequestType: "abstraction.logging.ApplicationLogResource"}
+	callerLog := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: logstore.ApplicationLogReadAction, OwnerContract: "abstraction.logging/reader@2", Operations: []string{"abstraction.logging/reader@2#ReadAboutCaller", "abstraction.logging/reader@2#ObserveAboutCaller"}, ResourceProfile: logstore.CallerLogResourceProfile, ResourceType: "abstraction.logging.ApplicationLogResource", EnforcedBy: []string{}, Disclosure: "Read what OpenAbstractions recorded about this app's own requests: request and application command records with their outcomes. Excludes other apps' records and records other programs wrote. Supplies no native OS source authority and no action.", Lifecycle: "Fixed to the rule subject; no program or target can be named. Removing the rule ends access at the next page.", FirstUse: wire.PermissionFirstUseNone, Served: services.ApplicationLogs}, Label: "Read records about its own requests", SupportedSelectors: []wire.ResourceSelectorKind{}, FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: "abstraction.logging/caller-requests@1", RequestType: "abstraction.logging.ApplicationLogResource"}
 	if services.ApplicationLogs {
 		callerLog.Definition.EnforcedBy = []string{"abstraction.logging/reader@2"}
 		callerLog.SupportedSelectors = []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne}
@@ -79,10 +79,11 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 	defs = append(defs, wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{
 		Action: graphEditAction, OwnerContract: "abstraction.facade/appmodel@1", Operations: []string{"abstraction.facade/applications@3#Call"},
 		ResourceProfile: KeptApplicationClassProfile, ResourceType: "abstraction.facade.KeptApplicationClassTarget",
-		EnforcedBy: []string{"abstraction.facade/applications@3"}, Disclosure: "Edit the attached workflow canvas.",
-		Lifecycle: "Exact kept requester enrollment and kept target, for graph.edit in the edit class.", FirstUse: wire.PermissionFirstUseNone, Served: true,
-	}, Label: "Edit workflows", SupportedSelectors: []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne},
+		EnforcedBy: []string{"abstraction.facade/applications@3"}, Disclosure: "Change what is open in one kept application, through one edit-class command its manifest asks this permission for.",
+		Lifecycle: "Exact kept requester enrollment and kept target, for one declared command in the edit class.", FirstUse: wire.PermissionFirstUseNone, Served: true,
+	}, Label: "Change what is open", SupportedSelectors: []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne},
 		FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: "abstraction.facade/kept-applications@1", RequestType: "abstraction.facade.KeptApplicationClassTarget"})
+	defs = append(defs, starterCommandDefinitions()...)
 	credentialProfile := rights.ResourceProfile{AllowAll: true, Prepare: func(raw []byte) ([]byte, error) {
 		v, err := credentials.DecodeCredentialTarget(raw)
 		if err != nil {
@@ -93,11 +94,11 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 		v, err := credentials.DecodeCredentialTarget(raw)
 		return v.Name, err
 	}}
-	logProfile := rights.ResourceProfile{AllowAll: true, Prepare: logging.PrepareApplicationLogTarget, Validate: logging.ValidateApplicationLogTarget, Equal: logging.EqualApplicationLogTargets, Describe: func(raw []byte) (string, error) {
-		v, err := logging.DecodeApplicationResource(raw)
+	logProfile := rights.ResourceProfile{AllowAll: true, ReadsLocalFiles: true, Prepare: logstore.PrepareApplicationLogTarget, Validate: logstore.ValidateApplicationLogTarget, Equal: logstore.EqualApplicationLogTargets, Describe: func(raw []byte) (string, error) {
+		v, err := logstore.DecodeApplicationResource(raw)
 		return v.Program, err
 	}}
-	profiles := map[string]rights.ResourceProfile{credentials.ScopedUseResourceProfile: credentialProfile, credentials.NamedSecretResourceProfile: credentialProfile, logging.ApplicationLogResourceProfile: logProfile}
+	profiles := map[string]rights.ResourceProfile{credentials.ScopedUseResourceProfile: credentialProfile, credentials.NamedSecretResourceProfile: credentialProfile, logstore.ApplicationLogResourceProfile: logProfile}
 	profiles[KeptApplicationClassProfile] = rights.ResourceProfile{Prepare: func(raw []byte) ([]byte, error) {
 		_, err := DecodeKeptApplicationClassTarget(raw)
 		return bytes.Clone(raw), err
@@ -106,8 +107,9 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 			v, err := DecodeKeptApplicationClassTarget(raw)
 			return v.Application, err
 		}}
-	profiles[logging.CallerLogResourceProfile] = rights.ResourceProfile{Prepare: logging.PrepareCallerLogTarget, Validate: logging.ValidateCallerLogTarget, Equal: bytes.Equal, Describe: func(raw []byte) (string, error) {
-		if !logging.ValidateCallerLogTarget(raw) {
+	profiles[StarterCommandProfile] = starterCommandProfile()
+	profiles[logstore.CallerLogResourceProfile] = rights.ResourceProfile{Prepare: logstore.PrepareCallerLogTarget, Validate: logstore.ValidateCallerLogTarget, Equal: bytes.Equal, Describe: func(raw []byte) (string, error) {
+		if !logstore.ValidateCallerLogTarget(raw) {
 			return "", errors.New("logging: caller-log target names no program")
 		}
 		return "its own requests", nil
@@ -143,9 +145,9 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 		return raw, err == nil
 	}},
 		{Action: credentials.ActionRead, Resource: credentials.ResourceAccount, Permission: key(credentials.ActionSecretMetadataRead, credentials.NamedSecretResourceProfile), Mode: "saved-secret-metadata@1"},
-		{Action: logging.ApplicationLogReadAction, Resource: "abstraction.logging/history", Permission: key(logging.ApplicationLogReadAction, logging.ApplicationLogResourceProfile), Mode: "retained-application-history@1"},
+		{Action: logstore.ApplicationLogReadAction, Resource: "abstraction.logging/history", Permission: key(logstore.ApplicationLogReadAction, logstore.ApplicationLogResourceProfile), Mode: "retained-application-history@1"},
 		// A block on the whole legacy history also blocks reads about the caller.
-		{Action: logging.ApplicationLogReadAction, Resource: "abstraction.logging/history", Permission: key(logging.ApplicationLogReadAction, logging.CallerLogResourceProfile), Mode: "retained-caller-history@1"}}
+		{Action: logstore.ApplicationLogReadAction, Resource: "abstraction.logging/history", Permission: key(logstore.ApplicationLogReadAction, logstore.CallerLogResourceProfile), Mode: "retained-caller-history@1"}}
 	links = append(links, rights.LegacyEquivalence{Action: ApplicationMessageAction, Permission: key(ApplicationMessageAction, AgentMessageResourceProfile), Mode: "named-agent-message-blocks@1", Concrete: func(resource string) ([]byte, bool) {
 		name, ok := strings.CutPrefix(resource, "app:")
 		if !ok || !agentApplicationName.MatchString(name) {

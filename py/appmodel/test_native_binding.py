@@ -96,6 +96,53 @@ class BindingControls(unittest.TestCase):
         registry.dispose()
 
     @native_case
+    def test_idle_outstanding_request_waits_on_the_handle_without_polling(self):
+        """ABI3: a request waits on the core's wait handle. While an
+        app_changes wait is outstanding and idle the binding calls next only
+        a bounded number of times, and a commit or the deadline wakes it."""
+        import time
+        registry = Registry("wait-fixture", library=os.environ["OA_APPMODEL_TEST_LIBRARY"])
+        registry.kind("item")
+        state = {"value": 0}
+        context = registry.context("document", lambda: ([{"id": "one", "kind": "item", "properties": dict(state)}], {}))
+        calls = []
+        native_next = registry._lib.next
+        def counted(*args):
+            calls.append(threading.get_ident())
+            return native_next(*args)
+        registry._lib.next = counted
+        revision = context.revision
+        answer = []
+        def wait(ms, after):
+            answer.append(registry.changes(rec.ChangesRequest(context=context.ref(), after_revision=after, wait_ms=ms)))
+        worker = threading.Thread(target=wait, args=(20000, revision))
+        cpu = time.process_time()
+        worker.start()
+        worker.join(0.5)  # product wait: the idle window in which a 10 ms poll would call next about fifty times
+        self.assertTrue(worker.is_alive())
+        waiting = [ident for ident in calls if ident == worker.ident]
+        # A 10 ms poll would call next about fifty times here.
+        self.assertLessEqual(len(waiting), 4, waiting)
+        self.assertLess(time.process_time() - cpu, 0.2)
+        state["value"] = 1
+        started = time.monotonic()
+        context.commit()
+        worker.join()
+        self.assertFalse(worker.is_alive())
+        self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(len(answer[0].changes), 1)
+        started = time.monotonic()
+        quiet = threading.Thread(target=wait, args=(100, context.revision))
+        quiet.start()
+        quiet.join()
+        self.assertFalse(quiet.is_alive())
+        self.assertGreaterEqual(time.monotonic() - started, 0.09)
+        self.assertEqual(len(answer[1].changes), 0)
+        context.close()
+        registry.close()
+        registry.dispose()
+
+    @native_case
     def test_accepted_job_refuses_disposal_until_reporting_finishes(self):
         registry = Registry("job-fixture", extensions=("async",), library=os.environ["OA_APPMODEL_TEST_LIBRARY"])
         registry.kind("item")

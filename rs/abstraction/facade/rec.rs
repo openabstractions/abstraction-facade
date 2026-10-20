@@ -943,8 +943,9 @@ pub mod service_error_code {
     pub const UNKNOWN_SERVICE: &str = "unknown_service";
     pub const UNKNOWN_METHOD: &str = "unknown_method";
     pub const WRONG_MODE: &str = "wrong_mode";
+    pub const INTERNAL: &str = "internal";
     /// Every name this definition declares, in declaration order.
-    pub const ALL: [&str; 6] = [HANDLER_ERROR, INVALID_RESULT, UNKNOWN_VERSION, UNKNOWN_SERVICE, UNKNOWN_METHOD, WRONG_MODE];
+    pub const ALL: [&str; 7] = [HANDLER_ERROR, INVALID_RESULT, UNKNOWN_VERSION, UNKNOWN_SERVICE, UNKNOWN_METHOD, WRONG_MODE, INTERNAL];
 }
 
 pub const DECLARATION_RESOURCE_KINDS: [&str; 4] = ["store", "host", "profile", "card"];
@@ -1578,6 +1579,12 @@ struct OARegistryWithdrawArguments {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OARegistryTurnOnDeclarationArguments {
+    name: ::std::string::String,
+    revision: ::std::string::String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OARegistryObserveArguments {
     cursor: ::std::string::String,
     wait_ms: i64,
@@ -1680,6 +1687,7 @@ struct OAServiceFrame {
     service: ::std::string::String,
     method: ::std::string::String,
     arguments: Raw,
+    timeout_ms: ::std::option::Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1729,6 +1737,11 @@ struct OARegistryDeclareResult {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OARegistryWithdrawResult {
+    value: DeclarationChange,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OARegistryTurnOnDeclarationResult {
     value: DeclarationChange,
 }
 
@@ -3272,6 +3285,30 @@ fn enc_oa_registry_withdraw_arguments(out: &mut ::std::vec::Vec<u8>, v: &OARegis
     out.push(b'}');
 }
 
+fn enc_oa_registry_turn_on_declaration_arguments(out: &mut ::std::vec::Vec<u8>, v: &OARegistryTurnOnDeclarationArguments, depth: i32) {
+    let n = v.name.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.name.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.revision.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.revision.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "name");
+    out.extend_from_slice(b": ");
+    esc(out, &v.name);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out.extend_from_slice(b": ");
+    esc(out, &v.revision);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_oa_registry_observe_arguments(out: &mut ::std::vec::Vec<u8>, v: &OARegistryObserveArguments, depth: i32) {
     out.push(b'{');
     out.push(b'\n');
@@ -3561,6 +3598,14 @@ fn enc_oa_service_frame(out: &mut ::std::vec::Vec<u8>, v: &OAServiceFrame, depth
     esc(out, "arguments");
     out.extend_from_slice(b": ");
     out.extend_from_slice(&v.arguments);
+    if let Some(value) = &v.timeout_ms {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "timeout_ms");
+        out.extend_from_slice(b": ");
+        num(out, *value);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -7878,6 +7923,75 @@ fn decode_oa_registry_withdraw_arguments(r: &mut Reader) -> ::std::result::Resul
     })
 }
 
+fn decode_oa_registry_turn_on_declaration_arguments(r: &mut Reader) -> ::std::result::Result<OARegistryTurnOnDeclarationArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_name: ::std::string::String = ::std::default::Default::default();
+    let mut field_revision: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "name" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_name = r.string()?;
+                }
+                "revision" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_revision = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_name.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_name.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_revision.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_revision.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OARegistryTurnOnDeclarationArguments {
+        name: field_name,
+        revision: field_revision,
+    })
+}
+
 fn decode_oa_registry_observe_arguments(r: &mut Reader) -> ::std::result::Result<OARegistryObserveArguments, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -8884,6 +8998,7 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
     let mut field_service: ::std::string::String = ::std::default::Default::default();
     let mut field_method: ::std::string::String = ::std::default::Default::default();
     let mut field_arguments: Raw = ::std::default::Default::default();
+    let mut field_timeout_ms: ::std::option::Option<i64> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -8928,6 +9043,13 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
                     seen |= 8;
                     field_arguments = r.raw_value()?;
                 }
+                "timeout_ms" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_timeout_ms = Some(r.integer(i64::MIN, i64::MAX)?);
+                }
                 _ => {
                     return r.refuse("unknown_field");
                 }
@@ -8952,6 +9074,7 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
         service: field_service,
         method: field_method,
         arguments: field_arguments,
+        timeout_ms: field_timeout_ms,
     })
 }
 
@@ -9503,6 +9626,63 @@ fn decode_oa_registry_withdraw_result(r: &mut Reader) -> ::std::result::Result<O
         return r.refuse("missing_field");
     };
     Ok(OARegistryWithdrawResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_registry_turn_on_declaration_result(r: &mut Reader) -> ::std::result::Result<OARegistryTurnOnDeclarationResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<DeclarationChange> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_declaration_change(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OARegistryTurnOnDeclarationResult {
         value: field_value,
     })
 }
@@ -11426,6 +11606,17 @@ fn service_check_oa_registry_withdraw_arguments(_v: &OARegistryWithdrawArguments
     Ok(())
 }
 
+fn service_check_oa_registry_turn_on_declaration_arguments(v: &OARegistryTurnOnDeclarationArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.name.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.name.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.revision.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.revision.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
 fn service_check_oa_registry_observe_arguments(_v: &OARegistryObserveArguments) -> ::std::result::Result<(), Refusal> {
     Ok(())
 }
@@ -11556,6 +11747,19 @@ fn service_encode<T>(value: &T, check: fn(&T) -> ::std::result::Result<(), Refus
     Ok(data)
 }
 
+fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+    let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    request.timeout_ms = Some(0);
+    let timed = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    // The closed, depth-zero envelope writes timeout_ms last. Anchor the
+    // split after the arguments, which can contain opaque JSON.
+    let prefix = timed.strip_suffix(b"\"timeout_ms\": 0\n}").ok_or_else(|| {
+        CallError::Refusal(Refusal { word: "malformed", offset: timed.len() })
+    })?;
+    let value = prefix.len() + b"\"timeout_ms\": ".len();
+    transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
+}
+
 /// Common provider resolution vocabulary. Authorization comes from the
 /// receiving boundary, never from request fields. See RESOLUTION.md for
 /// selection and refusal semantics.
@@ -11592,9 +11796,8 @@ impl<T: FrameTransport> Resolver for ResolverClient<T> {
     fn resolve(&self, request: ResolveRequest) -> ::std::result::Result<ResolveResult, Self::Error> {
         let args = OAResolverResolveArguments { request };
         let arguments = service_encode(&args, service_check_oa_resolver_resolve_arguments, enc_oa_resolver_resolve_arguments, decode_oa_resolver_resolve_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/resolver@1".into(), method: "Resolve".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/resolver@1".into(), method: "Resolve".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11616,9 +11819,8 @@ impl<T: FrameTransport> Resolver for ResolverClient<T> {
     fn resolve_on_machine(&self, request: ResolveRequest, binding_name: ::std::string::String) -> ::std::result::Result<ResolveResult, Self::Error> {
         let args = OAResolverResolveOnMachineArguments { request, binding_name };
         let arguments = service_encode(&args, service_check_oa_resolver_resolve_on_machine_arguments, enc_oa_resolver_resolve_on_machine_arguments, decode_oa_resolver_resolve_on_machine_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/resolver@1".into(), method: "ResolveOnMachine".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/resolver@1".into(), method: "ResolveOnMachine".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11672,9 +11874,8 @@ impl<T: FrameTransport> Caller for CallerClient<T> {
     fn observe(&self) -> ::std::result::Result<CallerObservation, Self::Error> {
         let args = OACallerObserveArguments {};
         let arguments = service_encode(&args, service_check_oa_caller_observe_arguments, enc_oa_caller_observe_arguments, decode_oa_caller_observe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/caller@1".into(), method: "Observe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/caller@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11724,9 +11925,8 @@ impl<T: FrameTransport> Endpoint for EndpointClient<T> {
     fn describe(&self) -> ::std::result::Result<Description, Self::Error> {
         let args = OAEndpointDescribeArguments {};
         let arguments = service_encode(&args, service_check_oa_endpoint_describe_arguments, enc_oa_endpoint_describe_arguments, decode_oa_endpoint_describe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/endpoint@1".into(), method: "Describe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/endpoint@1".into(), method: "Describe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11772,9 +11972,16 @@ pub trait Registry {
     /// candidates and hosts and ends a launched child. Gated by
     /// provider.manage. A declaration the installation or a product declared is
     /// disabled by name instead of removed, so a reinstall or a later probe
-    /// does not resurrect it, and a later Declare of that name enables it
-    /// again. Rules are left as they are.
+    /// does not resurrect it. A later Declare re-enables the name only for the
+    /// person; for other callers it reports disabled. Rules are left as they
+    /// are.
     fn withdraw(&self, expected_revision: ::std::string::String, name: ::std::string::String) -> ::std::result::Result<DeclarationChange, Self::Error>;
+    /// The person's native Panel, under provider.manage, clears an off-list
+    /// name with no registration record. A current revision is required.
+    /// Applied carries the current revision, including when the name was
+    /// already on. A registration record uses registry@3 SetEnabled instead.
+    /// Program verification and approval still gate the engine.
+    fn turn_on_declaration(&self, name: ::std::string::String, revision: ::std::string::String) -> ::std::result::Result<DeclarationChange, Self::Error>;
     /// Wait up to wait_ms milliseconds for the declarations or their readings
     /// to differ from cursor, then read them. An empty cursor answers at once.
     /// Gated by provider.manage.
@@ -11800,9 +12007,8 @@ impl<T: FrameTransport> Registry for RegistryClient<T> {
     fn declarations(&self) -> ::std::result::Result<DeclarationList, Self::Error> {
         let args = OARegistryDeclarationsArguments {};
         let arguments = service_encode(&args, service_check_oa_registry_declarations_arguments, enc_oa_registry_declarations_arguments, decode_oa_registry_declarations_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Declarations".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Declarations".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11824,9 +12030,8 @@ impl<T: FrameTransport> Registry for RegistryClient<T> {
     fn declare(&self, expected_revision: ::std::string::String, declaration: Declaration) -> ::std::result::Result<DeclarationChange, Self::Error> {
         let args = OARegistryDeclareArguments { expected_revision, declaration };
         let arguments = service_encode(&args, service_check_oa_registry_declare_arguments, enc_oa_registry_declare_arguments, decode_oa_registry_declare_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Declare".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Declare".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11848,9 +12053,8 @@ impl<T: FrameTransport> Registry for RegistryClient<T> {
     fn withdraw(&self, expected_revision: ::std::string::String, name: ::std::string::String) -> ::std::result::Result<DeclarationChange, Self::Error> {
         let args = OARegistryWithdrawArguments { expected_revision, name };
         let arguments = service_encode(&args, service_check_oa_registry_withdraw_arguments, enc_oa_registry_withdraw_arguments, decode_oa_registry_withdraw_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Withdraw".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Withdraw".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11869,12 +12073,34 @@ impl<T: FrameTransport> Registry for RegistryClient<T> {
         Ok(result.value)
     }
 
+    fn turn_on_declaration(&self, name: ::std::string::String, revision: ::std::string::String) -> ::std::result::Result<DeclarationChange, Self::Error> {
+        let args = OARegistryTurnOnDeclarationArguments { name, revision };
+        let arguments = service_encode(&args, service_check_oa_registry_turn_on_declaration_arguments, enc_oa_registry_turn_on_declaration_arguments, decode_oa_registry_turn_on_declaration_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "TurnOnDeclaration".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/registry@1" || reply.method != "TurnOnDeclaration" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_registry_turn_on_declaration_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
     fn observe(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<DeclarationObservation, Self::Error> {
         let args = OARegistryObserveArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_registry_observe_arguments, enc_oa_registry_observe_arguments, decode_oa_registry_observe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Observe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11958,9 +12184,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn declarations(&self) -> ::std::result::Result<DeclarationListV2, Self::Error> {
         let args = OARegistryV2DeclarationsArguments {};
         let arguments = service_encode(&args, service_check_oa_registry_v2_declarations_arguments, enc_oa_registry_v2_declarations_arguments, decode_oa_registry_v2_declarations_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Declarations".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Declarations".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -11982,9 +12207,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn declare(&self, expected_revision: ::std::string::String, declaration: DeclarationWithExtensions) -> ::std::result::Result<DeclarationChange, Self::Error> {
         let args = OARegistryV2DeclareArguments { expected_revision, declaration };
         let arguments = service_encode(&args, service_check_oa_registry_v2_declare_arguments, enc_oa_registry_v2_declare_arguments, decode_oa_registry_v2_declare_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Declare".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Declare".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12006,9 +12230,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn withdraw(&self, expected_revision: ::std::string::String, name: ::std::string::String) -> ::std::result::Result<DeclarationChange, Self::Error> {
         let args = OARegistryV2WithdrawArguments { expected_revision, name };
         let arguments = service_encode(&args, service_check_oa_registry_v2_withdraw_arguments, enc_oa_registry_v2_withdraw_arguments, decode_oa_registry_v2_withdraw_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Withdraw".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Withdraw".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12030,9 +12253,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn observe(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<DeclarationObservationV2, Self::Error> {
         let args = OARegistryV2ObserveArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_registry_v2_observe_arguments, enc_oa_registry_v2_observe_arguments, decode_oa_registry_v2_observe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Observe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12054,9 +12276,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn declarations_pinned(&self) -> ::std::result::Result<PinnedDeclarationList, Self::Error> {
         let args = OARegistryV2DeclarationsPinnedArguments {};
         let arguments = service_encode(&args, service_check_oa_registry_v2_declarations_pinned_arguments, enc_oa_registry_v2_declarations_pinned_arguments, decode_oa_registry_v2_declarations_pinned_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "DeclarationsPinned".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "DeclarationsPinned".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12078,9 +12299,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn declare_pinned(&self, expected_revision: ::std::string::String, declaration: PinnedDeclaration) -> ::std::result::Result<DeclarationChange, Self::Error> {
         let args = OARegistryV2DeclarePinnedArguments { expected_revision, declaration };
         let arguments = service_encode(&args, service_check_oa_registry_v2_declare_pinned_arguments, enc_oa_registry_v2_declare_pinned_arguments, decode_oa_registry_v2_declare_pinned_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "DeclarePinned".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "DeclarePinned".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12102,9 +12322,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn replace_pinned(&self, expected_revision: ::std::string::String, declaration: PinnedDeclaration) -> ::std::result::Result<DeclarationChange, Self::Error> {
         let args = OARegistryV2ReplacePinnedArguments { expected_revision, declaration };
         let arguments = service_encode(&args, service_check_oa_registry_v2_replace_pinned_arguments, enc_oa_registry_v2_replace_pinned_arguments, decode_oa_registry_v2_replace_pinned_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "ReplacePinned".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "ReplacePinned".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12126,9 +12345,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn observe_pinned(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<PinnedDeclarationObservation, Self::Error> {
         let args = OARegistryV2ObservePinnedArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_registry_v2_observe_pinned_arguments, enc_oa_registry_v2_observe_pinned_arguments, decode_oa_registry_v2_observe_pinned_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "ObservePinned".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "ObservePinned".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12150,9 +12368,8 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
     fn standings(&self) -> ::std::result::Result<ProviderStandingList, Self::Error> {
         let args = OARegistryV2StandingsArguments {};
         let arguments = service_encode(&args, service_check_oa_registry_v2_standings_arguments, enc_oa_registry_v2_standings_arguments, decode_oa_registry_v2_standings_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Standings".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Standings".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12251,9 +12468,8 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
     fn register(&self, descriptor: ApplicationDescriptor) -> ::std::result::Result<ApplicationChange, Self::Error> {
         let args = OAApplicationsRegisterArguments { descriptor };
         let arguments = service_encode(&args, service_check_oa_applications_register_arguments, enc_oa_applications_register_arguments, decode_oa_applications_register_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Register".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Register".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12275,9 +12491,8 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
     fn ask_confirmation(&self, application: ::std::string::String) -> ::std::result::Result<ApplicationChange, Self::Error> {
         let args = OAApplicationsAskConfirmationArguments { application };
         let arguments = service_encode(&args, service_check_oa_applications_ask_confirmation_arguments, enc_oa_applications_ask_confirmation_arguments, decode_oa_applications_ask_confirmation_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "AskConfirmation".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "AskConfirmation".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12299,9 +12514,8 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
     fn remove(&self, application: ::std::string::String) -> ::std::result::Result<ApplicationChange, Self::Error> {
         let args = OAApplicationsRemoveArguments { application };
         let arguments = service_encode(&args, service_check_oa_applications_remove_arguments, enc_oa_applications_remove_arguments, decode_oa_applications_remove_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Remove".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Remove".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12323,9 +12537,8 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
     fn announce(&self, presence: ApplicationPresence) -> ::std::result::Result<ApplicationChange, Self::Error> {
         let args = OAApplicationsAnnounceArguments { presence };
         let arguments = service_encode(&args, service_check_oa_applications_announce_arguments, enc_oa_applications_announce_arguments, decode_oa_applications_announce_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Announce".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Announce".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12347,9 +12560,8 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
     fn withdraw(&self, application: ::std::string::String, instance: ::std::string::String) -> ::std::result::Result<ApplicationChange, Self::Error> {
         let args = OAApplicationsWithdrawArguments { application, instance };
         let arguments = service_encode(&args, service_check_oa_applications_withdraw_arguments, enc_oa_applications_withdraw_arguments, decode_oa_applications_withdraw_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Withdraw".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Withdraw".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12371,9 +12583,8 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
     fn observe(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<ApplicationPage, Self::Error> {
         let args = OAApplicationsObserveArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_applications_observe_arguments, enc_oa_applications_observe_arguments, decode_oa_applications_observe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Observe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12395,9 +12606,8 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
     fn activate(&self, application: ::std::string::String) -> ::std::result::Result<ApplicationActivationResult, Self::Error> {
         let args = OAApplicationsActivateArguments { application };
         let arguments = service_encode(&args, service_check_oa_applications_activate_arguments, enc_oa_applications_activate_arguments, decode_oa_applications_activate_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Activate".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Activate".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12419,9 +12629,8 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
     fn list_starts(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<ApplicationStartPage, Self::Error> {
         let args = OAApplicationsListStartsArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_applications_list_starts_arguments, enc_oa_applications_list_starts_arguments, decode_oa_applications_list_starts_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "ListStarts".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "ListStarts".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));

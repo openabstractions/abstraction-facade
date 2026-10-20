@@ -2,6 +2,7 @@
 
 #include <abstraction/facade/appmodel/rec.h>
 #include <algorithm>
+#include <optional>
 #include <set>
 
 namespace abstraction::facade::appmodel::core {
@@ -67,6 +68,26 @@ struct Json {
         out += type == '{' ? '}' : ']'; return out;
     }
 };
+
+// Read the cause's shape. The core applies its fail-open reason and detail
+// rules after decoding, using the same JSON syntax checks as other records.
+inline std::optional<wire::ApplicationCause> application_cause(std::string_view text) {
+    const auto json = Json::parse(text);
+    if (json.type != '{') return std::nullopt;
+    wire::ApplicationCause out;
+    bool reason = false;
+    for (const auto& [key, value] : json.object) {
+        if (value.type != '"' || (key != "reason" && key != "detail")) return std::nullopt;
+        if (key == "reason") {
+            out.reason = value.text();
+            reason = true;
+        } else {
+            out.detail = value.text();
+        }
+    }
+    if (!reason) return std::nullopt;
+    return out;
+}
 
 // Exact decimal comparison, matching the existing gateway schema owner. An
 // exponent is kept as a signed decimal spelling; 1e999999999 never allocates

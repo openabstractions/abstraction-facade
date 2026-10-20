@@ -295,18 +295,38 @@ func (b *Broker) complete(process identity.Process, m message) []byte {
 	return out
 }
 
-// Serve answers helper connections on l until ctx ends, at most four at a
-// time; it closes l when ctx ends.
-func (b *Broker) Serve(ctx context.Context, l listen.Listener) error {
-	stop := context.AfterFunc(ctx, func() { l.Close() })
-	defer stop()
+// Serve answers helper connections on l, at most four at a time. When the
+// caller stops or Accept fails, Serve closes l and joins the started handlers.
+func (b *Broker) Serve(parent context.Context, l listen.Listener) error {
+	ctx, cancel := context.WithCancel(parent)
+	listenerClosed := make(chan struct{})
+	closeListener := func() {
+		defer close(listenerClosed)
+		//unchecked: Serve keeps the caller's cancellation or Accept failure as its result
+		l.Close()
+	}
+	stopListener := context.AfterFunc(ctx, closeListener)
+	var handlers sync.WaitGroup
+	defer func() {
+		cancel()
+		if stopListener() {
+			closeListener()
+		}
+		<-listenerClosed
+		handlers.Wait()
+	}()
 	for {
 		c, err := l.Accept()
 		if err != nil {
-			if ctx.Err() != nil {
+			if parent.Err() != nil {
 				return nil
 			}
 			return err
+		}
+		if ctx.Err() != nil {
+			//unchecked: the cancelled broker has no reply for this connection
+			c.Close()
+			return nil
 		}
 		select {
 		case b.slots <- struct{}{}:
@@ -314,7 +334,9 @@ func (b *Broker) Serve(ctx context.Context, l listen.Listener) error {
 			c.Close()
 			continue
 		}
+		handlers.Add(1)
 		go func() {
+			defer handlers.Done()
 			defer func() { <-b.slots }()
 			b.serveConn(ctx, c)
 		}()

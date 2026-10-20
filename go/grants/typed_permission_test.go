@@ -59,7 +59,10 @@ func TestApplicationPermissionExactCompleteEffects(t *testing.T) {
 				e.Selections[0], e.Selections[1] = e.Selections[1], e.Selections[0]
 			},
 		} {
-			changed := asks.CloneTypedPermission(p)
+			changed, err := asks.CloneTypedPermission(p)
+			if err != nil {
+				t.Fatal(err)
+			}
 			mutate(&changed.Effect)
 			if _, _, ok := ApplicationPermissionRules(changed.Effect); ok {
 				t.Fatal("accepted changed complete effect", changed.Effect)

@@ -44,12 +44,20 @@ type Options struct {
 	ProcessMemoryLimit uint64
 	// Container, when not empty, is the string form of one AppContainer's
 	// SID (S-1-15-2- and seven numbers): the child starts inside that
-	// AppContainer with ContainerCapabilitySID as its one capability, in the
-	// same CreateProcess that puts it in the job (FAC-P3). Its profile must exist, and Env must name
-	// LOCALAPPDATA, which Windows requires of a contained start. Start
-	// refuses any other SID with ErrContainer before it creates anything,
-	// and never starts the child uncontained instead.
+	// AppContainer, with no capability but AppCapability's, in the same
+	// CreateProcess that puts it in the job (FAC-P3). Its profile must
+	// exist, and Env must name LOCALAPPDATA, which Windows requires of a
+	// contained start. Start refuses any other SID with ErrContainer before
+	// it creates anything, and never starts the child uncontained instead.
 	Container string
+	// AppCapability, when not empty, names the box app whose capability the
+	// contained start carries: AppCapabilitySID(AppCapability). Only a box
+	// whose declaration carries the ancestor-attributes widening names it
+	// (ruling 49 item 1); the per-machine install names that capability on
+	// the system drive's root and the profiles folder (provider kit KIT-S7).
+	// Start refuses, with ErrContainer, an AppCapability without Container
+	// and a name that is no box app name (FAC-P3).
+	AppCapability string
 	// AllowBreakaway lets a process of the tree leave the job when it starts
 	// a child with CREATE_BREAKAWAY_FROM_JOB (JOB_OBJECT_LIMIT_BREAKAWAY_OK;
 	// silent breakaway is never set). Only the runtime host sets it, for the
@@ -61,28 +69,53 @@ type Options struct {
 	// child. The default creates a hidden child, as provider launches require.
 	// It creates no new console and changes no process-tree ownership.
 	InheritConsole bool
+	// BeforeRun, when set, runs once the first process exists, suspended and
+	// already in its job, before its first instruction (Windows). It receives
+	// a handle to the job with JOB_OBJECT_QUERY access alone, which is the
+	// callee's to keep and close whatever it returns. An OA box records it
+	// there, so every process of the box is proven a member of the box's job
+	// from its first call (architect ruling 40, second addendum). An error
+	// ends the start: the job is terminated and Start returns the error.
+	// Start refuses it with a retained start and with AllowBreakaway; Start
+	// is unsupported on other platforms.
+	BeforeRun func(job uintptr) error
 }
 
-// ContainerCapabilityName names the one capability every contained start
-// carries (FAC-P3). Windows derives a capability SID from any name
-// (DeriveCapabilitySidsFromName); this one is OA's own and is no network,
-// device or broker capability. The container reaches through it only what an
-// access list names it for.
+// appCapabilityPrefix starts the name Windows derives an app's capability
+// from: openabstractions.app.<app> (AppCapabilitySID).
+const appCapabilityPrefix = "openabstractions.app."
+
+// validCapabilityApp reports whether app is a box app name: lower-case
+// letters, digits and hyphens, at most 40 (identity ValidBoxApp).
+func validCapabilityApp(app string) bool {
+	if app == "" || len(app) > 40 {
+		return false
+	}
+	for _, r := range app {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// ContainerCapabilityName names the capability every contained start
+// carried before 0.9.0. No start carries it now; installs before 0.9.0
+// named its SID on the system drive's root and the profiles folder, and the
+// provider kit's root writer takes those entries back (KIT-S7).
 //
-// TEMPORARY EXCEPTION (TODO.md "Temporary exception: sandbox root
-// attributes"): it exists so that one machine-wide entry on the system
-// drive's root and one on the profiles folder, written by the per-machine
-// installer, let every OA container read those two folders' attributes. An
-// application whose start resolves its folder by reading every ancestor's
-// attributes needs that. Remove it with those entries once that application's
-// native path resolution is released and pinned.
+// Deprecated: no contained start carries it; a box carries its app's
+// capability (AppCapabilitySID) when its declaration asks for it.
 const ContainerCapabilityName = "openabstractions.sandbox"
 
 // ContainerCapabilitySID is the SID Windows derives from
-// ContainerCapabilityName (TestContainerCapabilitySID).
+// ContainerCapabilityName.
+//
+// Deprecated: no contained start carries it (ContainerCapabilityName).
 const ContainerCapabilitySID = "S-1-15-3-1024-2690631898-1187214994-1895821874-1646876578-2465084366-4249851427-1120737608-701649861"
 
 // ErrContainer is Start's refusal of an Options.Container that is not one
-// AppContainer's SID, or of a contained start whose environment does not
+// AppContainer's SID, of an AppCapability that is no box app name or comes
+// without a container, or of a contained start whose environment does not
 // name LOCALAPPDATA (FAC-P3).
 var ErrContainer = errors.New("supervision: contained start refused")

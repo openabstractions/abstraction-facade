@@ -169,6 +169,7 @@ export const ServiceErrorCode = Object.freeze({
   UnknownService: "unknown_service",
   UnknownMethod: "unknown_method",
   WrongMode: "wrong_mode",
+  Internal: "internal",
 });
 
 function writeMachinePreparation(out, v, depth) {
@@ -715,6 +716,8 @@ function writeOAMachineControlRemoveArguments(out, v, depth) {
 }
 
 function writeOAServiceFrame(out, v, depth) {
+  if (v.timeoutMs !== undefined && (typeof v.timeoutMs !== "bigint")) throw new Refusal("wrong_type", 0);
+  if (v.timeoutMs !== undefined && v.timeoutMs !== null && (v.timeoutMs < -9223372036854775808n || v.timeoutMs > 9223372036854775807n)) throw new Refusal("number_spelling", 0);
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -739,6 +742,14 @@ function writeOAServiceFrame(out, v, depth) {
   esc(out, "arguments");
   out.ascii(": ");
   for (const byte of (typeof v.arguments === "string" ? ENC.encode(v.arguments) : v.arguments)) out.byte(byte);
+  if (v.timeoutMs !== undefined) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "timeout_ms");
+    out.ascii(": ");
+    num(out, v.timeoutMs);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -1290,7 +1301,7 @@ function newOAMachineControlRemoveArguments() {
 }
 
 function newOAServiceFrame() {
-  return { version: 0, service: "", method: "", arguments: "" };
+  return { version: 0, service: "", method: "", arguments: "", timeoutMs: undefined };
 }
 
 function newOAServiceReply() {
@@ -2176,6 +2187,10 @@ function readOAServiceFrame(r) {
         if (seen & 8) throw r.refuse("duplicate_field");
         seen |= 8;
         v.arguments = r.rawValue();
+      } else if (key === "timeout_ms") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.timeoutMs = r.integer(-9223372036854775808n, 9223372036854775807n);
       } else {
         throw r.refuse("unknown_field");
       }
@@ -2588,7 +2603,7 @@ function _serviceCheck(kind, value, depth = 0) {
     if (valid) for (const [name,type,omit] of fields) {
       if (!Object.hasOwn(value,name)) throw new Refusal("missing_field",0);
       const item = value[name];
-      if (omit === "absent" && item === null) continue;
+      if (omit === "absent" && (["i32","i64","bool"].includes(type) ? item === undefined : item === null)) continue;
       _serviceCheck(type,item,depth+1);
     }
   }
@@ -2613,7 +2628,7 @@ _serviceRecords["OAMachineControlObserveArguments"] = [["operationId","string","
 _serviceRecords["OAMachineControlCancelArguments"] = [["operationId","string","never"],];
 _serviceRecords["OAMachineControlListArguments"] = [["cursor","string","never"],["limit","i64","never"],];
 _serviceRecords["OAMachineControlRemoveArguments"] = [["expectedRevision","string","never"],["peerKey","string","never"],];
-_serviceRecords["OAServiceFrame"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["arguments","json","never"],];
+_serviceRecords["OAServiceFrame"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["arguments","json","never"],["timeoutMs","i64","absent"],];
 _serviceRecords["OAServiceReply"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["ok","bool","never"],["payload","json","never"],];
 _serviceRecords["OAServiceError"] = [["code","string","never"],["message","string","never"],];
 _serviceRecords["OAMachineControlStartOfferResult"] = [["value","MachineStart","never"],];
@@ -2623,12 +2638,24 @@ _serviceRecords["OAMachineControlCancelResult"] = [["value","MachineCancellation
 _serviceRecords["OAMachineControlListResult"] = [["value","MachinePage","never"],];
 _serviceRecords["OAMachineControlRemoveResult"] = [["value","MachineRemoval","never"],];
 
-function _serviceRequest(service, method, argumentsBytes) {
+function _serviceRequest(service, method, argumentsBytes, timeoutMs) {
   return _serviceEncode(writeOAServiceFrame, {
-    version:1, service, method, arguments:new TextDecoder("utf-8",{fatal:true}).decode(argumentsBytes)
+    version:1, service, method, arguments:new TextDecoder("utf-8",{fatal:true}).decode(argumentsBytes), timeoutMs
   },0);
 }
 
+function _serviceExchange(transport, frame, service, method, argumentsBytes) {
+  const timedExchange = transport.exchangeFrameTimed;
+  if (typeof timedExchange !== "function") return transport.exchangeFrame(frame);
+  const timed = _serviceRequest(service, method, argumentsBytes, 0n);
+  const decoded = _serviceDecode(readOAServiceFrame, timed, 0);
+  // The generated depth-zero writer ends its last member with 0, LF, and }.
+  const at = timed.length - 3;
+  if (decoded.timeoutMs !== 0n || timed[at] !== 0x30 || timed[at+1] !== 0x0a || timed[at+2] !== 0x7d) {
+    throw new Refusal("malformed", Math.max(0,at));
+  }
+  return timedExchange.call(transport, frame, timed.subarray(0,at), timed.subarray(at+1));
+}
 function _serviceResponse(frame, service, method) {
   if (!(frame instanceof Uint8Array)) throw new TypeError("transport frame must be Uint8Array");
   const reply = _serviceDecode(readOAServiceReply, frame, 0);
@@ -2654,7 +2681,8 @@ export class MachineControlClient {
     const _payload = _serviceEncode(writeOAMachineControlStartOfferArguments, _args, 1);
     _serviceDecode(readOAMachineControlStartOfferArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/machines@1", "StartOffer", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/machines@1", "StartOffer");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/machines@1", "StartOffer", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/machines@1", "StartOffer");
     const _result = _serviceDecode(readOAMachineControlStartOfferResult, _reply, 1);
     return _result.value;
   }
@@ -2668,7 +2696,8 @@ export class MachineControlClient {
     const _payload = _serviceEncode(writeOAMachineControlEnterArguments, _args, 1);
     _serviceDecode(readOAMachineControlEnterArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/machines@1", "Enter", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/machines@1", "Enter");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/machines@1", "Enter", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/machines@1", "Enter");
     const _result = _serviceDecode(readOAMachineControlEnterResult, _reply, 1);
     return _result.value;
   }
@@ -2682,7 +2711,8 @@ export class MachineControlClient {
     const _payload = _serviceEncode(writeOAMachineControlObserveArguments, _args, 1);
     _serviceDecode(readOAMachineControlObserveArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/machines@1", "Observe", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/machines@1", "Observe");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/machines@1", "Observe", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/machines@1", "Observe");
     const _result = _serviceDecode(readOAMachineControlObserveResult, _reply, 1);
     return _result.value;
   }
@@ -2694,7 +2724,8 @@ export class MachineControlClient {
     const _payload = _serviceEncode(writeOAMachineControlCancelArguments, _args, 1);
     _serviceDecode(readOAMachineControlCancelArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/machines@1", "Cancel", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/machines@1", "Cancel");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/machines@1", "Cancel", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/machines@1", "Cancel");
     const _result = _serviceDecode(readOAMachineControlCancelResult, _reply, 1);
     return _result.value;
   }
@@ -2707,7 +2738,8 @@ export class MachineControlClient {
     const _payload = _serviceEncode(writeOAMachineControlListArguments, _args, 1);
     _serviceDecode(readOAMachineControlListArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/machines@1", "List", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/machines@1", "List");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/machines@1", "List", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/machines@1", "List");
     const _result = _serviceDecode(readOAMachineControlListResult, _reply, 1);
     return _result.value;
   }
@@ -2720,9 +2752,19 @@ export class MachineControlClient {
     const _payload = _serviceEncode(writeOAMachineControlRemoveArguments, _args, 1);
     _serviceDecode(readOAMachineControlRemoveArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/machines@1", "Remove", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/machines@1", "Remove");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/machines@1", "Remove", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/machines@1", "Remove");
     const _result = _serviceDecode(readOAMachineControlRemoveResult, _reply, 1);
     return _result.value;
   }
 }
 export const MachineControlService = Object.freeze({wireName:"abstraction.facade/machines@1",Client:MachineControlClient});
+
+/** The contract identity resolveMachines requests. */
+export const machinesContract = "abstraction.facade/machines@1";
+/** Bind abstraction.facade/machines@1 through a facade Machine. Native operator-only machine control on the normal local Facade registry endpoint. */
+export async function resolveMachines(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(machinesContract, {guarantees, scope, waitMs: 30000});
+  return new MachineControlClient(binding);
+}

@@ -5,6 +5,7 @@ import * as rec from '../js/abstraction/facade/appmodel/index.mjs';
 import * as applications from '../js/abstraction/facade/applications/index.mjs';
 import {nativeComponent} from './native.mjs';
 export {McpSession, hints, protocolVersions, serveStdio, serveOwnedFrames, toolList, toolResult} from './mcp.mjs';
+const [$callback,$pump,$accept,$flush,$dispose]=['callback','pump','accept','flush','dispose'].map(name=>Symbol.for('@openabstractions/facade appmodel '+name)),[$declaration,$request,$projection]=[Symbol('declaration'),Symbol('request'),Symbol('projection')]; // undeclared plumbing; the Symbol.for keys are shared with mcp.mjs
 const bytes = value => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
 const encode = (kind, value) => Buffer.from(rec.toJson(kind, value));
 const decode = (kind, value) => rec.fromJson(kind, value);
@@ -30,65 +31,69 @@ export class AppModel {
     this.contextHandles=new Map(); this.liveContexts=new Map(); this.callbacks=new Map();
     this.requests=new Map(); this.sessions=new Set(); this.nextCallback=1n;
     this.listeners=new Set(); this.updates=new Set(); this.registry=new Set();
-    this.local=new AsyncLocalStorage(); this.pumping=false; this.timer=null;
+    this.local=new AsyncLocalStorage(); this.pumping=false; this.held=false;
+    // The core's ABI3 wait handle wakes the pump; the watcher holds the event
+    // loop only while a request is outstanding. A WeakRef leaves the model collectable.
+    const self=new WeakRef(this);
+    this.native.watch(this.handle,()=>self.deref()?.[$pump]());
   }
-  callback(fn) { const id=this.nextCallback++; this.callbacks.set(id,fn); return id; }
-  declaration(name,fn) {try{return fn();}catch(error){if(error.word!==undefined)throw new TypeError(`${error.word}:${name}`);throw error;}}
+  [$callback](fn) { const id=this.nextCallback++; this.callbacks.set(id,fn); return id; }
+  [$declaration](name,fn) {try{return fn();}catch(error){if(error.word!==undefined)throw new TypeError(`${error.word}:${name}`);throw error;}}
   kind({name,title=name,schema={type:'object'},fields={}}) {
     const value={name,title,schema:json(schema),fields:Object.entries(fields).map(([name,role])=>({name,role}))};
-    this.declaration(name,()=>this.native.kind(this.handle,encode('Kind',value))); this.kinds.set(name,value); this.pump(); return this;
+    this[$declaration](name,()=>this.native.kind(this.handle,encode('Kind',value))); this.kinds.set(name,value); this[$pump](); return this;
   }
   command(spec) {
     const c={title:spec.name,description:'',input:{type:'object'},output:{type:'object'},targets:[],proposable:false,undoable:false,idempotent:false,longRunning:false,...spec};
-    this.declaration(c.name,()=>this.native.declarationPrefix(this.handle,c.name,c.class));
+    this[$declaration](c.name,()=>this.native.declarationPrefix(this.handle,c.name,c.class));
     if ((c.proposable || c.class==='propose') && typeof c.propose!=='function') throw new TypeError(`propose:${c.name}`);
     if (c.class!=='propose' && typeof c.apply!=='function') throw new TypeError(`apply:${c.name}`);
-    const token=this.callback({spec:c});
+    const token=this[$callback]({spec:c});
     try { this.native.command(this.handle,encode('CommandSpec',{name:c.name,title:c.title,description:c.description,class:c.class,inputSchema:json(c.input),outputSchema:json(c.output),targets:c.targets,proposable:c.proposable,undoable:c.undoable,idempotent:c.idempotent,longRunning:c.longRunning}),token); }
     catch(error) { this.callbacks.delete(token);if(error.word!==undefined)throw new TypeError(`${error.word}:${c.name}`);throw error; }
-    this.commands.set(c.name,c); this.pump(); return this;
+    this.commands.set(c.name,c); this[$pump](); return this;
   }
-  withdrawKind(name) { this.native.withdrawKind(this.handle,name);this.kinds.delete(name);this.pump();return this; }
-  withdrawCommand(name) { this.native.withdrawCommand(this.handle,name);this.commands.delete(name);this.pump();return this; }
-  context(options) { const context=new Context(this,options);this.contexts.set(context.name,context);this.contextHandles.set(context.handle,new WeakRef(context));this.liveContexts.set(context.handle,context);this.pump();return context; }
+  withdrawKind(name) { this.native.withdrawKind(this.handle,name);this.kinds.delete(name);this[$pump]();return this; }
+  withdrawCommand(name) { this.native.withdrawCommand(this.handle,name);this.commands.delete(name);this[$pump]();return this; }
+  context(options) { const context=new Context(this,options);this.contexts.set(context.name,context);this.contextHandles.set(context.handle,new WeakRef(context));this.liveContexts.set(context.handle,context);this[$pump]();return context; }
   onCommit(fn) { this.listeners.add(fn);return ()=>this.listeners.delete(fn); }
   onUpdate(fn) { this.updates.add(fn);return ()=>this.updates.delete(fn); }
   onRegistry(fn) { this.registry.add(fn);return ()=>this.registry.delete(fn); }
-  close() { this.native.close(this.handle);this.closed=true;this.pump(); }
-  dispose() { if(this.requests.size || this.native.pending(this.handle) || [...this.sessions].some(s=>s.requests.size))throw new Error('AppModel callbacks or jobs remain owned');for(const session of this.sessions)session.dispose();this.native.dispose(this.handle);this.handle=null;if(this.timer){clearTimeout(this.timer);this.timer=null;} }
-  describe() { const answer=this.sync('app_describe');return answer.value.description; }
+  close() { this.native.close(this.handle);this.closed=true;this[$pump](); }
+  dispose() { if(this.requests.size || this.native.pending(this.handle) || [...this.sessions].some(s=>s.requests.size))throw new Error('AppModel callbacks or jobs remain owned');for(const session of this.sessions)session[$dispose]();this.native.dispose(this.handle);this.handle=null;this.held=false; }
+  describe() { const answer=this.#sync('app_describe');return answer.value.description; }
   serves(tool) {return Object.hasOwn(toolClasses,tool)||this.commands.has(tool);}
   refusal(tool,outcome,reason,revision='',context=null) {const kind=answers[tool]??'CommandResult';const value={...rec['new'+kind](),outcome,reason};if(kind==='CommandResult')value.revision=revision;if(kind==='ContextSnapshot'){value.context=context??rec.newContextRef();value.revision=revision;}return {kind,value};}
-  sync(tool,raw=bytes('{}')) {
+  #sync(tool,raw=bytes('{}')) {
     const request=this.native.requestId(this.handle);let answer;
     this.requests.set(request,{resolve:value=>{answer=value;},reject:error=>{throw error;},kind:answers[tool]??'CommandResult'});
-    this.native.submit(this.handle,request,tool,Buffer.from(raw));this.pump();
+    this.native.submit(this.handle,request,tool,Buffer.from(raw));this[$pump]();
     if(!answer)throw new Error('operation requires asynchronous callback');return answer;
   }
   call(tool,raw=bytes('{}')) {
-    return this.request(tool,raw);
+    return this[$request](tool,raw);
   }
-  request(tool,raw,person) {
+  [$request](tool,raw,person) {
     const request=this.native.requestId(this.handle);
     return new Promise((resolve,reject)=>{
       this.requests.set(request,{resolve,reject,kind:answers[tool]??'CommandResult'});
       try {
         if(person) { if(!this.native.applyProposal(this.handle,person.handle,request,raw)){this.requests.delete(request);resolve(null);return;} }
         else this.native.submit(this.handle,request,tool,Buffer.from(raw),this.local.getStore()?.call??0n);
-        this.pump();
+        this[$pump]();
       } catch(error) {this.requests.delete(request);reject(error);}
     });
   }
-  schedule() { if(this.handle && !this.timer && (this.requests.size || [...this.sessions].some(s=>s.requests.size)))this.timer=setTimeout(()=>{this.timer=null;this.pump();},10); }
-  pump() {
+  #schedule() { const held=!!this.handle && (this.requests.size>0 || [...this.sessions].some(s=>s.requests.size>0)); if(held!==this.held && this.handle){this.native.watchRef(this.handle,held);this.held=held;} }
+  [$pump]() {
     if(this.pumping||!this.handle)return;this.pumping=true;
     try {
       for(let event;this.handle && (event=this.native.next(this.handle));) {
         let consumed=false;
-        for(const session of this.sessions) {const accepted=session.accept(event);if(accepted.consumed){consumed=true;break;}}
+        for(const session of this.sessions) {const accepted=session[$accept](event);if(accepted.consumed){consumed=true;break;}}
         if(consumed)continue;
         if(event.kind===1||event.kind===13) {const pending=this.requests.get(event.request);if(!pending)throw new Error('unowned AppModel reply');this.requests.delete(event.request);if(event.kind===13)pending.reject(new Error('native AppModel callback failed'));else pending.resolve({kind:pending.kind,value:decode(pending.kind,event.bytes)});}
-        else if([2,3,4,9,11].includes(event.kind))this.dispatch(event);
+        else if([2,3,4,9,11].includes(event.kind))this.#dispatch(event);
         else if(event.kind===8)this.callbacks.delete(event.callback);
         else if(event.kind===12)this.liveContexts.delete(event.context);
         else { const context=this.contextHandles.get(event.context)?.deref();
@@ -97,26 +102,26 @@ export class AppModel {
           if(event.kind===10)for(const fn of context?.watchers??[])fn(context.pending);
         }
       }
-      for(const session of this.sessions)session.flush();
-    } finally {this.pumping=false;this.schedule();}
+      for(const session of this.sessions)session[$flush]();
+    } finally {this.pumping=false;this.#schedule();}
   }
-  async dispatch(event) {
+  async #dispatch(event) {
     const owned={undo:0n};
-    try {await this.completeCallback(event,owned);}catch {if(owned.undo)this.callbacks.delete(owned.undo);this.native.callbackFault(this.handle,event.call);}this.pump();
+    try {await this.#completeCallback(event,owned);}catch {if(owned.undo)this.callbacks.delete(owned.undo);this.native.callbackFault(this.handle,event.call);}this[$pump]();
   }
-  async completeCallback(event,owned) {
+  async #completeCallback(event,owned) {
     const ctx=this.contextHandles.get(event.context)?.deref();
     if(event.kind===9) {
       const answer=await this.callbacks.get(event.callback)(new Uint8Array(event.bytes));this.native.completeActivation(this.handle,event.call,Buffer.from(applications.toJson('HostActivationResult',answer)));return;
     }
     if(event.kind===11) {
-      const views=ctx.selections()??[];const raw=Buffer.concat([bytes('['),...views.flatMap((s,i)=>[...(i?[bytes(',')]:[]),encode('Selection',{view:s.view,entities:s.entities,focus:s.focus??''})]),bytes(']')]);this.native.setSelections(this.handle,ctx.handle,event.call,raw);const projection=ctx.projection();
-      this.native.completeRead(this.handle,event.call,...projection);return;
+      const views=ctx.selections()??[];const raw=Buffer.concat([bytes('['),...views.flatMap((s,i)=>[...(i?[bytes(',')]:[]),encode('Selection',{view:s.view,entities:s.entities,focus:s.focus??''})]),bytes(']')]);this.native.setSelections(this.handle,ctx.handle,event.call,raw);const projected=ctx[$projection]();
+      this.native.completeRead(this.handle,event.call,...projected);return;
     }
     const owner={call:event.call,context:ctx};let out={},summary='',undo=0n,job=0n;
       if(event.kind===2) {
         const invocation=decode('Invocation',event.bytes),spec=this.callbacks.get(event.callback).spec;
-        const args=JSON.parse(invocation.arguments),info={context:ctx,revision:ctx.revision,commit:()=>ctx.commit(owner),argumentsRaw:invocation.arguments};
+        const args=JSON.parse(invocation.arguments),info={context:ctx,revision:ctx.revision,commit:()=>ctx.commit(owner),argumentsRaw:invocation.arguments,byPerson:this.native.callByPerson(this.handle,event.call)};
         let value;
         value=await this.local.run(owner,()=>{const prior=ctx.running;ctx.running=owner;try{return (invocation.mode==='propose'||spec.class==='propose'?spec.propose:spec.apply)(args,info);}finally{ctx.running=prior;}});
         if(invocation.mode==='propose'||spec.class==='propose') {if(value?.outcome!==undefined)out=value;else summary=String(value);}
@@ -124,10 +129,10 @@ export class AppModel {
       } else if(event.kind===4) {
         const callback=this.callbacks.get(event.callback);await this.local.run(owner,()=>callback(owner));
       } else await this.local.run(owner,()=>ctx.revealer(decode('Reveal',event.bytes).entities,decode('Reveal',event.bytes).style));
-      if(typeof out.undo==='function') {const fn=out.undo;undo=this.callback(async next=>{const prior=ctx.running,call=owner.call;ctx.running=next;owner.call=next.call;try{return await fn();}finally{ctx.running=prior;owner.call=call;}});owned.undo=undo;}
-      if(out.job!==undefined) {const started=this.native.jobStart(this.handle,ctx.handle);job=started.handle;const settle=(effects,reason)=>{try{this.native.jobFinish(this.handle,job,json(effects??{}),reason);}catch{this.native.jobFinish(this.handle,job,'{}','internal');}finally{this.native.jobRelease(this.handle,job);}this.pump();};Promise.resolve(out.job).then(effects=>settle(effects,''),()=>settle({},'internal'));}
-    const projection=ctx.projection();
-    this.native.complete(this.handle,event.call,out.outcome??'',out.reason??'',summary,json(out.effects??{}),undo,job,...projection);owned.undo=0n;
+      if(typeof out.undo==='function') {const fn=out.undo;undo=this[$callback](async next=>{const prior=ctx.running,call=owner.call;ctx.running=next;owner.call=next.call;try{return await fn();}finally{ctx.running=prior;owner.call=call;}});owned.undo=undo;}
+      if(out.job!==undefined) {const started=this.native.jobStart(this.handle,ctx.handle);job=started.handle;const settle=(effects,reason)=>{try{this.native.jobFinish(this.handle,job,json(effects??{}),reason);}catch{this.native.jobFinish(this.handle,job,'{}','internal');}finally{this.native.jobRelease(this.handle,job);}this[$pump]();};Promise.resolve(out.job).then(effects=>settle(effects,''),()=>settle({},'internal'));}
+    const projected=ctx[$projection]();
+    this.native.complete(this.handle,event.call,out.outcome??'',out.reason??'',summary,json(out.effects??{}),undo,job,...projected,out.detail??'');owned.undo=0n;
   }
 }
 const releaseContext=new FinalizationRegistry(({native,model,context,lookup})=>{lookup.delete(context);try{native.contextRelease(model,context);}catch{}});
@@ -135,9 +140,9 @@ export class Context {
   constructor(app,{context,title='',read,selections=()=>[],reveal=()=>{}}) {
     if(typeof read!=='function')throw new TypeError('read is a function');
     this.app=app;this.name=context;this.title=title;this.source=read;this.selections=selections;this.revealer=reveal;this.watchers=new Set();this.running=null;
-    this.handle=app.declaration(context,()=>app.native.context(app.handle,context,title,...this.projection()));
+    this.handle=app[$declaration](context,()=>app.native.context(app.handle,context,title,...this[$projection]()));
   }
-  projection() {
+  [$projection]() {
     const value=this.source(), entities=Array.isArray(value)?value[0]:value.entities,collections=Array.isArray(value)?value[1]:value.collections;
     const rows=entities.map(e=>({id:e.id,kind:e.kind,label:e.label??'',parent:e.parent??'',properties:json(e.properties??{})}));
     const cols=[];for(const [parent,kinds]of Object.entries(collections??{}))for(const[kind,ids]of Object.entries(kinds))cols.push({parent,kind,ids});
@@ -148,11 +153,13 @@ export class Context {
   get revision(){return decode('ContextEntry',this.app.native.contextEntry(this.app.handle,this.handle)).revision;}
   get pending(){const rows=[];for(let n=0n;;++n){const p=this.app.native.proposalAt(this.app.handle,this.handle,n);if(!p)break;const inv=decode('Invocation',p.invocation),result=decode('CommandResult',p.result);rows.push({id:result.proposal,command:p.command.toString(),arguments:JSON.parse(inv.arguments),summary:result.summary,revision:inv.expectedRevision});}return rows;}
   onProposals(fn){this.watchers.add(fn);return()=>this.watchers.delete(fn);}
-  commit(owner=this.running){this.app.native.commit(this.app.handle,this.handle,owner?.call??0n,...this.projection());this.app.pump();return this.revision;}
-  replace(){this.app.native.replace(this.app.handle,this.handle,...this.projection());this.app.pump();}
-  close(){if(this.closed)return;this.app.native.contextClose(this.app.handle,this.handle);this.closed=true;if(this.app.contexts.get(this.name)===this)this.app.contexts.delete(this.name);this.app.pump();releaseContext.register(this,{native:this.app.native,model:this.app.handle,context:this.handle,lookup:this.app.contextHandles},this);}
-  dismiss(id){this.app.native.endProposal(this.app.handle,this.handle,id);this.app.pump();}
-  async applyProposal(id){const result=await this.app.request('',id,this);return result===null?null:this.revision;}
-  reversed(group){this.app.native.endUndoGroup(this.app.handle,this.handle,group);this.app.pump();}
+  commit(owner=this.running){this.app.native.commit(this.app.handle,this.handle,owner?.call??0n,...this[$projection]());this.app[$pump]();return this.revision;}
+  replace(){this.app.native.replace(this.app.handle,this.handle,...this[$projection]());this.app[$pump]();}
+  close(){this.#closeWith(()=>this.app.native.contextClose(this.app.handle,this.handle));}
+  closeCause(reason,detail=''){this.#closeWith(()=>this.app.native.contextCloseCause(this.app.handle,this.handle,encode('ApplicationCause',{reason,detail})));}
+  #closeWith(close){if(this.closed)return;close();this.closed=true;if(this.app.contexts.get(this.name)===this)this.app.contexts.delete(this.name);this.app[$pump]();releaseContext.register(this,{native:this.app.native,model:this.app.handle,context:this.handle,lookup:this.app.contextHandles},this);}
+  dismiss(id){this.app.native.endProposal(this.app.handle,this.handle,id);this.app[$pump]();}
+  async applyProposal(id){const result=await this.app[$request]('',id,this);return result===null?null:this.revision;}
+  reversed(group){this.app.native.endUndoGroup(this.app.handle,this.handle,group);this.app[$pump]();}
   select(view,entities,focus=''){this.app.native.select(this.app.handle,this.handle,encode('Selection',{view,entities,focus}));}
 }

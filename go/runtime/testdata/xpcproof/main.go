@@ -12,7 +12,7 @@ import (
 	runtime "github.com/openabstractions/abstraction-facade/go/runtime"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
-	logging "github.com/openabstractions/abstraction-logging/go"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 	"os"
@@ -48,7 +48,7 @@ func run() error {
 			return err
 		}
 		policy.StateRequired = true
-		sink, err := logging.OpenFileSink(filepath.Join(state, "logs.jsonl"))
+		sink, err := logstore.OpenFileSink(filepath.Join(state, "logs.jsonl"))
 		if err != nil {
 			return err
 		}

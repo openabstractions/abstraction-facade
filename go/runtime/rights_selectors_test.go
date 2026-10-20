@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -21,7 +20,7 @@ import (
 )
 
 func TestRuntimeRightsSelectorResolutionAndStateWatch(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof unavailable")
 	}
 	// The fixture exercises native resolver/state lifetime with one registered
@@ -49,7 +48,7 @@ func TestRuntimeRightsSelectorResolutionAndStateWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := jobOptions(t)
-	o.RightsPolicy, o.RightsEndpoint = p, o.JobEndpoint+"-selectors"
+	o.RightsPolicy, o.RightsStatePath, o.RightsEndpoint = p, path, fixtureSibling(t, o.JobEndpoint, "-selectors")
 	o.RightsOperator = func(ctx context.Context, peer *identity.Peer) error {
 		process, err := peer.Process.AtLeast(listen.Program.Process)
 		if err != nil || process.PID != os.Getpid() {
@@ -65,16 +64,16 @@ func TestRuntimeRightsSelectorResolutionAndStateWatch(t *testing.T) {
 	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	m := client.New(o.Endpoint)
-	authorizer, err := m.ResolveRightsSelector(ctx, client.Requirements{})
+	m := fixtureMachine(t, o.Endpoint)
+	authorizer, err := m.ResolveRightsAuthorizationV2(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	operator, err := m.ResolveRightsSelectorOperator(ctx, client.Requirements{})
+	operator, err := m.ResolveRightsOperatorV2(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defs, err := authorizer.ListPermissionDefinitionsContext(ctx, "", 64)
+	defs, err := authorizer.WithContext(ctx).ListPermissionDefinitions("", 64)
 	if err != nil || defs.Outcome != rwire.PolicyPageOutcomePage {
 		t.Fatal(defs, err)
 	}
@@ -100,7 +99,7 @@ func TestRuntimeRightsSelectorResolutionAndStateWatch(t *testing.T) {
 	if err != nil || edit.Outcome != rwire.PolicyEditOutcomeApplied {
 		t.Fatal(edit, err)
 	}
-	decision, err := authorizer.CheckBatchForContext(ctx, subject, rwire.CheckBatchRequest{ExpectedRevision: edit.Revision, Resources: []rwire.ConcreteResource{{Permission: selection.Permission, Target: target}}})
+	decision, err := authorizer.WithContext(ctx).CheckBatchFor(subject, rwire.CheckBatchRequest{ExpectedRevision: edit.Revision, Resources: []rwire.ConcreteResource{{Permission: selection.Permission, Target: target}}})
 	if err != nil || decision.Outcome != rwire.BatchCheckOutcomeChecked || decision.Outcomes[0] != rwire.DecisionOutcomePermitted {
 		t.Fatal(decision, err)
 	}
@@ -114,7 +113,7 @@ func TestRuntimeRightsSelectorResolutionAndStateWatch(t *testing.T) {
 	waitReady := func(want bool) {
 		t.Helper()
 		for {
-			_, err := m.ResolveRightsSelectorOperator(ctx, client.Requirements{})
+			_, err := m.ResolveRightsOperatorV2(ctx, client.Requirements{})
 			if want && err == nil {
 				return
 			}
@@ -130,7 +129,7 @@ func TestRuntimeRightsSelectorResolutionAndStateWatch(t *testing.T) {
 		}
 	}
 	waitReady(false)
-	if _, err = m.ResolveRightsSelector(ctx, client.Requirements{}); err == nil {
+	if _, err = m.ResolveRightsAuthorizationV2(ctx, client.Requirements{}); err == nil {
 		t.Fatal("checker retained stale readiness")
 	}
 	if err = os.WriteFile(path, retained, 0600); err != nil {
@@ -139,7 +138,7 @@ func TestRuntimeRightsSelectorResolutionAndStateWatch(t *testing.T) {
 	waitReady(true)
 	h.rights.Close()
 	waitReady(false)
-	if _, err = m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+	if _, err = m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 		t.Fatal("rights outage disabled sibling", err)
 	}
 }

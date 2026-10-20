@@ -27,7 +27,7 @@ func TestActivationHelperProcess(t *testing.T) {
 	}
 	os.WriteFile(record, []byte(strings.Join(os.Args[1:], "\n")), 0o600)
 	code, _ := strconv.Atoi(os.Getenv("OA_ACTIVATION_EXIT"))
-	fmt.Println("activation helper output")
+	fmt.Println("activation helper output", os.Getenv("OA_ACTIVATION_OUTPUT"))
 	os.Exit(code)
 }
 
@@ -36,6 +36,7 @@ var fixedNow = time.Now()
 type fakeActivation struct {
 	elevated bool
 	code     int
+	output   string // start's output; empty prints the upgrade record
 	runs     [][]string
 }
 
@@ -45,7 +46,10 @@ func (f *fakeActivation) env(stat func(string) (os.FileInfo, error)) activationE
 		stat:     stat,
 		run: func(_ context.Context, program string, args ...string) (string, int, error) {
 			f.runs = append(f.runs, append([]string{program}, args...))
-			return "start refused: an upgrade of this installation is in progress\n", f.code, nil
+			if f.output != "" {
+				return f.output, f.code, nil
+			}
+			return "openabstractions: an upgrade of this installation is in progress: C:\\OA is being replaced\n", f.code, nil
 		},
 		now: func() time.Time { return fixedNow },
 	}
@@ -83,16 +87,26 @@ func TestActivationRunsTheInstalledStartWithinTheCallersBudget(t *testing.T) {
 	}
 }
 
+// start's codes come from the binary's one table (RUN-E2): 1 is not now and
+// names the upgrade exclusion in its record, 3 is refused, 5 is failed.
 func TestActivationReportsAnUpgradeInProgress(t *testing.T) {
 	selection, _ := installedSelection(t)
-	fake := &fakeActivation{code: 3}
+	fake := &fakeActivation{code: 1}
 	err := activateWith(context.Background(), selection, fake.env(os.Stat))
 	if !errors.Is(err, ErrUpgradeInProgress) || !strings.Contains(err.Error(), "upgrade of this installation is in progress") {
+		t.Fatalf("exit 1 naming the exclusion: %v", err)
+	}
+	fake = &fakeActivation{code: 1, output: "openabstractions: the runtime could not be reached\n"}
+	if err := activateWith(context.Background(), selection, fake.env(os.Stat)); err == nil || errors.Is(err, ErrUpgradeInProgress) || errors.Is(err, ErrActivationRefused) {
+		t.Fatalf("exit 1 without the exclusion: %v", err)
+	}
+	fake = &fakeActivation{code: 3, output: "start: virtualized_caller_no_shell\n"}
+	if err := activateWith(context.Background(), selection, fake.env(os.Stat)); !errors.Is(err, ErrActivationRefused) {
 		t.Fatalf("exit 3: %v", err)
 	}
-	fake = &fakeActivation{code: 1}
-	if err := activateWith(context.Background(), selection, fake.env(os.Stat)); err == nil || errors.Is(err, ErrUpgradeInProgress) {
-		t.Fatalf("exit 1: %v", err)
+	fake = &fakeActivation{code: 5}
+	if err := activateWith(context.Background(), selection, fake.env(os.Stat)); err == nil || errors.Is(err, ErrUpgradeInProgress) || errors.Is(err, ErrActivationRefused) {
+		t.Fatalf("exit 5: %v", err)
 	}
 }
 
@@ -118,7 +132,8 @@ func TestActivationRefusesWithoutLaunching(t *testing.T) {
 }
 
 // The real runner against a copy of this binary named openabstractions.exe:
-// its exit status 3 is the typed refusal, and the arguments reach it.
+// its exit status 1 naming the upgrade exclusion and its 3 are the typed
+// refusals, and the arguments reach it.
 func TestActivationOfARealProgramCopy(t *testing.T) {
 	if windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("elevated: activation refuses this token before launching")
@@ -148,7 +163,8 @@ func TestActivationOfARealProgramCopy(t *testing.T) {
 	env.run = func(ctx context.Context, program string, args ...string) (string, int, error) {
 		return run(ctx, program, append([]string{"-test.run=^TestActivationHelperProcess$", "--"}, args...)...)
 	}
-	for code, want := range map[string]error{"0": nil, "3": ErrUpgradeInProgress} {
+	t.Setenv("OA_ACTIVATION_OUTPUT", startUpgradeRecord)
+	for code, want := range map[string]error{"0": nil, "1": ErrUpgradeInProgress, "3": ErrActivationRefused} {
 		t.Setenv("OA_ACTIVATION_EXIT", code)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		err := activateWith(ctx, selection, env)

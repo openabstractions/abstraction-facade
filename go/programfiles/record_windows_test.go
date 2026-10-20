@@ -1,6 +1,7 @@
 package programfiles
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -13,14 +14,27 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// testCaller is a caller context that ends a second before the test's
+// deadline, or in ten minutes when the run has none.
+func testCaller(t *testing.T) context.Context {
+	t.Helper()
+	end, ok := t.Deadline()
+	if !ok {
+		end = time.Now().Add(10*time.Minute + time.Second)
+	}
+	ctx, cancel := context.WithDeadline(t.Context(), end.Add(-time.Second))
+	t.Cleanup(cancel)
+	return ctx
+}
+
 func TestStateDirectoryReplaceWithHeldReader(t *testing.T) {
 	root := t.TempDir()
 	record := filepath.Join(root, "thenoise-0.9.1.files")
 	state, rel := NewVerifier(Options{}).stateFor(record)
-	if err := state.write(rel, []byte("prior")); err != nil {
+	if err := state.write(t.Context(), rel, []byte("prior")); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []string{"persistent", "released"} {
+	for _, tc := range []string{"persistent", "caller budget", "released"} {
 		t.Run(tc, func(t *testing.T) {
 			name, err := windows.UTF16PtrFromString(record)
 			if err != nil {
@@ -40,21 +54,32 @@ func TestStateDirectoryReplaceWithHeldReader(t *testing.T) {
 			})
 
 			want := "prior"
-			if tc == "persistent" {
+			switch tc {
+			case "persistent", "caller budget":
+				// A caller without a deadline waits renameHoldWait; a caller
+				// with one waits until it ends, here past renameHoldWait.
+				ctx, budget := t.Context(), renameHoldWait
+				if tc == "caller budget" {
+					budget = 3 * renameHoldWait
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, budget)
+					defer cancel()
+				}
 				started := time.Now()
-				err := state.write(rel, []byte("replacement"))
+				err := state.write(ctx, rel, []byte("replacement"))
 				if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 					t.Fatalf("held destination write: %v", err)
 				}
-				if elapsed := time.Since(started); elapsed < 500*time.Millisecond {
-					t.Fatalf("replacement returned before the retry budget: %v", elapsed)
+				if elapsed := time.Since(started); elapsed < budget {
+					t.Fatalf("replacement returned before the retry budget %v: %v", budget, elapsed)
 				}
-			} else {
+			default:
+				caller := testCaller(t)
 				done := make(chan error, 1)
-				go func() { done <- state.write(rel, []byte("replacement")) }()
+				go func() { done <- state.write(caller, rel, []byte("replacement")) }()
 				ticker := time.NewTicker(5 * time.Millisecond)
 				defer ticker.Stop()
-				deadline := time.NewTimer(2 * time.Second)
+				deadline := time.NewTimer(time.Until(deadlineOf(caller)))
 				defer deadline.Stop()
 			staging:
 				for {
@@ -91,6 +116,11 @@ func TestStateDirectoryReplaceWithHeldReader(t *testing.T) {
 			}
 		})
 	}
+}
+
+func deadlineOf(ctx context.Context) time.Time {
+	end, _ := ctx.Deadline()
+	return end
 }
 
 func TestStateDirectoryDistinguishesNativeRootNames(t *testing.T) {
@@ -132,7 +162,7 @@ func TestStateDirectoryKeepsTheAdmittedCaseAliasAfterReplacement(t *testing.T) {
 	if initial.err != nil {
 		t.Fatal(initial.err)
 	}
-	if err := initial.write(name, []byte("admitted")); err != nil {
+	if err := initial.write(t.Context(), name, []byte("admitted")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(root, root+"-moved"); err != nil {
@@ -176,13 +206,13 @@ func TestStateDirectoryKeepsNamedComponentsBelowMissingRoot(t *testing.T) {
 	if state.err != nil || rel != filepath.Join("..provider", "model.files") {
 		t.Fatalf("record relative path %q: %v", rel, state.err)
 	}
-	if err := state.write(rel, []byte("record")); err != nil {
+	if err := state.write(t.Context(), rel, []byte("record")); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(record); err != nil || string(data) != "record" {
 		t.Fatalf("the record was not written below the configured root: %q %v", data, err)
 	}
-	if err := state.write(filepath.Join("otherwise-missing", "aux.txt"), []byte("refused")); !errors.Is(err, fileid.ErrUnsafeName) {
+	if err := state.write(t.Context(), filepath.Join("otherwise-missing", "aux.txt"), []byte("refused")); !errors.Is(err, fileid.ErrUnsafeName) {
 		t.Fatalf("unsafe record leaf returned %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, "otherwise-missing")); !os.IsNotExist(err) {

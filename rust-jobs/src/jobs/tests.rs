@@ -267,7 +267,7 @@ impl super::super::Connector for TestConnector {
     fn connect(
         &self,
         _: &str,
-        _: std::time::Instant,
+        _: Option<std::time::Instant>,
         _: Option<()>,
         _: usize,
     ) -> Result<Replies, ()> {
@@ -335,4 +335,145 @@ fn copy_uses_one_transport_scope_and_retains_confirmed_prefix() {
         error.cause,
         Error::Call(wire::CallError::Transport(()))
     ));
+}
+/// The frames a test transport saw, and the replies it still has to give.
+type Exchanges = (Vec<String>, VecDeque<Vec<u8>>);
+#[derive(Clone)]
+struct Recorded(Rc<RefCell<Exchanges>>);
+impl wire::FrameTransport for Recorded {
+    type Error = ();
+    fn write_frame(&self, _: &[u8]) -> Result<(), ()> {
+        panic!("unexpected one-way")
+    }
+    fn exchange_frame(&self, frame: &[u8]) -> Result<Vec<u8>, ()> {
+        let mut state = self.0.borrow_mut();
+        state.0.push(String::from_utf8(frame.to_vec()).unwrap());
+        Ok(state.1.pop_front().expect("unexpected extra call"))
+    }
+}
+// A provider older than SubmitWithExtensions answers unknown_method; the
+// client sends the same submission once with Submit. A request without
+// extensions sends Submit alone (JOB-A20).
+#[test]
+fn older_provider_unknown_method_submits_once() {
+    let refused = br#"{"version":1,"service":"abstraction.job/acceptance@1","method":"SubmitWithExtensions","ok":false,"payload":{"code":"unknown_method","message":"older provider"}}"#.to_vec();
+    let accepted = br#"{"version":1,"service":"abstraction.job/acceptance@1","method":"Submit","ok":true,"payload":{"value":{"outcome":"accepted","receipt":{"identity":{"key":"key","history_epoch":"epoch"},"logical_owner":"owner","operation_id":"operation","accepted_guarantees":["required"],"history_retention_ms":1},"reason":""}}}"#.to_vec();
+    let transport = Recorded(Rc::new(RefCell::new((
+        Vec::new(),
+        vec![refused, accepted.clone(), accepted].into(),
+    ))));
+    let c = Jobs::new(transport.clone(), "owner".into(), vec!["required".into()]).unwrap();
+    let submission = wire::Submission {
+        identity: wanted(),
+        kind: "download".into(),
+        spec: b"{}".to_vec(),
+        ..Default::default()
+    };
+    let r = c
+        .submit_with_extensions(wire::SubmissionWithExtensions {
+            submission: submission.clone(),
+            extensions: [("abstraction.download/schedule@1".to_string(), br#"{"class":"interactive"}"#.to_vec())].into_iter().collect(),
+        })
+        .unwrap();
+    assert_eq!(r.outcome, wire::AcceptanceOutcome::Accepted);
+    {
+        let sent = &transport.0.borrow().0;
+        assert_eq!(sent.len(), 2);
+        assert!(sent[0].contains("\"SubmitWithExtensions\"") && sent[0].contains("schedule@1"));
+        assert!(sent[1].contains("\"Submit\"") && !sent[1].contains("schedule@1"));
+        let identity = |f: &str| {
+            f[f.find("\"identity\"").unwrap()..]
+                .split('}')
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .collect::<String>()
+        };
+        assert_eq!(identity(&sent[0]), identity(&sent[1]));
+    }
+    let r = c
+        .submit_with_extensions(wire::SubmissionWithExtensions {
+            submission,
+            extensions: Default::default(),
+        })
+        .unwrap();
+    assert_eq!(r.outcome, wire::AcceptanceOutcome::Accepted);
+    let sent = &transport.0.borrow().0;
+    assert_eq!(sent.len(), 3);
+    assert!(sent[2].contains("\"Submit\""));
+}
+
+/// Records the deadline of every connection it opens and answers each with
+/// the next reply.
+type Opened = (Vec<Option<std::time::Instant>>, VecDeque<Vec<u8>>);
+#[derive(Clone)]
+struct Deadlines(Rc<RefCell<Opened>>);
+impl super::super::Connector for Deadlines {
+    type Transport = Replies;
+    type Cancellation = ();
+    fn supports(&self, _: abstraction_facade_service::wire::Scope, _: &str) -> bool {
+        true
+    }
+    fn connect(&self, _: &str, deadline: Option<std::time::Instant>, _: Option<()>, _: usize) -> Result<Replies, ()> {
+        let mut state = self.0.borrow_mut();
+        state.0.push(deadline);
+        Ok(Replies(Rc::new(RefCell::new(std::mem::take(&mut state.1)))))
+    }
+    fn runtime_endpoint(&self) -> Result<String, ()> {
+        Err(())
+    }
+}
+// A follow carries its wait without an invented exchange deadline.
+// An earlier provider's unknown_method reads unsupported.
+#[test]
+fn follow_budget_validation_and_earlier_provider() {
+    let unchanged = br#"{"version":1,"service":"abstraction.job/operations@1","method":"FollowJob","ok":true,"payload":{"value":{"outcome":"unchanged","next":"c1","mechanism":"native"}}}"#.to_vec();
+    let connector = Deadlines(Rc::new(RefCell::new((Vec::new(), VecDeque::new()))));
+    let binding = abstraction_facade_service::Binding::restore(connector.clone(), "fixed", None, None, 1 << 20).unwrap();
+    let jobs = Jobs::new(binding, "owner".into(), vec![]).unwrap();
+    connector.0.borrow_mut().1.push_back(unchanged.clone());
+    let r = jobs.follow_job(&wanted(), "c1", 20000).unwrap();
+    assert_eq!((r.outcome, r.next.as_str()), (wire::WorkObservationOutcome::Unchanged, "c1"));
+    let opened = *connector.0.borrow().0.last().unwrap();
+    assert_eq!(opened, None);
+
+    let wrong = br#"{"version":1,"service":"abstraction.job/operations@1","method":"FollowWork","ok":true,"payload":{"value":{"outcome":"unchanged","next":"c2","mechanism":"native"}}}"#.to_vec();
+    connector.0.borrow_mut().1.push_back(wrong);
+    assert!(matches!(jobs.follow_work(&wanted(), "c1", 0), Err(Error::Invalid(_))));
+
+    let refused = br#"{"version":1,"service":"abstraction.job/operations@1","method":"FollowJob","ok":false,"payload":{"code":"unknown_method","message":"older provider"}}"#.to_vec();
+    connector.0.borrow_mut().1.push_back(refused);
+    let older = jobs.follow_job(&wanted(), "c1", 0).unwrap();
+    assert_eq!((older.outcome, older.next.as_str(), older.snapshot.is_none()), (wire::WorkObservationOutcome::Unsupported, "", true));
+}
+
+// Inventory preserves its wait and cursor rules without an invented
+// exchange deadline. An earlier provider's unknown_method reads
+// unsupported; the operator's form keeps the same rule.
+#[test]
+fn inventory_observations_budget_validation_and_earlier_provider() {
+    let connector = Deadlines(Rc::new(RefCell::new((Vec::new(), VecDeque::new()))));
+    let binding = abstraction_facade_service::Binding::restore(connector.clone(), "fixed", None, None, 1 << 20).unwrap();
+    let inventory = Inventory(Jobs::new(binding, "owner".into(), vec![]).unwrap());
+    let reply = |method: &str, body: &str| format!(r#"{{"version":1,"service":"abstraction.job/inventory@1","method":"{method}",{body}}}"#).into_bytes();
+    connector.0.borrow_mut().1.push_back(reply("ObserveInventory", r#""ok":true,"payload":{"value":{"outcome":"unchanged","next":"c1"}}"#));
+    let r = inventory.observe("c1", 20000).unwrap();
+    assert_eq!((r.outcome, r.next.as_str()), (wire::InventoryObservationOutcome::Unchanged, "c1"));
+    let opened = *connector.0.borrow().0.last().unwrap();
+    assert_eq!(opened, None);
+    connector.0.borrow_mut().1.push_back(reply("ObserveInventory", r#""ok":true,"payload":{"value":{"outcome":"changed","next":"c1"}}"#));
+    assert!(matches!(inventory.observe("c1", 0), Err(Error::Invalid(_))));
+    assert!(matches!(inventory.observe("c1", 30001), Err(Error::Invalid(_))));
+    connector.0.borrow_mut().1.push_back(reply("ObserveInventory", r#""ok":false,"payload":{"code":"unknown_method","message":"older provider"}"#));
+    let older = inventory.observe("c1", 0);
+    assert!(matches!(&older, Err(Error::Outcome(o)) if o == "unsupported"), "{older:?}");
+
+    let operator = |body: &str| {
+        let frame = format!(r#"{{"version":1,"service":"abstraction.job/operator@1","method":"ObserveAccountInventory",{body}}}"#).into_bytes();
+        wire::JobOperatorClient::new(Replies(Rc::new(RefCell::new(vec![frame].into()))))
+    };
+    let r = observe_account_inventory(&operator(r#""ok":true,"payload":{"value":{"outcome":"changed","next":"c2"}}"#), "", 0).unwrap();
+    assert_eq!((r.outcome, r.next.as_str()), (wire::InventoryObservationOutcome::Changed, "c2"));
+    assert!(matches!(observe_account_inventory(&operator(r#""ok":true,"payload":{"value":{"outcome":"forbidden","next":"c2"}}"#), "c1", 0), Err(Error::Invalid(_))));
+    assert!(matches!(observe_account_inventory(&operator(r#""ok":false,"payload":{"code":"unknown_method","message":"older"}"#), "c1", 0), Err(Error::Outcome(o)) if o == "unsupported"));
 }

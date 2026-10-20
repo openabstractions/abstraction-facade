@@ -20,10 +20,12 @@ test('typed factories and generic binding retain generated profile clients', asy
   const binding=new Binding(connector,'fixed'),machine=new Machine('resolver',{connector});
   let contract;
   machine.resolveService=async value=>{contract=value;return binding;};
-  const factories=Object.getOwnPropertyNames(Machine.prototype).filter(name=>/^resolve[A-Z]/.test(name)&&Machine.prototype[name].length===0);
+  const modules={...protocol,...machines};
+  const factories=Object.keys(modules).filter(name=>/^resolve[A-Z]/.test(name)&&typeof modules[name]==='function');
   assert(factories.length);
   for(const name of factories){
-    const client=await machine[name](),profile=profiles.find(value=>value.wireName===contract);
+    const client=await modules[name](machine),profile=profiles.find(value=>value.wireName===contract);
+    assert.equal(contract,modules[name[7].toLowerCase()+name.slice(8)+'Contract'],name);
     assert(profile,`${name}: unknown generated profile`);
     for(const method of Object.getOwnPropertyNames(profile.Client.prototype).filter(name=>name!=='constructor'))
       assert.equal(client[method],profile.Client.prototype[method],`${name}.${method}`);
@@ -51,6 +53,53 @@ class Scripted {
     }, writeFrame: async () => {}};
   }
 }
+
+test('binding honors a legacy ordinary override and a timed override delegating to the base', async () => {
+  const frame=Uint8Array.of(7),head=Uint8Array.of(8),tail=Uint8Array.of(9);
+  const observed=[];
+  const connector={connect(endpoint) {
+    observed.push(endpoint);
+    return {
+      exchangeFrame() { assert.fail('connector ordinary route'); },
+      async exchangeFrameTimed(...args) { observed.push(args); return frame; },
+    };
+  }};
+  class Legacy extends Binding {
+    async exchangeFrame(request) { observed.push(request); return frame; }
+  }
+  assert.equal(await new Legacy(connector,'never-connect').exchangeFrameTimed(frame,head,tail),frame);
+  assert.deepEqual(observed,[frame]);
+  class Timed extends Legacy {
+    exchangeFrameTimed(...args) { return super.exchangeFrameTimed(...args); }
+  }
+  assert.equal(await new Timed(connector,'timed').exchangeFrameTimed(frame,head,tail),frame);
+  assert.deepEqual(observed,[frame,'timed',[frame,head,tail]]);
+});
+
+test('resolver forwards timed bytes through one binding and retains the caller deadline', async () => {
+  const connector=new Scripted(served),calls=[];
+  const ordinary=connector.connect();
+  connector.connect=(endpoint,options)=>{
+    calls.push({endpoint,options});
+    return {
+      exchangeFrame() { assert.fail('resolver used the ordinary method on a timed connector'); },
+      exchangeFrameTimed(frame,head,tail) {
+        const plain=JSON.parse(decoder.decode(frame));
+        assert.equal(plain.timeout_ms,undefined);
+        const timed=JSON.parse(decoder.decode(head)+'173'+decoder.decode(tail));
+        assert.deepEqual(timed,{...plain,timeout_ms:173});
+        return ordinary.exchangeFrame(frame);
+      },
+    };
+  };
+  const deadline=performance.now()+1000;
+  const binding=await new Machine('resolver',{connector,deadline}).resolveService(served.contract);
+  assert.equal(binding.endpoint,served.endpoint);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].endpoint,'resolver');
+  assert.equal(calls[0].options.deadline,deadline);
+  assert.equal(calls[0].options.sessions,true);
+});
 
 test('fresh default absence requests activation once with the same expectation and deadline', async () => {
   const connector=new Scripted(served),server={principalKind:2,principal:'1000',program:'/runtime'};

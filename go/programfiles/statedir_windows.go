@@ -200,7 +200,7 @@ func readRelative(root stateHandle, rel string, limit int64) ([]byte, error) {
 	}
 }
 
-func writeRelative(root stateHandle, rel string, data []byte) error {
+func writeRelative(ctx context.Context, root stateHandle, rel string, data []byte) error {
 	raw := windows.Handle(root.File().Fd())
 	defer runtime.KeepAlive(root)
 	dir, name, err := parentOf(raw, rel, true)
@@ -253,10 +253,16 @@ func writeRelative(root stateHandle, rel string, data []byte) error {
 	for i, c := range target {
 		binary.LittleEndian.PutUint16(info[head+2*i:], c)
 	}
-	// A reader may briefly deny replacement of the destination. Retry
-	// relative to the same directory with the same exclusive staged handle.
-	delays := [...]time.Duration{25 * time.Millisecond, 75 * time.Millisecond, 150 * time.Millisecond, 250 * time.Millisecond}
-	for attempt := 0; ; attempt++ {
+	// A reader may briefly deny replacement of the destination, as a
+	// real-time scanner does with a file just written. Retry relative to the
+	// same directory with the same exclusive staged handle until the caller's
+	// context ends; a caller without a deadline gets renameHoldWait.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, renameHoldWait)
+		defer cancel()
+	}
+	for wait := 25 * time.Millisecond; ; wait = min(2*wait, 250*time.Millisecond) {
 		var iosb windows.IO_STATUS_BLOCK
 		err := windows.NtSetInformationFile(h, &iosb, &info[0], uint32(len(info)), windows.FileRenameInformation)
 		if err == nil {
@@ -266,12 +272,22 @@ func writeRelative(root stateHandle, rel string, data []byte) error {
 		if errors.As(err, &status) {
 			err = status.Errno()
 		}
-		if attempt == len(delays) || (!errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION)) {
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 			return discard(err)
 		}
-		time.Sleep(delays[attempt])
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return discard(err)
+		case <-timer.C:
+		}
 	}
 }
+
+// renameHoldWait is how long a record replacement waits out a reader that
+// denies it when the caller's context carries no deadline.
+const renameHoldWait = 500 * time.Millisecond
 
 // fileRenameInfo is FILE_RENAME_INFORMATION with its name inline after it.
 type fileRenameInfo struct {

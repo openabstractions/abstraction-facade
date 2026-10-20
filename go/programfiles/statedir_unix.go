@@ -188,7 +188,9 @@ func readRelative(root stateHandle, rel string, limit int64) ([]byte, error) {
 	}
 }
 
-func writeRelative(root stateHandle, rel string, data []byte) error {
+// writeRelative replaces rel at once: a rename over an open file succeeds
+// here, and ctx bounds nothing.
+func writeRelative(_ context.Context, root stateHandle, rel string, data []byte) error {
 	dir, name, err := parentOf(root, rel, true)
 	if err != nil {
 		return err

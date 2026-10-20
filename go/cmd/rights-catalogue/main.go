@@ -382,6 +382,13 @@ func validateSources(root string, definitions []wire.SelectorPermissionDefinitio
 	if err != nil || len(paths) == 0 {
 		return fmt.Errorf("no owning Thrift definitions under %s", root)
 	}
+	// The boxed OpenCode listener owns retention only through its private
+	// SessionMessages contract in the runtime tree.
+	private, err := filepath.Glob(filepath.Join(root, "serve", "idl", "opencode_session.thrift"))
+	if err != nil {
+		return err
+	}
+	paths = append(paths, private...)
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {

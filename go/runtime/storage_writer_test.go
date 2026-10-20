@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/openabstractions/abstraction-identity/listen"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 	storage "github.com/openabstractions/abstraction-storage/go"
 	storageclient "github.com/openabstractions/abstraction-storage/go/client"
 )
@@ -39,6 +41,49 @@ func (s *writableFixture) Find(d string) (storage.Ref, bool) {
 func (s *writableFixture) Place(d string, n int64) (storage.Ref, error) {
 	s.places.Add(1)
 	return s.ContentStore.Place(d, n)
+}
+
+// Reserve counts as a placement: both are the provider's staging effect.
+func (s *writableFixture) Reserve(d string, n int64) (storage.Ref, error) {
+	s.places.Add(1)
+	return s.ContentStore.Reserve(d, n)
+}
+
+// reservedPath is the digest's reservation under root, or a path that does
+// not exist when it has none. Each upload reserves under a name of its own
+// (STO-W17).
+func reservedPath(root, digest string) string {
+	matches, _ := filepath.Glob(filepath.Join(root, "incoming", "sha256-"+digest[7:]+".*"))
+	for _, m := range matches {
+		if !strings.HasSuffix(m, ".owner") {
+			return m
+		}
+	}
+	return filepath.Join(root, "incoming", "sha256-"+digest[7:])
+}
+
+// stopOwners rewrites every owner record under root to name a process that
+// no longer runs, as a crashed writer's records do after a restart.
+func stopOwners(t *testing.T, root string) {
+	t.Helper()
+	records, _ := filepath.Glob(filepath.Join(root, "incoming", "*.owner"))
+	for _, path := range records {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var o map[string]any
+		if err := json.Unmarshal(data, &o); err != nil {
+			t.Fatal(err)
+		}
+		o["birth"] = "stopped"
+		if data, err = json.Marshal(o); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestStorageWriterRequiresCompleteConfiguration(t *testing.T) {
@@ -63,7 +108,7 @@ func TestStorageWriterRequiresCompleteConfiguration(t *testing.T) {
 }
 
 func TestResolvedStorageWriterIdentitySurvivesRestart(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	root := t.TempDir()
@@ -76,10 +121,10 @@ func TestResolvedStorageWriterIdentitySurvivesRestart(t *testing.T) {
 	allow := func(ctx context.Context, _ *identity.Peer, _ string) error { return ctx.Err() }
 	start := func() (*Host, func(), *client.Machine) {
 		o := jobOptions(t)
-		o.Storage, o.StorageEndpoint, o.StoragePolicy = provider, o.JobEndpoint+"-storage", allow
+		o.Storage, o.StorageEndpoint, o.StoragePolicy = provider, fixtureSibling(t, o.JobEndpoint, "-storage"), allow
 		o.StorageWritePolicy, o.StorageWriteLimit, o.StorageWriteRecordPath = allow, 1<<20, records
 		h, stop := runJobRuntime(t, o)
-		return h, stop, client.New(o.Endpoint)
+		return h, stop, fixtureMachine(t, o.Endpoint)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -107,10 +152,26 @@ func TestResolvedStorageWriterIdentitySurvivesRestart(t *testing.T) {
 	if a, err := writer.Append(ctx, *begun.Upload, 0, later[:1000]); err != nil || a.Outcome.String() != "accepted" {
 		t.Fatalf("unfinished append %+v %v", a, err)
 	}
+	staged := reservedPath(root, laterDigest)
+	if _, err := os.Stat(staged); err != nil {
+		t.Fatalf("unfinished upload has no reservation: %v", err)
+	}
+	owner, err := os.ReadFile(staged + ".owner")
+	if err != nil {
+		t.Fatal(err)
+	}
 	stop()
-	// A crashed lifetime leaves staging behind; graceful stop already removed it.
-	staged := filepath.Join(root, "incoming", "sha256-"+laterDigest[7:])
+	// A crashed lifetime leaves its reservation and owner record behind;
+	// graceful stop already discarded them. The restarted process opens the
+	// store, which removes the stopped writer's partial reservation.
 	if err := os.WriteFile(staged, later[:1000], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(staged+".owner", owner, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stopOwners(t, root)
+	if provider.ContentStore, err = storage.NewContentStore("provider-private", root); err != nil {
 		t.Fatal(err)
 	}
 
@@ -173,16 +234,14 @@ func readAll(ctx context.Context, t *testing.T, reader *storageclient.Client, di
 }
 
 func TestResolvedStorageWriterEnforcedByRights(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current Program proof limitation")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	root := t.TempDir()
 	content, err := storage.NewContentStore("provider-private", root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	provider := &writableFixture{ContentStore: content}
-	staged := func(digest string) string { return filepath.Join(root, "incoming", "sha256-"+digest[7:]) }
+	staged := func(digest string) string { return reservedPath(root, digest) }
 	blobs := func() int {
 		entries, err := os.ReadDir(filepath.Join(root, "blobs"))
 		if err != nil {
@@ -198,19 +257,18 @@ func TestResolvedStorageWriterEnforcedByRights(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := jobOptions(t)
-	o.RightsPolicy, o.RightsEndpoint = policy, o.JobEndpoint+"-rights"
+	o.RightsPolicy, o.RightsEndpoint = policy, fixtureSibling(t, o.JobEndpoint, "-rights")
 	// This isolated fixture designates its own process as the storage enforcer.
 	o.RightsEnforcer = func(ctx context.Context, peer *identity.Peer, a, r string) bool {
 		process, e := peer.Process.AtLeast(listen.Program.Process)
 		return e == nil && process.PID == os.Getpid() && (a == readAction || a == writeAction)
 	}
-	decisions := rightsclient.New(o.RightsEndpoint)
-	o.Storage, o.StorageEndpoint = provider, o.JobEndpoint+"-storage"
-	o.StoragePolicy = ContentPolicyFromRights(decisions, readAction)
-	enforceWrite := ContentPolicyFromRights(decisions, writeAction)
+	o.Storage, o.StorageEndpoint = provider, fixtureSibling(t, o.JobEndpoint, "-storage")
+	o.StoragePolicy = ContentPolicyFromRights(newIPCDecider(o.RightsEndpoint), readAction)
+	enforceWrite := ContentPolicyFromRights(newIPCDecider(o.RightsEndpoint), writeAction)
 	subjects := make(chan rightsclient.Subject, 64)
 	o.StorageWritePolicy = func(ctx context.Context, peer *identity.Peer, resource string) error {
-		if subject, e := rightsclient.SubjectFromPeer(peer); e == nil {
+		if subject, e := enforce.SubjectFromPeer(peer); e == nil {
 			select {
 			case subjects <- subject:
 			default:
@@ -224,7 +282,7 @@ func TestResolvedStorageWriterEnforcedByRights(t *testing.T) {
 	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	m := client.New(o.Endpoint)
+	m := fixtureMachine(t, o.Endpoint)
 	writer, err := m.ResolveStorageWriter(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
@@ -377,7 +435,7 @@ func TestResolvedStorageWriterEnforcedByRights(t *testing.T) {
 	if entries, err := os.ReadDir(filepath.Join(root, "incoming")); err != nil || len(entries) != 0 {
 		t.Fatalf("stopped writer left staged uploads: %d %v", len(entries), err)
 	}
-	if _, err := m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+	if _, err := m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 		t.Fatal("storage stop disabled config", err)
 	}
 }

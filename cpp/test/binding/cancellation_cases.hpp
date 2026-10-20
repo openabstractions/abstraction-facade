@@ -1,3 +1,4 @@
+#include "log_record.hpp"
 // Included after the existing private named-pipe fixtures on Windows.
 template<class F> void expect_cancelled(F call) {
     try {call();} catch(const abstraction::ipc::FrameError& e) {
@@ -8,11 +9,11 @@ template<class F> void expect_cancelled(F call) {
 void binding_cancellation() {
     namespace ipc=abstraction::ipc;
     ipc::CancellationSource cancelled;cancelled.cancel();
-    expect_cancelled([&]{f::Machine("unused").with_cancellation(cancelled.token()).resolve_jobs();});
+    expect_cancelled([&]{f::Machine("unused").with_cancellation(cancelled.token()).resolve_job_acceptance();});
     auto cancelledMachine=f::Machine("unused").with_cancellation(cancelled.token());
-    expect_cancelled([&]{cancelledMachine.log();});
-    expect_cancelled([&]{cancelledMachine.config();});
-    expect_cancelled([&]{cancelledMachine.router();});
+    expect_cancelled([&]{cancelledMachine.resolve_logging_sink();});
+    expect_cancelled([&]{cancelledMachine.resolve_config_reader();});
+    expect_cancelled([&]{cancelledMachine.resolve_router();});
     auto original=f::JobsClient("unused");
     const auto future=ipc::Clock::now()+std::chrono::seconds(5);
     expect_cancelled([&]{original.with_cancellation(cancelled.token()).with_deadline(future).get_history_window();});
@@ -46,11 +47,11 @@ void binding_cancellation() {
         ipc::CancellationSource source;
         const auto scoped=ordinary.with_cancellation(source.token());
         auto bind=[&](const f::Machine& machine)->std::function<void()> {
-            if(cap=="logging"){auto c=machine.resolve_log({"required@1"},abstraction::facade::Scope::Local,future);return [c]()mutable{c.log(1,"fresh call");};}
-            if(cap=="config"){auto c=machine.resolve_config({"required@1"},abstraction::facade::Scope::Local,future);return [c]{c.read_with_overrides({});};}
+            if(cap=="logging"){auto c=machine.resolve_logging_sink({"required@1"},abstraction::facade::Scope::Local,future);return [c]()mutable{c.write(binding_test::record_of(1,"fresh call"));};}
+            if(cap=="config"){auto c=machine.resolve_config_reader({"required@1"},abstraction::facade::Scope::Local,future);return [c]{c.read({});};}
             if(cap=="router"){auto c=machine.resolve_router({"required@1"},abstraction::facade::Scope::Local,future);return [c]{c.hosts();};}
             if(cap=="operations"){auto c=machine.resolve_job_operations({"required@1"},abstraction::facade::Scope::Local,future);return [c]()mutable{c.observe_work({"key","epoch"});};}
-            auto c=machine.resolve_jobs({"required@1"},abstraction::facade::Scope::Local,future);return [c]()mutable{c.get_history_window();};
+            auto c=machine.resolve_job_acceptance({"required@1"},abstraction::facade::Scope::Local,future);return [c]()mutable{c.get_history_window();};
         };
         auto call=bind(scoped);
         source.cancel();expect_cancelled(call);

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/openabstractions/abstraction-identity/fileid"
 	"github.com/openabstractions/abstraction-identity/go/trustedpath"
 
 	identity "github.com/openabstractions/abstraction-identity"
@@ -114,7 +115,7 @@ func (v *Verifier) LaunchPlaced(ctx context.Context, name string, files []Placed
 		}
 		// The full hash proved the files; a record that cannot be written
 		// only means the next process hashes them again.
-		if err := v.remember(t, pin, id, metas); err != nil {
+		if err := v.remember(ctx, t, pin, id, metas); err != nil {
 			log.Printf("programfiles: %s proved; its check record was not written: %v", name, err)
 		}
 	} else {
@@ -182,7 +183,30 @@ func HoldDirectory(dir string) (*Hold, error) {
 		closeAll(nodes)
 		return nil, err
 	}
-	return &Hold{nodes: nodes}, nil
+	return &Hold{nodes: nodes, folder: nodes[len(nodes)-1]}, nil
+}
+
+// Handle is the folder HoldDirectory holds, as a fileid.Handle on its own
+// duplicate of the held descriptor, for the held forms that open names
+// relative to a folder (cas.ChangeLimitAt). The caller closes it; the folder
+// stays held while the Hold is. A Hold from another call, a nil Hold and a
+// released one answer fileid.ErrNoFile.
+func (h *Hold) Handle(ctx context.Context) (fileid.Handle, error) {
+	if h == nil {
+		return fileid.Handle{}, fileid.ErrNoFile
+	}
+	h.mu.Lock()
+	if h.released || h.folder == nil {
+		h.mu.Unlock()
+		return fileid.Handle{}, fileid.ErrNoFile
+	}
+	f, err := h.folder.duplicate()
+	h.mu.Unlock()
+	if err != nil {
+		return fileid.Handle{}, err
+	}
+	held, err := fileid.FromFile(ctx, f)
+	return held, errors.Join(err, f.Close())
 }
 
 // errLinkOnPath is a placed file's path through a reparse point or a

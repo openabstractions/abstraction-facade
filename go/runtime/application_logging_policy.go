@@ -5,12 +5,12 @@ import (
 	"errors"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/go/budget"
-	logging "github.com/openabstractions/abstraction-logging/go"
 	logwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
 	logservice "github.com/openabstractions/abstraction-logging/go/service"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
-	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 // The local policy and a designated external enforcer have equivalent shared
@@ -33,7 +33,7 @@ func (c *batchFrameCounter) ExchangeFrame(frame []byte) ([]byte, error) {
 }
 
 func applicationLogBatch(q logservice.ApplicationHistoryQuery) (rwire.CheckBatchRequest, error) {
-	key := rwire.PermissionKey{Action: logging.ApplicationLogReadAction, ResourceProfile: logging.ApplicationLogResourceProfile}
+	key := rwire.PermissionKey{Action: logstore.ApplicationLogReadAction, ResourceProfile: logstore.ApplicationLogResourceProfile}
 	request := rwire.CheckBatchRequest{Resources: []rwire.ConcreteResource{}}
 	if q.AboutCaller {
 		// caller-log@1 has one target, the rule subject itself; no emitter is
@@ -41,12 +41,12 @@ func applicationLogBatch(q logservice.ApplicationHistoryQuery) (rwire.CheckBatch
 		if q.Selection != 0 || q.Target != (logwire.ApplicationLogResource{}) || len(q.Emitters) != 0 {
 			return request, errors.New("logging: caller-log query names no target")
 		}
-		request.Resources = append(request.Resources, rwire.ConcreteResource{Permission: rwire.PermissionKey{Action: logging.ApplicationLogReadAction, ResourceProfile: logging.CallerLogResourceProfile}, Target: logging.CallerLogTarget()})
+		request.Resources = append(request.Resources, rwire.ConcreteResource{Permission: rwire.PermissionKey{Action: logstore.ApplicationLogReadAction, ResourceProfile: logstore.CallerLogResourceProfile}, Target: logstore.CallerLogTarget()})
 		return request, nil
 	}
 	switch q.Selection {
 	case logwire.ApplicationLogSelectionOneApp:
-		target := logging.EncodeApplicationResource(q.Target)
+		target := logstore.EncodeApplicationResource(q.Target)
 		if target == nil {
 			return request, errors.New("logging: invalid selected target")
 		}
@@ -60,7 +60,7 @@ func applicationLogBatch(q logservice.ApplicationHistoryQuery) (rwire.CheckBatch
 		return request, errors.New("logging: invalid selection")
 	}
 	for _, emitter := range q.Emitters {
-		target := logging.EncodeApplicationResource(emitter)
+		target := logstore.EncodeApplicationResource(emitter)
 		if target == nil {
 			return request, errors.New("logging: invalid emitter")
 		}
@@ -85,7 +85,7 @@ func checkedApplicationLogBatch(result rwire.BatchDecision, q logservice.Applica
 	}
 	if result.Outcome != rwire.BatchCheckOutcomeChecked || result.Revision == "" || len(result.Outcomes) != prefix+len(q.Emitters) {
 		if result.Outcome == rwire.BatchCheckOutcomeForbidden {
-			return nil, &rightsclient.DecisionError{Outcome: rwire.DecisionOutcomeForbidden.String()}
+			return nil, &enforce.DecisionError{Outcome: rwire.DecisionOutcomeForbidden.String()}
 		}
 		return nil, logservice.ErrHistoryPolicyUnavailable
 	}
@@ -99,14 +99,14 @@ func checkedApplicationLogBatch(result rwire.BatchDecision, q logservice.Applica
 		admission = *result.CollectionOutcome
 	}
 	if admission != rwire.DecisionOutcomePermitted {
-		return nil, classifyDecision(&rightsclient.DecisionError{Outcome: admission.String(), PolicyRevision: result.Revision}, logservice.ErrHistoryPolicyUnavailable)
+		return nil, classifyDecision(&enforce.DecisionError{Outcome: admission.String(), PolicyRevision: result.Revision}, logservice.ErrHistoryPolicyUnavailable)
 	}
 	allowed := make([]bool, len(q.Emitters))
 	for i, outcome := range result.Outcomes[prefix:] {
 		switch {
 		case outcome == rwire.DecisionOutcomePermitted:
 			allowed[i] = true
-		case rightsclient.Evaluated(outcome) && outcome != rwire.DecisionOutcomeUnknownAction:
+		case enforce.Evaluated(outcome) && outcome != rwire.DecisionOutcomeUnknownAction:
 		default:
 			// The emitter batch requires a known operation for every row;
 			// an unknown action cannot establish a partial history projection.
@@ -122,7 +122,7 @@ func checkedApplicationLogBatch(result rwire.BatchDecision, q logservice.Applica
 func ApplicationHistoryPolicyFromRights(decisions Decider) logservice.ApplicationHistoryPolicy {
 	return logservice.ApplicationHistoryPolicy{
 		Fits: func(peer *identity.Peer, q logservice.ApplicationHistoryQuery) bool {
-			subject, err := rightsclient.SubjectFromPeer(peer)
+			subject, err := enforce.SubjectFromPeer(peer)
 			if err != nil {
 				return false
 			}
@@ -135,7 +135,7 @@ func ApplicationHistoryPolicyFromRights(decisions Decider) logservice.Applicatio
 			}
 			ctx, cancel := budget.Within(ctx, rights.DecisionReadBudget, rights.DecisionReadBudget)
 			defer cancel()
-			subject, err := rightsclient.SubjectFromPeer(peer)
+			subject, err := enforce.SubjectFromPeer(peer)
 			if err != nil || ctx.Err() != nil {
 				return nil, errors.Join(logservice.ErrHistoryPolicyUnavailable, err)
 			}
@@ -166,7 +166,7 @@ func requireLegacyLogHistory(ctx context.Context, decisions Decider, peer *ident
 	}
 	ctx, cancel := budget.Within(ctx, rights.DecisionReadBudget, rights.DecisionReadBudget)
 	defer cancel()
-	subject, err := rightsclient.SubjectFromPeer(peer)
+	subject, err := enforce.SubjectFromPeer(peer)
 	if err != nil || ctx.Err() != nil {
 		return errors.Join(logservice.ErrHistoryPolicyUnavailable, err)
 	}
@@ -186,5 +186,5 @@ func requireLegacyLogHistory(ctx context.Context, decisions Decider, peer *ident
 	if decision.Outcome == rwire.DecisionOutcomePermitted && decision.PolicyRevision != "" {
 		return nil
 	}
-	return classifyDecision(&rightsclient.DecisionError{Outcome: decision.Outcome.String(), PolicyRevision: decision.PolicyRevision}, logservice.ErrHistoryPolicyUnavailable)
+	return classifyDecision(&enforce.DecisionError{Outcome: decision.Outcome.String(), PolicyRevision: decision.PolicyRevision}, logservice.ErrHistoryPolicyUnavailable)
 }

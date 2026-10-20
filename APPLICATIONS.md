@@ -23,16 +23,21 @@ and resolution of that exact older profile reports `incompatible`.
   Block on that program, a script host, or the switch turned off refuses it.
   `application.manage` never covers the caller's own descriptor, and
   `register_self` never covers another program's. A title that reads as
-  OpenAbstractions (`client.ReservedApplicationTitle`) is invalid, reason
+  OpenAbstractions (`applications.ReservedApplicationTitle` in `go/service/applications`) is invalid, reason
   `title`, on both paths; an entry stored earlier keeps loading.
   Registration raises no person question; rights decide it and Apps lists the
   result. `Register` is create-only: the same program registering its name
   again updates the entry and keeps its confirmation when it carries the
   entry's recorded signer or image pin, and any other program, the same path
   holding another image included, meets `conflict` with the entry unchanged.
+  On `applications@3` another program registering itself reads `forbidden`
+  with reason `program`. Another copy signed by a kept entry's signer asks to
+  move the registration: `applied` with reason `move_pending`, and the
+  person's Keep decides (CONTRACT FAC-C2).
   A Keep question is raised only when the person acts on that entry in Apps,
   or presses Connect for it in the Panel's Catalog (VISION 2026-10-06, amended
-  2026-11-10). A raised question that expires or leaves the Book unanswered is
+  2026-11-10). The move question is the one exception: the runtime asks it
+  when the other copy registers, since a move is the app's own request. A raised question that expires or leaves the Book unanswered is
   asked again at the next runtime start while the entry waits. The person's Set up answer keeps
   the self-registered apps Setup's question named, with provenance `setup`
   (VISION 2026-10-31). Undo of a Setup Keep returns the entry to unconfirmed
@@ -59,13 +64,24 @@ and resolution of that exact older profile reports `incompatible`.
   its manifest to a holder of that permission, the OA Panel, which registers
   it with no question. A registration refused with `conflict` waits in Apps
   as Not connected; its Connect click replaces the named entry through
-  `Remove` and `Register`. A registration also has the Panel write
-  `application.read` and `application.activate` on `app:<name>` for its own
-  program in one conditional edit, so the person's control surface lists and
-  opens it; the uninstaller's `Remove` of its own program's entry clears both
-  rules. Installation names no app. The manifest file is the descriptor's wire
-  form; `client.ParseApplicationDescriptor` reads it and
-  `client.ValidApplicationDescriptor` is the one bounds check the service
+  `Remove` and `Register`. When the current Panel connection creates an
+  entry through `applications@2` `Register`, the runtime checks
+  `application.read` and `application.activate` on `app:<name>` for that
+  Panel in one add-only Rights edit. It keeps existing rules and removal
+  receipts. Updates, repairs and uninstaller removals preserve the Panel's
+  read and activate rules. In the 0.9.0 preview, if the app is absent from
+  the Panel's list, the Panel reports an unconfirmed uninstall in Activity
+  and keeps any waiting request. The separate Messages lifetime ends permits
+  to the receiver name when an entry is created or removed. It retires
+  matching questions and preserves Blocks and permits for other receiver names.
+  The person's confirmed Connect, review or Setup registration can set both
+  rules through the Panel's conditional edit. The person can also allow them
+  in Permissions. A permission removed before receipts existed, in preview
+  .2, stays absent on update of the existing entry. A later fresh installation
+  can add it if the app was also removed while on .2. Installation names no app.
+  The manifest file is the descriptor's wire
+  form; `applications.ParseApplicationDescriptor` (package `go/service/applications`) reads it and
+  `applications.ValidApplicationDescriptor` is the one bounds check the service
   applies at `Register`.
 - `Announce` and `Withdraw` require `abstraction.facade/application.announce`
   on `app:<name>`, which the account-wide `announce` default permits on every
@@ -198,9 +214,10 @@ and `memory`, why "integration keep"; an existing rule, a deny included,
 stays. The app's page in the Panel then says "Shares the graphics card with
 OpenAbstractions."
 
-The holds last as long as the Keep (review R35). The runtime writes them
-once per `connect-kept.json` record and marks the record `holds_written`, so
-the person's Remove of a hold row lasts; a new pin record writes them again.
+The holds last as long as the Keep (review R35). The runtime records each
+target when it writes the holds and carries the prior `holds_written` state
+through an installer update. Removing a hold in Permissions lasts through
+an update and restart. The person's new Keep can write the holds again.
 At start, and after a Keep, a Connect, a Remove and a turn on or off, the
 runtime retires the "integration keep" permits it wrote for a program that is
 no longer a kept integration: the app was removed or turned off, or its

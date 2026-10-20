@@ -30,11 +30,12 @@ void config_editor() {
     require(conflict.outcome=="conflict"&&conflict.snapshot.values.log_sink=="selected editor");
     require(editor.read_user().values.off.at("feature")=="disabled");
     const auto expired=ipc::Clock::now()-std::chrono::seconds(1);
-    timeout([&]{editor.with_deadline(expired).read_user();});
+    // A deadline is the constructor's: an editor built with it on the selected
+    // endpoint.
+    timeout([&]{c::Editor(selected.endpoint,expired).read_user();});
     const auto future=ipc::Clock::now()+std::chrono::seconds(5);
     ipc::CancellationSource cancelled;cancelled.cancel();
-    expect_cancelled([&]{editor.with_deadline(future).with_cancellation(cancelled.token()).read_user();});
-    expect_cancelled([&]{editor.with_cancellation(cancelled.token()).with_deadline(future).read_user();});
+    expect_cancelled([&]{c::Editor(selected.endpoint,future).with_cancellation(cancelled.token()).read_user();});
     source.cancel();expect_cancelled([&]{editor.replace_user("revision-2",values);});
     // Ordinary explicitly bound clients remain reusable after another scope ends.
     require(c::Editor(selected.endpoint).read_user().revision=="revision-2");

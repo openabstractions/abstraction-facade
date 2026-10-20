@@ -5,14 +5,17 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -65,12 +68,11 @@ type ArchiveInstall struct {
 	// The provider pins that manifest, as TheNoise pins its digest.
 	Derive func(Manifest) error
 	// Stage is an empty folder beside Root, on its volume, the archive is
-	// extracted into; the install removes it whether it succeeds or not.
-	// Empty selects Root+".partial", which the install first removes when an
-	// earlier install was killed.
+	// extracted into. A refused install keeps the stage. An empty Stage
+	// selects a fresh Root+".partial-<random>" folder.
 	Stage string
-	// Replace lets the install replace a non-empty folder that does not
-	// prove against the manifest. Without it such a folder is refused.
+	// Replace lets a Windows install replace a non-empty folder that does
+	// not prove against the manifest. Otherwise such a folder is refused.
 	Replace bool
 	// Progress, when set, receives the bytes read from the archive and
 	// written to the tree so far, and their total.
@@ -84,12 +86,37 @@ func archiveRefusal(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrArchive, fmt.Sprintf(format, args...))
 }
 
+// RefuseElevated refuses an archive install by an elevated or
+// high-integrity process, or by root, or when that can't be read.
+func RefuseElevated() error {
+	self, err := identity.Self()
+	return refuseElevated(runtime.GOOS, self, err)
+}
+
+func refuseElevated(platform string, self identity.User, err error) error {
+	if err != nil {
+		return archiveRefusal("reading the installing process's identity: %v", err)
+	}
+	switch platform {
+	case "windows":
+		if self.Elevated || self.Integrity == "high" || self.Integrity == "system" {
+			return archiveRefusal("the installing process is elevated")
+		}
+	case "darwin", "linux":
+		if self.UID == 0 {
+			return archiveRefusal("the installing process is root")
+		}
+	}
+	return nil
+}
+
 // InstallFromArchive installs in.Tree from in.Archive and returns the
 // manifest it installed (INF-F6):
 //
 //  1. A non-empty tree folder that proves against a pinned manifest is kept
 //     and installed as it is (Install). One that does not prove is refused,
-//     or replaced under Replace.
+//     or replaced under Replace on Windows. Outside Windows only an absent
+//     folder can receive a new tree.
 //  2. The archive is held without write sharing (on Windows) and its size
 //     and SHA-256 must equal the pin before any entry is read.
 //  3. Each kept entry is chosen by its pinned name, opened with O_EXCL in
@@ -99,12 +126,10 @@ func archiveRefusal(format string, args ...any) error {
 //     install. Each written file keeps the entry's modification time.
 //  4. The proven stage replaces the tree's folder. An existing folder that
 //     a running engine holds (INF-F4) is refused before anything changes.
-//     Otherwise it is unlocked and renamed to Root+".previous"; it returns,
-//     with its read-only folder ACL given again, when a rename or the
-//     install fails, and is removed once the new tree is installed. A
-//     leftover ".previous" refuses the install: an earlier replacement was
-//     killed and the folder needs a person. A derived install replaces no
-//     folder.
+//     Otherwise it is moved to a fresh Root+".kept-<random>" folder. A
+//     failed publication returns it only when the live name is free, with
+//     its folders locked again only if the install unlocked them. Old folders
+//     and failed stages stay.
 //  5. Install hashes the new tree in full, gives its folders the read-only
 //     ACL and writes the record (INF-F1, INF-F3).
 //
@@ -128,6 +153,9 @@ func (v *Verifier) InstallAbsentFromArchive(ctx context.Context, in ArchiveInsta
 }
 
 func (v *Verifier) installFromArchive(ctx context.Context, in ArchiveInstall, absentOnly bool) (manifest Manifest, result error) {
+	if err := RefuseElevated(); err != nil {
+		return Manifest{}, err
+	}
 	t := in.Tree
 	if !filepath.IsAbs(in.Archive.Path) || !filepath.IsAbs(t.Root) || !filepath.IsAbs(t.Record) {
 		return Manifest{}, errors.New("enginefiles: the archive, the tree folder and the record must be absolute paths")
@@ -163,15 +191,8 @@ func (v *Verifier) installFromArchive(ctx context.Context, in ArchiveInstall, ab
 		}
 		defer func() { result = errors.Join(result, absent.close()) }()
 	}
-	// One install of a tree at a time in this provider process: a second
-	// one would remove the first one's stage.
+	// One install of a tree at a time in this provider process.
 	defer v.installLock(root)()
-	backup := root + ".previous"
-	if _, err := os.Lstat(backup); err == nil {
-		return Manifest{}, archiveRefusal("%s remains from a replacement that did not finish; restore it as %s or remove it", backup, root)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return Manifest{}, err
-	}
 	state, err := folderState(root)
 	if err != nil {
 		return Manifest{}, err
@@ -190,6 +211,9 @@ func (v *Verifier) installFromArchive(ctx context.Context, in ArchiveInstall, ab
 			return Manifest{}, fmt.Errorf("enginefiles: %s: the folder %s is not empty and does not prove against its manifest: %w", t.Name, root, err)
 		}
 	}
+	if !archiveCanReplace && (state == folderEmpty || state == folderFull && !derive) {
+		return Manifest{}, archiveRefusal("an existing engine folder cannot be replaced on this system")
+	}
 	file, err := openArchive(in.Archive.Path)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("enginefiles: opening the archive: %w", err)
@@ -204,6 +228,9 @@ func (v *Verifier) installFromArchive(ctx context.Context, in ArchiveInstall, ab
 	plan, err := planEntries(reader, in, t.Manifest)
 	if err != nil {
 		return Manifest{}, err
+	}
+	if plan.bytes > (1<<63-1)-in.Archive.Size {
+		return Manifest{}, archiveRefusal("the archive and its planned files are too large")
 	}
 	p.total = in.Archive.Size + plan.bytes
 	if state == folderFull && derive {
@@ -226,17 +253,14 @@ func (v *Verifier) installFromArchive(ctx context.Context, in ArchiveInstall, ab
 	if absentOnly {
 		stage, err = absent.stage(ctx)
 	} else {
+		if err := checkArchiveSpace(filepath.Dir(root), plan.bytes, in.Extra); err != nil {
+			return Manifest{}, err
+		}
 		stage, err = makeStage(root, in.Stage)
 	}
 	if err != nil {
 		return Manifest{}, err
 	}
-	defer func() {
-		if stage != "" && !absentOnly {
-			//unchecked: best-effort removal of the install's own stage after a refusal the caller reports
-			_ = os.RemoveAll(stage)
-		}
-	}()
 	m, err := extract(ctx, plan, stage, p)
 	if err != nil {
 		return Manifest{}, err
@@ -274,22 +298,25 @@ func (v *Verifier) installFromArchive(ctx context.Context, in ArchiveInstall, ab
 		}
 		return t.Manifest, nil
 	}
-	old, err := v.setAside(root, backup, state)
+	kept, err := v.setAside(root, state)
 	if err != nil {
 		return Manifest{}, err
 	}
-	if err := rename(stage, root); err != nil {
-		return Manifest{}, errors.Join(err, v.restore(root, backup, old))
+	if err := moveArchiveFolder(stage, root); err != nil {
+		return Manifest{}, errors.Join(fmt.Errorf("publishing the engine folder: %w", err), v.restore(root, kept))
 	}
-	stage = ""
 	if err := v.Install(ctx, t); err != nil {
-		//unchecked: the refused tree is the install's own; removal is best effort before the old folder returns
-		_ = v.unlock(root)
-		return Manifest{}, errors.Join(err, os.RemoveAll(root), v.restore(root, backup, old))
+		failed, nameErr := archiveAttemptPath(root, ".kept-")
+		if nameErr != nil {
+			return Manifest{}, errors.Join(err, fmt.Errorf("the failed engine folder was kept in place: %w", nameErr))
+		}
+		if moveErr := moveArchiveFolder(root, failed); moveErr != nil {
+			return Manifest{}, errors.Join(err, fmt.Errorf("the failed engine folder was kept in place: %w", moveErr))
+		}
+		return Manifest{}, errors.Join(fmt.Errorf("the failed engine folder was kept: %w", err), v.restore(root, kept))
 	}
-	if old {
-		//unchecked: the replaced folder was unlocked before it moved; a failed removal leaves .previous, which the next install names
-		_ = os.RemoveAll(backup)
+	if kept.path != "" {
+		slog.Warn("The old engine folder was kept. It still uses disk space.")
 	}
 	return t.Manifest, nil
 }
@@ -367,12 +394,56 @@ func folderState(root string) (folder, error) {
 	return folderFull, nil
 }
 
-// makeStage returns the empty stage folder, making the default one.
+var freeBytes = archiveFreeBytes
+
+func checkArchiveSpace(dir string, planned int64, extra map[string][]byte) error {
+	required := uint64(planned) + (64 << 20)
+	for _, data := range extra {
+		if uint64(len(data)) > ^uint64(0)-required {
+			return archiveRefusal("the staged engine files are too large")
+		}
+		required += uint64(len(data))
+	}
+	for {
+		if _, err := os.Stat(dir); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) || filepath.Dir(dir) == dir {
+			slog.Warn("Could not check free disk space for the engine archive")
+			return nil
+		}
+		dir = filepath.Dir(dir)
+	}
+	available, err := freeBytes(dir)
+	if err != nil {
+		slog.Warn("Could not check free disk space for the engine archive")
+		return nil
+	}
+	if available < required {
+		return archiveRefusal("the engine install needs %d bytes of free disk space", required)
+	}
+	return nil
+}
+
+// makeStage accepts a caller's ordinary empty sibling or makes a fresh one.
 func makeStage(root, stage string) (string, error) {
 	if stage != "" {
 		stage = filepath.Clean(stage)
-		if filepath.Dir(stage) != filepath.Dir(root) {
+		if filepath.Dir(stage) == stage || filepath.Dir(stage) != filepath.Dir(root) {
 			return "", fmt.Errorf("enginefiles: the stage %s is not beside %s", stage, root)
+		}
+		info, err := os.Lstat(stage)
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&fs.ModeType != fs.ModeDir {
+			return "", fmt.Errorf("enginefiles: the stage %s is not a plain folder", stage)
+		}
+		if live, err := os.Lstat(root); err == nil {
+			if stage == root || os.SameFile(info, live) {
+				return "", fmt.Errorf("enginefiles: the stage %s is the engine folder", stage)
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
 		}
 		entries, err := os.ReadDir(stage)
 		if err != nil {
@@ -383,10 +454,8 @@ func makeStage(root, stage string) (string, error) {
 		}
 		return stage, nil
 	}
-	stage = root + ".partial"
-	//unchecked: a stage a killed install left may hold read-only folders; removal below reports what remains
-	_ = Unlock(stage)
-	if err := os.RemoveAll(stage); err != nil {
+	stage, err := archiveAttemptPath(root, ".partial-")
+	if err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
@@ -398,42 +467,78 @@ func makeStage(root, stage string) (string, error) {
 	return stage, nil
 }
 
-// setAside moves a non-empty folder to backup, unlocked so it can be
-// removed later, and removes an empty one. It reports whether a folder was
-// set aside.
-func (v *Verifier) setAside(root, backup string, state folder) (bool, error) {
-	switch state {
-	case folderAbsent:
-		return false, os.MkdirAll(filepath.Dir(root), 0o755)
-	case folderEmpty:
-		return false, os.Remove(root)
+func archiveAttemptPath(root, infix string) (string, error) {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return root + infix + hex.EncodeToString(nonce[:]), nil
+}
+
+type keptArchiveFolder struct {
+	path     string
+	unlocked bool
+}
+
+// setAside leaves the old tree under its own fresh name, including an
+// empty tree. Its name never authorizes removal.
+func (v *Verifier) setAside(root string, state folder) (keptArchiveFolder, error) {
+	if state == folderAbsent {
+		return keptArchiveFolder{}, nil
+	}
+	kept, err := archiveAttemptPath(root, ".kept-")
+	if err != nil {
+		return keptArchiveFolder{}, err
 	}
 	// A tree a running engine holds (INF-F4) cannot move; it is refused
 	// before its folder ACL changes.
 	if err := heldElsewhere(root); err != nil {
-		return false, archiveRefusal("%s is in use, by a running engine or another process; stop it before replacing the tree: %v", root, err)
+		return keptArchiveFolder{}, archiveRefusal("%s is in use, by a running engine or another process; stop it before replacing the tree: %v", root, err)
 	}
-	// An installed tree's folders are read-only (INF-F3); the replaced one
-	// must become removable.
-	if err := v.unlock(root); err != nil {
-		return false, errors.Join(err, v.relock(root))
+	if state == folderFull {
+		if err := v.unlock(root); err != nil {
+			return keptArchiveFolder{}, errors.Join(err, v.relock(root))
+		}
 	}
-	if err := rename(root, backup); err != nil {
-		return false, errors.Join(err, v.relock(root))
+	if err := moveArchiveFolder(root, kept); err != nil {
+		if state == folderFull {
+			err = errors.Join(err, v.relock(root))
+		}
+		return keptArchiveFolder{}, fmt.Errorf("keeping the old engine folder: %w", err)
 	}
-	return true, nil
+	return keptArchiveFolder{path: kept, unlocked: state == folderFull}, nil
 }
 
-// restore returns a folder set aside to its place with the read-only folder
-// ACL it had.
-func (v *Verifier) restore(root, backup string, old bool) error {
-	if !old {
+// restore returns a kept folder and relocks it if setAside unlocked it.
+func (v *Verifier) restore(root string, kept keptArchiveFolder) error {
+	if kept.path == "" {
 		return nil
 	}
-	if err := rename(backup, root); err != nil {
+	if err := moveArchiveFolder(kept.path, root); err != nil {
+		return fmt.Errorf("the old engine folder was kept but could not return to its original name: %w", err)
+	}
+	if kept.unlocked {
+		return v.relock(root)
+	}
+	return nil
+}
+
+func moveArchiveFolder(from, to string) error {
+	if _, err := os.Lstat(to); err == nil {
+		return fs.ErrExist
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			return pathErr.Err
+		}
 		return err
 	}
-	return v.relock(root)
+	err := rename(from, to)
+	var linkErr *os.LinkError
+	if errors.As(err, &linkErr) {
+		return linkErr.Err
+	}
+	return err
 }
 
 // relock gives every folder of root the read-only folder ACL again, after
@@ -478,8 +583,8 @@ func (v *Verifier) installLock(root string) func() {
 	return l.Unlock
 }
 
-// rename is os.Rename; tests replace it to make a rename fail.
-var rename = os.Rename
+// Tests replace the platform move to produce ordinary move refusals.
+var rename = renameArchive
 
 // unlocker is an ACL that also returns full control of a tree's folders to
 // the account. Tests observe the unlock through theirs; an ACL without it,
@@ -580,6 +685,9 @@ func planEntries(r *openedArchive, in ArchiveInstall, m Manifest) (entryPlan, er
 			}
 			want = f
 			delete(pinned, key)
+		}
+		if want.Size > (1<<63-1)-plan.bytes {
+			return entryPlan{}, archiveRefusal("the planned archive files are too large")
 		}
 		plan.entries = append(plan.entries, e)
 		plan.files = append(plan.files, want)

@@ -2,14 +2,118 @@
 #include <abstraction/facade/appmodel.h>
 #include <abstraction/facade/appmodel_mcp.h>
 #include <algorithm>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 namespace {
 constexpr napi_type_tag tag{0x8c4c8a6b4f784074ULL, 0xb09dc0b7b7742512ULL};
 constexpr napi_type_tag session_tag{0x037e95048d6943ecULL, 0xb73384f90f2aa825ULL};
-struct Model { oa_appmodel* value = nullptr; ~Model(){if(value)oa_appmodel_destroy(value);} };
+// The ready watcher (ABI3): one thread waits on the core's wait handle and a
+// stop object of its own, then asks the JS thread to pump through a
+// thread-safe function. It waits for that pump before it waits again, since
+// the handle stays signalled until next() is drained. The JS thread owns the
+// function's ref: unref'd, a watcher keeps no event loop alive.
+struct Watcher {
+    napi_threadsafe_function fn = nullptr;
+    std::thread thread;
+    std::mutex mutex;
+    std::condition_variable pumped;
+    bool pending = false, stopping = false;
+    uint64_t ready = 0;
+#ifdef _WIN32
+    HANDLE stop = nullptr;
+    bool open() { stop = CreateEventW(nullptr, TRUE, FALSE, nullptr); return stop != nullptr; }
+    bool wait() {
+        HANDLE handles[2] = {reinterpret_cast<HANDLE>(static_cast<uintptr_t>(ready)), stop};
+        return WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0;
+    }
+    void signal_stop() { SetEvent(stop); }
+    void close_stop() { if (stop) CloseHandle(stop); stop = nullptr; }
+#else
+    int stop[2] = {-1, -1};
+    bool open() {
+        if (::pipe(stop) != 0) return false;
+        for (int fd : stop) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+        return true;
+    }
+    bool wait() {
+        for (;;) {
+            pollfd fds[2] = {{static_cast<int>(ready), POLLIN, 0}, {stop[0], POLLIN, 0}};
+            int n = ::poll(fds, 2, -1);
+            if (n < 0 && errno == EINTR) continue;
+            return n > 0 && !fds[1].revents && (fds[0].revents & POLLIN);
+        }
+    }
+    void signal_stop() { char byte = 1; while (::write(stop[1], &byte, 1) < 0 && errno == EINTR) {} }
+    void close_stop() { for (int& fd : stop) { if (fd >= 0) ::close(fd); fd = -1; } }
+#endif
+    void run() {
+        while (wait()) {
+            { std::lock_guard<std::mutex> lock(mutex); if (stopping) return; pending = true; }
+            if (napi_call_threadsafe_function(fn, nullptr, napi_tsfn_nonblocking) != napi_ok) return;
+            std::unique_lock<std::mutex> lock(mutex);
+            pumped.wait(lock, [&] { return !pending || stopping; });
+            if (stopping) return;
+        }
+    }
+    bool released = false;
+    ~Watcher() { stop_thread(); close_stop(); }
+    // Stops and joins the thread; idempotent.
+    void stop_thread() {
+        { std::lock_guard<std::mutex> lock(mutex); stopping = true; }
+        pumped.notify_all();
+        if (thread.joinable()) { signal_stop(); thread.join(); }
+    }
+    // Stops the thread and releases the function. Its finalizer drops the
+    // function's share of the watcher.
+    void halt() {
+        stop_thread();
+        if (!released) { released = true; napi_release_threadsafe_function(fn, napi_tsfn_release); }
+    }
+    static void pump(napi_env env, napi_value js, void* context, void*) {
+        auto w = static_cast<Watcher*>(context);
+        { std::lock_guard<std::mutex> lock(w->mutex); if (w->stopping || !env) return; }
+        napi_value self, result; bool failed = napi_get_undefined(env, &self) != napi_ok || napi_call_function(env, self, js, 0, nullptr, &result) != napi_ok;
+        { std::lock_guard<std::mutex> lock(w->mutex); w->pending = false; }
+        w->pumped.notify_all();
+        bool pending = false;
+        if (failed && napi_is_exception_pending(env, &pending) == napi_ok && pending) {
+            // The pump's exception reaches the process as an uncaught
+            // exception. The watcher keeps watching: a pump that threw has
+            // taken the event it threw on, so the next pump makes progress.
+            napi_value error; if (napi_get_and_clear_last_exception(env, &error) == napi_ok) napi_fatal_exception(env, error);
+        }
+    }
+    // Runs when the function is released, or when the environment ends first;
+    // then the thread is stopped here before the model can go.
+    static void finalize(napi_env, void* data, void*) {
+        auto share = static_cast<std::shared_ptr<Watcher>*>(data);
+        (*share)->stop_thread(); (*share)->released = true; delete share;
+    }
+};
+struct Model {
+    oa_appmodel* value = nullptr; std::shared_ptr<Watcher> watcher;
+    void unwatch() { if (watcher) { watcher->halt(); watcher.reset(); } }
+    ~Model(){unwatch();if(value)oa_appmodel_destroy(value);}
+};
 struct Session { oa_appmodel_session* value = nullptr; napi_ref model = nullptr; napi_env env = nullptr;
     ~Session(){if(value)oa_appmodel_session_destroy(value);if(model)napi_delete_reference(env,model);} };
 void check(napi_status s) { if (s != napi_ok) throw "invalid native binding argument"; }
@@ -80,7 +184,35 @@ napi_value create(napi_env env, napi_callback_info info) {
         model.release(); return value;
     });
 }
-napi_value dispose(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto m = a.model(); status(oa_appmodel_destroy(m->value)); m->value = nullptr; return undefined(env); }); }
+napi_value dispose(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto m = a.model(); m->unwatch(); status(oa_appmodel_destroy(m->value)); m->value = nullptr; return undefined(env); }); }
+// watch(model, fn): fn pumps on the JS thread whenever the core has work.
+napi_value watch(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) {
+        auto m = a.model(); if (m->watcher) throw "AppModel instance already watched";
+        auto w = std::make_shared<Watcher>();
+        status(oa_appmodel_wait_handle(m->value, &w->ready));
+        if (!w->open()) throw "AppModel ready watcher unavailable";
+        napi_value name; check(napi_create_string_utf8(env, "AppModel ready", NAPI_AUTO_LENGTH, &name));
+        auto share = new std::shared_ptr<Watcher>(w);
+        if (napi_create_threadsafe_function(env, a.at(1), nullptr, name, 0, 1, share, Watcher::finalize, w.get(), Watcher::pump, &w->fn) != napi_ok) {
+            delete share; throw "AppModel ready watcher unavailable";
+        }
+        m->watcher = w;
+        check(napi_unref_threadsafe_function(env, w->fn));
+        auto raw = w.get();
+        try { w->thread = std::thread([raw] { raw->run(); }); }
+        catch (...) { m->unwatch(); throw "AppModel ready watcher unavailable"; }
+        return undefined(env);
+    });
+}
+// watchRef(model, held): a held watcher keeps the event loop alive.
+napi_value watch_ref(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) {
+        auto m = a.model(); bool held; check(napi_get_value_bool(env, a.at(1), &held));
+        if (m->watcher) check(held ? napi_ref_threadsafe_function(env, m->watcher->fn) : napi_unref_threadsafe_function(env, m->watcher->fn));
+        return undefined(env);
+    });
+}
 napi_value request_id(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { return integer(env, oa_appmodel_request_id(a.model()->value)); }); }
 napi_value kind(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(1); oa_appmodel_error e{}; status(oa_appmodel_kind(a.model()->value, span(raw), &e), e); return undefined(env); }); }
 napi_value command(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(1); oa_appmodel_error e{}; status(oa_appmodel_command(a.model()->value, span(raw), a.id(2), &e), e); return undefined(env); }); }
@@ -105,6 +237,7 @@ napi_value proposals(napi_env env, napi_callback_info info) {
 napi_value apply_proposal(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto id = a.text(3); oa_appmodel_error e{}; auto s = oa_appmodel_apply_proposal(a.model()->value, a.id(1), a.id(2), span(id), &e); napi_value v;
     if (s == OA_APPMODEL_NOT_FOUND) { check(napi_get_boolean(env, false, &v)); return v; } status(s, e); check(napi_get_boolean(env, true, &v)); return v; }); }
 napi_value session_activation(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto app = a.text(1), raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_session_activation(a.session()->value, span(app), span(raw), a.id(3), &e), e); return undefined(env); }); }
+napi_value call_by_person(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { int marked=0;oa_appmodel_error e{};status(oa_appmodel_call_by_person(a.model()->value,a.id(1),&marked,&e),e);napi_value value;check(napi_get_boolean(env,marked==1,&value));return value; }); }
 napi_value callback_fault(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { oa_appmodel_error e{};status(oa_appmodel_callback_fault(a.model()->value,a.id(1),&e),e);return undefined(env); }); }
 napi_value complete_activation(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_complete_activation(a.model()->value, a.id(1), span(raw), &e), e); return undefined(env); }); }
 napi_value job_start(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { char storage[128]; oa_appmodel_buffer out{storage, sizeof(storage), 0}; uint64_t h; oa_appmodel_error e{};
@@ -121,6 +254,7 @@ napi_value replace(napi_env env, napi_callback_info info) {
 napi_value select(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_select(a.model()->value, a.id(1), span(raw), &e), e); return undefined(env); }); }
 napi_value set_selections(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw=a.text(3);oa_appmodel_error e{};status(oa_appmodel_set_selections(a.model()->value,a.id(1),a.id(2),span(raw),&e),e);return undefined(env); }); }
 napi_value context_close(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { oa_appmodel_error e{}; status(oa_appmodel_context_close(a.model()->value, a.id(1), &e), e); return undefined(env); }); }
+napi_value context_close_cause(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto cause = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_context_close_cause(a.model()->value, a.id(1), span(cause), &e), e); return undefined(env); }); }
 napi_value submit(napi_env env, napi_callback_info info) {
     return call(env, info, [&](Args& a) { auto method = a.text(2), raw = a.text(3); oa_appmodel_error e{};
         auto s = a.count > 4 && a.id(4) ? oa_appmodel_submit_from_call(a.model()->value, a.id(4), a.id(1), span(method), span(raw), &e)
@@ -137,8 +271,8 @@ napi_value next(napi_env env, napi_callback_info info) {
         property(env, value, "bytes", bytes(env, storage.data(), out.size)); return value; });
 }
 napi_value complete(napi_env env, napi_callback_info info) {
-    return call(env, info, [&](Args& a) { auto outcome = a.text(2), reason = a.text(3), summary = a.text(4), effects = a.text(5), entities = a.text(8), collections = a.text(9);
-        oa_appmodel_completion c{span(outcome), span(reason), span(summary), span(effects), a.id(6), a.id(7), {span(entities), span(collections)}}; oa_appmodel_error e{};
+    return call(env, info, [&](Args& a) { auto outcome = a.text(2), reason = a.text(3), summary = a.text(4), effects = a.text(5), entities = a.text(8), collections = a.text(9), detail = a.text(10);
+        oa_appmodel_completion c{span(outcome), span(reason), span(summary), span(effects), a.id(6), a.id(7), {span(entities), span(collections)}, span(detail)}; oa_appmodel_error e{};
         status(oa_appmodel_complete(a.model()->value, a.id(1), &c, &e), e); return undefined(env); });
 }
 napi_value end_proposal(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_end_proposal(a.model()->value, a.id(1), span(raw), &e), e); return undefined(env); }); }
@@ -167,6 +301,7 @@ napi_value abi_version(napi_env env, napi_callback_info info) { return call(env,
 napi_value initialize(napi_env env, napi_value exports) {
     const napi_property_descriptor methods[] = {
         {"abiVersion", nullptr, abi_version}, {"create", nullptr, create}, {"dispose", nullptr, dispose}, {"requestId", nullptr, request_id},
+        {"watch", nullptr, watch}, {"watchRef", nullptr, watch_ref},
         {"pending",nullptr,pending}, {"completeRead",nullptr,complete_read}, {"refuseRead",nullptr,refuse_read},
         {"contextRelease",nullptr,context_release}, {"jobRelease",nullptr,job_release},
         {"sessionCreate",nullptr,session_create}, {"sessionReceive",nullptr,session_receive}, {"sessionAccept",nullptr,session_accept},
@@ -181,7 +316,7 @@ napi_value initialize(napi_env env, napi_value exports) {
         {"jobStart", nullptr, job_start}, {"jobFinish", nullptr, job_finish},
         {"kind", nullptr, kind}, {"command", nullptr, command}, {"context", nullptr, context}, {"contextRef", nullptr, context_ref},
         {"declarationPrefix",nullptr,declaration_prefix},
-        {"commit", nullptr, commit}, {"replace", nullptr, replace}, {"select", nullptr, select}, {"contextClose", nullptr, context_close},
+        {"commit", nullptr, commit}, {"replace", nullptr, replace}, {"select", nullptr, select}, {"contextClose", nullptr, context_close}, {"contextCloseCause", nullptr, context_close_cause}, {"callByPerson", nullptr, call_by_person},
         {"setSelections",nullptr,set_selections},
         {"submit", nullptr, submit}, {"next", nullptr, next}, {"complete", nullptr, complete},
         {"endProposal", nullptr, end_proposal}, {"endUndoGroup", nullptr, end_group}, {"close", nullptr, close},

@@ -3,11 +3,9 @@ package runtime
 import (
 	"context"
 	"errors"
-	"runtime"
 	"testing"
 
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	identity "github.com/openabstractions/abstraction-identity"
 	inferencewire "github.com/openabstractions/abstraction-inference/go/abstraction/inference/api"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
 )
@@ -99,7 +97,7 @@ func TestChat3DiscoveryBindsBeforeOneLocalCandidate(t *testing.T) {
 
 func TestChat3BindFailureSurvivesListenAndOnError(t *testing.T) {
 	o := jobOptions(t)
-	o.InferenceEndpoint = o.Endpoint + "-inference"
+	o.InferenceEndpoint = fixtureSibling(t, o.Endpoint, "-inference")
 	o.Sink = nil
 	failure := errors.New("binding refused")
 	calls := 0
@@ -113,15 +111,17 @@ func TestChat3BindFailureSurvivesListenAndOnError(t *testing.T) {
 	var reported []error
 	o.OnError = func(err error) { reported = append(reported, err) }
 	h, err := Listen(o)
-	if runtime.GOOS == "darwin" {
-		// The unsigned Unix fixture cannot satisfy the resolver's Program
-		// requirement. The discovery fixture above exercises the failing bind
-		// with a real local Job provider, independent of listener transport.
+	if afUnixOnDarwin(o.Endpoint) {
+		// A Unix fixture on macOS cannot satisfy the resolver's Program
+		// requirement (ruling 11). The discovery fixture above exercises the
+		// failing bind with a real local Job provider.
 		if h != nil {
 			h.Close()
+			t.Fatal("an AF_UNIX runtime started on macOS")
 		}
-		if !errors.Is(err, identity.ErrNotProven) || h != nil || calls != 0 || len(reported) != 0 {
-			t.Fatal(h, err, calls, reported)
+		assertPIDRefusal(t, err)
+		if calls != 0 || len(reported) != 0 {
+			t.Fatal(calls, reported)
 		}
 		return
 	}

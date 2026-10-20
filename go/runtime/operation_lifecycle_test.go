@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,11 +22,12 @@ import (
 	"github.com/openabstractions/abstraction-facade/go/client"
 	job "github.com/openabstractions/abstraction-job/go"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
+	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
 )
 
 func lifecycleClient(t *testing.T, ctx context.Context, endpoint string) *client.JobsClient {
 	t.Helper()
-	c, err := client.New(endpoint).ResolveJobs(ctx, client.Requirements{})
+	c, err := fixtureMachine(t, endpoint).ResolveJobAcceptance(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,9 +68,7 @@ func lifecycleObserve(t *testing.T, ctx context.Context, c *client.JobsClient, i
 }
 
 func TestOperationLifecycleServiceOnlyRestartAndChunks(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("Program proof unavailable on current shared transport")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	body := bytes.Repeat([]byte("bounded service-owned result\n"), 8192)
 	started, release := make(chan struct{}, 4), make(chan struct{})
 	var releaseOnce sync.Once
@@ -177,10 +175,21 @@ func (e lifecyclePausedExecutor) Serve(ctx context.Context, s job.Store) error {
 	}
 }
 
-func TestOperationLifecycleCancellationAndFailure(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("Program proof unavailable on current shared transport")
+// ServeWithSubjectLookup is the form the provider starts a subject-serving
+// executor with; it waits for ready too. Without it the embedded execution's
+// method runs at once, and the runner claims pending work as soon as the
+// store announces it.
+func (e lifecyclePausedExecutor) ServeWithSubjectLookup(ctx context.Context, s job.Store, lookup acceptanceprovider.SubjectLookup) error {
+	select {
+	case <-e.ready:
+		return e.HTTPExecution.ServeWithSubjectLookup(ctx, s, lookup)
+	case <-ctx.Done():
+		return nil
 	}
+}
+
+func TestOperationLifecycleCancellationAndFailure(t *testing.T) {
+	skipOnMacOS(t, "its completion race misses the cancel deadline over XPC on macOS")
 	for _, mode := range []string{"pending", "running", "completion-race", "failure"} {
 		t.Run(mode, func(t *testing.T) {
 			body := []byte("complete if cancellation loses")
@@ -311,9 +320,7 @@ func TestOperationLifecycleCallerProcess(t *testing.T) {
 }
 
 func TestOperationLifecycleContinuesAfterCallerExit(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("Program proof unavailable on current shared transport")
-	}
+	skipOnMacOS(t, "its exiting caller gets no child receipt over XPC on macOS yet")
 	body := bytes.Repeat([]byte("caller exited; service retained work\n"), 3000)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	var once sync.Once

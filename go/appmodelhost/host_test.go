@@ -85,7 +85,7 @@ func TestNativeBoundsAndRefusal(t *testing.T) {
 			t.Fatal("malformed request not refused")
 		}
 	}
-	if _, err := openNative("relative.dll", "fixture", "fixture", "0"); err == nil {
+	if _, err := Open("relative.dll", "fixture", nil, nil); err == nil {
 		t.Fatal("relative library accepted")
 	}
 }

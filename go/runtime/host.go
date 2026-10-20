@@ -7,10 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	asks "github.com/openabstractions/abstraction-asks/go"
@@ -22,8 +23,8 @@ import (
 	"github.com/openabstractions/abstraction-facade/go/resolution"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
+	jobapi "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
-	logging "github.com/openabstractions/abstraction-logging/go"
 	logservice "github.com/openabstractions/abstraction-logging/go/service"
 	model "github.com/openabstractions/abstraction-model/go"
 	modelservice "github.com/openabstractions/abstraction-model/go/service"
@@ -65,6 +66,9 @@ type Options struct {
 	// LogHistoryPolicy narrows history reading and observation, for example
 	// HistoryPolicyFromRights. Nil keeps same-account Program proof.
 	LogHistoryPolicy logservice.HistoryPolicy
+	// LogKeepInfoMilestone recognizes a retained milestone from a bound
+	// writer. Nil applies the ordinary tier policy to every record.
+	LogKeepInfoMilestone func(context.Context, *identity.Peer, string) bool
 	// LogApplicationHistoryPolicy supplies the shared typed batch boundary for
 	// reader@2 and observer@2. It is required with an owned retained provider.
 	LogApplicationHistoryPolicy logservice.ApplicationHistoryPolicy
@@ -77,6 +81,8 @@ type Options struct {
 	// ModelRegistry explicitly selects model providers. Nil leaves lookup absent.
 	ModelRegistry *model.Registry
 	ModelEndpoint string
+	// ModelRecipes supplies the owner facts and account Storage inventory for catalog@1 FitRecipes.
+	ModelRecipes modelservice.RecipeSources
 	// ModelPolicy narrows lookup per registry, for example ModelPolicyFromRights.
 	ModelPolicy modelservice.LookupPolicy
 	// Router explicitly selects a router provider. Nil leaves routing absent.
@@ -118,6 +124,9 @@ type Options struct {
 	// state provider; nil uses a bounded CAS file store.
 	StorageWriteRecordPath string
 	StorageWriteRecords    casapi.Store
+	// StorageWriterGuard adds the write guard and its ledger to the writer
+	// (storage STO-W14, STO-W15). Nil writes without a floor or budget.
+	StorageWriterGuard *storageservice.WriterGuard
 	// StorageChangesPolicy adds the change-observation contract on the storage
 	// endpoint; it authorizes each call, and StoragePolicy filters each object.
 	// StorageChangesInterval sets how often a listing provider is polled
@@ -143,9 +152,17 @@ type Options struct {
 	// QuestionOperatorAnswers additionally admits each operator answer
 	// (asks ASK-O17); nil admits every authorized operator.
 	QuestionOperatorAnswers asksservice.AuthorizeOperator
-	QuestionPresenter       asksservice.PresentationSession
-	QuestionResponder       asksservice.AuthorizeResponder
-	QuestionResponderWait   asksservice.ResponderEnrollment
+	// QuestionServingScope is the runtime's own owner scope, kept to the
+	// peers QuestionServing admits: the serving runtime process
+	// (asksservice.Host.EnableServingScope). Empty reserves none.
+	QuestionServingScope  string
+	QuestionServing       func(*identity.Peer) bool
+	QuestionPresenter     asksservice.PresentationSession
+	QuestionResponder     asksservice.AuthorizeResponder
+	QuestionResponderWait asksservice.ResponderEnrollment
+	// QuestionResponderAdmission checks the bound responder before Asks reads
+	// the Book. Responder-wait uses QuestionResponderWait instead.
+	QuestionResponderAdmission func(context.Context, *identity.Peer) error
 	// QuestionChoiceResponder checks an enrolled assistant answering a
 	// shared ordinary choice (asks ASK-R9). Nil keeps those methods refused.
 	QuestionChoiceResponder asksservice.AuthorizeChoiceResponder
@@ -155,6 +172,14 @@ type Options struct {
 	// QuestionAskPolicy decides each application Ask, for example
 	// AskPolicyFromRights. Nil keeps same-account Program proof.
 	QuestionAskPolicy asksservice.AskPolicy
+	// QuestionBoxResolver reads how the person knows a box a question names
+	// (asks ASK-B1). Nil refuses every question about a box.
+	QuestionBoxResolver asksservice.ResolveBox
+	// QuestionBoxAdmit and QuestionBoxAnswer check each question about a box
+	// before it is asked and finish its answer's effect before the asker
+	// reads it. They need QuestionBoxResolver; nil applies no effect.
+	QuestionBoxAdmit  asksservice.AdmitBoxQuestion
+	QuestionBoxAnswer asksservice.AwaitBoxAnswer
 	// Prepared by trusted typed capability owners, independently of ordinary Ask.
 	QuestionPermissionPrepare asksservice.PreparePermission
 	QuestionPermissionObserve asksservice.ObservePermission
@@ -167,7 +192,11 @@ type Options struct {
 	QuestionNotificationBlocked asksservice.NotificationBlocked
 	// RightsPolicy is an explicit decision provider. Enforcer authorization is
 	// required to evaluate another receiving service's attributed subject.
-	RightsPolicy           *rights.DecisionPolicy
+	RightsPolicy *rights.DecisionPolicy
+	// RightsStatePath is the file RightsPolicy decides from. Its folder is
+	// watched, so the rights candidates' readiness follows the file; empty
+	// follows only the policy's own committed changes.
+	RightsStatePath        string
 	RightsEnforcer         rightsservice.AuthorizeEnforcer
 	RightsSelectorEnforcer rightsservice.AuthorizeSelectorEnforcer
 	// RightsOperator explicitly authorizes policy administration; nil omits its contract.
@@ -215,6 +244,15 @@ type Options struct {
 	// another OS user or substitute claims for the observed executable path.
 	ManagedJobs bool
 	JobPolicy   func(*identity.Peer) bool
+	// JobSetAside hears each job journal the store's start set aside or
+	// skipped (acceptanceprovider.Options.SetAside); nil hears none.
+	JobSetAside func(path, reason string)
+	// JobOfferRequestLookup supplies the local delivery owner with Job's check
+	// for an accepted offer operation before the executor can deliver work.
+	JobOfferRequestLookup func(func(context.Context, string) ([]byte, bool, error))
+	// JobResultLinked hears each name LinkResult makes (JOB-A17); nil
+	// hears nothing. It must return at once.
+	JobResultLinked func(acceptanceprovider.ResultLinked)
 	// JobMethodPolicy may narrow access per generated method after caller
 	// authorization. Nil retains same-owner Program-proven access plus JobPolicy.
 	// It supplies no rights-service lookup by itself.
@@ -226,8 +264,12 @@ type Options struct {
 	// (abstraction-rights RIGHTS-R23).
 	JobStanding        acceptanceprovider.StandingDecider
 	JobStandingChanges func(changed func()) (remove func())
-	Sink               logging.Sink
-	OnError            func(error)
+	Sink               logstore.Sink
+	// OnError reports startup and service failures. Serve delivers provider
+	// catalogue diagnostics serially and may coalesce pending duplicates.
+	// Close discards pending catalogue diagnostics and allows an already
+	// admitted callback to finish on the Serve stack.
+	OnError func(error)
 }
 
 type Host struct {
@@ -255,11 +297,13 @@ type Host struct {
 	rightsIndex         int
 	rightsOperatorIndex int
 	rightsPolicy        *rights.DecisionPolicy
+	rightsStatePath     string
 	credentials         CredentialsService
 	credentialsIndex    int
 	inference           InferenceService
 	inferenceIndex      int
 	providers           DeclaredProviders
+	providerDiagnostics *providerDiagnostics
 	registry            RegistryService
 	registryIndex       int
 	lending             LendingService
@@ -272,7 +316,13 @@ type Host struct {
 	candidates          []resolution.Candidate
 	onError             func(error)
 	startupErrors       []error
-	started             atomic.Bool
+	lifecycle           sync.Mutex
+	started, closed     bool
+	stopServices        context.CancelFunc
+	stopProviders       context.CancelFunc
+	providersDone       chan struct{}
+	closeOnce           sync.Once
+	closeErr            error
 }
 
 // JobLogicalOwner returns the identity of this host's already-open Job provider.
@@ -284,8 +334,18 @@ func (h *Host) JobLogicalOwner() string {
 	return h.jobs.provider.LogicalOwner()
 }
 
+// OfferDownload hands the original bound Panel call to this host's existing
+// Job owner. A nil files slice reads the accepted offer by caller and key.
+func (h *Host) OfferDownload(ctx context.Context, call *listen.FramedCall, key string, files []jobapi.Submission) jobapi.SetAcceptance {
+	if h == nil || h.jobs == nil {
+		return unavailableOfferDownload()
+	}
+	return h.jobs.offerDownload(ctx, call, key, files)
+}
+
 // CollectJobTmp delegates one explicit pass to the already-open Job provider.
-// It starts no provider and schedules no maintenance.
+// It starts no provider and schedules no maintenance; the serve runtime calls
+// it once a day with the current tmp_max_retention.
 func (h *Host) CollectJobTmp(ctx context.Context, now time.Time, maxRetention time.Duration) ([]acceptanceprovider.TmpRemoval, error) {
 	if h == nil || h.jobs == nil || h.jobs.provider == nil {
 		return nil, nil
@@ -409,7 +469,10 @@ func Listen(options Options) (*Host, error) {
 	if options.QuestionResponderWait != nil && options.QuestionResponder == nil {
 		return nil, errors.New("runtime: responder wait requires responder authority")
 	}
-	if options.QuestionBook != nil && !options.QuestionBook.ApplicationProfile() || options.QuestionBook == nil && (options.QuestionEndpoint != "" || options.QuestionOperator != nil || options.QuestionResponder != nil || options.QuestionChoiceResponder != nil || options.QuestionAnsweringRequest != nil || options.QuestionAskPolicy != nil || options.QuestionPermissionPrepare != nil || options.QuestionPermissionObserve != nil || options.QuestionNotificationPolicy != nil || options.QuestionNotificationBlocked != nil) {
+	if options.QuestionResponderAdmission != nil && options.QuestionResponder == nil && options.QuestionChoiceResponder == nil && options.QuestionAnsweringRequest == nil {
+		return nil, errors.New("runtime: responder admission requires responder authority")
+	}
+	if options.QuestionBook != nil && !options.QuestionBook.ApplicationProfile() || options.QuestionBook == nil && (options.QuestionEndpoint != "" || options.QuestionOperator != nil || options.QuestionResponder != nil || options.QuestionChoiceResponder != nil || options.QuestionAnsweringRequest != nil || options.QuestionAskPolicy != nil || options.QuestionBoxResolver != nil || options.QuestionBoxAdmit != nil || options.QuestionBoxAnswer != nil || options.QuestionPermissionPrepare != nil || options.QuestionPermissionObserve != nil || options.QuestionNotificationPolicy != nil || options.QuestionNotificationBlocked != nil) {
 		return nil, errors.New("runtime: questions require a separate application-profile book")
 	}
 	if (options.QuestionNotificationPolicy == nil) != (options.QuestionNotificationBlocked == nil) {
@@ -465,6 +528,7 @@ func Listen(options Options) (*Host, error) {
 	} else {
 		h.logging = l
 		l.OnError = options.OnError
+		l.KeepInfoMilestone = options.LogKeepInfoMilestone
 		if options.LogHistoryPolicy != nil {
 			if err := l.EnableHistoryPolicy(options.LogHistoryPolicy); err != nil {
 				return nil, errors.Join(err, h.Close())
@@ -517,7 +581,7 @@ func Listen(options Options) (*Host, error) {
 		c.OnError = options.OnError
 	}
 	if jobsConfigured {
-		h.jobs, err = listenJobsAfterDrain(options.JobEndpoint, options.JobRoot, options.JobOwner, owner.Uid, options.JobPolicy, options.JobExecutor, options.ManagedJobs)
+		h.jobs, err = listenJobsAfterDrain(options.JobEndpoint, options.JobRoot, options.JobOwner, owner.Uid, options.JobPolicy, options.JobExecutor, options.ManagedJobs, acceptanceprovider.Options{SetAside: options.JobSetAside})
 		if err == nil {
 			h.jobs.methodPolicy = options.JobMethodPolicy
 			h.jobs.standing(options.JobStanding, options.JobStandingChanges)
@@ -529,6 +593,10 @@ func Listen(options Options) (*Host, error) {
 		} else {
 			h.jobs.onError = options.OnError
 			h.jobs.provider.SetErrorReporter(options.OnError)
+			h.jobs.provider.SetResultLinked(options.JobResultLinked)
+			if options.JobOfferRequestLookup != nil {
+				options.JobOfferRequestLookup(h.jobs.provider.AcceptedOfferRequest)
+			}
 		}
 	}
 	if options.ModelRegistry != nil {
@@ -550,7 +618,9 @@ func Listen(options Options) (*Host, error) {
 			// catalog@1 shares the model endpoint and reads this runtime's own
 			// resource table and router, gated like router@1 Offer.
 			if options.Router != nil && options.ResourceTable != nil && options.RouterPolicy != nil {
-				if err := h.model.EnableCatalog(modelCatalogSources(options.Router, options.ResourceTable, options.ResourceLeases), modelCatalogPolicy(options.RouterPolicy)); err != nil {
+				sources := modelCatalogSources(options.Router, options.ResourceTable, options.ResourceLeases)
+				sources.Recipes = options.ModelRecipes
+				if err := h.model.EnableCatalog(sources, modelCatalogPolicy(options.RouterPolicy)); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
 				h.modelCatalog = true
@@ -612,6 +682,11 @@ func Listen(options Options) (*Host, error) {
 				if err := h.storage.EnableWriter(options.StorageWritePolicy, options.StorageWriteLimit, records, options.StorageWriteRecordPath); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
+				if options.StorageWriterGuard != nil {
+					if err := h.storage.EnableWriterGuard(*options.StorageWriterGuard); err != nil {
+						startupErrors = append(startupErrors, fmt.Errorf("runtime storage write guard startup: %w", err))
+					}
+				}
 			}
 			if options.StorageChangesPolicy != nil {
 				interval, capacity := options.StorageChangesInterval, options.StorageChangesCapacity
@@ -639,7 +714,11 @@ func Listen(options Options) (*Host, error) {
 		}
 	}
 	if options.QuestionBook != nil {
-		h.questions, err = asksservice.Listen(options.QuestionEndpoint, options.QuestionBook)
+		if options.QuestionResponderWait != nil && options.RightsPolicy != nil {
+			h.questions, err = asksservice.ListenWithResponderObservation(options.QuestionEndpoint, options.QuestionBook, options.RightsPolicy.OnChange)
+		} else {
+			h.questions, err = asksservice.Listen(options.QuestionEndpoint, options.QuestionBook)
+		}
 		if err != nil {
 			startupErrors = append(startupErrors, fmt.Errorf("runtime questions startup: %w", err))
 		} else {
@@ -664,6 +743,11 @@ func Listen(options Options) (*Host, error) {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
+			if options.QuestionServingScope != "" {
+				if err := h.questions.EnableServingScope(options.QuestionServingScope, options.QuestionServing); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
 			if options.QuestionPresenter != nil {
 				if err := h.questions.EnablePresenter(options.QuestionPresenter); err != nil {
 					return nil, errors.Join(err, h.Close())
@@ -671,6 +755,11 @@ func Listen(options Options) (*Host, error) {
 			}
 			if options.RightsPolicy != nil && options.RightsPolicy.RefreshMetaHolder != nil && (options.QuestionResponder != nil || options.QuestionChoiceResponder != nil || options.QuestionAnsweringRequest != nil) {
 				if err := h.questions.EnableResponderPreparation(options.RightsPolicy.PrepareMetaHolderContext); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.QuestionResponderAdmission != nil {
+				if err := h.questions.EnableResponderAdmission(options.QuestionResponderAdmission); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
@@ -696,6 +785,16 @@ func Listen(options Options) (*Host, error) {
 			}
 			if options.QuestionAskPolicy != nil {
 				if err := h.questions.EnableAskPolicy(options.QuestionAskPolicy); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.QuestionBoxResolver != nil {
+				if err := h.questions.EnableBoxQuestions(options.QuestionBoxResolver); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.QuestionBoxAdmit != nil || options.QuestionBoxAnswer != nil {
+				if err := h.questions.EnableBoxAnswers(options.QuestionBoxAdmit, options.QuestionBoxAnswer); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
@@ -788,6 +887,10 @@ func Listen(options Options) (*Host, error) {
 	// Without a logging provider the history contracts stay registered not_ready,
 	// like the sink, so a client sees the missing sink instead of an unknown
 	// contract. A provider that offers no history or observation omits them.
+	// Crash reports share the sink's listener and readiness (LOG-S18).
+	crash := h.candidates[0]
+	crash.Reference.Contract = "abstraction.logging/crash@1"
+	h.candidates = append(h.candidates, crash)
 	if h.logging == nil || h.logging.HistoryAvailable() {
 		history := h.candidates[0]
 		history.Reference.Contract = "abstraction.logging/reader@1"
@@ -811,6 +914,19 @@ func Listen(options Options) (*Host, error) {
 		sources.Reference.Contract = "abstraction.logging/source-reader@1"
 		h.candidates = append(h.candidates, sources)
 	}
+	// Debug packages decide each program as reader@2 does, so they are served
+	// beside it (LOG-K1).
+	if options.LogApplicationHistoryPolicy.Check != nil {
+		packages := h.candidates[0]
+		packages.Reference.Contract = "abstraction.logging/package@1"
+		packages.Ready = h.logging != nil && h.logging.PackagesAvailable() && h.logging.ApplicationHistoryAvailable()
+		h.candidates = append(h.candidates, packages)
+		// The unified view admits each row as reader@2 does (LOG-V2).
+		view := h.candidates[0]
+		view.Reference.Contract = "abstraction.logging/view@1"
+		view.Ready = h.logging != nil && h.logging.ApplicationHistoryAvailable()
+		h.candidates = append(h.candidates, view)
+	}
 	if h.jobs != nil {
 		inventory := h.jobs.candidate(options.JobEndpoint)
 		inventory.Reference.Contract = "abstraction.job/inventory@1"
@@ -821,6 +937,20 @@ func Listen(options Options) (*Host, error) {
 			operator := h.jobs.candidate(options.JobEndpoint)
 			operator.Reference.Contract = "abstraction.job/operator@1"
 			h.candidates = append(h.candidates, operator)
+			// A kind's own operator, such as the person's download
+			// operator, is served on the same endpoint under the same
+			// per-call decision (abstraction-download DL-O1). It resolves
+			// under its contract's own capability, abstraction.download for
+			// abstraction.download/operator@1, as every contract resolves
+			// through client.ResolveService.
+			if kind, ok := options.JobExecutor.(acceptanceprovider.KindOperatorServer); ok {
+				if capability, _, found := strings.Cut(kind.KindOperatorContract(), "/"); found && capability != "" {
+					served := h.jobs.candidate(options.JobEndpoint)
+					served.Reference.Capability = capability
+					served.Reference.Contract = kind.KindOperatorContract()
+					h.candidates = append(h.candidates, served)
+				}
+			}
 		}
 	}
 	if options.ModelRegistry != nil {
@@ -931,7 +1061,7 @@ func Listen(options Options) (*Host, error) {
 	// following the state (watchRightsState).
 	rightsReady := h.rights != nil && options.RightsPolicy.CheckState(context.Background()) == nil
 	if options.RightsPolicy != nil {
-		h.rightsPolicy = options.RightsPolicy
+		h.rightsPolicy, h.rightsStatePath = options.RightsPolicy, options.RightsStatePath
 		h.rightsIndex = len(h.candidates)
 		h.candidates = append(h.candidates, resolution.Candidate{Ready: rightsReady, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.rights", Contract: "abstraction.rights/authorization@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RightsEndpoint, Guarantees: []string{},
@@ -969,6 +1099,9 @@ func Listen(options Options) (*Host, error) {
 	}
 	h.resolver.OnError = options.OnError
 	if h.providers != nil {
+		if h.onError != nil {
+			h.providerDiagnostics = &providerDiagnostics{ready: make(chan struct{}, 1)}
+		}
 		h.providers.Watch(h.refreshProviders)
 	}
 	if h.configObserverIndex >= 0 {
@@ -1014,9 +1147,37 @@ func Listen(options Options) (*Host, error) {
 }
 
 func (h *Host) Close() error {
+	h.closeOnce.Do(func() { h.closeErr = h.close() })
+	return h.closeErr
+}
+
+func (h *Host) close() error {
+	h.lifecycle.Lock()
+	h.closed = true
+	stopServices := h.stopServices
+	stopProviders, providersDone := h.stopProviders, h.providersDone
+	h.lifecycle.Unlock()
+
+	if h.providerDiagnostics != nil {
+		h.providerDiagnostics.seal()
+	}
 	var errs []error
 	if h.resolver != nil {
 		errs = append(errs, h.resolver.Close())
+	}
+	// The provider owner joins publication while its dependent services
+	// still hold the registry, directory and routing state it reads.
+	if stopProviders != nil {
+		stopProviders()
+	}
+	if h.providers != nil {
+		errs = append(errs, h.providers.Close())
+	}
+	if providersDone != nil {
+		<-providersDone
+	}
+	if stopServices != nil {
+		stopServices()
 	}
 	if h.logging != nil {
 		errs = append(errs, h.logging.Close())
@@ -1050,9 +1211,6 @@ func (h *Host) Close() error {
 	}
 	if h.inference != nil {
 		errs = append(errs, h.inference.Close())
-	}
-	if h.providers != nil {
-		errs = append(errs, h.providers.Close())
 	}
 	if h.applications != nil {
 		errs = append(errs, h.applications.Close())
@@ -1090,6 +1248,15 @@ func (h *Host) stopped(index int, err error) {
 	}
 }
 
+// ConfigInvalidated exposes the local Config owner's notification generation
+// to composed runtime workers. Config values still require a typed read.
+func (h *Host) ConfigInvalidated() <-chan struct{} {
+	if h.config == nil {
+		return nil
+	}
+	return h.config.Invalidated()
+}
+
 func (h *Host) refreshConfigObservation() {
 	h.mu.Lock()
 	// Read live provider state while holding the catalog update lock. A failure
@@ -1113,12 +1280,26 @@ func (h *Host) refreshConfigObservation() {
 // Serve isolates a stopped capability from the resolver and its sibling. It
 // marks the stopped capability not_ready; activation/restart belongs to the host
 // lifecycle and is deliberately not an unbounded retry loop here.
-func (h *Host) Serve(ctx context.Context) error {
-	if !h.started.CompareAndSwap(false, true) {
+func (h *Host) Serve(caller context.Context) error {
+	h.lifecycle.Lock()
+	if h.started || h.closed {
+		h.lifecycle.Unlock()
 		return errors.New("runtime: host already served")
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	h.started = true
+	lifetime := caller
+	if h.providers != nil {
+		if caller.Err() != nil {
+			h.lifecycle.Unlock()
+			h.Close()
+			return nil
+		}
+		// Caller cancellation closes the resolver first. Dependent service
+		// lifetimes end when the provider owner finishes Close and Serve.
+		lifetime = context.WithoutCancel(caller)
+	}
+	ctx, cancel := context.WithCancel(lifetime)
+	h.stopServices = cancel
 	var workers sync.WaitGroup
 	if h.credentials != nil {
 		workers.Add(1)
@@ -1151,10 +1332,15 @@ func (h *Host) Serve(ctx context.Context) error {
 		go func() { defer workers.Done(); h.stopped(h.lendingIndex, h.lending.Serve(ctx)) }()
 	}
 	if h.providers != nil {
+		providerCtx, stopProviders := context.WithCancel(ctx)
+		providersDone := make(chan struct{})
+		h.stopProviders, h.providersDone = stopProviders, providersDone
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			if err := h.providers.Serve(ctx); err != nil && h.onError != nil {
+			err := h.providers.Serve(providerCtx)
+			close(providersDone)
+			if err != nil && h.onError != nil {
 				h.onError(err)
 			}
 		}()
@@ -1200,8 +1386,11 @@ func (h *Host) Serve(ctx context.Context) error {
 		workers.Add(1)
 		go func() { defer workers.Done(); h.stopped(2, h.jobs.Serve(ctx)) }()
 	}
-	err := h.resolver.Serve(ctx)
-	cancel()
+	h.lifecycle.Unlock()
+	if h.providerDiagnostics != nil {
+		return h.serveWithProviderDiagnostics(caller, &workers)
+	}
+	err := h.resolver.Serve(caller)
 	h.Close()
 	workers.Wait()
 	return err

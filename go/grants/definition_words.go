@@ -88,16 +88,17 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 			return "", "", false
 		}
 		return "use the credential " + definitionQuote(value.Name), "through its registered services and websites", true
+	case ContentRemoveAction:
+		return "remove models and files", "from this computer", true
 	case LendAction:
 		if name, valid := strings.CutPrefix(resource, "engine:"); valid && definitionPlainName(name) {
 			return "lend a model", "to the engine " + definitionQuote(name), true
 		}
 		return "lend a model", "to an engine", true
 	case CompleteAction:
-		if name, valid := strings.CutPrefix(resource, "host:"); valid && definitionPlainName(name) {
-			return "use AI models", "on the model server " + definitionQuote(name), true
-		}
-		return "use AI models", "", true
+		// The kinds of models come from the host's declaration where the
+		// caller has it (ModelUseWords); the engine is never named.
+		return "use models", "", true
 	case RouterInventoryAction:
 		return "see available models and servers", "", true
 	case ModelLookupAction:
@@ -116,11 +117,11 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 	case ContentWriteAction:
 		switch resource {
 		case "input:image":
-			return "send images for editing, vision or video", "", true
+			return "send pictures for editing, vision or video", "", true
 		case "input:audio":
 			return "send audio for transcription", "", true
 		case "output:image":
-			return "save the images it makes and read them back", "", true
+			return "save the pictures it makes and read them back", "", true
 		case "output:speech":
 			return "save the speech it makes and read it back", "", true
 		case "output:video":
@@ -156,4 +157,44 @@ func FirstUseDefinitionDetails(action, resource string) string {
 		return ""
 	}
 	return definition.Disclosure + " " + definition.Lifecycle
+}
+
+// modelKindWords is the word each declared host profile reads as in a model
+// row and question, in the router's profile order (architect ruling
+// 2026-12-06, permission rows).
+var modelKindWords = []struct{ profile, word string }{
+	{"chat", "chat"}, {"embed", "embedding"}, {"transcription", "transcription"},
+	{"speech", "speech"}, {"image", "picture"}, {"live", "live voice"}, {"video", "video"},
+}
+
+// ModelUseWords is the label for using models of the kinds a host declares:
+// "Use chat models", "Use picture and video models". A profile the table
+// lacks reads as its name in words; no readable profile reads "Use models".
+func ModelUseWords(profiles []string) string {
+	declared := map[string]bool{}
+	for _, profile := range profiles {
+		declared[profile] = true
+	}
+	var kinds []string
+	chat := declared["chat"]
+	for _, kind := range modelKindWords {
+		if declared[kind.profile] && !(kind.profile == "embed" && chat) {
+			kinds = append(kinds, kind.word)
+		}
+		delete(declared, kind.profile)
+	}
+	for _, profile := range profiles {
+		if declared[profile] && definitionPlainName(profile) {
+			delete(declared, profile)
+			kinds = append(kinds, strings.NewReplacer("-", " ", "_", " ", ".", " ").Replace(profile))
+		}
+	}
+	if len(kinds) == 0 {
+		return "Use models"
+	}
+	text := kinds[0]
+	if len(kinds) > 1 {
+		text = strings.Join(kinds[:len(kinds)-1], ", ") + " and " + kinds[len(kinds)-1]
+	}
+	return "Use " + text + " models"
 }

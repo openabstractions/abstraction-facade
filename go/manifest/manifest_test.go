@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	registrationwire "github.com/openabstractions/abstraction-facade/go/abstraction/facade/registration"
-	client "github.com/openabstractions/abstraction-facade/go/client"
+	appservice "github.com/openabstractions/abstraction-facade/go/service/applications"
 	"strings"
 	"testing"
 
@@ -70,7 +70,7 @@ func TestApplicationManifestEvidenceAndLegacySeparation(t *testing.T) {
 	if _, err := ParseApplicationManifest(raw, manifestTestOwners()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.ParseApplicationDescriptor(raw); err == nil {
+	if _, err := appservice.ParseApplicationDescriptor(raw); err == nil {
 		t.Fatal("@2 accepted @3 manifest")
 	}
 	if _, err := ParseApplicationManifest([]byte(`{"name":"app","program":"/app","title":"App","start_guidance":""}`), manifestTestOwners()); err == nil {
@@ -307,7 +307,7 @@ func TestApplicationActivationRawPayloadWithoutContext(t *testing.T) {
 	if r.Context != "" || r.Payload != raw {
 		t.Fatal("initial activation changed its routing context or raw payload")
 	}
-	answer, err := client.ParseHostActivationResult([]byte(`{"outcome":"applied","reason":""}`))
+	answer, err := appservice.ParseHostActivationResult([]byte(`{"outcome":"applied","reason":""}`))
 	if err != nil || answer.Outcome != wire.HostActivationOutcomeApplied || answer.Reason != "" {
 		t.Fatalf("host delivery answer: %v %v", answer, err)
 	}
@@ -342,7 +342,7 @@ func TestHostActivationResultSemanticsAndBounds(t *testing.T) {
 			if _, err := wire.DecodeHostActivationResult(data); err != nil {
 				t.Fatal(err)
 			}
-			got, err := client.ParseHostActivationResult(data)
+			got, err := appservice.ParseHostActivationResult(data)
 			if outcome == wire.HostActivationOutcomeApplied && reason != "" {
 				if err == nil || err.Error() != "activation:reason" {
 					t.Fatalf("applied reason: %v", err)
@@ -361,7 +361,7 @@ func TestHostActivationResultSemanticsAndBounds(t *testing.T) {
 		`{"outcome":"applied","outcome":"refused","reason":""}`,
 		`{"outcome":"refused","reason":` + fmt.Sprintf("%q", strings.Repeat("é", 2049)) + `}`,
 	} {
-		if _, err := client.ParseHostActivationResult([]byte(raw)); err == nil {
+		if _, err := appservice.ParseHostActivationResult([]byte(raw)); err == nil {
 			t.Errorf("invalid host answer accepted: %.80s", raw)
 		}
 	}

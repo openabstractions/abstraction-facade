@@ -124,11 +124,11 @@ func (s *stateDir) read(rel string) ([]byte, error) {
 // write replaces a record atomically, relative to the trusted state folder.
 // An untrusted folder gets nothing: no read trusts a record there, and a
 // write by path could follow a link another principal planted.
-func (s *stateDir) write(rel string, data []byte) error {
+func (s *stateDir) write(ctx context.Context, rel string, data []byte) error {
 	if s.err != nil {
 		return nil
 	}
-	return writeRelative(s.h, rel, data)
+	return writeRelative(ctx, s.h, rel, data)
 }
 
 // remove deletes a record in the trusted state folder; a missing one is no

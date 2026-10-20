@@ -1,13 +1,16 @@
 #include <abstraction/facade/appmodel.h>
 #include "appmodel_json.hpp"
 #include "appmodel_lifetime.hpp"
+#include "appmodel_ready.hpp"
 #include <abstraction/facade/applications/rec.h>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <memory>
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <thread>
 
 namespace am = abstraction::facade::appmodel;
 namespace native = abstraction::facade::applications;
@@ -26,6 +29,15 @@ bool name_ok(const std::string& s) {
     for (char c : s) if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '_') return false;
     return true;
 }
+// An application's own cause (FAC-M11): the reason app:<word> and, only beside
+// it, one sentence of at most 256 bytes of UTF-8 with no control characters.
+bool app_reason(const std::string& reason) { return reason.size() > 4 && reason.compare(0, 4, "app:") == 0 && name_ok(reason.substr(4)); }
+bool detail_ok(const std::string& s) {  // C0, DEL and C1 (U+0080..U+009F, encoded C2 80..C2 9F) are control characters
+    if (s.size() > 256 || !am::detail::valid_utf8(s)) return false;
+    for (size_t i = 0; i < s.size(); ++i) { const auto c = static_cast<unsigned char>(s[i]); if (c < 0x20 || c == 0x7F || (c == 0xC2 && static_cast<unsigned char>(s[i + 1]) <= 0x9F)) return false; }
+    return true;
+}
+std::string cause_detail(const std::string& reason, const std::string& detail) { return app_reason(reason) && detail_ok(detail) ? detail : std::string(); }
 template<class T> std::vector<T> records(const std::string& text) {
     auto list = Json::parse(text); if (list.type != '[') throw Invalid{"projection"};
     std::vector<T> out; for (const auto& item : list.array) out.push_back(am::from_json<T>(item.raw));
@@ -44,7 +56,8 @@ void empty_record(const std::string& body) {
             if (r.at() == '"') { r.str(); r.skip_ws(); if (r.at() == ':') { ++r.pos; r.skip_ws(); first = r.pos; } }
         }
     } catch (const am::Refusal&) {}
-    try { am::from_json<am::Envelope>(body); }
+    // An empty tool record reads as an Envelope's member grammar; from_json would add members = "one".
+    try { am::detail::Reader r{body}; r.skip_ws(); am::detail::decode_envelope(r); r.skip_ws(); if (r.pos < r.buf.size()) r.refuse("trailing_bytes"); }
     catch (const am::Refusal& e) {
         if (first != std::string::npos && e.offset >= first) throw am::Refusal("unknown_field", first);
         throw;
@@ -63,7 +76,7 @@ struct Event { oa_appmodel_event meta{}; std::string body; };
 struct Step { am::Change record; std::vector<std::string> paths; bool gap = false; };
 struct Proposal { std::string command, arguments, revision, summary; uint64_t order; };
 struct Group { uint64_t callback; std::vector<std::string> revisions, paths; };
-struct Key { std::string fingerprint; std::optional<am::CommandResult> answer; std::vector<uint64_t> waiting; bool fault=false; };
+struct Key { std::string fingerprint; std::optional<am::CommandResult> answer; std::vector<uint64_t> waiting; bool fault=false; std::string detail; };
 struct Context {
     uint64_t handle; std::string name, title, epoch, revision;
     bool closed = false, retired = false; uint64_t running = 0; size_t in_flight = 0;
@@ -81,7 +94,7 @@ struct Context {
 struct Call {
     uint64_t handle, request; std::shared_ptr<Context> context;
     uint64_t outer = 0;
-    bool person = false, issued = false;
+    bool person = false, issued = false, by_person = false;
     std::string method, epoch, before, key, fingerprint;
     am::Invocation invocation;
     am::CommandSpec spec;
@@ -96,6 +109,7 @@ struct Job {
     std::string effects, reason; bool accepted = false, held = true;
 };
 struct Wait { uint64_t request; am::ChangesRequest input; std::shared_ptr<Context> context; std::chrono::steady_clock::time_point deadline; };
+struct Cause { std::string name, epoch, reason, detail; };  // a context closed with context_close_cause
 }
 
 struct oa_appmodel {
@@ -110,12 +124,22 @@ struct oa_appmodel {
     std::map<uint64_t, std::shared_ptr<Context>> contexts;
     std::map<std::string, uint64_t> names;
     std::deque<uint64_t> recent;
+    // The 64 latest contexts closed with a cause, answered unavailable with it (FAC-M11).
+    std::deque<Cause> causes;
     std::map<uint64_t, Call> calls;
     std::map<uint64_t, Job> jobs;
     std::deque<uint64_t> finished_jobs;
     std::vector<Wait> waits;
     std::deque<Event> events;
-    std::set<uint64_t> requests;
+    // ABI3 readiness: signalled while next() has work. The timer thread
+    // signals at the earliest app_changes wait deadline; it holds the state
+    // mutex only to read the deadlines and set the object.
+    impl::Ready ready;
+    std::thread timer;
+    std::condition_variable timer_wake;
+    bool stopping = false;
+    std::set<uint64_t> requests, person_requests;
+    std::map<uint64_t, std::string> details;  // beside an answer's app: reason, by request, for the MCP session
     using Id = uint64_t;
     Id next_id = 1;
     size_t sessions = 0;
@@ -136,13 +160,23 @@ struct oa_appmodel {
         auto p = contexts.find(h); if (p == contexts.end()) throw Invalid{"context"}; return p->second;
     }
     am::ContextRef ref(const Context& c) const { return {instance, c.name, c.epoch}; }
+    // A call naming a closed context: its kept cause, else not_found/context.
+    const Cause* cause_of(const std::string& name, const std::string& epoch) const { for (const auto& k : causes) if (k.name == name && k.epoch == epoch) return &k; return nullptr; }
+    am::CommandResult closed_answer(const std::string& name, const std::string& epoch) const {
+        auto k = cause_of(name, epoch); return k ? result(am::CommandOutcome::Unavailable, k->reason) : result(am::CommandOutcome::NotFound, "context");
+    }
+    // The detail beside an answer naming r: its kept cause's sentence.
+    std::string detail_of(const std::string& reason, const am::ContextRef& r) const { auto k = app_reason(reason) ? cause_of(r.context, r.epoch) : nullptr; return k ? k->detail : std::string(); }
+    void close_context(Context& c) { c.closed = true; release(c); event(OA_APPMODEL_UPDATED, c.handle); event(OA_APPMODEL_CONTEXTS); retire_context(c); }
     void event(oa_appmodel_event_kind kind, uint64_t c = 0, uint64_t call = 0,
                uint64_t request = 0, uint64_t callback = 0, std::string body = {}) {
         if (kind == OA_APPMODEL_UPDATED || kind == OA_APPMODEL_CONTEXTS || kind == OA_APPMODEL_TOOLS)
             for (const auto& e : events) if (e.meta.kind == kind && e.meta.context == c) return;
         events.push_back({{kind, c, call, request, callback}, std::move(body)});
     }
-    void reply(uint64_t request, const std::string& body) { event(OA_APPMODEL_REPLY, 0, 0, request, 0, body); }
+    void reply(uint64_t request, const std::string& body, const std::string& detail = {}) {
+        if (!detail.empty() && details.emplace(request, detail).second && details.size() > 1024) details.erase(details.begin()); event(OA_APPMODEL_REPLY, 0, 0, request, 0, body); }
+    template<class Reading> void reply_reading(uint64_t request, const Reading& r) { reply(request, am::to_json(r), detail_of(r.reason, r.context)); }
     void invalid_reply(uint64_t request, const std::string& method, const std::string& reason) {
         if (method == "app_describe") { am::DescriptionResult out; out.outcome = am::ReadingOutcome::Invalid; out.reason = reason; reply(request, am::to_json(out)); }
         else if (method == "app_contexts") { am::ContextPage out; out.outcome = am::ReadingOutcome::Invalid; out.reason = reason; reply(request, am::to_json(out)); }
@@ -261,11 +295,46 @@ struct oa_appmodel {
         }
         return out;
     }
+    // A wait is due when next() would answer it now.
+    bool wait_due(const Wait& w) {
+        if (std::chrono::steady_clock::now() >= w.deadline) return true;
+        auto answer = changes(w.input, false);
+        return answer.outcome != am::ReadingOutcome::Page || !answer.changes.empty();
+    }
+    // Recompute readiness after every state change, under the state mutex.
+    // A wait whose check fails reads as due, so next() reports the failure.
+    void signal() noexcept {
+        bool due = !events.empty();
+        for (size_t i = 0; !due && i < waits.size(); ++i) {
+            try { due = wait_due(waits[i]); } catch (...) { due = true; }
+        }
+        ready.set(due);
+    }
+    // Signals every deadline already passed, then sleeps until the earliest
+    // deadline still ahead. A passed deadline stays signalled until next()
+    // answers it, so with none ahead the timer sleeps until add_wait or
+    // destroy wakes it.
+    void timer_loop() {
+        std::unique_lock<std::mutex> lock(mutex);
+        while (!stopping) {
+            auto now = std::chrono::steady_clock::now();
+            signal();
+            std::optional<std::chrono::steady_clock::time_point> earliest;
+            for (const auto& w : waits) if (w.deadline > now && (!earliest || w.deadline < *earliest)) earliest = w.deadline;
+            if (earliest) timer_wake.wait_until(lock, *earliest);
+            else timer_wake.wait(lock);
+        }
+    }
+    void add_wait(Wait w) {
+        if (!timer.joinable()) timer = std::thread([this] { timer_loop(); });
+        waits.push_back(std::move(w));
+        timer_wake.notify_one();
+    }
     void flush_waits() {
         for (size_t i = 0; i < waits.size();) {
             auto answer = changes(waits[i].input, false);
             if (answer.outcome != am::ReadingOutcome::Page || !answer.changes.empty() || std::chrono::steady_clock::now() >= waits[i].deadline) {
-                reply(waits[i].request, am::to_json(answer)); --waits[i].context->in_flight;
+                reply_reading(waits[i].request, answer); --waits[i].context->in_flight;
                 waits.erase(waits.begin() + i);
             } else ++i;
         }
@@ -279,10 +348,10 @@ struct oa_appmodel {
             if (c->in_flight >= static_cast<size_t>(bounds.calls_in_flight)) {
                 answer.outcome = am::ReadingOutcome::Exhausted; answer.reason = "bound:calls_in_flight";
             } else {
-                ++c->in_flight; waits.push_back({request, r, c, std::chrono::steady_clock::now() + std::chrono::milliseconds(r.wait_ms)}); return;
+                add_wait({request, r, c, std::chrono::steady_clock::now() + std::chrono::milliseconds(r.wait_ms)}); ++c->in_flight; return;
             }
         }
-        reply(request, am::to_json(answer));
+        reply_reading(request, answer);
     }
     std::shared_ptr<Context> resolve(const am::ContextRef& r, am::CommandResult& refusal, bool use = true) {
         if (r.context.empty() || r.context.size() > 64 || r.epoch.empty() || r.epoch.size() > 64) {
@@ -291,7 +360,7 @@ struct oa_appmodel {
         if (r.instance != instance) { refusal = result(am::CommandOutcome::Stale, "instance"); return {}; }
         if (closed) { refusal = result(am::CommandOutcome::Unavailable, "closed"); return {}; }
         auto p = names.find(r.context);
-        if (p == names.end() || contexts.at(p->second)->closed) { refusal = result(am::CommandOutcome::NotFound, "context"); return {}; }
+        if (p == names.end() || contexts.at(p->second)->closed) { refusal = closed_answer(r.context, r.epoch); return {}; }
         auto c = contexts.at(p->second);
         if (c->epoch != r.epoch) { refusal = result(am::CommandOutcome::Stale, "epoch"); return {}; }
         if (use) touch(c->handle); return c;
@@ -361,20 +430,20 @@ struct oa_appmodel {
     }
     void read(uint64_t request, const am::ReadRequest& input) {
         auto checked = snapshot(input, false, true);
-        if (checked.outcome != am::ReadingOutcome::Page) { reply(request, am::to_json(checked)); return; }
+        if (checked.outcome != am::ReadingOutcome::Page) { reply_reading(request, checked); return; }
         auto c = contexts.at(names.at(input.context.context)); auto h = next_id++;
         Call call{}; call.handle = h; call.request = request; call.context = c; call.epoch = c->epoch;
         call.kind = OA_APPMODEL_READ; call.body = am::to_json(input); call.invocation.context = input.context;
         calls.emplace(h, std::move(call)); ++c->in_flight; event(OA_APPMODEL_READ, c->handle, h, request, 0, am::to_json(input));
     }
-    void settle(uint64_t h, am::CommandResult answer, bool fault = false) {
+    void settle(uint64_t h, am::CommandResult answer, bool fault = false, const std::string& detail = {}) {
         auto call = calls.at(h); auto c = call.context;
-        if(fault)event(OA_APPMODEL_FAULT,0,0,call.request);else reply(call.request, am::to_json(answer));
+        if(fault)event(OA_APPMODEL_FAULT,0,0,call.request);else reply(call.request, am::to_json(answer), detail);
         if (!call.key.empty()) {
             auto p = c->keys.find(call.key);
             if (p != c->keys.end()) {
-                for (auto request : p->second.waiting) {if(fault)event(OA_APPMODEL_FAULT,0,0,request);else reply(request, am::to_json(answer));}
-                p->second.waiting.clear(); p->second.answer = answer; p->second.fault=fault;
+                for (auto request : p->second.waiting) {if(fault)event(OA_APPMODEL_FAULT,0,0,request);else reply(request, am::to_json(answer), detail);}
+                p->second.waiting.clear(); p->second.answer = answer; p->second.fault=fault; p->second.detail = detail;
                 if (answer.outcome == am::CommandOutcome::Exhausted || answer.outcome == am::CommandOutcome::Unavailable) c->keys.erase(p);
             }
         }
@@ -389,7 +458,7 @@ struct oa_appmodel {
         if (c.running || c.queue.empty()) return;
         auto h = c.queue.front(); c.queue.pop_front(); c.running = h;
         auto& call = calls.at(h); am::CommandResult refusal;
-        if (!resolve(call.invocation.context, refusal)) { settle(h, refusal); return; }
+        if (!resolve(call.invocation.context, refusal)) { settle(h, refusal, false, detail_of(refusal.reason, call.invocation.context)); return; }
         auto fail = [&](am::CommandOutcome word, const std::string& reason) { settle(h, result(word, reason, c.revision)); };
         const auto& inv = call.invocation;
         if (call.person) call.invocation.expected_revision = c.revision;
@@ -439,18 +508,19 @@ struct oa_appmodel {
         call.body = am::to_json(callback_input);
         event(OA_APPMODEL_COMMAND, c.handle, h, call.request, call.callback, call.body);
     }
-    void invoke(uint64_t request, const std::string& method, const am::Invocation& inv, uint64_t parent = 0) {
+    void invoke(uint64_t request, const std::string& method, const am::Invocation& inv, uint64_t parent = 0, bool by_person = false) {
         am::CommandResult refusal; auto c = resolve(inv.context, refusal);
-        if (!c) { reply(request, am::to_json(refusal)); return; }
+        if (!c) { reply(request, am::to_json(refusal), detail_of(refusal.reason, inv.context)); return; }
         if (parent && (!calls.count(parent) || calls.at(parent).context != c || c->running != parent || calls.at(parent).epoch != c->epoch)) throw Invalid{"call"};
         if (inv.mode == am::InvokeMode::Propose && !inv.proposal.empty()) { reply(request, am::to_json(result(am::CommandOutcome::Invalid, "proposal", c->revision))); return; }
-        std::string fingerprint = impl::joined({impl::quote(method), impl::quote(std::string(am::wire_name(inv.mode))), impl::quote(inv.proposal), impl::quote(inv.arguments)});
+        // by_person is part of the call, as arguments are (FAC-M9).
+        std::string fingerprint = impl::joined({impl::quote(method), impl::quote(std::string(am::wire_name(inv.mode))), impl::quote(inv.proposal), impl::quote(inv.arguments), by_person ? "true" : "false"});
         if (!inv.idempotency_key.empty()) {
             auto p = c->keys.find(inv.idempotency_key);
             if (p != c->keys.end()) {
                 if (p->second.fingerprint != fingerprint) reply(request, am::to_json(result(am::CommandOutcome::Invalid, "idempotency_key", c->revision)));
                 else if (p->second.fault) event(OA_APPMODEL_FAULT,0,0,request);
-                else if (p->second.answer) reply(request, am::to_json(*p->second.answer));
+                else if (p->second.answer) reply(request, am::to_json(*p->second.answer), p->second.detail);
                 else p->second.waiting.push_back(request);
                 return;
             }
@@ -462,7 +532,7 @@ struct oa_appmodel {
         }
         auto h = next_id++;
         Call call{}; call.handle = h; call.request = request; call.context = c; call.method = method;
-        call.invocation = inv; call.key = inv.idempotency_key; call.fingerprint = fingerprint;
+        call.invocation = inv; call.key = inv.idempotency_key; call.fingerprint = fingerprint; call.by_person = by_person;
         if (auto entry = commands.find(method); entry != commands.end()) { call.spec = entry->second.first; call.callback = entry->second.second; }
         call.outer = parent;
         calls.emplace(h, std::move(call)); ++c->in_flight;
@@ -473,14 +543,14 @@ struct oa_appmodel {
         // Reuse the same admission/key/serial owner, then select the undo
         // callback before the queued request may begin.
         am::CommandResult refusal; auto c = resolve(input.context, refusal);
-        if (!c) { reply(request, am::to_json(refusal)); return; }
+        if (!c) { reply(request, am::to_json(refusal), detail_of(refusal.reason, input.context)); return; }
         auto fingerprint = impl::joined({impl::quote("app_undo"), impl::quote(input.undo_group)});
         if (!input.idempotency_key.empty()) {
             auto p = c->keys.find(input.idempotency_key);
             if (p != c->keys.end()) {
                 if (p->second.fingerprint != fingerprint) reply(request, am::to_json(result(am::CommandOutcome::Invalid, "idempotency_key", c->revision)));
                 else if (p->second.fault) event(OA_APPMODEL_FAULT,0,0,request);
-                else if (p->second.answer) reply(request, am::to_json(*p->second.answer));
+                else if (p->second.answer) reply(request, am::to_json(*p->second.answer), p->second.detail);
                 else p->second.waiting.push_back(request);
                 return;
             }
@@ -494,7 +564,7 @@ struct oa_appmodel {
     }
     void reveal(uint64_t request, const am::Reveal& input) {
         am::CommandResult refusal; auto c = resolve(input.context, refusal);
-        if (!c) { reply(request, am::to_json(refusal)); return; }
+        if (!c) { reply(request, am::to_json(refusal), detail_of(refusal.reason, input.context)); return; }
         auto fail = [&](am::CommandOutcome word, const std::string& reason) { reply(request, am::to_json(result(word, reason, c->revision))); };
         if (input.entities.empty() || input.entities.size() > 256) { fail(am::CommandOutcome::Invalid, "entities"); return; }
         if (c->in_flight >= static_cast<size_t>(bounds.calls_in_flight)) { fail(am::CommandOutcome::Exhausted, "bound:calls_in_flight"); return; }
@@ -515,7 +585,11 @@ namespace {
 template<class F> oa_appmodel_status guarded(oa_appmodel* m, oa_appmodel_error* error, F body) {
     if (error) *error = {nullptr, 0};
     if (!m) return OA_APPMODEL_INVALID;
-    try { std::lock_guard<std::mutex> lock(m->mutex); return body(); }
+    try {
+        std::lock_guard<std::mutex> lock(m->mutex);
+        struct Settle { oa_appmodel* m; ~Settle() { m->signal(); } } settle{m};
+        return body();
+    }
     catch (const am::Refusal& e) { if (error) *error = {e.word, e.offset}; return OA_APPMODEL_INVALID; }
     catch (const native::Refusal& e) { if (error) *error = {e.word, e.offset}; return OA_APPMODEL_INVALID; }
     catch (const Invalid& e) { if (error) *error = {e.word, 0}; return OA_APPMODEL_INVALID; }
@@ -531,6 +605,8 @@ oa_appmodel_status copy(const std::string& value, oa_appmodel_buffer* out) {
 }
 
 namespace abstraction::facade::appmodel::core {
+void mark_person(oa_appmodel* m,uint64_t request) { std::lock_guard<std::mutex> lock(m->mutex);m->person_requests.insert(request);while(m->person_requests.size()>1024)m->person_requests.erase(m->person_requests.begin()); }
+std::string take_detail(oa_appmodel* m,uint64_t request) { std::lock_guard<std::mutex> lock(m->mutex);auto p=m->details.find(request);if(p==m->details.end())return {};auto d=std::move(p->second);m->details.erase(p);return d; }
 bool has_command(oa_appmodel* m,std::string_view name) { if(!m)return false;std::lock_guard<std::mutex> lock(m->mutex);return m->commands.count(std::string(name))!=0; }
 oa_appmodel_status retain_callback(oa_appmodel* m,uint64_t token) {
     return guarded(m,nullptr,[&]{if(!token)return OA_APPMODEL_INVALID;++m->callback_owners[token];return OA_APPMODEL_OK;});
@@ -547,7 +623,7 @@ oa_appmodel_status submit_activation(oa_appmodel* m,uint64_t request,uint64_t ca
 }
 }
 extern "C" {
-uint32_t oa_appmodel_abi_version(void) { return 2; }
+uint32_t oa_appmodel_abi_version(void) { return 3; }
 oa_appmodel_status oa_appmodel_default_bounds(oa_appmodel_buffer* out) {
     try { return copy(am::to_json(am::ContextBounds{262144, 65536, 256, 16, 16}), out); }
     catch (...) { return OA_APPMODEL_INTERNAL; }
@@ -579,7 +655,7 @@ oa_appmodel_status oa_appmodel_create(oa_appmodel_bytes instance, oa_appmodel_by
         for (const auto& e : list.array) {
             if (e.type != '"') throw Invalid{"extensions"};
             auto s = e.text();
-            if (s == "proposal" || s == "undo" || s == "async" || s == "collection_delta") m->extensions.push_back(s);
+            if (s == "proposal" || s == "undo" || s == "async" || s == "collection_delta" || s == "by_person") m->extensions.push_back(s);
         }
         return OA_APPMODEL_OK;
     });
@@ -590,7 +666,9 @@ oa_appmodel_status oa_appmodel_destroy(oa_appmodel* model) {
     if (!model) return OA_APPMODEL_OK;
     try {
         { std::lock_guard<std::mutex> lock(model->mutex);
-          if (model->sessions || !model->calls.empty() || !model->waits.empty() || model->owned_work()) return OA_APPMODEL_BUSY; }
+          if (model->sessions || !model->calls.empty() || !model->waits.empty() || model->owned_work()) return OA_APPMODEL_BUSY;
+          model->stopping = true; model->timer_wake.notify_one(); }
+        if (model->timer.joinable()) model->timer.join();
         delete model; return OA_APPMODEL_OK;
     } catch (...) { return OA_APPMODEL_INTERNAL; }
 }
@@ -730,8 +808,19 @@ oa_appmodel_status oa_appmodel_set_selections(oa_appmodel* m, oa_appmodel_contex
         c->selections=std::move(views); return OA_APPMODEL_OK; });
 }
 oa_appmodel_status oa_appmodel_context_close(oa_appmodel* m, oa_appmodel_context h, oa_appmodel_error* error) {
-    return guarded(m, error, [&] { auto c = m->context(h); c->closed = true; m->release(*c); m->event(OA_APPMODEL_UPDATED, h); m->event(OA_APPMODEL_CONTEXTS); m->retire_context(*c); return OA_APPMODEL_OK; });
+    return guarded(m, error, [&] { m->close_context(*m->context(h)); return OA_APPMODEL_OK; });
 }
+oa_appmodel_status oa_appmodel_context_close_cause(oa_appmodel* m, oa_appmodel_context h, oa_appmodel_bytes cause, oa_appmodel_error* error) {
+    return guarded(m, error, [&] { auto record = impl::application_cause(bytes(cause));
+        if (!record) throw Invalid{"cause"};
+        auto c = m->context(h); if (c->closed) throw Invalid{"context"};
+        if (app_reason(record->reason)) m->causes.push_back({c->name, c->epoch, record->reason, cause_detail(record->reason, record->detail)});
+        if (m->causes.size() > 64) m->causes.pop_front();
+        m->close_context(*c); return OA_APPMODEL_OK;
+    });
+}
+oa_appmodel_status oa_appmodel_call_by_person(oa_appmodel* m, oa_appmodel_call h, int* by_person, oa_appmodel_error* error) { return guarded(m, error, [&] {
+    auto p = m->calls.find(h); if (!by_person || p == m->calls.end()) throw Invalid{"call"}; *by_person = p->second.by_person; return OA_APPMODEL_OK; }); }
 oa_appmodel_status oa_appmodel_context_release(oa_appmodel* m, oa_appmodel_context h, oa_appmodel_error* error) {
     return guarded(m, error, [&] {
         auto c = m->context(h); if (!c->closed) return OA_APPMODEL_BUSY;
@@ -742,7 +831,7 @@ oa_appmodel_status oa_appmodel_context_release(oa_appmodel* m, oa_appmodel_conte
 }
 oa_appmodel_status oa_appmodel_submit(oa_appmodel* m, uint64_t request, oa_appmodel_bytes method_bytes, oa_appmodel_bytes record, oa_appmodel_error* error) {
     return guarded(m, error, [&] {
-        auto method = bytes(method_bytes), body = bytes(record);
+        auto method = bytes(method_bytes), body = bytes(record); const bool by_person = m->person_requests.erase(request) > 0;
         if (m->requests.size() >= 1024 || m->requests.count(request)) return OA_APPMODEL_BUSY;
         const bool binding = method == "app_describe" || method == "app_contexts" || method == "app_read" || method == "app_changes" || method == "app_reveal" || method == "app_undo" || method == "app_job";
         if (!binding && !m->commands.count(method)) return OA_APPMODEL_NOT_FOUND;
@@ -783,7 +872,7 @@ oa_appmodel_status oa_appmodel_submit(oa_appmodel* m, uint64_t request, oa_appmo
                 answer.job = job.id; answer.effects = job.state == am::CommandOutcome::Applied ? job.effects : ""; break;
             }
             m->reply(request, am::to_json(answer));
-        } else if (m->commands.count(method)) m->invoke(request, method, am::from_json<am::Invocation>(body));
+        } else if (m->commands.count(method)) m->invoke(request, method, am::from_json<am::Invocation>(body), 0, by_person);
         } catch (const am::Refusal& e) { m->invalid_reply(request, method, e.word); }
         catch (...) { m->requests.erase(request); throw; }
         return OA_APPMODEL_OK;
@@ -828,6 +917,13 @@ oa_appmodel_status oa_appmodel_next(oa_appmodel* m, oa_appmodel_event* event, oa
         return status;
     });
 }
+oa_appmodel_status oa_appmodel_wait_handle(oa_appmodel* m, uint64_t* handle) {
+    if (handle) *handle = 0;
+    return guarded(m, nullptr, [&] {
+        if (!handle) return OA_APPMODEL_INVALID;
+        *handle = m->ready.native(); return OA_APPMODEL_OK;
+    });
+}
 oa_appmodel_status oa_appmodel_complete(oa_appmodel* m, oa_appmodel_call h, const oa_appmodel_completion* completion, oa_appmodel_error* error) {
     return guarded(m, error, [&] {
         if (!completion || !m->calls.count(h) || m->calls.at(h).kind == OA_APPMODEL_ACTIVATE) throw Invalid{"call"};
@@ -836,20 +932,22 @@ oa_appmodel_status oa_appmodel_complete(oa_appmodel* m, oa_appmodel_call h, cons
         if (c->closed || call.epoch != c->epoch || (m->names.count(c->name) && m->names.at(c->name) != c->handle)) {
             if (completion->undo) m->event(OA_APPMODEL_RELEASE, c->handle, 0, 0, completion->undo);
             if (call.kind == OA_APPMODEL_UNDO) m->event(OA_APPMODEL_RELEASE, c->handle, 0, 0, call.callback);
-            m->settle(h, c->closed ? result(am::CommandOutcome::NotFound, "context") : result(am::CommandOutcome::Stale, "epoch")); return OA_APPMODEL_OK;
+            auto answer = c->closed ? m->closed_answer(c->name, call.epoch) : result(am::CommandOutcome::Stale, "epoch"); auto ref = m->ref(*c); ref.epoch = call.epoch;
+            m->settle(h, answer, false, m->detail_of(answer.reason, ref)); return OA_APPMODEL_OK;
         }
         auto outcome = bytes(completion->outcome), reason = bytes(completion->reason);
-        auto summary = bytes(completion->summary), effects = bytes(completion->effects);
+        auto summary = bytes(completion->summary), effects = bytes(completion->effects), detail = bytes(completion->detail);
         try { m->project(*c, completion->projection, false, h); }
         catch (...) { outcome = "unknown"; reason = "internal"; }
-        am::CommandResult answer;
+        am::CommandResult answer; std::string cause;
         if (!call.revisions.empty() && (!outcome.empty() || call.spec.class_ == am::CommandClass::Read || call.spec.class_ == am::CommandClass::Reveal
             || (!call.person && (call.invocation.mode == am::InvokeMode::Propose || call.spec.class_ == am::CommandClass::Propose))
             || (!call.person && call.spec.undoable && !completion->undo))) { outcome = "unknown"; reason = "internal"; }
         if (!outcome.empty()) {
+            // An application's unknown keeps its own app: cause (FAC-M11).
             if (outcome != "invalid" && outcome != "not_found" && outcome != "conflict" && outcome != "unsupported" && outcome != "exhausted"
-                && !(call.kind == OA_APPMODEL_REVEAL && outcome == "unavailable")) { outcome = "unknown"; reason = "internal"; }
-            answer = result(*am::parse_command_outcome(outcome), reason, c->revision);
+                && !(call.kind == OA_APPMODEL_REVEAL && outcome == "unavailable") && !(outcome == "unknown" && app_reason(reason))) { outcome = "unknown"; reason = "internal"; }
+            answer = result(*am::parse_command_outcome(outcome), reason, c->revision); cause = cause_detail(reason, detail);
         } else if (call.kind == OA_APPMODEL_COMMAND && !call.person && (call.invocation.mode == am::InvokeMode::Propose || call.spec.class_ == am::CommandClass::Propose)) {
             if (summary.empty() || summary.size() > 1024) answer = result(am::CommandOutcome::Unknown, "internal", c->revision);
             else {
@@ -882,7 +980,7 @@ oa_appmodel_status oa_appmodel_complete(oa_appmodel* m, oa_appmodel_call h, cons
         }
         if (completion->undo && answer.undo_group.empty()) m->event(OA_APPMODEL_RELEASE, c->handle, 0, 0, completion->undo);
         if (call.kind == OA_APPMODEL_UNDO) m->event(OA_APPMODEL_RELEASE, c->handle, 0, 0, call.callback);
-        m->settle(h, answer); return OA_APPMODEL_OK;
+        m->settle(h, answer, false, answer.reason == reason ? cause : std::string()); return OA_APPMODEL_OK;
     });
 }
 oa_appmodel_status oa_appmodel_complete_activation(oa_appmodel* m, oa_appmodel_call h, oa_appmodel_bytes record, oa_appmodel_error* error) {
@@ -912,7 +1010,7 @@ oa_appmodel_status oa_appmodel_complete_read(oa_appmodel* m, oa_appmodel_call h,
             for (const auto& e : records<am::Entity>(bytes(projection.entities))) if (!live.emplace(e.id, e).second) throw Invalid{"entity"};
             answer = m->snapshot(input, true, false, &live);
         } catch (...) { answer.context = input.context; answer.outcome = am::ReadingOutcome::Unavailable; answer.reason = "internal"; }
-        auto c = p->second.context; m->reply(p->second.request, am::to_json(answer)); --c->in_flight; m->calls.erase(p); m->retire_context(*c); return OA_APPMODEL_OK;
+        auto c = p->second.context; m->reply_reading(p->second.request, answer); --c->in_flight; m->calls.erase(p); m->retire_context(*c); return OA_APPMODEL_OK;
     });
 }
 oa_appmodel_status oa_appmodel_refuse_read(oa_appmodel* m, oa_appmodel_call h, oa_appmodel_bytes refusal, oa_appmodel_error* error) {
@@ -923,7 +1021,7 @@ oa_appmodel_status oa_appmodel_refuse_read(oa_appmodel* m, oa_appmodel_call h, o
             || !supplied.entities.empty() || !supplied.collections.empty() || !supplied.selections.empty() || !supplied.cursor.empty()) throw Invalid{"refusal"};
         auto answer = m->snapshot(am::from_json<am::ReadRequest>(p->second.body), true, true);
         if (answer.outcome == am::ReadingOutcome::Page) { answer.outcome = supplied.outcome; answer.reason = supplied.reason; }
-        auto c = p->second.context; m->reply(p->second.request, am::to_json(answer)); --c->in_flight; m->calls.erase(p); m->retire_context(*c); return OA_APPMODEL_OK;
+        auto c = p->second.context; m->reply_reading(p->second.request, answer); --c->in_flight; m->calls.erase(p); m->retire_context(*c); return OA_APPMODEL_OK;
     });
 }
 oa_appmodel_status oa_appmodel_job_start(oa_appmodel* m, oa_appmodel_context context, uint64_t* handle, oa_appmodel_buffer* out, oa_appmodel_error* error) {
@@ -976,6 +1074,7 @@ oa_appmodel_status oa_appmodel_end_undo_group(oa_appmodel* m, oa_appmodel_contex
     });
 }
 oa_appmodel_status oa_appmodel_close(oa_appmodel* m, oa_appmodel_error* error) {
-    return guarded(m, error, [&] { m->closed = true; for (auto& p : m->contexts) if (!p.second->closed) m->event(OA_APPMODEL_UPDATED, p.first); return OA_APPMODEL_OK; });
+    // Closing answers every outstanding wait, so no deadline outlives mediation.
+    return guarded(m, error, [&] { m->closed = true; for (auto& p : m->contexts) if (!p.second->closed) m->event(OA_APPMODEL_UPDATED, p.first); m->flush_waits(); return OA_APPMODEL_OK; });
 }
 }

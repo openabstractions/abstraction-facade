@@ -107,6 +107,17 @@ type operationHandler struct {
 	calls  int
 	link   *api.ResultLink
 	follow func(api.RequestIdentity, string, int64) (api.WorkObservation, error)
+	// followJob answers FollowJob; nil answers unknown_method, as an
+	// operations@1 provider before JOB-N3 does.
+	followJob func(api.RequestIdentity, string, int64) (api.WorkObservation, error)
+}
+
+func (h *operationHandler) FollowJob(id api.RequestIdentity, after string, waitMS int64) (api.WorkObservation, error) {
+	h.calls++
+	if h.followJob == nil {
+		return api.WorkObservation{}, api.DispatchError("unknown_method")
+	}
+	return h.followJob(id, after, waitMS)
 }
 
 func (h *operationHandler) FollowWork(id api.RequestIdentity, after string, waitMS int64) (api.WorkObservation, error) {

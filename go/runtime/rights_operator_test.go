@@ -12,18 +12,16 @@ import (
 	rights "github.com/openabstractions/abstraction-rights/go"
 	rightsservice "github.com/openabstractions/abstraction-rights/go/authorization"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	rightsenforce "github.com/openabstractions/abstraction-rights/go/service/enforce"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current Program proof limitation")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	const action = "abstraction.storage/content.read"
 	body := bytes.Repeat([]byte("operator-authorized-content"), 6000)
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(body))
@@ -38,7 +36,7 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 	}
 	o := jobOptions(t)
 	o.RightsPolicy = policy
-	o.RightsEndpoint = o.JobEndpoint + "-rights"
+	o.RightsEndpoint = fixtureSibling(t, o.JobEndpoint, "-rights")
 	var allow, outage atomic.Bool
 	o.RightsOperator = func(ctx context.Context, peer *identity.Peer) error {
 		if outage.Load() {
@@ -56,11 +54,11 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 	}
 	provider := &contentFixture{path: path, digest: digest, size: int64(len(body))}
 	o.Storage = provider
-	o.StorageEndpoint = o.JobEndpoint + "-storage"
-	enforce := ContentPolicyFromRights(rightsclient.New(o.RightsEndpoint), action)
+	o.StorageEndpoint = fixtureSibling(t, o.JobEndpoint, "-storage")
+	enforce := ContentPolicyFromRights(newIPCDecider(o.RightsEndpoint), action)
 	subjects := make(chan rightsclient.Subject, 8)
 	o.StoragePolicy = func(ctx context.Context, peer *identity.Peer, resource string) error {
-		subject, err := rightsclient.SubjectFromPeer(peer)
+		subject, err := rightsenforce.SubjectFromPeer(peer)
 		if err != nil {
 			return err
 		}
@@ -76,7 +74,7 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 	func() {
 		h, stop := runJobRuntime(t, o)
 		defer stop()
-		m := client.New(o.Endpoint)
+		m := fixtureMachine(t, o.Endpoint)
 		content, err := m.ResolveStorage(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
@@ -200,7 +198,7 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 		if !errors.As(err, &binding) || binding.Status != "not_ready" {
 			t.Fatal(err)
 		}
-		if _, err = m.ResolveRights(ctx, client.Requirements{}); !errors.As(err, &binding) || binding.Status != "not_ready" {
+		if _, err = m.ResolveRightsAuthorization(ctx, client.Requirements{}); !errors.As(err, &binding) || binding.Status != "not_ready" {
 			t.Fatal("shared decision readiness", err)
 		}
 		if chunk, err := content.Read(ctx, resource, 0, 1); err != nil || chunk.Outcome.String() != "unavailable" {
@@ -209,7 +207,7 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 		if closed, err := content.Close(ctx, resource); err != nil || closed.Outcome.String() != "closed" {
 			t.Fatal(closed, err)
 		}
-		if _, err = m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+		if _, err = m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 			t.Fatal("rights disabled configuration", err)
 		}
 	}()
@@ -220,7 +218,7 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 	o.RightsPolicy = reopened
 	_, stop := runJobRuntime(t, o)
 	defer stop()
-	operator, err := client.New(o.Endpoint).ResolveRightsOperator(ctx, client.Requirements{})
+	operator, err := fixtureMachine(t, o.Endpoint).ResolveRightsOperator(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +237,7 @@ func TestRuntimeRightsOperatorRequiresExplicitPolicy(t *testing.T) {
 		h.Close()
 		t.Fatal("operator without policy admitted")
 	}
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	p, err := rights.LoadDecisionPolicy(filepath.Join(t.TempDir(), "policy.json"), []string{"abstraction.storage/content.read"})
@@ -248,16 +246,16 @@ func TestRuntimeRightsOperatorRequiresExplicitPolicy(t *testing.T) {
 	}
 	o := jobOptions(t)
 	o.RightsPolicy = p
-	o.RightsEndpoint = o.JobEndpoint + "-rights"
+	o.RightsEndpoint = fixtureSibling(t, o.JobEndpoint, "-rights")
 	_, stop := runJobRuntime(t, o)
 	defer stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := testContext(t)
 	defer cancel()
-	m := client.New(o.Endpoint)
+	m := fixtureMachine(t, o.Endpoint)
 	if _, err = m.ResolveRightsOperator(ctx, client.Requirements{}); err == nil {
 		t.Fatal("unconfigured operator advertised")
 	}
-	decisions, err := m.ResolveRights(ctx, client.Requirements{})
+	decisions, err := m.ResolveRightsAuthorization(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}

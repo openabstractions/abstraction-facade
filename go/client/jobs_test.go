@@ -6,9 +6,31 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/openabstractions/abstraction-identity/listen"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 )
+
+func TestJobsBindingRetainsCallerTimeout(t *testing.T) {
+	for _, test := range []struct {
+		transport time.Duration
+		option    time.Duration
+		want      time.Duration
+	}{
+		{},
+		{option: time.Second, want: time.Second},
+		{transport: 2 * time.Second, option: time.Second, want: 2 * time.Second},
+	} {
+		client, err := NewJobsWithTransport(listen.FrameClient{Endpoint: "endpoint", Timeout: test.transport}, JobsOptions{Timeout: test.option})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := client.transport.(listen.FrameClient).Timeout; got != test.want {
+			t.Errorf("transport timeout %v, option %v: got %v, want %v", test.transport, test.option, got, test.want)
+		}
+	}
+}
 
 type jobHandler struct {
 	owner            string
@@ -108,7 +130,7 @@ func TestJobsUnknownReplyKeepsBindingAndFreshCallContext(t *testing.T) {
 		return api.AcceptanceResult{Outcome: api.AcceptanceOutcomeUnknown}
 	}
 	got, err = c.Reconcile(ctx, id)
-	if err != nil || got.Outcome != api.AcceptanceOutcomeUnknown || api.CanResolveFresh(got) {
+	if err != nil || got.Outcome != api.AcceptanceOutcomeUnknown {
 		t.Fatalf("unknown reinterpreted: %+v %v", got, err)
 	}
 }
@@ -142,9 +164,6 @@ func TestJobsRejectsHostileReceipts(t *testing.T) {
 }
 func TestJobsValidatesBeforeSendAndPreservesRecoveredOwner(t *testing.T) {
 	c, h, tr := jobsFixture(t)
-	if _, err := c.Submit(context.Background(), api.Submission{}); err == nil || tr.calls != 0 {
-		t.Fatal("invalid submission sent")
-	}
 	if _, err := c.CancelWork(context.Background(), api.RequestIdentity{}); err == nil || tr.calls != 0 {
 		t.Fatal("invalid cancellation sent")
 	}

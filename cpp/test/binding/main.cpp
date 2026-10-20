@@ -1,3 +1,4 @@
+#include "log_record.hpp"
 #include <abstraction/facade/client.hpp>
 #include <functional>
 #include <iostream>
@@ -87,9 +88,18 @@ struct OperationsFixture : f::job_api::OperationControl {
     f::job_api::WorkObservation follow_work(const f::job_api::RequestIdentity&, const std::string&, const std::int64_t&) override {
         throw std::logic_error("unexpected follow_work in operation fixture");
     }
+    f::job_api::WorkObservation follow_job(const f::job_api::RequestIdentity&, const std::string&, const std::int64_t&) override {
+        throw std::logic_error("unexpected follow_job in operation fixture");
+    }
     f::job_api::ResultRead read_result(const f::job_api::RequestIdentity&,const std::int64_t&,const std::int64_t&) override {return result;}
     f::job_api::ResultLink link_result(const f::job_api::RequestIdentity& id,const std::string& path) override {
         linked_identity=id;destination=path;return link;
+    }
+    f::job_api::InventoryPage children(const f::job_api::RequestIdentity&,const std::string&) override {
+        throw std::logic_error("unexpected children in operation fixture");
+    }
+    f::job_api::WorkTree tree(const f::job_api::RequestIdentity&) override {
+        throw std::logic_error("unexpected tree in operation fixture");
     }
 };
 void job_operations() {
@@ -148,6 +158,80 @@ void job_operations() {
     }
     auto expired=unused.with_deadline(abstraction::ipc::Clock::now()-std::chrono::seconds(1));
     try{expired.observe_work(id);throw std::runtime_error("expired observation sent");}catch(const abstraction::ipc::FrameError&e){require(e.status==abstraction::ipc::Status::Timeout);}
+}
+// A follow is answered after its wait, so the client's exchange lasts the
+// call budget plus wait_ms; a caller's absolute deadline still ends it first.
+template<class Fn> void timeout(Fn fn);
+void job_follow_budget() {
+    using namespace std::chrono_literals;
+    namespace a=f::job_api;
+    struct Held : OperationsFixture {
+        a::WorkObservation held(const std::string& after) {
+            std::this_thread::sleep_for(600ms);
+            a::WorkObservation r;r.outcome=a::WorkObservationOutcome::Unchanged;r.next=after;r.mechanism=a::WorkObservationMechanism::Native;return r;
+        }
+        a::WorkObservation follow_work(const a::RequestIdentity&,const std::string& after,const std::int64_t& wait_ms) override {require(wait_ms==1000);return held(after);}
+        a::WorkObservation follow_job(const a::RequestIdentity&,const std::string& after,const std::int64_t& wait_ms) override {require(wait_ms==1000);return held(after);}
+    } fixture;
+    a::OperationControlDispatcher dispatch(fixture);
+    unsigned calls=0; // The third caller has gone when its reply is ready.
+    SingleFrame pipe([&](const std::string& frame){auto reply=dispatch.exchange_frame(frame);return ++calls==3?std::string{}:reply;},3);
+    const a::RequestIdentity id{"key","epoch"};
+    f::JobsClient client(pipe.endpoint,200,{},"owner");
+    require(client.follow_job(id,"c1",1000).outcome==a::WorkObservationOutcome::Unchanged);
+    require(client.follow_work(id,"c1",1000).next=="c1");
+    timeout([&]{client.with_deadline(abstraction::ipc::Clock::now()+300ms).follow_job(id,"c1",1000);});
+    pipe.finish();
+}
+// An inventory observation is a follow: its exchange lasts the call budget
+// plus wait_ms. Its cursor rule holds, and an earlier provider's
+// unknown_method throws unsupported. The operator's form keeps the same rule.
+void job_inventory_observations() {
+    using namespace std::chrono_literals;
+    namespace a=f::job_api;
+    static_assert(!std::is_abstract_v<f::JobInventoryClient>,"JobInventoryClient must implement the generated inventory contract");
+    struct Held : a::JobInventory {
+        a::InventoryObservation reply;bool older=false;
+        a::InventoryPage list_work(const std::string&,const std::int64_t&) override {throw std::logic_error("unexpected list_work");}
+        a::InventoryObservation observe_inventory(const std::string&,const std::int64_t& wait_ms) override {
+            if(older)throw a::ServiceError("unknown_method","older provider");
+            if(wait_ms==1000)std::this_thread::sleep_for(600ms);
+            return reply;
+        }
+    } fixture;
+    fixture.reply.outcome=a::InventoryObservationOutcome::Unchanged;fixture.reply.next="c1";
+    a::JobInventoryDispatcher dispatch(fixture);
+    SingleFrame pipe([&](const std::string& frame){return dispatch.exchange_frame(frame);},4);
+    f::JobInventoryClient client(pipe.endpoint,200);
+    require(client.observe_inventory("c1",1000).next=="c1");
+    fixture.reply.next="c2";
+    bool refused=false;try{client.observe_inventory("c1",0);}catch(const a::ServiceError&e){refused=e.code=="invalid_observation";}require(refused);
+    fixture.reply.outcome=a::InventoryObservationOutcome::Changed;
+    require(client.observe_inventory("",0).next=="c2");
+    fixture.older=true;
+    refused=false;try{client.observe_inventory("c1",0);}catch(const a::ServiceError&e){refused=e.code=="unsupported";}require(refused);
+    refused=false;try{client.observe_inventory("c1",30001);}catch(const a::ServiceError&e){refused=e.code=="invalid_observation";}require(refused);
+    pipe.finish();
+
+    struct Operator : a::JobOperator {
+        a::InventoryObservation reply;bool older=false;
+        a::InventoryPage list_account_work(const std::string&,const std::int64_t&) override {throw std::logic_error("unexpected");}
+        a::OperatorCancellation cancel_operation(const std::string&) override {throw std::logic_error("unexpected");}
+        a::WorkUnitPage list_account_units(const std::string&,const std::int64_t&) override {throw std::logic_error("unexpected");}
+        a::WorkTree read_account_unit(const std::string&) override {throw std::logic_error("unexpected");}
+        a::OperatorIntent pause_operation(const std::string&) override {throw std::logic_error("unexpected");}
+        a::OperatorIntent resume_operation(const std::string&) override {throw std::logic_error("unexpected");}
+        a::InventoryObservation observe_account_inventory(const std::string&,const std::int64_t&) override {
+            if(older)throw a::ServiceError("unknown_method","older provider");
+            return reply;
+        }
+    } account;
+    account.reply.outcome=a::InventoryObservationOutcome::Changed;account.reply.next="c2";
+    require(f::observe_account_inventory(account,"",0).next=="c2");
+    account.reply.outcome=a::InventoryObservationOutcome::Forbidden;
+    refused=false;try{f::observe_account_inventory(account,"c1",0);}catch(const a::ServiceError&e){refused=e.code=="invalid_observation";}require(refused);
+    account.older=true;
+    refused=false;try{f::observe_account_inventory(account,"c1",0);}catch(const a::ServiceError&e){refused=e.code=="unsupported";}require(refused);
 }
 void job_links() {
     namespace a=f::job_api;
@@ -272,6 +356,8 @@ struct JobFixture:f::job_api::RecoverableAcceptance {
  }
  f::job_api::AcceptanceResult reconcile(const f::job_api::RequestIdentity&)override{f::job_api::AcceptanceResult r;r.outcome=abstraction::job::acceptance::AcceptanceOutcome::Unknown;return r;}
  f::job_api::CancellationResult cancel_work(const f::job_api::RequestIdentity&)override{f::job_api::CancellationResult r;r.outcome=abstraction::job::acceptance::CancellationOutcome::Requested;return r;}
+ f::job_api::SetAcceptance submit_set(const f::job_api::JobSet&)override{throw std::logic_error("unexpected submit_set in job fixture");}
+ f::job_api::AcceptanceResult submit_with_extensions(const f::job_api::SubmissionWithExtensions&)override{throw std::logic_error("unexpected submit_with_extensions in job fixture");}
 };
 void weak_job_receipts() {
  for(bool reconcile:{false,true}) {
@@ -285,7 +371,7 @@ void weak_job_receipts() {
   });
   ResolverFixture catalogue;catalogue.capability="abstraction.job";catalogue.contract="abstraction.job/acceptance@1";catalogue.endpoint=selected.endpoint;
   f::ResolverDispatcher dispatcher(catalogue);SingleFrame bootstrap([&](const std::string& frame){return dispatcher.exchange_frame(frame);});
-  auto jobs=f::Machine(bootstrap.endpoint).resolve_jobs({"required@1"},abstraction::facade::Scope::Local);
+  auto jobs=f::Machine(bootstrap.endpoint).resolve_job_acceptance({"required@1"},abstraction::facade::Scope::Local);
   bool rejected=false;
   try {if(reconcile){f::job_api::RequestIdentity id;id.key="key";id.history_epoch="epoch";jobs.reconcile(id);}
     else {f::job_api::Submission value;value.identity.key="key";value.identity.history_epoch="epoch";value.kind="test";jobs.submit(value);}}
@@ -317,7 +403,7 @@ void job_binding() {
  ResolverFixture catalogue;catalogue.capability="abstraction.job";catalogue.contract="abstraction.job/acceptance@1";catalogue.endpoint=selected.endpoint;
  f::ResolverDispatcher resolver(catalogue);
  SingleFrame bootstrap([&](const std::string& frame){return resolver.exchange_frame(frame);});
- auto client=f::Machine(bootstrap.endpoint).resolve_jobs({"required@1"},abstraction::facade::Scope::Local);
+ auto client=f::Machine(bootstrap.endpoint).resolve_job_acceptance({"required@1"},abstraction::facade::Scope::Local);
  f::job_api::Submission submission;submission.identity.key="explicit-key";submission.identity.history_epoch="epoch";
  submission.kind="download";submission.spec.assign(800000,'x');submission.required_guarantees={};
  auto result=client.submit(submission);require(result.receipt&&result.receipt->operation_id=="original-op");require(submission.required_guarantees.empty());
@@ -339,8 +425,8 @@ void job_binding() {
     if(status=="remote"||status=="wrong-transport"){payload.value=resolved(q);if(status=="remote")payload.value.reference->scope=f::Scope::Remote;else payload.value.reference->transport="https";}
     else payload.value.status=f::parse_resolution_status(status).value();
     std::string raw;f::detail::enc_oa_resolver_resolve_result(raw,payload,1);return f::detail::service_reply(v,raw,nullptr);});
-  if(status==abstraction::facade::Scope::Remote) { f::Machine(service.endpoint).resolve_jobs(); }
-  else refusal(status=="wrong-transport"?"unsupported_transport":status,[&]{f::Machine(service.endpoint).resolve_jobs();});service.finish();
+  if(status==abstraction::facade::Scope::Remote) { f::Machine(service.endpoint).resolve_job_acceptance(); }
+  else refusal(status=="wrong-transport"?"unsupported_transport":status,[&]{f::Machine(service.endpoint).resolve_job_acceptance();});service.finish();
  }
 }
 void selected_endpoints(bool defaults=false) {
@@ -369,18 +455,18 @@ void selected_endpoints(bool defaults=false) {
         f::ResolverDispatcher dispatcher(provider);
         SingleFrame bootstrap([&](const std::string& frame){return dispatcher.exchange_frame(frame);});
         f::Machine machine(bootstrap.endpoint);
-        if(cap=="logging")(defaults?machine.log():machine.resolve_log({"required@1"},abstraction::facade::Scope::Local)).log(1,"selected logging");
-        if(cap=="config")require((defaults?machine.config():machine.resolve_config({"required@1"},abstraction::facade::Scope::Local)).read().stamp=="selected-config");
-        if(cap=="router")require((defaults?machine.router():machine.resolve_router({"required@1"},abstraction::facade::Scope::Local)).hosts().doubled==std::vector<std::string>{"selected-router"});
+        if(cap=="logging")(defaults?machine.resolve_logging_sink():machine.resolve_logging_sink({"required@1"},abstraction::facade::Scope::Local)).write(binding_test::record_of(1,"selected logging"));
+        if(cap=="config")require((defaults?machine.resolve_config_reader():machine.resolve_config_reader({"required@1"},abstraction::facade::Scope::Local)).read({}).stamp=="selected-config");
+        if(cap=="router")require((defaults?machine.resolve_router():machine.resolve_router({"required@1"},abstraction::facade::Scope::Local)).hosts().doubled==std::vector<std::string>{"selected-router"});
         bootstrap.finish();selected.finish();require(!method.empty());
     }
     for(const std::string cap:{"logging","config","router"})
     for(const std::string status:{"forbidden","not_ready","unavailable"}) {
       SingleFrame bootstrap([&](const std::string& frame){auto v=f::detail::service_payload(frame);f::detail::OAResolverResolveResult payload;payload.value.status=f::parse_resolution_status(status).value();std::string raw;f::detail::enc_oa_resolver_resolve_result(raw,payload,1);return f::detail::service_reply(v,raw,nullptr);});
-      refusal(status,[&]{f::Machine m(bootstrap.endpoint);if(cap=="logging")m.log();else if(cap=="config")m.config();else m.router();});bootstrap.finish();
+      refusal(status,[&]{f::Machine m(bootstrap.endpoint);if(cap=="logging")m.resolve_logging_sink();else if(cap=="config")m.resolve_config_reader();else m.resolve_router();});bootstrap.finish();
     }
     SingleFrame forged([](const std::string& frame){auto v=f::detail::service_payload(frame);f::detail::OAResolverResolveResult payload;payload.value=resolved(request());payload.value.reference->contract="wrong-contract";std::string raw;f::detail::enc_oa_resolver_resolve_result(raw,payload,1);return f::detail::service_reply(v,raw,nullptr);});
-    refusal("invalid_resolution",[&]{f::Machine(forged.endpoint).resolve_log();});forged.finish();
+    refusal("invalid_resolution",[&]{f::Machine(forged.endpoint).resolve_logging_sink();});forged.finish();
 }
 template<class Fn> void timeout(Fn fn) {
     try { fn(); } catch(const abstraction::ipc::FrameError& e) {
@@ -413,6 +499,12 @@ void job_call_budget() {
         f::job_api::CancellationResult cancel_work(const f::job_api::RequestIdentity&)override {
             ++cancellations;throw std::runtime_error("waiting expiry must not cancel work");
         }
+        f::job_api::SetAcceptance submit_set(const f::job_api::JobSet&)override {
+            throw std::runtime_error("unexpected submit_set");
+        }
+        f::job_api::AcceptanceResult submit_with_extensions(const f::job_api::SubmissionWithExtensions&)override {
+            throw std::runtime_error("unexpected submit_with_extensions");
+        }
     } admission;
     f::job_api::RecoverableAcceptanceDispatcher dispatcher(admission);
     SingleFrame selected([&](const std::string& frame){
@@ -424,7 +516,7 @@ void job_call_budget() {
     ResolverFixture provider;provider.capability="abstraction.job";provider.contract="abstraction.job/acceptance@1";provider.endpoint=selected.endpoint;
     f::ResolverDispatcher resolver(provider);
     SingleFrame bootstrap([&](const std::string& frame){std::this_thread::sleep_for(500ms);return resolver.exchange_frame(frame);});
-    auto jobs=f::Machine(bootstrap.endpoint).resolve_jobs({"required@1"},abstraction::facade::Scope::Local,abstraction::ipc::Clock::now()+800ms);
+    auto jobs=f::Machine(bootstrap.endpoint).resolve_job_acceptance({"required@1"},abstraction::facade::Scope::Local,abstraction::ipc::Clock::now()+800ms);
     auto history=jobs.get_history_window();
     f::job_api::Submission submission;submission.identity.key="caller-key";submission.identity.history_epoch=history.history_epoch;submission.kind="test";
     timeout([&]{jobs.submit(submission);});
@@ -468,9 +560,9 @@ void call_budgets() {
             f::Machine machine(bootstrap.endpoint);
             const auto deadline=abstraction::ipc::Clock::now()+(limited?800ms:2000ms);
             auto invoke=[&]{
-                if(cap=="logging")machine.resolve_log({"required@1"},abstraction::facade::Scope::Local,deadline).log(1,"budget");
+                if(cap=="logging")machine.resolve_logging_sink({"required@1"},abstraction::facade::Scope::Local,deadline).write(binding_test::record_of(1,"budget"));
                 else if(cap=="router")require(machine.resolve_router({"required@1"},abstraction::facade::Scope::Local,deadline).hosts().doubled==std::vector<std::string>{"budget-router"});
-                else require(machine.resolve_config({"required@1"},abstraction::facade::Scope::Local,deadline).read_with_overrides({}).stamp=="budget-config");
+                else require(machine.resolve_config_reader({"required@1"},abstraction::facade::Scope::Local,deadline).read({}).stamp=="budget-config");
             };
             if(limited)timeout(invoke);else invoke();
             bootstrap.finish();
@@ -495,9 +587,9 @@ void call_budgets() {
         f::ResolverDispatcher dispatcher(provider);
         SingleFrame bootstrap([&](const std::string& frame){return dispatcher.exchange_frame(frame);});
         f::Machine machine(bootstrap.endpoint);
-        if(cap=="logging"){auto logger=machine.resolve_log({"required@1"},abstraction::facade::Scope::Local);logger.log(1,"one");logger.log(1,"two");}
+        if(cap=="logging"){auto logger=machine.resolve_logging_sink({"required@1"},abstraction::facade::Scope::Local);logger.write(binding_test::record_of(1,"one"));logger.write(binding_test::record_of(1,"two"));}
         else if(cap=="router"){auto router=machine.resolve_router({"required@1"},abstraction::facade::Scope::Local);require(router.hosts().doubled==std::vector<std::string>{"budget-router"});require(router.hosts().doubled==std::vector<std::string>{"budget-router"});}
-        else {auto config=machine.resolve_config({"required@1"},abstraction::facade::Scope::Local);require(config.read_with_overrides({}).stamp=="reusable");require(config.read_with_overrides({}).stamp=="reusable");}
+        else {auto config=machine.resolve_config_reader({"required@1"},abstraction::facade::Scope::Local);require(config.read({}).stamp=="reusable");require(config.read({}).stamp=="reusable");}
         bootstrap.finish();selected.finish();
     }
 }
@@ -509,7 +601,7 @@ void call_budgets() {
 int main(int argc,char**argv){try{
  if(argc==2&&std::string(argv[1])=="--default-runtime-endpoint") {std::cout<<abstraction::facade::runtime_endpoint()<<"\n";return 0;}
  if(argc==5&&std::string(argv[1])=="--runtime"&&std::string(argv[3])=="--jobs") {
-   auto jobs=f::Machine(argv[2]).resolve_jobs({"abstraction.job/reconciliation@1"});
+   auto jobs=f::Machine(argv[2]).resolve_job_acceptance({"abstraction.job/reconciliation@1"});
    auto history=jobs.get_history_window();
    f::job_api::Submission submission;submission.identity.key=argv[4];submission.identity.history_epoch=history.history_epoch;
    submission.kind="download";const std::string spec=R"({"source":"test"})";
@@ -528,8 +620,8 @@ int main(int argc,char**argv){try{
  }
  if(argc==3&&std::string(argv[1])=="--runtime") {
    f::Machine machine(argv[2]);
-   machine.resolve_log().log(1,"cpp-resolved-log");
-   machine.resolve_config().read_with_overrides({});
+   machine.resolve_logging_sink().write(binding_test::record_of(1,"cpp-resolved-log"));
+   machine.resolve_config_reader().read({});
    std::cout<<"C++ runtime resolution passed\n";return 0;
  }
  if(argc!=1)throw std::runtime_error("usage: facade_binding_consumer [--default-runtime-endpoint | --runtime endpoint [--jobs caller-key]]");
@@ -545,6 +637,8 @@ int main(int argc,char**argv){try{
  selected_endpoints(true);
  job_copy();
  job_operations();
+ job_follow_budget();
+ job_inventory_observations();
  job_links();
  job_binding();
  weak_job_receipts();

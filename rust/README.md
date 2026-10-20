@@ -12,10 +12,10 @@ resolver types remain in `../rs`.
 Supply a `Connector` with `Machine::with_connector(endpoint, connector)`. The
 connector implements the shared frame trait and enforces peer identity, supported
 scope/transport, bounded frames, cancellation and the supplied absolute deadline.
-Resolution validates the contract, provider, guarantees (a guarantee is a
-contract-specific promise; see the [reference vocabulary](https://openabstractions.org/reference.html#vocabulary)) and scope before
-invoking the selected endpoint. An alternate connector requires no native IPC
-link.
+Resolution validates the contract, provider,
+[guarantees](https://openabstractions.org/reference.html#vocabulary) and scope
+before invoking the selected endpoint. An alternate connector needs no native
+IPC link.
 
 `Binding::reference()` names the provider that answered, read-only, so an
 application can say which provider served it (CONTRACT.md `FAC-B4`). It borrows
@@ -31,19 +31,17 @@ println!("reused from {}", binding.reference().unwrap().provider);
 A resolved `Binding` retains the selected endpoint. An explicit absolute deadline
 spans resolution and calls. Defaults provide five seconds per call. Shared
 `ScopedTransport::call_scope` freezes one budget for a composite operation such
-as a multi-chunk copy. `with_waiting` explicitly supplies a waiting policy on
-the same binding; `with_limit` retains that policy and cancellation. `Binding::restore` uses a caller-retained endpoint
-and supplied connector without discovery. Capability clients retain their own
-logical ownership and receipt semantics.
-
-`with_call_deadline(limit)` prepares one call with the earlier of that limit
-and the retained caller deadline. It keeps cancellation, frame limits and the
-selected reference. Capability clients use it for their per-call wait budget.
+as a multi-chunk copy. `with_waiting` supplies a waiting policy on the same
+binding; `with_limit` retains that policy and cancellation.
+`with_call_deadline(limit)` bounds one call by the earlier of that limit and
+the retained deadline. `Binding::restore` uses a caller-retained endpoint and
+supplied connector without discovery.
 
 Optional packages are independently selected:
 
 - `../rust-native`: installed shared IPC connector and native bootstrap.
 - `../rust-logging`: generated logging sink plus validated history helpers.
+- `../rust-log-over-abstraction-logging`: the `log` crate's macros over logging.
 - `../rust-jobs`: acceptance, operation and inventory semantics.
 
 Keep the sibling source paths declared by Cargo.toml and run

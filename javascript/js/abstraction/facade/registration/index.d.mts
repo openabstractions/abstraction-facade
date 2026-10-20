@@ -9,6 +9,7 @@ import type * as dependencyRights from "@openabstractions/rights";
 /** The frame transport a generated client calls: a facade binding or a connector's transport. */
 interface FrameTransport {
   exchangeFrame(frame: Uint8Array): Promise<Uint8Array>;
+  exchangeFrameTimed?(frame: Uint8Array, timedHead: Uint8Array, timedTail: Uint8Array): Promise<Uint8Array>;
   writeFrame(frame: Uint8Array): Promise<void>;
 }
 
@@ -29,6 +30,17 @@ export interface ActivationVerb {
   inputSchema: string | Uint8Array;
 }
 
+// An adopter's host pin. program is a clean relative path under the account's
+// local application data. signer is the vendor's P-06 Authenticode key,
+// authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
+// names the vendor's per-user uninstall entry. Reading a declaration grants
+// nothing.
+export interface AgentHost {
+  program: string;
+  signer: string;
+  uninstallKey: string;
+}
+
 // Application facet over the shared signed Manifest. Receiver independently
 // extracts/proves the actual image's signature-covered manifest. Submitted
 // bytes never supply publisher, approval, native identity or grants.
@@ -46,6 +58,23 @@ export interface ApplicationReading {
   manifestDigest: string;
   instances: dependencyFacade.ApplicationInstance[];
   ownedInstances: string[];
+}
+
+// An adopter's box declaration. Widening kinds are unique. A box the person
+// chose receives no adopter widening. host is the program a box runs, read,
+// held and verified as agent_host is; its signer may differ from agent_host's.
+// A box without host has no program and answers unavailable with no_box_program
+// (ruling 2026-12-04 A5-HOSTS).
+export interface BoxDeclaration {
+  widenings: BoxWidening[];
+  host: AgentHost | null;
+}
+
+// An adopter box's ancestor-attributes or write-attributes widening and the
+// reason for it. Reading a declaration grants nothing.
+export interface BoxWidening {
+  kind: string;
+  reason: string;
 }
 
 // Applied is a committed conditional edit, not completed cleanup. Unsupported
@@ -170,6 +199,9 @@ export interface JsonRecords {
   EngineFact: EngineFact;
   RecipeObject: RecipeObject;
   ModelRecipe: ModelRecipe;
+  OfferFile: OfferFile;
+  ModelOffer: ModelOffer;
+  ModelOffers: ModelOffers;
   ScopedModel: ScopedModel;
   RequiredExtension: RequiredExtension;
   ProviderFacet: ProviderFacet;
@@ -183,6 +215,15 @@ export interface JsonRecords {
   Needs: Needs;
   Chooser: Chooser;
   Choosers: Choosers;
+  SettingDeclaration: SettingDeclaration;
+  PanelInput: PanelInput;
+  PanelPane: PanelPane;
+  PanelSection: PanelSection;
+  PanelDeclaration: PanelDeclaration;
+  AgentHost: AgentHost;
+  BoxWidening: BoxWidening;
+  BoxDeclaration: BoxDeclaration;
+  PanelManifest: PanelManifest;
   Manifest: Manifest;
   ApplicationFacet: ApplicationFacet;
   RegistrationSpec: RegistrationSpec;
@@ -194,6 +235,8 @@ export interface JsonRecords {
   RemovalReceipt: RemovalReceipt;
   Change: Change;
   Page: Page;
+  ProviderOffers: ProviderOffers;
+  OffersPage: OffersPage;
 }
 
 // choosers absent preserves legacy chooser conventions; present empty declares
@@ -243,6 +286,27 @@ export interface ModelNeed {
   reserve: bigint;
 }
 
+// A model offered by a declared engine. model uses the name its recipe uses
+// when installed, title is display text, engine names its EngineFact, and
+// modalities name its uses. license is an SPDX identifier or the terms' name.
+// terms is the licence URL when the licence is not an SPDX identifier. Every
+// file is required. An offer conveys no readiness or download authority.
+export interface ModelOffer {
+  model: string;
+  title: string;
+  engine: string;
+  modalities: string[];
+  license: string;
+  terms: string;
+  files: OfferFile[];
+}
+
+// Complete model offers decoded from models.json in an admitted provider
+// package. It does not assert readiness or download authority.
+export interface ModelOffers {
+  offers: ModelOffer[];
+}
+
 // Exact configured model/engine association. Engine references a declared
 // EngineFact and model/modalities stay within this facet's explicit allowlist.
 // All companions must be identified before router projection. No optional
@@ -270,6 +334,27 @@ export interface NetworkRequirement {
   hosts: string[];
 }
 
+// One file of a model offer. role is the model part's role, name is for
+// display, and artifact fixes the digest and positive size. sources are the
+// exact ordered sources of its Download request.
+export interface OfferFile {
+  role: string;
+  name: string;
+  artifact: dependencyRequest.Artifact;
+  sources: dependencyRequest.Source[];
+}
+
+// A page of complete provider offer lists. Only page carries providers and
+// next. next is empty at the end and otherwise carries a continuation bound to
+// the reading and caller. A foreign, expired or changed-reading cursor answers
+// gap, and the reader starts again from an empty cursor. Every other outcome
+// carries no providers and an empty next.
+export interface OffersPage {
+  outcome: Outcome;
+  providers: ProviderOffers[];
+  next: string;
+}
+
 export type Outcome = (typeof Outcome)[keyof typeof Outcome];
 export declare const Outcome: Readonly<{ Applied: "applied"; Page: "page"; NotFound: "not_found"; Conflict: "conflict"; Invalid: "invalid"; Forbidden: "forbidden"; Unavailable: "unavailable"; Unsupported: "unsupported"; Gap: "gap" }>;
 
@@ -291,6 +376,84 @@ export interface Page {
   reason: string;
   refusal: dependencyRights.RefusalDetail | null;
 }
+
+// The Panel sections an app's signed manifest declares, at most 16, rendered
+// generically on the app's page.
+export interface PanelDeclaration {
+  sections: PanelSection[];
+}
+
+// One input member a commands section fills for one command. command is a
+// <kind>.<verb> the manifest's offers declare, of a class other than propose,
+// at most once per section. member matches [a-z][a-z0-9_]{0,63}, and the
+// command's live input_schema must hold it as a required string. entity
+// requires the section's context. The call keeps its class, rights, Asks and
+// by_person rules.
+export interface PanelInput {
+  command: string;
+  member: string;
+  source: PanelInputSource | (string & {});
+}
+
+export type PanelInputSource = (typeof PanelInputSource)[keyof typeof PanelInputSource];
+export declare const PanelInputSource: Readonly<{ Entity: "entity"; Folder: "folder" }>;
+
+// The Panel manifest: a second signed document beside the application manifest
+// (ruling 2026-11-27 panel-declarations ruling 0), the RCDATA resource
+// OA_PANEL_MANIFEST on Windows and Contents/Resources/OA_PANEL_MANIFEST.json on
+// macOS, read from the same held verified image. name equals the application
+// manifest's name. settings declares the app's own configuration keys; panel
+// declares its Panel sections. agent_host and box are adopter declarations from
+// ruling 2026-11-28 items 2.3 and 2.4. agent_host is the program the person
+// runs, which enrollment registers; box.host is the program a box runs.
+// ReadPanel omits these declarations without current held OA release signer
+// proof. An agent_host declaration also requires an agent section. Keep covers
+// both documents, and a change to either is a manifest change. An image without
+// it declares none of these members. A member a runtime does not know is
+// ignored with one log line and grants nothing.
+export interface PanelManifest {
+  name: string;
+  settings: SettingDeclaration[];
+  panel: PanelDeclaration | null;
+  agentHost: AgentHost | null;
+  box: BoxDeclaration | null;
+}
+
+// A pane section's bundle: a clean relative path beside the manifest, its
+// lowercase hex SHA-256 and the host API it declares (pane-host@1).
+// Registration checks the spelling and opens no file. A Panel without pane
+// support hides the section with one log line.
+export interface PanelPane {
+  bundle: string;
+  sha256: string;
+  api: string;
+}
+
+// One Panel section an app declares. id and context match [a-z][a-z0-9_]{0,63};
+// ids are unique in the manifest. title is untrusted app text shown escaped.
+// status requires context; commands takes context optionally as the call's
+// context, and inputs and commands optionally. commands lists offered
+// <kind>.<verb> names, each once, none of class propose, in display order, and
+// includes every inputs command; absent shows every fillable command. settings
+// requires 1..16 keys, each declared in the manifest's settings. pane requires
+// pane. agent takes none of context, keys, pane and inputs. A member its kind
+// does not use refuses registration. setup also shows the section in Setup's
+// card for the app. A declaration grants nothing; reads and calls keep their
+// own rights.
+export interface PanelSection {
+  id: string;
+  title: string;
+  kind: PanelSectionKind | (string & {});
+  context: string;
+  keys: string[];
+  setup: boolean;
+  pane: PanelPane | null;
+  inputs: PanelInput[];
+  commands: string[];
+}
+
+export type PanelSectionKind = (typeof PanelSectionKind)[keyof typeof PanelSectionKind];
+export declare const PanelSectionKind: Readonly<{ Status: "status"; Commands: "commands"; Settings: "settings"; Folders: "folders"; Pane: "pane"; Agent: "agent" }>;
 
 export type Placement = (typeof Placement)[keyof typeof Placement];
 export declare const Placement: Readonly<{ Local: "local"; Hosted: "hosted"; Any: "any" }>;
@@ -336,6 +499,12 @@ export interface ProviderFacet {
   engines: EngineFact[];
   recipes: ModelRecipe[];
   configKeys: string[];
+}
+
+// The complete model offers for one provider's current kept registration.
+export interface ProviderOffers {
+  provider: string;
+  offers: ModelOffer[];
 }
 
 // Optional observed projection of Identity Code's existing
@@ -433,6 +602,10 @@ export declare class RegistryV3Client {
   setEnabled(expectedRevision: string, facet: FacetReference, enabled: boolean): Promise<Change>;
   /** Observe current registrations, producer checks and removal receipts under provider.manage. No presence lease is renewed. Empty cursor answers now; otherwise wait boundedly for a changed observation. Refusal discloses no rows. */
   observe(cursor: string, waitMs: bigint): Promise<Page>;
+  /** Replace the whole offer list for the current registration. The caller must hold that provider's registration, proved as for Replace. An empty list clears the offers. Removal of the registration removes its offers. */
+  declareOffers(provider: string, offers: ModelOffer[]): Promise<Change>;
+  /** Read the current kept providers' model offers for the router. An empty cursor starts a reading. Return whole provider lists within the reply limit. A caller without the registry's authority is forbidden; one provider list over the reply limit is unavailable. */
+  listOffers(cursor: string): Promise<OffersPage>;
 }
 
 export declare const RegistryV3Service: Readonly<{ wireName: "abstraction.facade/registry@3"; Client: typeof RegistryV3Client }>;
@@ -507,7 +680,7 @@ export declare class ServiceError extends Error {
 }
 
 export type ServiceErrorCode = (typeof ServiceErrorCode)[keyof typeof ServiceErrorCode];
-export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode" }>;
+export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode"; Internal: "internal" }>;
 
 // endpoint@2 service observation. definition_hash is sha256: plus64 lowercase
 // hex over this service version's canonical wire form (CONV-V2), verified by
@@ -523,6 +696,35 @@ export interface ServiceState {
   definitionHash: string;
 }
 
+// One configuration key the app owns (ruling 2026-11-27 panel-declarations item
+// 1). key is <manifest name>.<setting> with setting [a-z][a-z0-9_]{0,31}, at
+// most 64 bytes, and never a config catalogue key or under a catalogue key's
+// prefix. description is the Panel's label, 1..512 bytes. minimum and maximum
+// bound integer, bytes and duration (milliseconds) values; both or neither,
+// minimum at most maximum. choices lists 1..16 unique words for choice and is
+// empty otherwise. lockable lets a trusted machine setting lock it. The default
+// is default_boolean for boolean (absent is false), default_number for integer,
+// bytes and duration, and default_text for text and choice, where it is one of
+// choices; a number or text default is required for its kinds, a default member
+// of another kind refuses, and a default outside its bounds or choices refuses.
+// config serves it as a KeyDescriptor in the app's group with live apply, user
+// as its lowest location and that default.
+export interface SettingDeclaration {
+  key: string;
+  kind: SettingKind | (string & {});
+  description: string;
+  minimum: bigint | undefined;
+  maximum: bigint | undefined;
+  choices: string[];
+  lockable: boolean;
+  defaultBoolean: boolean;
+  defaultNumber: bigint | undefined;
+  defaultText: string;
+}
+
+export type SettingKind = (typeof SettingKind)[keyof typeof SettingKind];
+export declare const SettingKind: Readonly<{ Boolean: "boolean"; Integer: "integer"; Bytes: "bytes"; Duration: "duration"; Text: "text"; Choice: "choice" }>;
+
 export type Source = (typeof Source)[keyof typeof Source];
 export declare const Source: Readonly<{ Installation: "installation"; Operator: "operator"; SelfRegistration: "self_registration"; ProductRecord: "product_record"; BuiltIn: "built_in" }>;
 
@@ -536,9 +738,15 @@ export declare function decode(data: Uint8Array): Manifest;
 
 export declare function decodeActivationVerb(data: Uint8Array): ActivationVerb;
 
+export declare function decodeAgentHost(data: Uint8Array): AgentHost;
+
 export declare function decodeApplicationFacet(data: Uint8Array): ApplicationFacet;
 
 export declare function decodeApplicationReading(data: Uint8Array): ApplicationReading;
+
+export declare function decodeBoxDeclaration(data: Uint8Array): BoxDeclaration;
+
+export declare function decodeBoxWidening(data: Uint8Array): BoxWidening;
 
 export declare function decodeChange(data: Uint8Array): Change;
 
@@ -560,17 +768,37 @@ export declare function decodeManifest(data: Uint8Array): Manifest;
 
 export declare function decodeModelNeed(data: Uint8Array): ModelNeed;
 
+export declare function decodeModelOffer(data: Uint8Array): ModelOffer;
+
+export declare function decodeModelOffers(data: Uint8Array): ModelOffers;
+
 export declare function decodeModelRecipe(data: Uint8Array): ModelRecipe;
 
 export declare function decodeNeeds(data: Uint8Array): Needs;
 
 export declare function decodeNetworkRequirement(data: Uint8Array): NetworkRequirement;
 
+export declare function decodeOfferFile(data: Uint8Array): OfferFile;
+
+export declare function decodeOffersPage(data: Uint8Array): OffersPage;
+
 export declare function decodePage(data: Uint8Array): Page;
+
+export declare function decodePanelDeclaration(data: Uint8Array): PanelDeclaration;
+
+export declare function decodePanelInput(data: Uint8Array): PanelInput;
+
+export declare function decodePanelManifest(data: Uint8Array): PanelManifest;
+
+export declare function decodePanelPane(data: Uint8Array): PanelPane;
+
+export declare function decodePanelSection(data: Uint8Array): PanelSection;
 
 export declare function decodeProducerCheck(data: Uint8Array): ProducerCheck;
 
 export declare function decodeProviderFacet(data: Uint8Array): ProviderFacet;
+
+export declare function decodeProviderOffers(data: Uint8Array): ProviderOffers;
 
 export declare function decodePublisher(data: Uint8Array): Publisher;
 
@@ -594,13 +822,21 @@ export declare function decodeServerFacet(data: Uint8Array): ServerFacet;
 
 export declare function decodeServiceState(data: Uint8Array): ServiceState;
 
+export declare function decodeSettingDeclaration(data: Uint8Array): SettingDeclaration;
+
 export declare function encode(v: Manifest): Uint8Array;
 
 export declare function encodeActivationVerb(v: ActivationVerb): Uint8Array;
 
+export declare function encodeAgentHost(v: AgentHost): Uint8Array;
+
 export declare function encodeApplicationFacet(v: ApplicationFacet): Uint8Array;
 
 export declare function encodeApplicationReading(v: ApplicationReading): Uint8Array;
+
+export declare function encodeBoxDeclaration(v: BoxDeclaration): Uint8Array;
+
+export declare function encodeBoxWidening(v: BoxWidening): Uint8Array;
 
 export declare function encodeChange(v: Change): Uint8Array;
 
@@ -622,17 +858,37 @@ export declare function encodeManifest(v: Manifest): Uint8Array;
 
 export declare function encodeModelNeed(v: ModelNeed): Uint8Array;
 
+export declare function encodeModelOffer(v: ModelOffer): Uint8Array;
+
+export declare function encodeModelOffers(v: ModelOffers): Uint8Array;
+
 export declare function encodeModelRecipe(v: ModelRecipe): Uint8Array;
 
 export declare function encodeNeeds(v: Needs): Uint8Array;
 
 export declare function encodeNetworkRequirement(v: NetworkRequirement): Uint8Array;
 
+export declare function encodeOfferFile(v: OfferFile): Uint8Array;
+
+export declare function encodeOffersPage(v: OffersPage): Uint8Array;
+
 export declare function encodePage(v: Page): Uint8Array;
+
+export declare function encodePanelDeclaration(v: PanelDeclaration): Uint8Array;
+
+export declare function encodePanelInput(v: PanelInput): Uint8Array;
+
+export declare function encodePanelManifest(v: PanelManifest): Uint8Array;
+
+export declare function encodePanelPane(v: PanelPane): Uint8Array;
+
+export declare function encodePanelSection(v: PanelSection): Uint8Array;
 
 export declare function encodeProducerCheck(v: ProducerCheck): Uint8Array;
 
 export declare function encodeProviderFacet(v: ProviderFacet): Uint8Array;
+
+export declare function encodeProviderOffers(v: ProviderOffers): Uint8Array;
 
 export declare function encodePublisher(v: Publisher): Uint8Array;
 
@@ -656,13 +912,21 @@ export declare function encodeServerFacet(v: ServerFacet): Uint8Array;
 
 export declare function encodeServiceState(v: ServiceState): Uint8Array;
 
+export declare function encodeSettingDeclaration(v: SettingDeclaration): Uint8Array;
+
 export declare const fromJson: <K extends keyof JsonRecords>(kind: K, data: Uint8Array) => JsonRecords[K];
 
 export declare function newActivationVerb(): ActivationVerb;
 
+export declare function newAgentHost(): AgentHost;
+
 export declare function newApplicationFacet(): ApplicationFacet;
 
 export declare function newApplicationReading(): ApplicationReading;
+
+export declare function newBoxDeclaration(): BoxDeclaration;
+
+export declare function newBoxWidening(): BoxWidening;
 
 export declare function newChange(): Change;
 
@@ -684,17 +948,37 @@ export declare function newManifest(): Manifest;
 
 export declare function newModelNeed(): ModelNeed;
 
+export declare function newModelOffer(): ModelOffer;
+
+export declare function newModelOffers(): ModelOffers;
+
 export declare function newModelRecipe(): ModelRecipe;
 
 export declare function newNeeds(): Needs;
 
 export declare function newNetworkRequirement(): NetworkRequirement;
 
+export declare function newOfferFile(): OfferFile;
+
+export declare function newOffersPage(): OffersPage;
+
 export declare function newPage(): Page;
+
+export declare function newPanelDeclaration(): PanelDeclaration;
+
+export declare function newPanelInput(): PanelInput;
+
+export declare function newPanelManifest(): PanelManifest;
+
+export declare function newPanelPane(): PanelPane;
+
+export declare function newPanelSection(): PanelSection;
 
 export declare function newProducerCheck(): ProducerCheck;
 
 export declare function newProviderFacet(): ProviderFacet;
+
+export declare function newProviderOffers(): ProviderOffers;
 
 export declare function newPublisher(): Publisher;
 
@@ -717,6 +1001,12 @@ export declare function newScopedModel(): ScopedModel;
 export declare function newServerFacet(): ServerFacet;
 
 export declare function newServiceState(): ServiceState;
+
+export declare function newSettingDeclaration(): SettingDeclaration;
+
+export declare const registryV3Contract: "abstraction.facade/registry@3";
+
+export declare function resolveRegistryV3(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<RegistryV3Client>;
 
 export declare const toJson: <K extends keyof JsonRecords>(kind: K, value: JsonRecords[K]) => Uint8Array;
 

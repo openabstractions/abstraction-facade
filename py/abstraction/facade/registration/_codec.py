@@ -113,17 +113,21 @@ def _write_list(out, v, depth, enc):
 
 _ImportedEnum0 = _dependency_facade.ServiceReadiness
 
-_ImportedEnum3 = _dependency_appmodel.CommandClass
+_ImportedEnum5 = _dependency_appmodel.CommandClass
 
 _Imported1 = _dependency_rights.RefusalDetail
 
-_Imported2 = _dependency_facade.DeclarationCeiling
+_Imported2 = _dependency_request.Artifact
 
-_Imported4 = _dependency_request.Request
+_Imported3 = _dependency_request.Source
 
-_Imported5 = _dependency_appmodel.CommandDeclaration
+_Imported4 = _dependency_facade.DeclarationCeiling
 
-_Imported6 = _dependency_facade.ApplicationInstance
+_Imported6 = _dependency_request.Request
+
+_Imported7 = _dependency_appmodel.CommandDeclaration
+
+_Imported8 = _dependency_facade.ApplicationInstance
 
 
 try:
@@ -211,6 +215,29 @@ class DescriptionOutcome(_StrEnum):
     UNSUPPORTED = "unsupported"
 
 
+class SettingKind(_StrEnum):
+    BOOLEAN = "boolean"
+    INTEGER = "integer"
+    BYTES = "bytes"
+    DURATION = "duration"
+    TEXT = "text"
+    CHOICE = "choice"
+
+
+class PanelSectionKind(_StrEnum):
+    STATUS = "status"
+    COMMANDS = "commands"
+    SETTINGS = "settings"
+    FOLDERS = "folders"
+    PANE = "pane"
+    AGENT = "agent"
+
+
+class PanelInputSource(_StrEnum):
+    ENTITY = "entity"
+    FOLDER = "folder"
+
+
 class CleanupState(_StrEnum):
     DONE = "done"
     PENDING = "pending"
@@ -236,6 +263,7 @@ class ServiceErrorCode(_StrEnum):
     UNKNOWN_SERVICE = "unknown_service"
     UNKNOWN_METHOD = "unknown_method"
     WRONG_MODE = "wrong_mode"
+    INTERNAL = "internal"
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -329,6 +357,43 @@ class ModelRecipe:
     engine: str = ""
     modalities: list[str] = dataclasses.field(default_factory=list)
     objects: list[RecipeObject] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class OfferFile:
+    """One file of a model offer. role is the model part's role, name is for
+    display, and artifact fixes the digest and positive size. sources are the
+    exact ordered sources of its Download request."""
+
+    role: str = ""
+    name: str = ""
+    artifact: _dependency_request.Artifact = dataclasses.field(default_factory=_Imported2)
+    sources: list[_dependency_request.Source] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class ModelOffer:
+    """A model offered by a declared engine. model uses the name its recipe uses
+    when installed, title is display text, engine names its EngineFact, and
+    modalities name its uses. license is an SPDX identifier or the terms' name.
+    terms is the licence URL when the licence is not an SPDX identifier. Every
+    file is required. An offer conveys no readiness or download authority."""
+
+    model: str = ""
+    title: str = ""
+    engine: str = ""
+    modalities: list[str] = dataclasses.field(default_factory=list)
+    license: str = ""
+    terms: str = ""
+    files: list[OfferFile] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class ModelOffers:
+    """Complete model offers decoded from models.json in an admitted provider
+    package. It does not assert readiness or download authority."""
+
+    offers: list[ModelOffer] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -432,7 +497,7 @@ class ActivationVerb:
     answer."""
 
     name: str = ""
-    class_: _ImportedEnum3 | None = None
+    class_: _ImportedEnum5 | None = None
     input_schema: bytes | str = ""
 
 
@@ -507,6 +572,151 @@ class Choosers:
 
 
 @dataclasses.dataclass(kw_only=True)
+class SettingDeclaration:
+    """One configuration key the app owns (ruling 2026-11-27 panel-declarations
+    item 1). key is <manifest name>.<setting> with setting [a-z][a-z0-9_]{0,31},
+    at most 64 bytes, and never a config catalogue key or under a catalogue
+    key's prefix. description is the Panel's label, 1..512 bytes. minimum and
+    maximum bound integer, bytes and duration (milliseconds) values; both or
+    neither, minimum at most maximum. choices lists 1..16 unique words for
+    choice and is empty otherwise. lockable lets a trusted machine setting lock
+    it. The default is default_boolean for boolean (absent is false),
+    default_number for integer, bytes and duration, and default_text for text
+    and choice, where it is one of choices; a number or text default is required
+    for its kinds, a default member of another kind refuses, and a default
+    outside its bounds or choices refuses. config serves it as a KeyDescriptor
+    in the app's group with live apply, user as its lowest location and that
+    default."""
+
+    key: str = ""
+    kind: SettingKind | str = ""
+    description: str = ""
+    minimum: int | None = None
+    maximum: int | None = None
+    choices: list[str] = dataclasses.field(default_factory=list)
+    lockable: bool = False
+    default_boolean: bool = False
+    default_number: int | None = None
+    default_text: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class PanelInput:
+    """One input member a commands section fills for one command. command is a
+    <kind>.<verb> the manifest's offers declare, of a class other than propose,
+    at most once per section. member matches [a-z][a-z0-9_]{0,63}, and the
+    command's live input_schema must hold it as a required string. entity
+    requires the section's context. The call keeps its class, rights, Asks and
+    by_person rules."""
+
+    command: str = ""
+    member: str = ""
+    source: PanelInputSource | str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class PanelPane:
+    """A pane section's bundle: a clean relative path beside the manifest, its
+    lowercase hex SHA-256 and the host API it declares (pane-host@1).
+    Registration checks the spelling and opens no file. A Panel without pane
+    support hides the section with one log line."""
+
+    bundle: str = ""
+    sha256: str = ""
+    api: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class PanelSection:
+    """One Panel section an app declares. id and context match
+    [a-z][a-z0-9_]{0,63}; ids are unique in the manifest. title is untrusted app
+    text shown escaped. status requires context; commands takes context
+    optionally as the call's context, and inputs and commands optionally.
+    commands lists offered <kind>.<verb> names, each once, none of class
+    propose, in display order, and includes every inputs command; absent shows
+    every fillable command. settings requires 1..16 keys, each declared in the
+    manifest's settings. pane requires pane. agent takes none of context, keys,
+    pane and inputs. A member its kind does not use refuses registration. setup
+    also shows the section in Setup's card for the app. A declaration grants
+    nothing; reads and calls keep their own rights."""
+
+    id: str = ""
+    title: str = ""
+    kind: PanelSectionKind | str = ""
+    context: str = ""
+    keys: list[str] = dataclasses.field(default_factory=list)
+    setup: bool = False
+    pane: PanelPane | None = None
+    inputs: list[PanelInput] = dataclasses.field(default_factory=list)
+    commands: list[str] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class PanelDeclaration:
+    """The Panel sections an app's signed manifest declares, at most 16, rendered
+    generically on the app's page."""
+
+    sections: list[PanelSection] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class AgentHost:
+    """An adopter's host pin. program is a clean relative path under the account's
+    local application data. signer is the vendor's P-06 Authenticode key,
+    authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
+    names the vendor's per-user uninstall entry. Reading a declaration grants
+    nothing."""
+
+    program: str = ""
+    signer: str = ""
+    uninstall_key: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class BoxWidening:
+    """An adopter box's ancestor-attributes or write-attributes widening and the
+    reason for it. Reading a declaration grants nothing."""
+
+    kind: str = ""
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class BoxDeclaration:
+    """An adopter's box declaration. Widening kinds are unique. A box the person
+    chose receives no adopter widening. host is the program a box runs, read,
+    held and verified as agent_host is; its signer may differ from agent_host's.
+    A box without host has no program and answers unavailable with
+    no_box_program (ruling 2026-12-04 A5-HOSTS)."""
+
+    widenings: list[BoxWidening] = dataclasses.field(default_factory=list)
+    host: AgentHost | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class PanelManifest:
+    """The Panel manifest: a second signed document beside the application manifest
+    (ruling 2026-11-27 panel-declarations ruling 0), the RCDATA resource
+    OA_PANEL_MANIFEST on Windows and Contents/Resources/OA_PANEL_MANIFEST.json
+    on macOS, read from the same held verified image. name equals the
+    application manifest's name. settings declares the app's own configuration
+    keys; panel declares its Panel sections. agent_host and box are adopter
+    declarations from ruling 2026-11-28 items 2.3 and 2.4. agent_host is the
+    program the person runs, which enrollment registers; box.host is the program
+    a box runs. ReadPanel omits these declarations without current held OA
+    release signer proof. An agent_host declaration also requires an agent
+    section. Keep covers both documents, and a change to either is a manifest
+    change. An image without it declares none of these members. A member a
+    runtime does not know is ignored with one log line and grants nothing."""
+
+    name: str = ""
+    settings: list[SettingDeclaration] = dataclasses.field(default_factory=list)
+    panel: PanelDeclaration | None = None
+    agent_host: AgentHost | None = None
+    box: BoxDeclaration | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
 class Manifest:
     """choosers absent preserves legacy chooser conventions; present empty declares
     no chooser. Present entries replace those conventions for the actual
@@ -530,7 +740,7 @@ class Manifest:
     name: str = ""
     title: str = ""
     description: str = ""
-    offers: _dependency_appmodel.CommandDeclaration = dataclasses.field(default_factory=_Imported5)
+    offers: _dependency_appmodel.CommandDeclaration = dataclasses.field(default_factory=_Imported7)
     host: HostRecipe = dataclasses.field(default_factory=HostRecipe)
     script_host: bool = False
     requests: list[RequestedPermission] = dataclasses.field(default_factory=list)
@@ -706,6 +916,27 @@ class Page:
 
 
 @dataclasses.dataclass(kw_only=True)
+class ProviderOffers:
+    """The complete model offers for one provider's current kept registration."""
+
+    provider: str = ""
+    offers: list[ModelOffer] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class OffersPage:
+    """A page of complete provider offer lists. Only page carries providers and
+    next. next is empty at the end and otherwise carries a continuation bound to
+    the reading and caller. A foreign, expired or changed-reading cursor answers
+    gap, and the reader starts again from an empty cursor. Every other outcome
+    carries no providers and an empty next."""
+
+    outcome: Outcome | None = None
+    providers: list[ProviderOffers] = dataclasses.field(default_factory=list)
+    next: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class _EndpointV2DescribeArguments:
     pass
 
@@ -747,11 +978,23 @@ class _RegistryV3ObserveArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _RegistryV3DeclareOffersArguments:
+    provider: str = ""
+    offers: list[ModelOffer] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV3ListOffersArguments:
+    cursor: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ServiceFrame:
     version: int = 0
     service: str = ""
     method: str = ""
     arguments: bytes | str = ""
+    timeout_ms: int | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -802,6 +1045,16 @@ class _RegistryV3SetEnabledResult:
 @dataclasses.dataclass(kw_only=True)
 class _RegistryV3ObserveResult:
     value: Page = dataclasses.field(default_factory=Page)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV3DeclareOffersResult:
+    value: Change = dataclasses.field(default_factory=Change)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV3ListOffersResult:
+    value: OffersPage = dataclasses.field(default_factory=OffersPage)
 
 
 def _write_producer_check(out, v, depth):
@@ -1144,6 +1397,145 @@ def _write_model_recipe(out, v, depth):
     out += b"}"
 
 
+def _write_offer_file(out, v, depth):
+    if isinstance(v.role, str):
+        _size = len(v.role.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.role, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.role): raise Refusal("bad_value", 0)
+    if isinstance(v.name, str):
+        _size = len(v.name.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.name, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise Refusal("bad_value", 0)
+    if isinstance(v.sources, list):
+        _size = len(v.sources)
+        if _size < 1 or _size > 16: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "role")
+    out += b": "
+    _esc(out, v.role)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "name")
+    out += b": "
+    _esc(out, v.name)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "artifact")
+    out += b": "
+    _write_oa_imported2(out, v.artifact, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "sources")
+    out += b": "
+    _write_list(out, v.sources, depth + 1, _write_oa_imported3)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_model_offer(out, v, depth):
+    if isinstance(v.model, str):
+        _size = len(v.model.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.model, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.model): raise Refusal("bad_value", 0)
+    if isinstance(v.title, str):
+        _size = len(v.title.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.title, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise Refusal("bad_value", 0)
+    if isinstance(v.engine, str):
+        _size = len(v.engine.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.engine, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.engine): raise Refusal("bad_value", 0)
+    if isinstance(v.modalities, list):
+        _size = len(v.modalities)
+        if _size < 1 or _size > 16: raise Refusal("bad_value", 0)
+    if isinstance(v.modalities, list):
+        for oa_element in v.modalities:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.modalities, list):
+        for oa_element in v.modalities:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.license, str):
+        _size = len(v.license.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.license, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.license): raise Refusal("bad_value", 0)
+    if isinstance(v.terms, str):
+        _size = len(v.terms.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 4096): raise Refusal("bad_value", 0)
+    if isinstance(v.terms, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.terms): raise Refusal("bad_value", 0)
+    if isinstance(v.files, list):
+        _size = len(v.files)
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "model")
+    out += b": "
+    _esc(out, v.model)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "title")
+    out += b": "
+    _esc(out, v.title)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "engine")
+    out += b": "
+    _esc(out, v.engine)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "modalities")
+    out += b": "
+    _strs(out, v.modalities, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "license")
+    out += b": "
+    _esc(out, v.license)
+    if v.terms:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "terms")
+        out += b": "
+        _esc(out, v.terms)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "files")
+    out += b": "
+    _write_list(out, v.files, depth + 1, _write_offer_file)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_model_offers(out, v, depth):
+    if isinstance(v.offers, list):
+        _size = len(v.offers)
+        if _size > 256: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "offers")
+    out += b": "
+    _write_list(out, v.offers, depth + 1, _write_model_offer)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_scoped_model(out, v, depth):
     if isinstance(v.modality, str):
         _size = len(v.modality.encode("utf-8", "surrogatepass"))
@@ -1435,7 +1827,7 @@ def _write_server_facet(out, v, depth):
         _pad(out, depth + 1)
         _esc(out, "ceiling")
         out += b": "
-        _write_oa_imported2(out, v.ceiling, depth + 1)
+        _write_oa_imported4(out, v.ceiling, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -1551,7 +1943,7 @@ def _write_activation_verb(out, v, depth):
     if isinstance(v.input_schema, (str, bytes, bytearray)):
         _size = len(v.input_schema.encode("utf-8", "surrogatepass") if isinstance(v.input_schema, str) else v.input_schema)
         if _size < 2 or _size > 65536: raise Refusal("bad_value", 0)
-    _closed_enum(_ImportedEnum3, v.class_)
+    _closed_enum(_ImportedEnum5, v.class_)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -1696,7 +2088,7 @@ def _write_needs(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "files")
     out += b": "
-    _write_list(out, v.files, depth + 1, _write_oa_imported4)
+    _write_list(out, v.files, depth + 1, _write_oa_imported6)
     out += b","
     out += b"\n"
     _pad(out, depth + 1)
@@ -1747,6 +2139,439 @@ def _write_choosers(out, v, depth):
     out += b"\n"
     _pad(out, depth)
     out += b"}"
+
+
+def _write_setting_declaration(out, v, depth):
+    if v.minimum is not None and type(v.minimum) is not int: raise Refusal("wrong_type", 0)
+    if v.minimum is not None and not (-9223372036854775808 <= v.minimum <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if v.maximum is not None and type(v.maximum) is not int: raise Refusal("wrong_type", 0)
+    if v.maximum is not None and not (-9223372036854775808 <= v.maximum <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if v.default_number is not None and type(v.default_number) is not int: raise Refusal("wrong_type", 0)
+    if v.default_number is not None and not (-9223372036854775808 <= v.default_number <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if isinstance(v.key, str):
+        _size = len(v.key.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.key, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.key): raise Refusal("bad_value", 0)
+    if isinstance(v.description, str):
+        _size = len(v.description.encode("utf-8", "surrogatepass"))
+        if _size > 512: raise Refusal("bad_value", 0)
+    if isinstance(v.description, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.description): raise Refusal("bad_value", 0)
+    if isinstance(v.choices, list):
+        _size = len(v.choices)
+        if _size > 16: raise Refusal("bad_value", 0)
+    if isinstance(v.choices, list):
+        for oa_element in v.choices:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.choices, list):
+        for oa_element in v.choices:
+            if isinstance(oa_element, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.default_text, str):
+        _size = len(v.default_text.encode("utf-8", "surrogatepass"))
+        if _size > 4096: raise Refusal("bad_value", 0)
+    if isinstance(v.default_text, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.default_text): raise Refusal("bad_value", 0)
+    if not isinstance(v.kind, str):
+        raise Refusal("wrong_type", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "key")
+    out += b": "
+    _esc(out, v.key)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "kind")
+    out += b": "
+    _esc(out, v.kind)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "description")
+    out += b": "
+    _esc(out, v.description)
+    if v.minimum is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "minimum")
+        out += b": "
+        _num(out, v.minimum)
+    if v.maximum is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "maximum")
+        out += b": "
+        _num(out, v.maximum)
+    if v.choices:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "choices")
+        out += b": "
+        _strs(out, v.choices, depth + 1)
+    if v.lockable:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "lockable")
+        out += b": "
+        out += b"true" if v.lockable else b"false"
+    if v.default_boolean:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "default_boolean")
+        out += b": "
+        out += b"true" if v.default_boolean else b"false"
+    if v.default_number is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "default_number")
+        out += b": "
+        _num(out, v.default_number)
+    if v.default_text:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "default_text")
+        out += b": "
+        _esc(out, v.default_text)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_panel_input(out, v, depth):
+    if isinstance(v.command, str):
+        _size = len(v.command.encode("utf-8", "surrogatepass"))
+        if _size < 3 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.command, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.command): raise Refusal("bad_value", 0)
+    if isinstance(v.member, str):
+        _size = len(v.member.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.member, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.member): raise Refusal("bad_value", 0)
+    if not isinstance(v.source, str):
+        raise Refusal("wrong_type", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "command")
+    out += b": "
+    _esc(out, v.command)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "member")
+    out += b": "
+    _esc(out, v.member)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "source")
+    out += b": "
+    _esc(out, v.source)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_panel_pane(out, v, depth):
+    if isinstance(v.bundle, str):
+        _size = len(v.bundle.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.bundle, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.bundle): raise Refusal("bad_value", 0)
+    if isinstance(v.sha256, str):
+        _size = len(v.sha256.encode("utf-8", "surrogatepass"))
+        if _size < 64 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.sha256, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.sha256): raise Refusal("bad_value", 0)
+    if isinstance(v.api, str):
+        _size = len(v.api.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 32: raise Refusal("bad_value", 0)
+    if isinstance(v.api, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.api): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "bundle")
+    out += b": "
+    _esc(out, v.bundle)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "sha256")
+    out += b": "
+    _esc(out, v.sha256)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "api")
+    out += b": "
+    _esc(out, v.api)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_panel_section(out, v, depth):
+    if isinstance(v.id, str):
+        _size = len(v.id.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.id): raise Refusal("bad_value", 0)
+    if isinstance(v.title, str):
+        _size = len(v.title.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 80: raise Refusal("bad_value", 0)
+    if isinstance(v.title, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise Refusal("bad_value", 0)
+    if isinstance(v.context, str):
+        _size = len(v.context.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.context, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.context): raise Refusal("bad_value", 0)
+    if isinstance(v.keys, list):
+        _size = len(v.keys)
+        if _size > 16: raise Refusal("bad_value", 0)
+    if isinstance(v.keys, list):
+        for oa_element in v.keys:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.keys, list):
+        for oa_element in v.keys:
+            if isinstance(oa_element, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.inputs, list):
+        _size = len(v.inputs)
+        if _size > 4: raise Refusal("bad_value", 0)
+    if isinstance(v.commands, list):
+        _size = len(v.commands)
+        if _size > 16: raise Refusal("bad_value", 0)
+    if isinstance(v.commands, list):
+        for oa_element in v.commands:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 3 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.commands, list):
+        for oa_element in v.commands:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if not isinstance(v.kind, str):
+        raise Refusal("wrong_type", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "id")
+    out += b": "
+    _esc(out, v.id)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "title")
+    out += b": "
+    _esc(out, v.title)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "kind")
+    out += b": "
+    _esc(out, v.kind)
+    if v.context:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "context")
+        out += b": "
+        _esc(out, v.context)
+    if v.keys:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "keys")
+        out += b": "
+        _strs(out, v.keys, depth + 1)
+    if v.setup:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "setup")
+        out += b": "
+        out += b"true" if v.setup else b"false"
+    if v.pane is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "pane")
+        out += b": "
+        _write_panel_pane(out, v.pane, depth + 1)
+    if v.inputs:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "inputs")
+        out += b": "
+        _write_list(out, v.inputs, depth + 1, _write_panel_input)
+    if v.commands:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "commands")
+        out += b": "
+        _strs(out, v.commands, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_panel_declaration(out, v, depth):
+    if isinstance(v.sections, list):
+        _size = len(v.sections)
+        if _size > 16: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "sections")
+    out += b": "
+    _write_list(out, v.sections, depth + 1, _write_panel_section)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_agent_host(out, v, depth):
+    if isinstance(v.program, str):
+        _size = len(v.program.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.program, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.program): raise Refusal("bad_value", 0)
+    if isinstance(v.signer, str):
+        _size = len(v.signer.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.signer, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.signer): raise Refusal("bad_value", 0)
+    if isinstance(v.uninstall_key, str):
+        _size = len(v.uninstall_key.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.uninstall_key, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.uninstall_key): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "program")
+    out += b": "
+    _esc(out, v.program)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "signer")
+    out += b": "
+    _esc(out, v.signer)
+    if v.uninstall_key:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "uninstall_key")
+        out += b": "
+        _esc(out, v.uninstall_key)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_widening(out, v, depth):
+    if isinstance(v.kind, str):
+        _size = len(v.kind.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.kind, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.kind): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 512: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "kind")
+    out += b": "
+    _esc(out, v.kind)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_declaration(out, v, depth):
+    if isinstance(v.widenings, list):
+        _size = len(v.widenings)
+        if _size > 8: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "widenings")
+    out += b": "
+    _write_list(out, v.widenings, depth + 1, _write_box_widening)
+    if v.host is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "host")
+        out += b": "
+        _write_agent_host(out, v.host, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_panel_manifest(out, v, depth):
+    encoded_counter = _CompactEncodedCounter(len(out))
+    if isinstance(v.name, str):
+        _size = len(v.name.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.name, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise Refusal("bad_value", 0)
+    if isinstance(v.settings, list):
+        _size = len(v.settings)
+        if _size > 16: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "name")
+    out += b": "
+    _esc(out, v.name)
+    encoded_counter.check(out, 65536)
+    if v.settings:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "settings")
+        out += b": "
+        _write_list(out, v.settings, depth + 1, _write_setting_declaration)
+    encoded_counter.check(out, 65536)
+    if v.panel is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "panel")
+        out += b": "
+        _write_panel_declaration(out, v.panel, depth + 1)
+    encoded_counter.check(out, 65536)
+    if v.agent_host is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "agent_host")
+        out += b": "
+        _write_agent_host(out, v.agent_host, depth + 1)
+    encoded_counter.check(out, 65536)
+    if v.box is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "box")
+        out += b": "
+        _write_box_declaration(out, v.box, depth + 1)
+    encoded_counter.check(out, 65536)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+    encoded_counter.check(out, 65536)
 
 
 def _write_manifest(out, v, depth):
@@ -1807,7 +2632,7 @@ def _write_manifest(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "offers")
     out += b": "
-    _write_oa_imported5(out, v.offers, depth + 1)
+    _write_oa_imported7(out, v.offers, depth + 1)
     encoded_counter.check(out, 262177)
     out += b","
     out += b"\n"
@@ -2033,7 +2858,7 @@ def _write_application_reading(out, v, depth):
     _pad(out, depth + 1)
     _esc(out, "instances")
     out += b": "
-    _write_list(out, v.instances, depth + 1, _write_oa_imported6)
+    _write_list(out, v.instances, depth + 1, _write_oa_imported8)
     out += b","
     out += b"\n"
     _pad(out, depth + 1)
@@ -2445,6 +3270,68 @@ def _write_page(out, v, depth):
     encoded_counter.check(out, 1048576)
 
 
+def _write_provider_offers(out, v, depth):
+    if isinstance(v.provider, str):
+        _size = len(v.provider.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.provider, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.provider): raise Refusal("bad_value", 0)
+    if isinstance(v.offers, list):
+        _size = len(v.offers)
+        if _size > 256: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "provider")
+    out += b": "
+    _esc(out, v.provider)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "offers")
+    out += b": "
+    _write_list(out, v.offers, depth + 1, _write_model_offer)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_offers_page(out, v, depth):
+    encoded_counter = _CompactEncodedCounter(len(out))
+    if isinstance(v.providers, list):
+        _size = len(v.providers)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.next, str):
+        _size = len(v.next.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.next, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.next): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    encoded_counter.check(out, 1048576)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "providers")
+    out += b": "
+    _write_list(out, v.providers, depth + 1, _write_provider_offers)
+    encoded_counter.check(out, 1048576)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "next")
+    out += b": "
+    _esc(out, v.next)
+    encoded_counter.check(out, 1048576)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+    encoded_counter.check(out, 1048576)
+
+
 def _write_oa_endpoint_v2_describe_arguments(out, v, depth):
     out += b"{"
     out += b"}"
@@ -2582,7 +3469,50 @@ def _write_oa_registry_v3_observe_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_registry_v3_declare_offers_arguments(out, v, depth):
+    if isinstance(v.provider, str):
+        _size = len(v.provider.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.provider, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.provider): raise Refusal("bad_value", 0)
+    if isinstance(v.offers, list):
+        _size = len(v.offers)
+        if _size > 256: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "provider")
+    out += b": "
+    _esc(out, v.provider)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "offers")
+    out += b": "
+    _write_list(out, v.offers, depth + 1, _write_model_offer)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v3_list_offers_arguments(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_service_frame(out, v, depth):
+    if v.timeout_ms is not None and type(v.timeout_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.timeout_ms is not None and not (-9223372036854775808 <= v.timeout_ms <= 9223372036854775807): raise Refusal("number_spelling", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2607,6 +3537,13 @@ def _write_oa_service_frame(out, v, depth):
     _esc(out, "arguments")
     out += b": "
     out += v.arguments.encode("utf-8") if isinstance(v.arguments, str) else v.arguments
+    if v.timeout_ms is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "timeout_ms")
+        out += b": "
+        _num(out, v.timeout_ms)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2745,6 +3682,30 @@ def _write_oa_registry_v3_observe_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_page(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v3_declare_offers_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_change(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v3_list_offers_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_offers_page(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -3732,6 +4693,204 @@ def _read_model_recipe(r):
     return v
 
 
+def _read_offer_file(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OfferFile()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "role":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.role = r.string()
+            elif key == "name":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.name = r.string()
+            elif key == "artifact":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.artifact = _read_oa_imported2(r)
+            elif key == "sources":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.sources = _read_list(r, _read_oa_imported3)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.role.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.role): raise r.refuse("bad_value")
+    _size = len(v.name.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise r.refuse("bad_value")
+    _size = len(v.sources)
+    if _size < 1 or _size > 16: raise r.refuse("bad_value")
+    return v
+
+
+def _read_model_offer(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ModelOffer()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "model":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.model = r.string()
+            elif key == "title":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.title = r.string()
+            elif key == "engine":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.engine = r.string()
+            elif key == "modalities":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.modalities = r.str_list()
+            elif key == "license":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.license = r.string()
+            elif key == "terms":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.terms = r.string()
+            elif key == "files":
+                if seen & 64:
+                    raise r.refuse("duplicate_field")
+                seen |= 64
+                v.files = _read_list(r, _read_offer_file)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 95 != 95:
+        raise r.refuse("missing_field")
+    _size = len(v.model.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.model): raise r.refuse("bad_value")
+    _size = len(v.title.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise r.refuse("bad_value")
+    _size = len(v.engine.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.engine): raise r.refuse("bad_value")
+    _size = len(v.modalities)
+    if _size < 1 or _size > 16: raise r.refuse("bad_value")
+    if isinstance(v.modalities, list):
+        for oa_element in v.modalities:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if isinstance(v.modalities, list):
+        for oa_element in v.modalities:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.license.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.license): raise r.refuse("bad_value")
+    _size = len(v.terms.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 4096): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.terms): raise r.refuse("bad_value")
+    _size = len(v.files)
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    return v
+
+
+def _read_model_offers(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ModelOffers()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "offers":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.offers = _read_list(r, _read_model_offer)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.offers)
+    if _size > 256: raise r.refuse("bad_value")
+    return v
+
+
 def _read_scoped_model(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -4043,7 +5202,7 @@ def _read_server_facet(r):
                 if seen & 64:
                     raise r.refuse("duplicate_field")
                 seen |= 64
-                v.ceiling = _read_oa_imported2(r)
+                v.ceiling = _read_oa_imported4(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -4273,7 +5432,7 @@ def _read_activation_verb(r):
     _size = len(v.input_schema.encode("utf-8", "surrogatepass") if isinstance(v.input_schema, str) else v.input_schema)
     if _size < 2 or _size > 65536: raise r.refuse("bad_value")
     try:
-        v.class_ = _ImportedEnum3(v.class_)
+        v.class_ = _ImportedEnum5(v.class_)
     except ValueError:
         raise r.refuse("bad_enum") from None
     return v
@@ -4481,7 +5640,7 @@ def _read_needs(r):
                 if seen & 1:
                     raise r.refuse("duplicate_field")
                 seen |= 1
-                v.files = _read_list(r, _read_oa_imported4)
+                v.files = _read_list(r, _read_oa_imported6)
             elif key == "models":
                 if seen & 2:
                     raise r.refuse("duplicate_field")
@@ -4597,6 +5756,628 @@ def _read_choosers(r):
     return v
 
 
+def _read_setting_declaration(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = SettingDeclaration()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "key":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.key = r.string()
+            elif key == "kind":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.kind = r.string()
+            elif key == "description":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.description = r.string()
+            elif key == "minimum":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.minimum = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "maximum":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.maximum = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "choices":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.choices = r.str_list()
+            elif key == "lockable":
+                if seen & 64:
+                    raise r.refuse("duplicate_field")
+                seen |= 64
+                v.lockable = r.boolean()
+            elif key == "default_boolean":
+                if seen & 128:
+                    raise r.refuse("duplicate_field")
+                seen |= 128
+                v.default_boolean = r.boolean()
+            elif key == "default_number":
+                if seen & 256:
+                    raise r.refuse("duplicate_field")
+                seen |= 256
+                v.default_number = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "default_text":
+                if seen & 512:
+                    raise r.refuse("duplicate_field")
+                seen |= 512
+                v.default_text = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.key.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.key): raise r.refuse("bad_value")
+    _size = len(v.description.encode("utf-8", "surrogatepass"))
+    if _size > 512: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.description): raise r.refuse("bad_value")
+    _size = len(v.choices)
+    if _size > 16: raise r.refuse("bad_value")
+    if isinstance(v.choices, list):
+        for oa_element in v.choices:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if isinstance(v.choices, list):
+        for oa_element in v.choices:
+            if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.default_text.encode("utf-8", "surrogatepass"))
+    if _size > 4096: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.default_text): raise r.refuse("bad_value")
+    v.kind = _open_enum(SettingKind, v.kind)
+    return v
+
+
+def _read_panel_input(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PanelInput()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "command":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.command = r.string()
+            elif key == "member":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.member = r.string()
+            elif key == "source":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.source = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.command.encode("utf-8", "surrogatepass"))
+    if _size < 3 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.command): raise r.refuse("bad_value")
+    _size = len(v.member.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.member): raise r.refuse("bad_value")
+    v.source = _open_enum(PanelInputSource, v.source)
+    return v
+
+
+def _read_panel_pane(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PanelPane()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "bundle":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.bundle = r.string()
+            elif key == "sha256":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.sha256 = r.string()
+            elif key == "api":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.api = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.bundle.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.bundle): raise r.refuse("bad_value")
+    _size = len(v.sha256.encode("utf-8", "surrogatepass"))
+    if _size < 64 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.sha256): raise r.refuse("bad_value")
+    _size = len(v.api.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 32: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.api): raise r.refuse("bad_value")
+    return v
+
+
+def _read_panel_section(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PanelSection()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "id":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.id = r.string()
+            elif key == "title":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.title = r.string()
+            elif key == "kind":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.kind = r.string()
+            elif key == "context":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.context = r.string()
+            elif key == "keys":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.keys = r.str_list()
+            elif key == "setup":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.setup = r.boolean()
+            elif key == "pane":
+                if seen & 64:
+                    raise r.refuse("duplicate_field")
+                seen |= 64
+                v.pane = _read_panel_pane(r)
+            elif key == "inputs":
+                if seen & 128:
+                    raise r.refuse("duplicate_field")
+                seen |= 128
+                v.inputs = _read_list(r, _read_panel_input)
+            elif key == "commands":
+                if seen & 256:
+                    raise r.refuse("duplicate_field")
+                seen |= 256
+                v.commands = r.str_list()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.id.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.id): raise r.refuse("bad_value")
+    _size = len(v.title.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 80: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise r.refuse("bad_value")
+    _size = len(v.context.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.context): raise r.refuse("bad_value")
+    _size = len(v.keys)
+    if _size > 16: raise r.refuse("bad_value")
+    if isinstance(v.keys, list):
+        for oa_element in v.keys:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if isinstance(v.keys, list):
+        for oa_element in v.keys:
+            if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.inputs)
+    if _size > 4: raise r.refuse("bad_value")
+    _size = len(v.commands)
+    if _size > 16: raise r.refuse("bad_value")
+    if isinstance(v.commands, list):
+        for oa_element in v.commands:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 3 or _size > 128: raise r.refuse("bad_value")
+    if isinstance(v.commands, list):
+        for oa_element in v.commands:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    v.kind = _open_enum(PanelSectionKind, v.kind)
+    return v
+
+
+def _read_panel_declaration(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PanelDeclaration()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "sections":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.sections = _read_list(r, _read_panel_section)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.sections)
+    if _size > 16: raise r.refuse("bad_value")
+    return v
+
+
+def _read_agent_host(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = AgentHost()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "program":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.program = r.string()
+            elif key == "signer":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.signer = r.string()
+            elif key == "uninstall_key":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.uninstall_key = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.program.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.program): raise r.refuse("bad_value")
+    _size = len(v.signer.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.signer): raise r.refuse("bad_value")
+    _size = len(v.uninstall_key.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.uninstall_key): raise r.refuse("bad_value")
+    return v
+
+
+def _read_box_widening(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxWidening()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "kind":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.kind = r.string()
+            elif key == "reason":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.kind.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.kind): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 512: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    return v
+
+
+def _read_box_declaration(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxDeclaration()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "widenings":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.widenings = _read_list(r, _read_box_widening)
+            elif key == "host":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.host = _read_agent_host(r)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.widenings)
+    if _size > 8: raise r.refuse("bad_value")
+    return v
+
+
+def _read_panel_manifest(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    _check_encoded_size(r, 65536)
+    r.enter()
+    r.pos += 1
+    v = PanelManifest()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "name":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.name = r.string()
+            elif key == "settings":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.settings = _read_list(r, _read_setting_declaration)
+            elif key == "panel":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.panel = _read_panel_declaration(r)
+            elif key == "agent_host":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.agent_host = _read_agent_host(r)
+            elif key == "box":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.box = _read_box_declaration(r)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.name.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise r.refuse("bad_value")
+    _size = len(v.settings)
+    if _size > 16: raise r.refuse("bad_value")
+    return v
+
+
 def _read_manifest(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -4641,7 +6422,7 @@ def _read_manifest(r):
                 if seen & 16:
                     raise r.refuse("duplicate_field")
                 seen |= 16
-                v.offers = _read_oa_imported5(r)
+                v.offers = _read_oa_imported7(r)
             elif key == "host":
                 if seen & 32:
                     raise r.refuse("duplicate_field")
@@ -4925,7 +6706,7 @@ def _read_application_reading(r):
                 if seen & 4:
                     raise r.refuse("duplicate_field")
                 seen |= 4
-                v.instances = _read_list(r, _read_oa_imported6)
+                v.instances = _read_list(r, _read_oa_imported8)
             elif key == "owned_instances":
                 if seen & 8:
                     raise r.refuse("duplicate_field")
@@ -5460,6 +7241,114 @@ def _read_page(r):
     return v
 
 
+def _read_provider_offers(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ProviderOffers()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "provider":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.provider = r.string()
+            elif key == "offers":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.offers = _read_list(r, _read_model_offer)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.provider.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.provider): raise r.refuse("bad_value")
+    _size = len(v.offers)
+    if _size > 256: raise r.refuse("bad_value")
+    return v
+
+
+def _read_offers_page(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    _check_encoded_size(r, 1048576)
+    r.enter()
+    r.pos += 1
+    v = OffersPage()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "providers":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.providers = _read_list(r, _read_provider_offers)
+            elif key == "next":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.next = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.providers)
+    if _size > 64: raise r.refuse("bad_value")
+    _size = len(v.next.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.next): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
 def _read_oa_endpoint_v2_describe_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5775,6 +7664,97 @@ def _read_oa_registry_v3_observe_arguments(r):
     return v
 
 
+def _read_oa_registry_v3_declare_offers_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV3DeclareOffersArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "provider":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.provider = r.string()
+            elif key == "offers":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.offers = _read_list(r, _read_model_offer)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.provider.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.provider): raise r.refuse("bad_value")
+    _size = len(v.offers)
+    if _size > 256: raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_registry_v3_list_offers_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV3ListOffersArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_service_frame(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5814,6 +7794,11 @@ def _read_oa_service_frame(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.arguments = r.raw_value()
+            elif key == "timeout_ms":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.timeout_ms = r.integer(-9223372036854775808, 9223372036854775807)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -6205,6 +8190,84 @@ def _read_oa_registry_v3_observe_result(r):
     return v
 
 
+def _read_oa_registry_v3_declare_offers_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV3DeclareOffersResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_change(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_registry_v3_list_offers_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV3ListOffersResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_offers_page(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def decode(data):
     r = _Reader(bytes(data))
     r.ws()
@@ -6222,6 +8285,9 @@ _JSON_RECORDS = {
     EngineFact: (_write_engine_fact, _read_engine_fact),
     RecipeObject: (_write_recipe_object, _read_recipe_object),
     ModelRecipe: (_write_model_recipe, _read_model_recipe),
+    OfferFile: (_write_offer_file, _read_offer_file),
+    ModelOffer: (_write_model_offer, _read_model_offer),
+    ModelOffers: (_write_model_offers, _read_model_offers),
     ScopedModel: (_write_scoped_model, _read_scoped_model),
     RequiredExtension: (_write_required_extension, _read_required_extension),
     ProviderFacet: (_write_provider_facet, _read_provider_facet),
@@ -6235,6 +8301,15 @@ _JSON_RECORDS = {
     Needs: (_write_needs, _read_needs),
     Chooser: (_write_chooser, _read_chooser),
     Choosers: (_write_choosers, _read_choosers),
+    SettingDeclaration: (_write_setting_declaration, _read_setting_declaration),
+    PanelInput: (_write_panel_input, _read_panel_input),
+    PanelPane: (_write_panel_pane, _read_panel_pane),
+    PanelSection: (_write_panel_section, _read_panel_section),
+    PanelDeclaration: (_write_panel_declaration, _read_panel_declaration),
+    AgentHost: (_write_agent_host, _read_agent_host),
+    BoxWidening: (_write_box_widening, _read_box_widening),
+    BoxDeclaration: (_write_box_declaration, _read_box_declaration),
+    PanelManifest: (_write_panel_manifest, _read_panel_manifest),
     Manifest: (_write_manifest, _read_manifest),
     ApplicationFacet: (_write_application_facet, _read_application_facet),
     RegistrationSpec: (_write_registration_spec, _read_registration_spec),
@@ -6246,6 +8321,8 @@ _JSON_RECORDS = {
     RemovalReceipt: (_write_removal_receipt, _read_removal_receipt),
     Change: (_write_change, _read_change),
     Page: (_write_page, _read_page),
+    ProviderOffers: (_write_provider_offers, _read_provider_offers),
+    OffersPage: (_write_offers_page, _read_offers_page),
 }
 
 
@@ -6313,11 +8390,30 @@ def _service_encode(encoder, value, depth):
     return bytes(out)
 
 
-def _service_request(service, method, arguments):
-    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments)
+def _service_payload(frame):
+    value = _service_decode(_read_oa_service_frame, frame)
+    if value.version != 1:
+        raise DispatchError("unknown_version")
+    return value
+
+
+def _service_request(service, method, arguments, timeout_ms=None):
+    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments, timeout_ms=timeout_ms)
     frame = _service_encode(_write_oa_service_frame, v, 0)
     _service_decode(_read_oa_service_frame, frame)
     return frame
+
+
+def _service_exchange(transport, service, method, arguments):
+    frame = _service_request(service, method, arguments)
+    exchange = getattr(transport, "_exchange_frame_timed", None)
+    if exchange is None:
+        return transport.exchange_frame(frame)
+    timed = _service_request(service, method, arguments, timeout_ms=0)
+    # The encoder writes timeout_ms last. Split its known final zero only.
+    if not timed.endswith(b'"timeout_ms": 0\n}'):
+        raise Refusal("missing_field", 0)
+    return exchange(frame, timed[:-3], timed[-2:])
 
 
 def _service_check(kind, value, depth=0):
@@ -6399,6 +8495,180 @@ def _service_response(frame, service, method):
         raise ServiceError(error.code, error.message)
     return reply.payload
 
+
+import contextvars as _contextvars
+
+
+class CallContext:
+    """The context a handler call runs under (abstraction-ipc IPC-A1, IPC-D5).
+
+    deadline is a time.monotonic() value, the caller's remaining time the frame
+    carried as timeout_ms, or None when it carried none. closed is a
+    threading.Event the receiver sets when the caller's connection closes."""
+
+    def __init__(self, deadline=None, closed=None):
+        import threading
+        self.deadline = deadline
+        self.closed = closed if closed is not None else threading.Event()
+
+    def remaining(self):
+        """Seconds until the deadline, never below zero, or None without one."""
+        if self.deadline is None:
+            return None
+        import time
+        return max(0.0, self.deadline - time.monotonic())
+
+    def done(self):
+        """Whether the caller's deadline passed or its connection closed."""
+        left = self.remaining()
+        return self.closed.is_set() or (left is not None and left <= 0)
+
+    def wait(self, timeout=None):
+        """Blocks until done() or timeout seconds pass, and answers done()."""
+        import threading
+        left = self.remaining()
+        if left is not None and (timeout is None or left < timeout):
+            timeout = left
+        if timeout is not None:
+            timeout = min(timeout, threading.TIMEOUT_MAX)
+        self.closed.wait(timeout)
+        return self.done()
+
+
+_CALL = _contextvars.ContextVar("call")
+
+
+def call_context():
+    """The CallContext of the handler call running now; outside one, a context
+    with no deadline that never closes."""
+    return _CALL.get(None) or CallContext()
+
+
+def _call_context(request, closed):
+    # A timeout_ms above 100 years reads as absent (abstraction-ipc IPC-A1).
+    deadline = None
+    if request.timeout_ms is not None and request.timeout_ms <= 100 * 365 * 24 * 3600 * 1000:
+        import time
+        deadline = time.monotonic() + max(0, request.timeout_ms) / 1000.0
+    return CallContext(deadline, closed)
+
+
+def _service_reply(request, payload, error=None):
+    # The reply to request: payload on success, else error's code. Even an
+    # error's diagnostic is validated before it reaches the wire.
+    reply = _ServiceReply(version=1, service=request.service, method=request.method,
+                          ok=error is None, payload=payload)
+    if error is not None:
+        if isinstance(error, ServiceError):
+            if error.code:
+                failure = _ServiceError(code=error.code, message=error.message or "")
+            else:
+                failure = _ServiceError(code="internal", message="handler failed")
+        elif isinstance(error, Refusal):
+            failure = _ServiceError(code=error.word)
+        else:
+            failure = _ServiceError(code=error.code)
+        reply.payload = _service_encode(_write_oa_service_error, failure, 1)
+    frame = _service_encode(_write_oa_service_reply, reply, 0)
+    _service_decode(_read_oa_service_reply, frame)
+    return frame
+
+
+def _service_result(cls, writer, reader, kind, result):
+    # A handler's result as the reply payload; a result the contract refuses
+    # reads invalid_result.
+    try:
+        if kind is None:
+            value = cls()
+        else:
+            _service_check(kind, result)
+            value = cls(value=result)
+        payload = _service_encode(writer, value, 1)
+        _service_decode(reader, payload, 1)
+    except Exception:
+        raise ServiceError("invalid_result", "") from None
+    return payload
+
+
+def _handler_failed(service, method):
+    # The reply stays internal; the exception goes to standard error,
+    # which the runtime keeps as the process log.
+    import sys
+    import traceback
+    try:
+        sys.stderr.write("%s %s: handler failed\n%s" % (service, method, traceback.format_exc()))
+    except Exception:
+        pass
+
+
+def _describe_endpoint(request, program, version, services):
+    if request.method != "Describe":
+        return _service_reply(request, "", DispatchError("unknown_method"))
+    arguments = request.arguments.encode("utf-8") if isinstance(request.arguments, str) else bytes(request.arguments)
+    inner = arguments.strip(bytes(_WS))
+    if inner[:1] != b"{" or inner[-1:] != b"}" or inner[1:-1].strip(bytes(_WS)):
+        return _service_reply(request, "", Refusal("unknown_field", 0))
+    out = bytearray(b'{"value":{"outcome":"described","program":')
+    _esc(out, program)
+    out += b',"version":'
+    _esc(out, version)
+    out += b',"services":['
+    for i, service in enumerate(services):
+        contract, ready, why = service.describe_service()
+        guarantees, capabilities = service.describe_service_metadata()
+        if i:
+            out += b","
+        out += b'{"contract":'
+        _esc(out, contract)
+        out += b',"readiness":"ready","why":' if ready else b',"readiness":"not_ready","why":'
+        _esc(out, "" if ready else why)
+        out += b',"guarantees":['
+        for j, guarantee in enumerate(guarantees or []):
+            if j:
+                out += b","
+            _esc(out, guarantee)
+        out += b'],"capabilities":{'
+        for j, key in enumerate(sorted(capabilities or {}, key=lambda k: k.encode("utf-8"))):
+            if j:
+                out += b","
+            _esc(out, key)
+            out += b":"
+            _esc(out, capabilities[key])
+        out += b"}}"
+    out += b"]}}"
+    return _service_reply(request, bytes(out))
+
+
+def serve_endpoint(frame, program, version, *services, closed=None):
+    """Answer one request-response frame for an endpoint hosting services,
+    each a generated dispatcher of any package. An abstraction.facade/endpoint@1
+    Describe frame lists them in the order given, with program and version as
+    the provider's own display name and version, never authority. Any other
+    frame goes to the dispatcher of the service it names; a frame naming none
+    reads unknown_service, and a service that takes only one-way frames reads
+    wrong_mode. A malformed envelope raises Refusal or DispatchError. closed,
+    a threading.Event the receiver sets when the caller's connection closes,
+    reaches each dispatcher that takes it (CallContext)."""
+    request = _service_payload(frame)
+    if request.service == "abstraction.facade/endpoint@1":
+        return _describe_endpoint(request, program, version, services)
+    for service in services:
+        if service.service_contract() != request.service:
+            continue
+        exchange = getattr(service, "exchange_frame", None)
+        if exchange is None:
+            return _service_reply(request, "", DispatchError("wrong_mode"))
+        if closed is not None:
+            import inspect
+            try:
+                takes = "closed" in inspect.signature(exchange).parameters
+            except (TypeError, ValueError):
+                takes = False
+            if takes:
+                return exchange(frame, closed=closed)
+        return exchange(frame)
+    return _service_reply(request, "", DispatchError("unknown_service"))
+
 _SERVICE_RECORDS = {
     "ProducerCheck": (ProducerCheck, [("kind", "string", "never"), ("copy", "string", "never"), ("state", "enum", "never"), ("reason", "string", "never"), ("checked", "string", "never"), ]),
     "ServiceState": (ServiceState, [("service", "string", "never"), ("readiness", "enum", "never"), ("reason", "string", "never"), ("guarantees", "list<string>", "never"), ("capabilities", "map<string,string>", "never"), ("definition_hash", "string", "never"), ]),
@@ -6406,30 +8676,44 @@ _SERVICE_RECORDS = {
     "EngineFact": (EngineFact, [("id", "string", "never"), ("name", "string", "never"), ("version", "string", "zero"), ]),
     "RecipeObject": (RecipeObject, [("role", "string", "never"), ("digest", "string", "never"), ("store", "string", "never"), ("object", "string", "never"), ]),
     "ModelRecipe": (ModelRecipe, [("model", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("objects", "list<RecipeObject>", "never"), ]),
+    "OfferFile": (OfferFile, [("role", "string", "never"), ("name", "string", "never"), ("artifact", "OAImported2", "never"), ("sources", "list<OAImported3>", "never"), ]),
+    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ]),
+    "ModelOffers": (ModelOffers, [("offers", "list<ModelOffer>", "never"), ]),
     "ScopedModel": (ScopedModel, [("modality", "string", "never"), ("model", "string", "never"), ]),
     "RequiredExtension": (RequiredExtension, [("modality", "string", "never"), ("key", "string", "never"), ]),
     "ProviderFacet": (ProviderFacet, [("name", "string", "never"), ("arguments", "list<string>", "never"), ("endpoint", "string", "never"), ("services", "list<string>", "never"), ("guarantees", "list<string>", "never"), ("activation", "enum", "never"), ("resources", "list<string>", "never"), ("models", "list<ScopedModel>", "never"), ("required_extensions", "list<RequiredExtension>", "never"), ("engines", "list<EngineFact>", "never"), ("recipes", "list<ModelRecipe>", "never"), ("config_keys", "list<string>", "zero"), ]),
-    "ServerFacet": (ServerFacet, [("name", "string", "never"), ("base", "string", "never"), ("kind", "string", "never"), ("hosted", "bool", "never"), ("modalities", "list<string>", "never"), ("credential", "string", "never"), ("ceiling", "OAImported2", "absent"), ]),
+    "ServerFacet": (ServerFacet, [("name", "string", "never"), ("base", "string", "never"), ("kind", "string", "never"), ("hosted", "bool", "never"), ("modalities", "list<string>", "never"), ("credential", "string", "never"), ("ceiling", "OAImported4", "absent"), ]),
     "RemoteFacet": (RemoteFacet, [("name", "string", "never"), ("endpoint", "string", "never"), ("server_name", "string", "never"), ("server_key_sha256", "string", "never"), ("credential", "string", "never"), ("modalities", "list<string>", "never"), ]),
     "HostRecipe": (HostRecipe, [("arguments", "list<string>", "never"), ("readiness_deadline_ms", "i32", "never"), ]),
     "ActivationVerb": (ActivationVerb, [("name", "string", "never"), ("class_", "enum", "never"), ("input_schema", "json", "never"), ]),
     "RequestedPermission": (RequestedPermission, [("action", "string", "never"), ("resource", "json", "never"), ("purpose", "string", "never"), ]),
     "NetworkRequirement": (NetworkRequirement, [("hosts", "list<string>", "never"), ]),
     "ModelNeed": (ModelNeed, [("modality", "string", "never"), ("required_features", "list<string>", "never"), ("minimum_context", "i64", "never"), ("placement", "enum", "never"), ("reserve", "i64", "never"), ]),
-    "Needs": (Needs, [("files", "list<OAImported4>", "never"), ("models", "list<ModelNeed>", "never"), ]),
+    "Needs": (Needs, [("files", "list<OAImported6>", "never"), ("models", "list<ModelNeed>", "never"), ]),
     "Chooser": (Chooser, [("name", "string", "never"), ("modality", "string", "never"), ]),
     "Choosers": (Choosers, [("entries", "list<Chooser>", "never"), ]),
-    "Manifest": (Manifest, [("version", "string", "never"), ("name", "string", "never"), ("title", "string", "never"), ("description", "string", "never"), ("offers", "OAImported5", "never"), ("host", "HostRecipe", "never"), ("script_host", "bool", "never"), ("requests", "list<RequestedPermission>", "never"), ("network", "NetworkRequirement", "never"), ("needs", "Needs", "never"), ("purpose", "string", "never"), ("verbs", "list<ActivationVerb>", "never"), ("choosers", "Choosers", "absent"), ]),
+    "SettingDeclaration": (SettingDeclaration, [("key", "string", "never"), ("kind", "enum", "never"), ("description", "string", "never"), ("minimum", "i64", "absent"), ("maximum", "i64", "absent"), ("choices", "list<string>", "zero"), ("lockable", "bool", "zero"), ("default_boolean", "bool", "zero"), ("default_number", "i64", "absent"), ("default_text", "string", "absent"), ]),
+    "PanelInput": (PanelInput, [("command", "string", "never"), ("member", "string", "never"), ("source", "enum", "never"), ]),
+    "PanelPane": (PanelPane, [("bundle", "string", "never"), ("sha256", "string", "never"), ("api", "string", "never"), ]),
+    "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ]),
+    "PanelDeclaration": (PanelDeclaration, [("sections", "list<PanelSection>", "never"), ]),
+    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ]),
+    "BoxWidening": (BoxWidening, [("kind", "string", "never"), ("reason", "string", "never"), ]),
+    "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ]),
+    "PanelManifest": (PanelManifest, [("name", "string", "never"), ("settings", "list<SettingDeclaration>", "zero"), ("panel", "PanelDeclaration", "absent"), ("agent_host", "AgentHost", "absent"), ("box", "BoxDeclaration", "absent"), ]),
+    "Manifest": (Manifest, [("version", "string", "never"), ("name", "string", "never"), ("title", "string", "never"), ("description", "string", "never"), ("offers", "OAImported7", "never"), ("host", "HostRecipe", "never"), ("script_host", "bool", "never"), ("requests", "list<RequestedPermission>", "never"), ("network", "NetworkRequirement", "never"), ("needs", "Needs", "never"), ("purpose", "string", "never"), ("verbs", "list<ActivationVerb>", "never"), ("choosers", "Choosers", "absent"), ]),
     "ApplicationFacet": (ApplicationFacet, [("name", "string", "never"), ("manifest", "Manifest", "never"), ]),
     "RegistrationSpec": (RegistrationSpec, [("program", "string", "never"), ("providers", "list<ProviderFacet>", "never"), ("servers", "list<ServerFacet>", "never"), ("remotes", "list<RemoteFacet>", "never"), ("applications", "list<ApplicationFacet>", "never"), ]),
     "Publisher": (Publisher, [("key", "string", "never"), ("subject", "string", "never"), ("issuer", "string", "never"), ("checked", "string", "never"), ]),
-    "ApplicationReading": (ApplicationReading, [("name", "string", "never"), ("manifest_digest", "string", "never"), ("instances", "list<OAImported6>", "never"), ("owned_instances", "list<string>", "never"), ]),
+    "ApplicationReading": (ApplicationReading, [("name", "string", "never"), ("manifest_digest", "string", "never"), ("instances", "list<OAImported8>", "never"), ("owned_instances", "list<string>", "never"), ]),
     "FacetReference": (FacetReference, [("kind", "enum", "never"), ("name", "string", "never"), ]),
     "Registration": (Registration, [("key", "string", "never"), ("spec", "RegistrationSpec", "never"), ("revision", "string", "never"), ("epoch", "string", "never"), ("source", "enum", "never"), ("product_name", "string", "never"), ("state", "enum", "never"), ("identity_evidence", "enum", "never"), ("reason", "string", "never"), ("publisher", "Publisher", "absent"), ("shadowed_by", "FacetReference", "absent"), ("applications", "list<ApplicationReading>", "never"), ("described", "list<ServiceState>", "never"), ("accepted", "string", "never"), ("verification", "enum", "never"), ("verification_reason", "string", "never"), ("verified", "string", "never"), ("checks", "list<ProducerCheck>", "zero"), ]),
     "Cleanup": (Cleanup, [("owner", "string", "never"), ("state", "enum", "never"), ("reason", "string", "never"), ]),
     "RemovalReceipt": (RemovalReceipt, [("id", "string", "never"), ("facet", "FacetReference", "never"), ("revision", "string", "never"), ("cleanup", "list<Cleanup>", "never"), ("accepted", "string", "never"), ]),
     "Change": (Change, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ("removal", "RemovalReceipt", "absent"), ("refusal", "OAImported1", "absent"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("revision", "string", "never"), ("cursor", "string", "never"), ("registrations", "list<Registration>", "never"), ("removals", "list<RemovalReceipt>", "never"), ("reason", "string", "never"), ("refusal", "OAImported1", "absent"), ]),
+    "ProviderOffers": (ProviderOffers, [("provider", "string", "never"), ("offers", "list<ModelOffer>", "never"), ]),
+    "OffersPage": (OffersPage, [("outcome", "enum", "never"), ("providers", "list<ProviderOffers>", "never"), ("next", "string", "never"), ]),
     "OAEndpointV2DescribeArguments": (_EndpointV2DescribeArguments, []),
     "OARegistryV3RegistrationsArguments": (_RegistryV3RegistrationsArguments, [("cursor", "string", "never"), ("limit", "i64", "never"), ]),
     "OARegistryV3RegisterArguments": (_RegistryV3RegisterArguments, [("registration", "RegistrationSpec", "never"), ]),
@@ -6437,7 +8721,9 @@ _SERVICE_RECORDS = {
     "OARegistryV3RemoveArguments": (_RegistryV3RemoveArguments, [("expected_revision", "string", "never"), ("facet", "FacetReference", "never"), ]),
     "OARegistryV3SetEnabledArguments": (_RegistryV3SetEnabledArguments, [("expected_revision", "string", "never"), ("facet", "FacetReference", "never"), ("enabled", "bool", "never"), ]),
     "OARegistryV3ObserveArguments": (_RegistryV3ObserveArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
-    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ]),
+    "OARegistryV3DeclareOffersArguments": (_RegistryV3DeclareOffersArguments, [("provider", "string", "never"), ("offers", "list<ModelOffer>", "never"), ]),
+    "OARegistryV3ListOffersArguments": (_RegistryV3ListOffersArguments, [("cursor", "string", "never"), ]),
+    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ("timeout_ms", "i64", "absent"), ]),
     "OAServiceReply": (_ServiceReply, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("ok", "bool", "never"), ("payload", "json", "never"), ]),
     "OAServiceError": (_ServiceError, [("code", "string", "never"), ("message", "string", "never"), ]),
     "OAEndpointV2DescribeResult": (_EndpointV2DescribeResult, [("value", "Description", "never"), ]),
@@ -6447,6 +8733,8 @@ _SERVICE_RECORDS = {
     "OARegistryV3RemoveResult": (_RegistryV3RemoveResult, [("value", "Change", "never"), ]),
     "OARegistryV3SetEnabledResult": (_RegistryV3SetEnabledResult, [("value", "Change", "never"), ]),
     "OARegistryV3ObserveResult": (_RegistryV3ObserveResult, [("value", "Page", "never"), ]),
+    "OARegistryV3DeclareOffersResult": (_RegistryV3DeclareOffersResult, [("value", "Change", "never"), ]),
+    "OARegistryV3ListOffersResult": (_RegistryV3ListOffersResult, [("value", "OffersPage", "never"), ]),
 }
 
 
@@ -6472,10 +8760,81 @@ class EndpointV2Client(EndpointV2):
         _args = _EndpointV2DescribeArguments()
         _arguments = _service_encode(_write_oa_endpoint_v2_describe_arguments, _args, 1)
         _service_decode(_read_oa_endpoint_v2_describe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/endpoint@2", "Describe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/endpoint@2", "Describe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/endpoint@2", "Describe", _arguments), "abstraction.facade/endpoint@2", "Describe")
         _result = _service_decode(_read_oa_endpoint_v2_describe_result, _payload, 1)
         return _result.value
+
+
+class EndpointV2Dispatcher:
+    """Answers abstraction.facade/endpoint@2 frames with handler, an object with EndpointV2's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/endpoint@2"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/endpoint@2", True, ""
+        ok, why = ready()
+        return "abstraction.facade/endpoint@2", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/endpoint@2":
+            raise DispatchError("unknown_service")
+        if request.method == "Describe":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/endpoint@2":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Describe":
+                args = _service_decode(_read_oa_endpoint_v2_describe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_describe(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_describe(self, args):
+        try:
+            result = self.handler.describe()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/endpoint@2", "Describe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_EndpointV2DescribeResult, _write_oa_endpoint_v2_describe_result, _read_oa_endpoint_v2_describe_result, "Description", result)
+        return payload
 
 
 class RegistryV3:
@@ -6533,6 +8892,19 @@ class RegistryV3:
         discloses no rows."""
         raise NotImplementedError
 
+    def declare_offers(self, provider: str, offers: list[ModelOffer]) -> Change:
+        """Replace the whole offer list for the current registration. The caller
+        must hold that provider's registration, proved as for Replace. An empty
+        list clears the offers. Removal of the registration removes its offers."""
+        raise NotImplementedError
+
+    def list_offers(self, cursor: str) -> OffersPage:
+        """Read the current kept providers' model offers for the router. An empty
+        cursor starts a reading. Return whole provider lists within the reply
+        limit. A caller without the registry's authority is forbidden; one
+        provider list over the reply limit is unavailable."""
+        raise NotImplementedError
+
 
 class RegistryV3Client(RegistryV3):
     """Calls abstraction.facade/registry@3 through a transport that exchanges frames."""
@@ -6548,8 +8920,7 @@ class RegistryV3Client(RegistryV3):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_registry_v3_registrations_arguments, _args, 1)
         _service_decode(_read_oa_registry_v3_registrations_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@3", "Registrations", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@3", "Registrations")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "Registrations", _arguments), "abstraction.facade/registry@3", "Registrations")
         _result = _service_decode(_read_oa_registry_v3_registrations_result, _payload, 1)
         return _result.value
 
@@ -6559,8 +8930,7 @@ class RegistryV3Client(RegistryV3):
         _args.registration = registration
         _arguments = _service_encode(_write_oa_registry_v3_register_arguments, _args, 1)
         _service_decode(_read_oa_registry_v3_register_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@3", "Register", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@3", "Register")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "Register", _arguments), "abstraction.facade/registry@3", "Register")
         _result = _service_decode(_read_oa_registry_v3_register_result, _payload, 1)
         return _result.value
 
@@ -6572,8 +8942,7 @@ class RegistryV3Client(RegistryV3):
         _args.registration = registration
         _arguments = _service_encode(_write_oa_registry_v3_replace_arguments, _args, 1)
         _service_decode(_read_oa_registry_v3_replace_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@3", "Replace", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@3", "Replace")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "Replace", _arguments), "abstraction.facade/registry@3", "Replace")
         _result = _service_decode(_read_oa_registry_v3_replace_result, _payload, 1)
         return _result.value
 
@@ -6585,8 +8954,7 @@ class RegistryV3Client(RegistryV3):
         _args.facet = facet
         _arguments = _service_encode(_write_oa_registry_v3_remove_arguments, _args, 1)
         _service_decode(_read_oa_registry_v3_remove_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@3", "Remove", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@3", "Remove")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "Remove", _arguments), "abstraction.facade/registry@3", "Remove")
         _result = _service_decode(_read_oa_registry_v3_remove_result, _payload, 1)
         return _result.value
 
@@ -6600,8 +8968,7 @@ class RegistryV3Client(RegistryV3):
         _args.enabled = enabled
         _arguments = _service_encode(_write_oa_registry_v3_set_enabled_arguments, _args, 1)
         _service_decode(_read_oa_registry_v3_set_enabled_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@3", "SetEnabled", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@3", "SetEnabled")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "SetEnabled", _arguments), "abstraction.facade/registry@3", "SetEnabled")
         _result = _service_decode(_read_oa_registry_v3_set_enabled_result, _payload, 1)
         return _result.value
 
@@ -6613,10 +8980,215 @@ class RegistryV3Client(RegistryV3):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_registry_v3_observe_arguments, _args, 1)
         _service_decode(_read_oa_registry_v3_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.facade/registry@3", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@3", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "Observe", _arguments), "abstraction.facade/registry@3", "Observe")
         _result = _service_decode(_read_oa_registry_v3_observe_result, _payload, 1)
         return _result.value
+
+    def declare_offers(self, provider: str, offers: list[ModelOffer]) -> Change:
+        _service_check("string", provider)
+        _service_check("list<ModelOffer>", offers)
+        _args = _RegistryV3DeclareOffersArguments()
+        _args.provider = provider
+        _args.offers = offers
+        _arguments = _service_encode(_write_oa_registry_v3_declare_offers_arguments, _args, 1)
+        _service_decode(_read_oa_registry_v3_declare_offers_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "DeclareOffers", _arguments), "abstraction.facade/registry@3", "DeclareOffers")
+        _result = _service_decode(_read_oa_registry_v3_declare_offers_result, _payload, 1)
+        return _result.value
+
+    def list_offers(self, cursor: str) -> OffersPage:
+        _service_check("string", cursor)
+        _args = _RegistryV3ListOffersArguments()
+        _args.cursor = cursor
+        _arguments = _service_encode(_write_oa_registry_v3_list_offers_arguments, _args, 1)
+        _service_decode(_read_oa_registry_v3_list_offers_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "ListOffers", _arguments), "abstraction.facade/registry@3", "ListOffers")
+        _result = _service_decode(_read_oa_registry_v3_list_offers_result, _payload, 1)
+        return _result.value
+
+
+class RegistryV3Dispatcher:
+    """Answers abstraction.facade/registry@3 frames with handler, an object with RegistryV3's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/registry@3"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/registry@3", True, ""
+        ok, why = ready()
+        return "abstraction.facade/registry@3", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/registry@3":
+            raise DispatchError("unknown_service")
+        if request.method == "Registrations":
+            raise DispatchError("wrong_mode")
+        if request.method == "Register":
+            raise DispatchError("wrong_mode")
+        if request.method == "Replace":
+            raise DispatchError("wrong_mode")
+        if request.method == "Remove":
+            raise DispatchError("wrong_mode")
+        if request.method == "SetEnabled":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        if request.method == "DeclareOffers":
+            raise DispatchError("wrong_mode")
+        if request.method == "ListOffers":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/registry@3":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Registrations":
+                args = _service_decode(_read_oa_registry_v3_registrations_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_registrations(args))
+            if request.method == "Register":
+                args = _service_decode(_read_oa_registry_v3_register_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_register(args))
+            if request.method == "Replace":
+                args = _service_decode(_read_oa_registry_v3_replace_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_replace(args))
+            if request.method == "Remove":
+                args = _service_decode(_read_oa_registry_v3_remove_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_remove(args))
+            if request.method == "SetEnabled":
+                args = _service_decode(_read_oa_registry_v3_set_enabled_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_set_enabled(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_registry_v3_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            if request.method == "DeclareOffers":
+                args = _service_decode(_read_oa_registry_v3_declare_offers_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_declare_offers(args))
+            if request.method == "ListOffers":
+                args = _service_decode(_read_oa_registry_v3_list_offers_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_offers(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_registrations(self, args):
+        try:
+            result = self.handler.registrations(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@3", "Registrations")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV3RegistrationsResult, _write_oa_registry_v3_registrations_result, _read_oa_registry_v3_registrations_result, "Page", result)
+        return payload
+
+    def _invoke_register(self, args):
+        try:
+            result = self.handler.register(args.registration)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@3", "Register")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV3RegisterResult, _write_oa_registry_v3_register_result, _read_oa_registry_v3_register_result, "Change", result)
+        return payload
+
+    def _invoke_replace(self, args):
+        try:
+            result = self.handler.replace(args.expected_revision, args.registration)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@3", "Replace")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV3ReplaceResult, _write_oa_registry_v3_replace_result, _read_oa_registry_v3_replace_result, "Change", result)
+        return payload
+
+    def _invoke_remove(self, args):
+        try:
+            result = self.handler.remove(args.expected_revision, args.facet)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@3", "Remove")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV3RemoveResult, _write_oa_registry_v3_remove_result, _read_oa_registry_v3_remove_result, "Change", result)
+        return payload
+
+    def _invoke_set_enabled(self, args):
+        try:
+            result = self.handler.set_enabled(args.expected_revision, args.facet, args.enabled)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@3", "SetEnabled")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV3SetEnabledResult, _write_oa_registry_v3_set_enabled_result, _read_oa_registry_v3_set_enabled_result, "Change", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@3", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV3ObserveResult, _write_oa_registry_v3_observe_result, _read_oa_registry_v3_observe_result, "Page", result)
+        return payload
+
+    def _invoke_declare_offers(self, args):
+        try:
+            result = self.handler.declare_offers(args.provider, args.offers)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@3", "DeclareOffers")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV3DeclareOffersResult, _write_oa_registry_v3_declare_offers_result, _read_oa_registry_v3_declare_offers_result, "Change", result)
+        return payload
+
+    def _invoke_list_offers(self, args):
+        try:
+            result = self.handler.list_offers(args.cursor)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/registry@3", "ListOffers")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_RegistryV3ListOffersResult, _write_oa_registry_v3_list_offers_result, _read_oa_registry_v3_list_offers_result, "OffersPage", result)
+        return payload
 
 
 def _write_oa_imported1(out, v, depth):
@@ -6637,12 +9209,44 @@ def _read_oa_imported1(r):
 
 def _write_oa_imported2(out, v, depth):
     try:
+        out += _dependency_request._encode_artifact_at(v, depth)
+    except _dependency_request.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported2(r):
+    try:
+        v, n = _dependency_request._decode_artifact_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_request.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported3(out, v, depth):
+    try:
+        out += _dependency_request._encode_source_at(v, depth)
+    except _dependency_request.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+def _read_oa_imported3(r):
+    try:
+        v, n = _dependency_request._decode_source_at(r.buf[r.pos:], r.depth, r.limit)
+    except _dependency_request.Refusal as e:
+        raise Refusal(e.word, r.pos + e.offset) from e
+    r.pos += n
+    return v
+
+
+def _write_oa_imported4(out, v, depth):
+    try:
         out += _dependency_facade._encode_declaration_ceiling_at(v, depth)
     except _dependency_facade.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
-def _read_oa_imported2(r):
+def _read_oa_imported4(r):
     try:
         v, n = _dependency_facade._decode_declaration_ceiling_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_facade.Refusal as e:
@@ -6651,14 +9255,14 @@ def _read_oa_imported2(r):
     return v
 
 
-def _write_oa_imported4(out, v, depth):
+def _write_oa_imported6(out, v, depth):
     try:
         out += _dependency_request._encode_request_at(v, depth)
     except _dependency_request.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
-def _read_oa_imported4(r):
+def _read_oa_imported6(r):
     try:
         v, n = _dependency_request._decode_request_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_request.Refusal as e:
@@ -6667,14 +9271,14 @@ def _read_oa_imported4(r):
     return v
 
 
-def _write_oa_imported5(out, v, depth):
+def _write_oa_imported7(out, v, depth):
     try:
         out += _dependency_appmodel._encode_command_declaration_at(v, depth)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
-def _read_oa_imported5(r):
+def _read_oa_imported7(r):
     try:
         v, n = _dependency_appmodel._decode_command_declaration_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_appmodel.Refusal as e:
@@ -6683,14 +9287,14 @@ def _read_oa_imported5(r):
     return v
 
 
-def _write_oa_imported6(out, v, depth):
+def _write_oa_imported8(out, v, depth):
     try:
         out += _dependency_facade._encode_application_instance_at(v, depth)
     except _dependency_facade.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
-def _read_oa_imported6(r):
+def _read_oa_imported8(r):
     try:
         v, n = _dependency_facade._decode_application_instance_at(r.buf[r.pos:], r.depth, r.limit)
     except _dependency_facade.Refusal as e:
@@ -6714,42 +9318,62 @@ _NAMED_IMPORTED["OAImported1"] = (_Imported1, _check_oa_imported1)
 
 def _check_oa_imported2(v, depth, limit):
     try:
-        _dependency_facade._check_declaration_ceiling(v, depth, limit)
-    except _dependency_facade.Refusal as e:
+        _dependency_request._check_artifact(v, depth, limit)
+    except _dependency_request.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
 _NAMED_IMPORTED["OAImported2"] = (_Imported2, _check_oa_imported2)
 
 
+def _check_oa_imported3(v, depth, limit):
+    try:
+        _dependency_request._check_source(v, depth, limit)
+    except _dependency_request.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+_NAMED_IMPORTED["OAImported3"] = (_Imported3, _check_oa_imported3)
+
+
 def _check_oa_imported4(v, depth, limit):
     try:
-        _dependency_request._check_request(v, depth, limit)
-    except _dependency_request.Refusal as e:
+        _dependency_facade._check_declaration_ceiling(v, depth, limit)
+    except _dependency_facade.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
 _NAMED_IMPORTED["OAImported4"] = (_Imported4, _check_oa_imported4)
 
 
-def _check_oa_imported5(v, depth, limit):
+def _check_oa_imported6(v, depth, limit):
+    try:
+        _dependency_request._check_request(v, depth, limit)
+    except _dependency_request.Refusal as e:
+        raise Refusal(e.word, e.offset) from e
+
+
+_NAMED_IMPORTED["OAImported6"] = (_Imported6, _check_oa_imported6)
+
+
+def _check_oa_imported7(v, depth, limit):
     try:
         _dependency_appmodel._check_command_declaration(v, depth, limit)
     except _dependency_appmodel.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
-_NAMED_IMPORTED["OAImported5"] = (_Imported5, _check_oa_imported5)
+_NAMED_IMPORTED["OAImported7"] = (_Imported7, _check_oa_imported7)
 
 
-def _check_oa_imported6(v, depth, limit):
+def _check_oa_imported8(v, depth, limit):
     try:
         _dependency_facade._check_application_instance(v, depth, limit)
     except _dependency_facade.Refusal as e:
         raise Refusal(e.word, e.offset) from e
 
 
-_NAMED_IMPORTED["OAImported6"] = (_Imported6, _check_oa_imported6)
+_NAMED_IMPORTED["OAImported8"] = (_Imported8, _check_oa_imported8)
 
 _NAMED_RECORDS = {
     "ProducerCheck": (ProducerCheck, [("kind", "string", "never"), ("copy", "string", "never"), ("state", "enum", "never"), ("reason", "string", "never"), ("checked", "string", "never"), ]),
@@ -6758,30 +9382,44 @@ _NAMED_RECORDS = {
     "EngineFact": (EngineFact, [("id", "string", "never"), ("name", "string", "never"), ("version", "string", "zero"), ]),
     "RecipeObject": (RecipeObject, [("role", "string", "never"), ("digest", "string", "never"), ("store", "string", "never"), ("object", "string", "never"), ]),
     "ModelRecipe": (ModelRecipe, [("model", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("objects", "list<RecipeObject>", "never"), ]),
+    "OfferFile": (OfferFile, [("role", "string", "never"), ("name", "string", "never"), ("artifact", "OAImported2", "never"), ("sources", "list<OAImported3>", "never"), ]),
+    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ]),
+    "ModelOffers": (ModelOffers, [("offers", "list<ModelOffer>", "never"), ]),
     "ScopedModel": (ScopedModel, [("modality", "string", "never"), ("model", "string", "never"), ]),
     "RequiredExtension": (RequiredExtension, [("modality", "string", "never"), ("key", "string", "never"), ]),
     "ProviderFacet": (ProviderFacet, [("name", "string", "never"), ("arguments", "list<string>", "never"), ("endpoint", "string", "never"), ("services", "list<string>", "never"), ("guarantees", "list<string>", "never"), ("activation", "enum", "never"), ("resources", "list<string>", "never"), ("models", "list<ScopedModel>", "never"), ("required_extensions", "list<RequiredExtension>", "never"), ("engines", "list<EngineFact>", "never"), ("recipes", "list<ModelRecipe>", "never"), ("config_keys", "list<string>", "zero"), ]),
-    "ServerFacet": (ServerFacet, [("name", "string", "never"), ("base", "string", "never"), ("kind", "string", "never"), ("hosted", "bool", "never"), ("modalities", "list<string>", "never"), ("credential", "string", "never"), ("ceiling", "OAImported2", "absent"), ]),
+    "ServerFacet": (ServerFacet, [("name", "string", "never"), ("base", "string", "never"), ("kind", "string", "never"), ("hosted", "bool", "never"), ("modalities", "list<string>", "never"), ("credential", "string", "never"), ("ceiling", "OAImported4", "absent"), ]),
     "RemoteFacet": (RemoteFacet, [("name", "string", "never"), ("endpoint", "string", "never"), ("server_name", "string", "never"), ("server_key_sha256", "string", "never"), ("credential", "string", "never"), ("modalities", "list<string>", "never"), ]),
     "HostRecipe": (HostRecipe, [("arguments", "list<string>", "never"), ("readiness_deadline_ms", "i32", "never"), ]),
     "ActivationVerb": (ActivationVerb, [("name", "string", "never"), ("class_", "enum", "never"), ("input_schema", "json", "never"), ]),
     "RequestedPermission": (RequestedPermission, [("action", "string", "never"), ("resource", "json", "never"), ("purpose", "string", "never"), ]),
     "NetworkRequirement": (NetworkRequirement, [("hosts", "list<string>", "never"), ]),
     "ModelNeed": (ModelNeed, [("modality", "string", "never"), ("required_features", "list<string>", "never"), ("minimum_context", "i64", "never"), ("placement", "enum", "never"), ("reserve", "i64", "never"), ]),
-    "Needs": (Needs, [("files", "list<OAImported4>", "never"), ("models", "list<ModelNeed>", "never"), ]),
+    "Needs": (Needs, [("files", "list<OAImported6>", "never"), ("models", "list<ModelNeed>", "never"), ]),
     "Chooser": (Chooser, [("name", "string", "never"), ("modality", "string", "never"), ]),
     "Choosers": (Choosers, [("entries", "list<Chooser>", "never"), ]),
-    "Manifest": (Manifest, [("version", "string", "never"), ("name", "string", "never"), ("title", "string", "never"), ("description", "string", "never"), ("offers", "OAImported5", "never"), ("host", "HostRecipe", "never"), ("script_host", "bool", "never"), ("requests", "list<RequestedPermission>", "never"), ("network", "NetworkRequirement", "never"), ("needs", "Needs", "never"), ("purpose", "string", "never"), ("verbs", "list<ActivationVerb>", "never"), ("choosers", "Choosers", "absent"), ]),
+    "SettingDeclaration": (SettingDeclaration, [("key", "string", "never"), ("kind", "enum", "never"), ("description", "string", "never"), ("minimum", "i64", "absent"), ("maximum", "i64", "absent"), ("choices", "list<string>", "zero"), ("lockable", "bool", "zero"), ("default_boolean", "bool", "zero"), ("default_number", "i64", "absent"), ("default_text", "string", "absent"), ]),
+    "PanelInput": (PanelInput, [("command", "string", "never"), ("member", "string", "never"), ("source", "enum", "never"), ]),
+    "PanelPane": (PanelPane, [("bundle", "string", "never"), ("sha256", "string", "never"), ("api", "string", "never"), ]),
+    "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ]),
+    "PanelDeclaration": (PanelDeclaration, [("sections", "list<PanelSection>", "never"), ]),
+    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ]),
+    "BoxWidening": (BoxWidening, [("kind", "string", "never"), ("reason", "string", "never"), ]),
+    "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ]),
+    "PanelManifest": (PanelManifest, [("name", "string", "never"), ("settings", "list<SettingDeclaration>", "zero"), ("panel", "PanelDeclaration", "absent"), ("agent_host", "AgentHost", "absent"), ("box", "BoxDeclaration", "absent"), ]),
+    "Manifest": (Manifest, [("version", "string", "never"), ("name", "string", "never"), ("title", "string", "never"), ("description", "string", "never"), ("offers", "OAImported7", "never"), ("host", "HostRecipe", "never"), ("script_host", "bool", "never"), ("requests", "list<RequestedPermission>", "never"), ("network", "NetworkRequirement", "never"), ("needs", "Needs", "never"), ("purpose", "string", "never"), ("verbs", "list<ActivationVerb>", "never"), ("choosers", "Choosers", "absent"), ]),
     "ApplicationFacet": (ApplicationFacet, [("name", "string", "never"), ("manifest", "Manifest", "never"), ]),
     "RegistrationSpec": (RegistrationSpec, [("program", "string", "never"), ("providers", "list<ProviderFacet>", "never"), ("servers", "list<ServerFacet>", "never"), ("remotes", "list<RemoteFacet>", "never"), ("applications", "list<ApplicationFacet>", "never"), ]),
     "Publisher": (Publisher, [("key", "string", "never"), ("subject", "string", "never"), ("issuer", "string", "never"), ("checked", "string", "never"), ]),
-    "ApplicationReading": (ApplicationReading, [("name", "string", "never"), ("manifest_digest", "string", "never"), ("instances", "list<OAImported6>", "never"), ("owned_instances", "list<string>", "never"), ]),
+    "ApplicationReading": (ApplicationReading, [("name", "string", "never"), ("manifest_digest", "string", "never"), ("instances", "list<OAImported8>", "never"), ("owned_instances", "list<string>", "never"), ]),
     "FacetReference": (FacetReference, [("kind", "enum", "never"), ("name", "string", "never"), ]),
     "Registration": (Registration, [("key", "string", "never"), ("spec", "RegistrationSpec", "never"), ("revision", "string", "never"), ("epoch", "string", "never"), ("source", "enum", "never"), ("product_name", "string", "never"), ("state", "enum", "never"), ("identity_evidence", "enum", "never"), ("reason", "string", "never"), ("publisher", "Publisher", "absent"), ("shadowed_by", "FacetReference", "absent"), ("applications", "list<ApplicationReading>", "never"), ("described", "list<ServiceState>", "never"), ("accepted", "string", "never"), ("verification", "enum", "never"), ("verification_reason", "string", "never"), ("verified", "string", "never"), ("checks", "list<ProducerCheck>", "zero"), ]),
     "Cleanup": (Cleanup, [("owner", "string", "never"), ("state", "enum", "never"), ("reason", "string", "never"), ]),
     "RemovalReceipt": (RemovalReceipt, [("id", "string", "never"), ("facet", "FacetReference", "never"), ("revision", "string", "never"), ("cleanup", "list<Cleanup>", "never"), ("accepted", "string", "never"), ]),
     "Change": (Change, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ("removal", "RemovalReceipt", "absent"), ("refusal", "OAImported1", "absent"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("revision", "string", "never"), ("cursor", "string", "never"), ("registrations", "list<Registration>", "never"), ("removals", "list<RemovalReceipt>", "never"), ("reason", "string", "never"), ("refusal", "OAImported1", "absent"), ]),
+    "ProviderOffers": (ProviderOffers, [("provider", "string", "never"), ("offers", "list<ModelOffer>", "never"), ]),
+    "OffersPage": (OffersPage, [("outcome", "enum", "never"), ("providers", "list<ProviderOffers>", "never"), ("next", "string", "never"), ]),
 }
 
 
@@ -6860,6 +9498,18 @@ def _check_model_recipe(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ModelRecipe", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_offer_file(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OfferFile", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_model_offer(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ModelOffer", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_model_offers(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ModelOffers", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_scoped_model(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ScopedModel", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -6912,6 +9562,42 @@ def _check_choosers(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("Choosers", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_setting_declaration(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("SettingDeclaration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_panel_input(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PanelInput", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_panel_pane(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PanelPane", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_panel_section(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PanelSection", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_panel_declaration(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PanelDeclaration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_agent_host(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("AgentHost", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_widening(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxWidening", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_declaration(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxDeclaration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_panel_manifest(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PanelManifest", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_manifest(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("Manifest", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -6954,6 +9640,14 @@ def _check_change(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_page(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("Page", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_provider_offers(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ProviderOffers", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_offers_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OffersPage", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _decode_producer_check_at(data, depth, limit):
@@ -7158,6 +9852,111 @@ def encode_model_recipe(v):
 
 def decode_model_recipe(data):
     v, n = _decode_model_recipe_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_offer_file_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_offer_file(r)
+    return v, r.pos
+
+
+def _encode_offer_file_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_offer_file(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_offer_file(out, v, depth)
+    _decode_offer_file_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_offer_file(v):
+    return _encode_offer_file_at(v, 0) + "\n".encode()
+
+
+def decode_offer_file(data):
+    v, n = _decode_offer_file_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_model_offer_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_model_offer(r)
+    return v, r.pos
+
+
+def _encode_model_offer_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_model_offer(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_model_offer(out, v, depth)
+    _decode_model_offer_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_model_offer(v):
+    return _encode_model_offer_at(v, 0) + "\n".encode()
+
+
+def decode_model_offer(data):
+    v, n = _decode_model_offer_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_model_offers_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_model_offers(r)
+    return v, r.pos
+
+
+def _encode_model_offers_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_model_offers(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_model_offers(out, v, depth)
+    _decode_model_offers_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_model_offers(v):
+    return _encode_model_offers_at(v, 0) + "\n".encode()
+
+
+def decode_model_offers(data):
+    v, n = _decode_model_offers_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()
@@ -7621,6 +10420,321 @@ def decode_choosers(data):
     return v
 
 
+def _decode_setting_declaration_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_setting_declaration(r)
+    return v, r.pos
+
+
+def _encode_setting_declaration_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_setting_declaration(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_setting_declaration(out, v, depth)
+    _decode_setting_declaration_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_setting_declaration(v):
+    return _encode_setting_declaration_at(v, 0) + "\n".encode()
+
+
+def decode_setting_declaration(data):
+    v, n = _decode_setting_declaration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_panel_input_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_panel_input(r)
+    return v, r.pos
+
+
+def _encode_panel_input_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_panel_input(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_panel_input(out, v, depth)
+    _decode_panel_input_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_panel_input(v):
+    return _encode_panel_input_at(v, 0) + "\n".encode()
+
+
+def decode_panel_input(data):
+    v, n = _decode_panel_input_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_panel_pane_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_panel_pane(r)
+    return v, r.pos
+
+
+def _encode_panel_pane_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_panel_pane(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_panel_pane(out, v, depth)
+    _decode_panel_pane_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_panel_pane(v):
+    return _encode_panel_pane_at(v, 0) + "\n".encode()
+
+
+def decode_panel_pane(data):
+    v, n = _decode_panel_pane_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_panel_section_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_panel_section(r)
+    return v, r.pos
+
+
+def _encode_panel_section_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_panel_section(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_panel_section(out, v, depth)
+    _decode_panel_section_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_panel_section(v):
+    return _encode_panel_section_at(v, 0) + "\n".encode()
+
+
+def decode_panel_section(data):
+    v, n = _decode_panel_section_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_panel_declaration_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_panel_declaration(r)
+    return v, r.pos
+
+
+def _encode_panel_declaration_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_panel_declaration(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_panel_declaration(out, v, depth)
+    _decode_panel_declaration_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_panel_declaration(v):
+    return _encode_panel_declaration_at(v, 0) + "\n".encode()
+
+
+def decode_panel_declaration(data):
+    v, n = _decode_panel_declaration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_agent_host_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_agent_host(r)
+    return v, r.pos
+
+
+def _encode_agent_host_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_agent_host(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_agent_host(out, v, depth)
+    _decode_agent_host_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_agent_host(v):
+    return _encode_agent_host_at(v, 0) + "\n".encode()
+
+
+def decode_agent_host(data):
+    v, n = _decode_agent_host_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_widening_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_widening(r)
+    return v, r.pos
+
+
+def _encode_box_widening_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_widening(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_widening(out, v, depth)
+    _decode_box_widening_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_widening(v):
+    return _encode_box_widening_at(v, 0) + "\n".encode()
+
+
+def decode_box_widening(data):
+    v, n = _decode_box_widening_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_declaration_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_declaration(r)
+    return v, r.pos
+
+
+def _encode_box_declaration_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_declaration(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_declaration(out, v, depth)
+    _decode_box_declaration_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_declaration(v):
+    return _encode_box_declaration_at(v, 0) + "\n".encode()
+
+
+def decode_box_declaration(data):
+    v, n = _decode_box_declaration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_panel_manifest_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_panel_manifest(r)
+    return v, r.pos
+
+
+def _encode_panel_manifest_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_panel_manifest(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_panel_manifest(out, v, depth)
+    _decode_panel_manifest_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_panel_manifest(v):
+    return _encode_panel_manifest_at(v, 0) + "\n".encode()
+
+
+def decode_panel_manifest(data):
+    v, n = _decode_panel_manifest_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 def _decode_manifest_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -7998,6 +11112,76 @@ def encode_page(v):
 
 def decode_page(data):
     v, n = _decode_page_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_provider_offers_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_provider_offers(r)
+    return v, r.pos
+
+
+def _encode_provider_offers_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_provider_offers(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_provider_offers(out, v, depth)
+    _decode_provider_offers_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_provider_offers(v):
+    return _encode_provider_offers_at(v, 0) + "\n".encode()
+
+
+def decode_provider_offers(data):
+    v, n = _decode_provider_offers_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_offers_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_offers_page(r)
+    return v, r.pos
+
+
+def _encode_offers_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_offers_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_offers_page(out, v, depth)
+    _decode_offers_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_offers_page(v):
+    return _encode_offers_page_at(v, 0) + "\n".encode()
+
+
+def decode_offers_page(data):
+    v, n = _decode_offers_page_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

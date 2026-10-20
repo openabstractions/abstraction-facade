@@ -89,7 +89,7 @@ func TestDiscoveryActivatesAnInstalledButStoppedRuntimeOnce(t *testing.T) {
 		served = serveResolver(t, selected.Endpoint)
 		return nil
 	}
-	if _, err := machine.ResolveLog(context.Background(), Requirements{}); err != nil {
+	if _, err := machine.ResolveLoggingSink(context.Background(), Requirements{}); err != nil {
 		t.Fatal(err)
 	}
 	if activations.Load() != 1 {
@@ -115,7 +115,7 @@ func TestPublicDiscoveryDemandStartKeepsOriginalCallerDeadline(t *testing.T) {
 		<-activation.Done()
 		return activation.Err()
 	}
-	_, err := machine.ResolveLog(ctx, Requirements{})
+	_, err := machine.ResolveLoggingSink(ctx, Requirements{})
 	if !errors.Is(err, context.DeadlineExceeded) || calls != 1 {
 		t.Fatalf("public resolution escaped original demand-start budget: calls=%d err=%v", calls, err)
 	}
@@ -126,7 +126,7 @@ func TestDiscoveryReportsAnUpgradeInProgressAsItsOwnStatus(t *testing.T) {
 	refusal := fmt.Errorf("%w: start refused: an upgrade of this installation is in progress", bootstrap.ErrUpgradeInProgress)
 	calls := 0
 	machine.activate = func(context.Context, bootstrap.Selection) error { calls++; return refusal }
-	_, err := machine.ResolveLog(context.Background(), Requirements{})
+	_, err := machine.ResolveLoggingSink(context.Background(), Requirements{})
 	var refused *ResolutionError
 	if !errors.As(err, &refused) || refused.Status != UpgradeInProgress || !errors.Is(err, bootstrap.ErrUpgradeInProgress) || calls != 1 {
 		t.Fatalf("calls=%d err=%v", calls, err)
@@ -143,7 +143,7 @@ func TestDiscoveryReportsARefusedActivationAsRuntimeUnavailable(t *testing.T) {
 		calls++
 		return fmt.Errorf("%w: the caller's token is elevated", bootstrap.ErrActivationRefused)
 	}
-	_, err := machine.ResolveLog(context.Background(), Requirements{})
+	_, err := machine.ResolveLoggingSink(context.Background(), Requirements{})
 	resolutionError(t, err, RuntimeUnavailable, "the installed runtime at "+machineEndpoint(t, machine))
 	if !errors.Is(err, bootstrap.ErrActivationRefused) || calls != 1 {
 		t.Fatalf("calls=%d err=%v", calls, err)
@@ -168,7 +168,7 @@ func TestDiscoveryWithNoInstallationActivatesNothing(t *testing.T) {
 		t.Fatal("activated with no installation")
 		return nil
 	}
-	_, err := machine.ResolveLog(context.Background(), Requirements{})
+	_, err := machine.ResolveLoggingSink(context.Background(), Requirements{})
 	resolutionError(t, err, RuntimeUnavailable, "the installed runtime")
 	if !errors.Is(err, bootstrap.ErrNoTrustedInstallation) {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func TestExplicitEndpointsAreNeverActivated(t *testing.T) {
 		"unverified": NewUnverified(selected.Endpoint),
 	} {
 		machine.activate = func(context.Context, bootstrap.Selection) error { t.Fatalf("%s endpoint activated", name); return nil }
-		_, err := machine.ResolveLog(context.Background(), Requirements{})
+		_, err := machine.ResolveLoggingSink(context.Background(), Requirements{})
 		resolutionError(t, err, RuntimeUnavailable, "the explicit endpoint "+selected.Endpoint)
 	}
 }
@@ -281,5 +281,64 @@ func TestActivationFailureReleasesDefaultBudget(t *testing.T) {
 		if stage == "retry" && !errors.Is(retry.Err(), context.Canceled) {
 			t.Fatal("failed retry context was not released")
 		}
+	}
+}
+
+// A failed start is remembered for every resolver of the Machine and its
+// copies: within the retry wait they report it without starting again, and
+// after it one start runs and its failure doubles the wait. A start that ends
+// with the caller's budget is the caller's timeout and is not remembered.
+func TestAFailedStartIsRememberedByEveryResolverOfTheMachine(t *testing.T) {
+	previous, previousMax := activationRetry, activationRetryMax
+	activationRetry, activationRetryMax = 200*time.Millisecond, 300*time.Millisecond
+	t.Cleanup(func() { activationRetry, activationRetryMax = previous, previousMax })
+	machine, _ := installedButStopped(t)
+	var calls atomic.Int32
+	machine.activate = func(context.Context, bootstrap.Selection) error {
+		calls.Add(1)
+		return fmt.Errorf("%w: the runtime exited at start", bootstrap.ErrActivationRefused)
+	}
+	resolveAll := func() {
+		t.Helper()
+		if _, err := machine.ResolveLoggingSink(context.Background(), Requirements{}); !errors.Is(err, bootstrap.ErrActivationRefused) {
+			t.Fatalf("sink: %v", err)
+		}
+		if _, err := machine.WithProviderTrust(nil).ResolveLoggingCrash(context.Background(), Requirements{}); !errors.Is(err, bootstrap.ErrActivationRefused) {
+			t.Fatalf("crash through a copy: %v", err)
+		}
+	}
+	resolveAll()
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("%d starts within the retry wait, want 1", n)
+	}
+	time.Sleep(250 * time.Millisecond)
+	resolveAll()
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("%d starts after the retry wait, want 2", n)
+	}
+	// The second failure doubled the wait to its bound of 300 ms.
+	time.Sleep(250 * time.Millisecond)
+	resolveAll()
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("%d starts within the doubled wait, want 2", n)
+	}
+
+	timedOut, _ := installedButStopped(t)
+	var timeouts atomic.Int32
+	timedOut.activate = func(ctx context.Context, _ bootstrap.Selection) error {
+		timeouts.Add(1)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	for range 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		_, err := timedOut.ResolveLoggingSink(ctx, Requirements{})
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	}
+	if n := timeouts.Load(); n != 2 {
+		t.Fatalf("%d starts, want each caller's timed-out start run and none remembered", n)
 	}
 }

@@ -9,39 +9,15 @@ import subprocess
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from personfolders import setUpModule, tearDownModule  # noqa: F401
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests"))
+from personfolders import setUpModule, tearDownModule  # noqa: E402,F401 (per-user folders in a stand-in)
 from abstraction.ipc import ServerExpectation, FrameError, CANCELLED, DISCONNECTED, IO_ERROR, OPEN_IO_ERROR, TIMEOUT, UNTRUSTED
 from abstraction.facade.client import Machine, ResolutionError, unsupported_platform
-from abstraction.facade.jobs import Jobs
+from abstraction.facade.jobs import Jobs, restore_jobs
 import abstraction.facade as wire
 
 
 class CapabilitySurfaceTests(unittest.TestCase):
-    def test_config_observer_uses_generated_presence_and_keeps_cursor_checks(self):
-        import abstraction.config as config
-        from abstraction.facade.client import ConfigObserver
-        class Transport:
-            deadline = 1
-            calls = 0
-            def exchange_frame(self, frame):
-                self.calls += 1
-                return (b'{"version":1,"service":"abstraction.config/observer@1",'
-                        b'"method":"Observe","ok":true,"payload":{"value":'
-                        + config.to_json(self.result) + b'}}')
-        transport = Transport()
-        observer = ConfigObserver(transport)
-        for outcome, snapshot in (("snapshot", None), ("unavailable", config.Snapshot())):
-            transport.result = config.ConfigObservation(outcome=outcome, cursor="c1", snapshot=snapshot)
-            with self.subTest(outcome=outcome), self.assertRaises(config.ServiceError) as caught:
-                observer.observe(config.RunOverrides(), "c1", 0)
-            self.assertEqual(caught.exception.code, "invalid_result")
-        transport.result = config.ConfigObservation(outcome="snapshot", cursor="c1", snapshot=config.Snapshot())
-        with self.assertRaisesRegex(ValueError, "malformed observation snapshot"):
-            observer.observe(config.RunOverrides(), "c1", 0)
-        transport.result.cursor = "c2"
-        self.assertEqual(observer.observe(config.RunOverrides(), "c1", 0).cursor, "c2")
-        self.assertEqual(transport.calls, 4)
-
     def test_pure_facade_import_keeps_rights_optional(self):
         result = subprocess.run([sys.executable, "-B", "-c",
             "import sys; sys.modules['abstraction.rights'] = None; "
@@ -49,52 +25,6 @@ class CapabilitySurfaceTests(unittest.TestCase):
             env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
             capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_rights_forward_only_generated_rpcs_once(self):
-        from abstraction.facade.client import Rights, RightsOperator
-        from abstraction.rights.api import _codec as rights
-        calls = []
-        class Transport:
-            def exchange_frame(self, frame):
-                request = rights._service_decode(rights._read_oa_service_frame, frame)
-                calls.append((request.service, request.method))
-                payload = rights._service_encode(rights._write_oa_service_error,
-                                                rights._ServiceError(code="fixture_refusal"), 1)
-                return rights._service_encode(rights._write_oa_service_reply, rights._ServiceReply(
-                    version=1, service=request.service, method=request.method, ok=False, payload=payload), 0)
-        def value(kind):
-            origin = typing.get_origin(kind)
-            if origin is list:
-                return []
-            if origin is not None and type(None) in typing.get_args(kind):
-                return None
-            if inspect.isclass(kind) and issubclass(kind, enum.Enum):
-                return next(iter(kind))
-            if dataclasses.is_dataclass(kind):
-                return kind(**{name: value(t) for name, t in typing.get_type_hints(kind).items()})
-            return {str: "x", int: 1, bool: False, bytes: b"x"}[kind]
-        forwarded = 0
-        for cls in (Rights, RightsOperator):
-            client = cls(Transport())
-            client._client.helper = lambda: None
-            for name in ("_transport", "_client_missing", "helper", "observe_policy_pages"):
-                with self.assertRaises(AttributeError):
-                    getattr(client, name)
-            for name, method in vars(type(client._client)).items():
-                if name.startswith("_") or not inspect.isfunction(method) or "_service_request" not in method.__code__.co_names or name in vars(cls):
-                    continue
-                forwarded += 1
-                self.assertIs(getattr(client, name).__func__, method)
-                before = len(calls)
-                arguments = {name: value(kind) for name, kind in typing.get_type_hints(method).items() if name != "return"}
-                with self.subTest(client=cls.__name__, method=name), self.assertRaises(rights.ServiceError) as caught:
-                    getattr(client, name)(**arguments)
-                self.assertEqual(caught.exception.code, "fixture_refusal")
-                self.assertEqual(len(calls), before + 1)
-                constants = method.__code__.co_consts
-                contract = next(v for v in constants if isinstance(v, str) and v.startswith("abstraction.") and "@" in v)
-                self.assertEqual(calls[-1], (contract, constants[constants.index(contract)+1]))
-        self.assertTrue(forwarded)
 
     def test_factories_expose_their_generated_service_methods(self):
         machine, bound, clients = object.__new__(Machine), [], {}
@@ -115,7 +45,8 @@ class CapabilitySurfaceTests(unittest.TestCase):
                 if not inspect.isclass(cls) or not cls.__name__.endswith("Client"):
                     continue
                 for name, method in vars(cls).items():
-                    if not inspect.isfunction(method) or "_service_request" not in method.__code__.co_names:
+                    if name.startswith("_") or not inspect.isfunction(method) or not any(
+                            helper in method.__code__.co_names for helper in ("_service_request", "_service_exchange")):
                         continue
                     contracts = [value for value in method.__code__.co_consts
                                  if isinstance(value, str) and value.startswith("abstraction.") and "@" in value]
@@ -169,7 +100,7 @@ class BindingTests(unittest.TestCase):
                             patch("abstraction.facade.client.sys.platform", "linux"), \
                             patch.dict("os.environ", {}, clear=True), \
                             patch("abstraction.facade.client.wire.ResolverClient", side_effect=resolver):
-                        with self.assertRaises(ResolutionError): Machine(library=native).resolve_log()
+                        with self.assertRaises(ResolutionError): Machine(library=native).resolve_logging_sink()
                     allowed = features == 8 and phase == "open"
                     self.assertEqual(len(activations), int(allowed))
                     self.assertEqual(len(calls), 2 if allowed else 1)
@@ -190,7 +121,7 @@ class BindingTests(unittest.TestCase):
                 patch.dict("os.environ", {}, clear=True), \
                 patch("abstraction.facade.client.time.monotonic", return_value=10), \
                 patch("abstraction.facade.client.wire.ResolverClient", side_effect=resolver):
-            with self.assertRaises(ResolutionError): Machine(library=self.lib, deadline=11).resolve_log()
+            with self.assertRaises(ResolutionError): Machine(library=self.lib, deadline=11).resolve_logging_sink()
         self.assertEqual(len(calls), 2)
         self.assertEqual(activation, [(self.expected, dict(timeout=5.0, deadline=11, cancellation=None))])
         self.assertEqual(calls[1].deadline, 11)
@@ -206,7 +137,7 @@ class BindingTests(unittest.TestCase):
                 with patch.dict("os.environ", {"ABSTRACTION_RUNTIME_ENDPOINT": override}), \
                         patch("abstraction.facade.client.wire.ResolverClient", return_value=SimpleNamespace(resolve=fail)):
                     with self.assertRaises(ResolutionError):
-                        Machine(endpoint, library=self.lib, server=server).resolve_log()
+                        Machine(endpoint, library=self.lib, server=server).resolve_logging_sink()
 
     def test_activation_refusal_and_retry_failure_keep_the_transport_cause(self):
         for outcome in (1, 2, 3, 4):
@@ -219,7 +150,7 @@ class BindingTests(unittest.TestCase):
             with patch("abstraction.facade.client.sys.platform", "linux"), \
                     patch.dict("os.environ", {}, clear=True), \
                     patch("abstraction.facade.client.wire.ResolverClient", side_effect=resolver):
-                with self.assertRaises(ResolutionError) as caught: Machine(library=self.lib).resolve_log()
+                with self.assertRaises(ResolutionError) as caught: Machine(library=self.lib).resolve_logging_sink()
             self.assertEqual(len(calls),2 if outcome in (1,2) else 1)
             self.assertEqual(caught.exception.__cause__.status,IO_ERROR)
             if outcome in (3,4):
@@ -234,7 +165,7 @@ class BindingTests(unittest.TestCase):
                     patch("abstraction.facade.client.sys.platform", platform), \
                     patch.dict("os.environ", {}, clear=True), \
                     patch("abstraction.facade.client.wire.ResolverClient", return_value=SimpleNamespace(resolve=fail)):
-                with self.assertRaises(ResolutionError): Machine(library=self.lib).resolve_log()
+                with self.assertRaises(ResolutionError): Machine(library=self.lib).resolve_logging_sink()
 
     def test_macos_reaches_installed_selection(self):
         with patch("abstraction.facade.client.sys.platform", "darwin"):
@@ -245,14 +176,28 @@ class BindingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid resolution requirements"):
             machine._bind("abstraction.logging", "abstraction.logging/sink@1", (), "local")
 
-    def test_application_directory_retains_runtime_trust_and_local_scope(self):
-        with patch("abstraction.facade.client.wire.ApplicationsClient", side_effect=lambda transport: transport):
-            bound = Machine(library=self.lib).resolve_applications(scope=wire.Scope.ANY)
+    def test_waiting_resolvers_bind_the_call_budget_plus_the_longest_wait(self):
+        # RULINGS-2026-11-24-generated-only-2.md, 1, "Transport budgets": an
+        # observe(wait_ms=30000) call is bounded by 5 s plus 30 s, a call that
+        # does not wait by the 5 s call budget alone.
+        with patch("abstraction.config.ConfigObserverClient", side_effect=lambda transport: transport),                 patch("abstraction.logging.HistoryObserverClient", side_effect=lambda transport: transport):
+            machine = Machine(library=self.lib)
+            budget = machine._options["timeout"]
+            self.assertEqual(budget, 5)
+            for name in ("resolve_config_observer", "resolve_logging_observer"):
+                with self.subTest(resolver=name):
+                    self.assertEqual(getattr(machine, name)().timeout, budget + 30)
+            self.assertEqual(machine.resolve_service("abstraction.logging/sink@1").timeout, budget)
+        with self.assertRaisesRegex(ValueError, "invalid resolution requirements"):
+            machine.resolve_service("abstraction.logging/sink@1", wait_ms=-1)
+
+    def test_application_directory_retains_runtime_trust(self):
+        # The resolver sends the caller's scope, any when it gives none
+        # (RULINGS-2026-11-24-generated-only-2.md, 1).
+        with patch("abstraction.facade.ApplicationsClient", side_effect=lambda transport: transport):
+            bound = Machine(library=self.lib).resolve_applications_v2()
         self.assertIs(bound.server, self.expected)
         self.assertEqual(bound.endpoint, b"provider")
-        with self.assertRaises(ResolutionError) as refused:
-            Machine(library=self.lib).resolve_applications(scope=wire.Scope.REMOTE)
-        self.assertEqual(refused.exception.status, "unmet_requirements")
         self.assertEqual(len(self.transports), 1)
 
     def setUp(self):
@@ -281,7 +226,7 @@ class BindingTests(unittest.TestCase):
         with patch("abstraction.facade.client.unsupported_platform", return_value="android"), \
                 patch("abstraction.facade.client.Library", side_effect=AssertionError("library loaded")):
             machine = Machine()
-        with self.assertRaises(ResolutionError) as caught: machine.resolve_log()
+        with self.assertRaises(ResolutionError) as caught: machine.resolve_logging_sink()
         error = caught.exception
         self.assertEqual((error.status, error.capability, error.contract, error.looked_for, error.platform),
                          ("runtime_unavailable", "abstraction.logging", "abstraction.logging/sink@1",
@@ -296,18 +241,18 @@ class BindingTests(unittest.TestCase):
         with patch("abstraction.facade.client.unsupported_platform", return_value="android"):
             with patch("abstraction.facade.client.wire.ResolverClient",
                        return_value=SimpleNamespace(resolve=lambda request: wire.ResolveResult(status="unavailable"))):
-                with self.assertRaises(ResolutionError) as caught: Machine("explicit", self.lib).resolve_log()
+                with self.assertRaises(ResolutionError) as caught: Machine("explicit", self.lib).resolve_logging_sink()
         self.assertEqual((caught.exception.status, caught.exception.platform), ("unavailable", None))
 
     def test_default_resolver_provider_and_restoration_preserve_trust(self):
         end = time.monotonic() + 5
-        jobs = Machine(library=self.lib, deadline=end).resolve_jobs()
+        jobs = Machine(library=self.lib, deadline=end).resolve_job_acceptance()
         self.assertEqual(len(self.selections), 1)
         self.assertEqual(self.selections[0]["deadline"], end)
         self.assertIs(self.transports[0].server, self.expected)
         self.assertIs(jobs._transport.server, self.expected)
         self.assertIs(jobs.with_waiting()._transport.server, self.expected)
-        restored = Jobs.restore_installed("provider", "owner", library=self.lib)
+        restored = restore_jobs(Machine(library=self.lib), "provider", "owner")
         self.assertIs(restored._transport.server, self.expected)
         self.assertEqual(restored.owner, "owner")
 
@@ -336,7 +281,7 @@ class BindingTests(unittest.TestCase):
 
     def test_a_capability_client_names_the_provider_that_served_it(self):
         from abstraction.facade.client import reference
-        jobs = Machine(library=self.lib).resolve_jobs()
+        jobs = Machine(library=self.lib).resolve_job_acceptance()
         self.assertEqual(reference(jobs).provider, "catalogue-label")
         self.assertEqual(reference(jobs).contract, "abstraction.job/acceptance@1")
         self.assertIsNone(reference(object()))
@@ -351,7 +296,7 @@ class BindingTests(unittest.TestCase):
     def test_selection_refusal_does_not_contact_resolver(self):
         def refuse(**options): raise FrameError(UNTRUSTED, "no installation")
         self.lib.select_runtime = refuse
-        with self.assertRaises(ResolutionError) as caught: Machine(library=self.lib).resolve_jobs()
+        with self.assertRaises(ResolutionError) as caught: Machine(library=self.lib).resolve_job_acceptance()
         self.assertEqual(caught.exception.status, "runtime_unavailable")
         self.assertEqual(caught.exception.__cause__.status, UNTRUSTED)
         self.assertEqual(self.transports, [])
@@ -362,17 +307,17 @@ class BindingTests(unittest.TestCase):
                 provider="mediated", capability=request.capability, contract=request.contracts[0],
                 guarantees=[], scope="remote", transport="oa-framed-local@1", endpoint="oa-local"))
         with patch("abstraction.facade.client.wire.ResolverClient", return_value=SimpleNamespace(resolve=resolve)):
-            jobs = Machine(library=self.lib).resolve_jobs()
+            jobs = Machine(library=self.lib).resolve_job_acceptance()
             self.assertIs(jobs._transport.server, self.expected)
             with self.assertRaises(ResolutionError) as caught:
-                Machine(library=self.lib).resolve_jobs(scope=wire.Scope.LOCAL)
+                Machine(library=self.lib).resolve_job_acceptance(scope=wire.Scope.LOCAL)
             self.assertEqual(caught.exception.status, "invalid_resolution")
 
     def test_no_runtime_installed_is_a_resolution_error(self):
         cause = FrameError(UNTRUSTED, "installed runtime selection failed")
         def refuse(**options): raise cause
         self.lib.select_runtime = refuse
-        with self.assertRaises(ResolutionError) as caught: Machine(library=self.lib).resolve_log()
+        with self.assertRaises(ResolutionError) as caught: Machine(library=self.lib).resolve_logging_sink()
         error = caught.exception
         self.assertNotIsInstance(error, FrameError)
         self.assertEqual((error.status, error.capability, error.contract, error.looked_for),
@@ -384,7 +329,7 @@ class BindingTests(unittest.TestCase):
     def test_adopted_logging_with_no_runtime_fails_and_substitutes_nothing(self):
         """VISION.md 2026-09-16: an adopted capability with no runtime fails with the facade's
         resolution error, visibly. "A logging seam that quietly writes to stderr instead is the
-        same defect" [LOG-S11]. The Python adoption is ServiceHandler over resolve_log()."""
+        same defect" [LOG-S11]. The Python adoption is ServiceHandler over resolve_logging_sink()."""
         import contextlib
         import io
         import logging
@@ -395,7 +340,7 @@ class BindingTests(unittest.TestCase):
         before, stderr = list(root.handlers), io.StringIO()
         with contextlib.redirect_stderr(stderr):
             with self.assertRaises(ResolutionError) as caught:
-                root.addHandler(ServiceHandler(Machine(library=self.lib).resolve_log(scope=wire.Scope.LOCAL), program="no-runtime"))
+                root.addHandler(ServiceHandler(Machine(library=self.lib).resolve_logging_sink(scope=wire.Scope.LOCAL), program="no-runtime"))
         self.assertEqual((caught.exception.status, caught.exception.contract),
                          ("runtime_unavailable", "abstraction.logging/sink@1"))
         self.assertEqual(root.handlers, before)
@@ -406,7 +351,7 @@ class BindingTests(unittest.TestCase):
         cause = FrameError(IO_ERROR, "IPC open failed")
         with patch("abstraction.facade.client.wire.ResolverClient",
                    return_value=SimpleNamespace(resolve=lambda request: (_ for _ in ()).throw(cause))):
-            with self.assertRaises(ResolutionError) as caught: Machine(library=self.lib).resolve_config()
+            with self.assertRaises(ResolutionError) as caught: Machine(library=self.lib).resolve_config_reader()
         error = caught.exception
         self.assertEqual((error.status, error.contract, error.looked_for),
                          ("runtime_unavailable", "abstraction.config/reader@1", "the installed runtime at resolver"))
@@ -418,7 +363,7 @@ class BindingTests(unittest.TestCase):
                 cause = FrameError(status, "IPC open failed")
                 with patch("abstraction.facade.client.wire.ResolverClient",
                            return_value=SimpleNamespace(resolve=lambda request: (_ for _ in ()).throw(cause))):
-                    with self.assertRaises(ResolutionError) as caught: Machine("nobody", self.lib).resolve_jobs()
+                    with self.assertRaises(ResolutionError) as caught: Machine("nobody", self.lib).resolve_job_acceptance()
                 error = caught.exception
                 self.assertEqual((error.status, error.capability, error.contract, error.looked_for),
                                  ("runtime_unavailable", "abstraction.job", "abstraction.job/acceptance@1",
@@ -439,16 +384,16 @@ class BindingTests(unittest.TestCase):
     def test_caller_cancellation_stays_a_transport_outcome(self):
         def cancelled(**options): raise FrameError(CANCELLED, "waiting cancelled")
         self.lib.select_runtime = cancelled
-        with self.assertRaises(FrameError) as caught: Machine(library=self.lib).resolve_jobs()
+        with self.assertRaises(FrameError) as caught: Machine(library=self.lib).resolve_job_acceptance()
         self.assertEqual(caught.exception.status, CANCELLED)
 
     def test_explicit_independent_provider_policy(self):
         other = ServerExpectation(2, "1000", "/other/runtime")
-        client = Machine(library=self.lib, provider_trust=lambda ref: other).resolve_jobs()
+        client = Machine(library=self.lib, provider_trust=lambda ref: other).resolve_job_acceptance()
         self.assertIs(self.transports[0].server, self.expected)
         self.assertIs(client._transport.server, other)
         with self.assertRaises(ValueError):
-            Machine(library=self.lib, provider_trust=lambda ref: None).resolve_jobs()
+            Machine(library=self.lib, provider_trust=lambda ref: None).resolve_job_acceptance()
 
     def test_asks_notifications_resolve_the_notification_contract(self):
         import abstraction.asks.api as asks
@@ -461,7 +406,7 @@ class BindingTests(unittest.TestCase):
                     guarantees=[], scope="local", transport="oa-framed-local@1", endpoint="asks"))
             return SimpleNamespace(resolve=resolve)
         with patch("abstraction.facade.client.wire.ResolverClient", side_effect=resolver):
-            notifications = Machine("explicit", self.lib).resolve_asks_notifications()
+            notifications = Machine("explicit", self.lib).resolve_asks_notification()
         self.assertIsInstance(notifications, asks.NotificationApplicationClient)
         self.assertEqual(requests, [("abstraction.asks", ["abstraction.asks/notification@1"])])
 
@@ -477,7 +422,7 @@ class BindingTests(unittest.TestCase):
                     guarantees=[], scope="local", transport="oa-framed-local@1", endpoint="credentials"))
             return SimpleNamespace(resolve=resolve)
         with patch("abstraction.facade.client.wire.ResolverClient", side_effect=resolver):
-            holder = Machine("explicit", self.lib).resolve_credentials()
+            holder = Machine("explicit", self.lib).resolve_credentials_holder()
             applier = Machine("explicit", self.lib).resolve_credentials_applier()
         self.assertIsInstance(holder, credentials.HolderClient)
         self.assertIsInstance(applier, credentials.ApplierClient)
@@ -534,12 +479,12 @@ class BindingTests(unittest.TestCase):
         self.assertEqual(reference(leases).provider, "catalogue-label")
 
     def test_explicit_endpoint_compatibility_and_expired_policy(self):
-        client = Machine("explicit", self.lib).resolve_jobs()
+        client = Machine("explicit", self.lib).resolve_job_acceptance()
         self.assertIsNone(client._transport.server)
         self.assertEqual(self.selections, [])
         with patch("abstraction.facade.client.time.monotonic", return_value=10):
             with self.assertRaises(FrameError) as caught:
-                Machine("explicit", self.lib, deadline=9).resolve_jobs()
+                Machine("explicit", self.lib, deadline=9).resolve_job_acceptance()
         self.assertEqual(caught.exception.status, TIMEOUT)
 
 

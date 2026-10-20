@@ -18,7 +18,7 @@ auto machine = abstraction::facade::discover();
 abstraction::logging::AsyncOptions options;
 options.program = "worker";
 auto events = abstraction::logging::make_async_handler(
-    machine.resolve_log({}, abstraction::facade::Scope::Local), [machine] { return machine.resolve_log({}, abstraction::facade::Scope::Local); }, options);
+    machine.resolve_logging_sink({}, abstraction::facade::Scope::Local), [machine] { return machine.resolve_logging_sink({}, abstraction::facade::Scope::Local); }, options);
 events->log(0, "worker started", {{"component", "worker"}});
 // README end
 }
@@ -28,7 +28,7 @@ const char* const readme_block =
     "abstraction::logging::AsyncOptions options;\n"
     "options.program = \"worker\";\n"
     "auto events = abstraction::logging::make_async_handler(\n"
-    "    machine.resolve_log({}, abstraction::facade::Scope::Local), [machine] { return machine.resolve_log({}, abstraction::facade::Scope::Local); }, options);\n"
+    "    machine.resolve_logging_sink({}, abstraction::facade::Scope::Local), [machine] { return machine.resolve_logging_sink({}, abstraction::facade::Scope::Local); }, options);\n"
     "events->log(0, \"worker started\", {{\"component\", \"worker\"}});\n";
 
 }  // namespace

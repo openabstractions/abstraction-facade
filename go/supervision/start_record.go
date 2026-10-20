@@ -7,7 +7,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	cas "github.com/openabstractions/abstraction-cas/go"
 )
@@ -39,14 +38,6 @@ func (r StartRecord) Occurrence() string {
 		parts[i] = process.Occurrence()
 	}
 	return strings.Join(parts, "|")
-}
-
-type startStopRequest struct {
-	V               int            `json:"v"`
-	RequestedUnixMs int64          `json:"requested_unix_ms"`
-	Launcher        StartProcess   `json:"launcher"`
-	Occurrence      string         `json:"occurrence"`
-	Processes       []StartProcess `json:"processes"`
 }
 
 func decodeStartRecord(raw []byte, application string) (StartRecord, bool) {
@@ -135,60 +126,21 @@ func withStartRecord(ctx context.Context, path string, selected StartRecord, app
 	return apply(record)
 }
 
-// RequestStartStop targets either the current occurrence's whole recorded
-// tree (target is zero) or its exact recorded listener.
-func RequestStartStop(ctx context.Context, path, stopPath string, selected StartRecord, target StartProcess, now time.Time) (record StartRecord, err error) {
-	err = withStartRecord(ctx, path, selected, func(current StartRecord) error {
-		targets := current.Processes
-		if target != (StartProcess{}) {
-			targets = nil
-			for _, process := range current.Processes {
-				if process == target {
-					targets = []StartProcess{target}
-					break
-				}
-			}
-			if targets == nil {
-				return ErrStartChanged
-			}
-		}
-		raw, err := json.Marshal(startStopRequest{V: 2, RequestedUnixMs: now.UnixMilli(),
-			Launcher: current.Processes[0], Occurrence: current.Occurrence(), Processes: targets})
-		if err != nil {
-			return err
-		}
-		if err := cas.ReplaceLimit(stopPath, startRecordLimit, raw); err != nil {
-			return err
-		}
-		record = current
-		return nil
-	})
-	return
-}
-
-func HasStartStopRequest(path string, selected StartRecord) bool {
-	raw, err := cas.ReadLimit(path, startRecordLimit)
-	var request startStopRequest
-	return err == nil && len(selected.Processes) > 0 && json.Unmarshal(raw, &request) == nil &&
-		request.V == 2 && request.Launcher == selected.Processes[0] && request.Occurrence == selected.Occurrence()
-}
-
-// ForceStopStartRecord runs a delayed stop only while the complete selected
-// cohort and its stop request still own the record. The caller verifies the
-// native process creation times before terminating any process.
-func ForceStopStartRecord(ctx context.Context, path, stopPath string, selected StartRecord, stop func([]StartProcess)) error {
+// ForceStopStartRecord runs the stop backstop only while the complete
+// selected cohort still owns the record. The caller verifies the native
+// process creation times before terminating any process.
+func ForceStopStartRecord(ctx context.Context, path string, selected StartRecord, stop func([]StartProcess)) error {
 	return withStartRecord(ctx, path, selected, func(record StartRecord) error {
-		if !HasStartStopRequest(stopPath, record) {
-			return ErrStartChanged
-		}
 		stop(record.Processes)
 		return nil
 	})
 }
 
-// PruneStartRecord removes only the selected occurrence and its own request.
-// The optional liveness check runs under the same lock as all publishers.
-func PruneStartRecord(ctx context.Context, path, stopPath string, selected StartRecord, alive func(StartProcess) bool) error {
+// PruneStartRecord removes only the selected occurrence's record. The
+// optional liveness check runs under the same lock as all publishers. A stop
+// request an earlier version left beside the record (<application>.stop) goes
+// with it: OA repairs its own folder.
+func PruneStartRecord(ctx context.Context, path string, selected StartRecord, alive func(StartProcess) bool) error {
 	return withStartRecord(ctx, path, selected, func(record StartRecord) error {
 		if alive != nil {
 			for _, process := range record.Processes {
@@ -197,10 +149,8 @@ func PruneStartRecord(ctx context.Context, path, stopPath string, selected Start
 				}
 			}
 		}
-		if HasStartStopRequest(stopPath, record) {
-			if err := os.Remove(stopPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
+		if err := os.Remove(strings.TrimSuffix(path, ".json") + ".stop"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 		return os.Remove(path)
 	})

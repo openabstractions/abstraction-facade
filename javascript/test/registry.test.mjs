@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Machine} from '../index.js';
-import {RegistryV2Client, decodePinnedDeclaration, encodePinnedDeclaration, decodeDeclarationWithExtensions, RegistryClient} from '../js/abstraction/facade/index.mjs';
-import {MachineControlClient} from '../js/abstraction/facade/machines/index.mjs';
+import {resolveRegistry, registryContract, RegistryV2Client, decodePinnedDeclaration, encodePinnedDeclaration, decodeDeclarationWithExtensions, RegistryClient} from '../js/abstraction/facade/index.mjs';
+import {MachineControlClient, resolveMachines} from '../js/abstraction/facade/machines/index.mjs';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
@@ -30,7 +30,8 @@ class Scripted {
   connect(endpoint) {
     this.connected.push(endpoint);
     return {exchangeFrame: async (frame) => {
-      const service = JSON.parse(decoder.decode(frame)).service;
+      const request = JSON.parse(decoder.decode(frame)), service = request.service;
+      if (service === 'abstraction.facade/resolver@1') this.resolves = [...(this.resolves ?? []), request.arguments];
       return encoder.encode(JSON.stringify(this.replies[service]));
     }, writeFrame: async () => {}};
   }
@@ -46,7 +47,7 @@ test('resolveRegistry and describeEndpoint', async () => {
       services: [{contract: 'abstraction.logging/sink@1', readiness: 'not_ready', why: 'journal:unreadable', guarantees: [], capabilities: {}}]}}},
   });
   const machine = new Machine('resolver', {connector});
-  const registry = await machine.resolveRegistry();
+  const registry = await resolveRegistry(machine);
   assert.ok(registry instanceof RegistryClient);
   const description = await machine.describeEndpoint('provider-endpoint');
   assert.equal(description.program, 'fixture');
@@ -62,7 +63,7 @@ test('machine control resolves only its enrolled local contract', async () => {
         scope: 'local', transport: 'oa-framed-local@1', endpoint: 'machine-control'}}}},
   });
   const machine = new Machine('resolver', {connector});
-  assert.ok(await machine.resolveMachineControl() instanceof MachineControlClient);
+  assert.ok(await resolveMachines(machine) instanceof MachineControlClient);
   assert.deepEqual(connector.connected, ['resolver']);
 });
 
@@ -81,4 +82,37 @@ test('pinned registry methods preserve metadata and never fall back', async () =
   }
   assert.deepEqual(calls.map(x=>x.method),['DeclarePinned','ReplacePinned']);
   for (const call of calls) assert.equal(call.arguments.declaration.remote_server_key_sha256,data.remote_server_key_sha256);
+});
+
+test('generated resolveRegistry binds registry@1 and sends the caller scope, default any', async () => {
+  const reply = {version: 1, service: 'abstraction.facade/resolver@1', method: 'Resolve', ok: true, payload: {value: {status: 'resolved',
+    reference: {provider: 'openabstractions.user-runtime', capability: 'abstraction.facade', contract: registryContract, guarantees: [],
+      scope: 'local', transport: 'oa-framed-local@1', endpoint: 'registry-endpoint'}}}};
+  const connector = new Scripted({'abstraction.facade/resolver@1': reply});
+  const machine = new Machine('resolver', {connector});
+  assert.equal(registryContract, 'abstraction.facade/registry@1');
+  assert.ok(await resolveRegistry(machine) instanceof RegistryClient);
+  assert.ok(await resolveRegistry(machine, {scope: 'local'}) instanceof RegistryClient);
+  assert.deepEqual(connector.resolves.map(call => call.request.contracts), [[registryContract], [registryContract]]);
+  assert.deepEqual(connector.resolves.map(call => call.request.scope), ['any', 'local']);
+});
+
+// RULINGS-2026-11-24-generated-only-2.md, 1, "Transport budgets": a resolver
+// returning a generated client whose service waits binds each call with the
+// call budget plus the longest wait; registry@1 Observe waits up to 30 s.
+test('a waiting service binds the call budget plus its longest wait', async () => {
+  const reply = {version: 1, service: 'abstraction.facade/resolver@1', method: 'Resolve', ok: true, payload: {value: {status: 'resolved',
+    reference: {provider: 'openabstractions.user-runtime', capability: 'abstraction.facade', contract: registryContract, guarantees: [],
+      scope: 'local', transport: 'oa-framed-local@1', endpoint: 'registry-endpoint'}}}};
+  const connector = new Scripted({'abstraction.facade/resolver@1': reply});
+  const machine = new Machine('resolver', {connector});
+  const options = [];
+  const spy = {resolveService: (contract, given) => { options.push(given); return machine.resolveService(contract, given); }};
+  await resolveRegistry(spy);
+  assert.equal(options[0].waitMs, 30000);
+  const plain = await machine.resolveService(registryContract);
+  const waiting = await machine.resolveService(registryContract, {waitMs: 30000});
+  assert.equal(waiting.waiting.timeout, plain.waiting.timeout + 30000);
+  assert.ok(waiting.waiting.timeout > 35000 - 1);
+  await assert.rejects(machine.resolveService(registryContract, {waitMs: -1}), TypeError);
 });

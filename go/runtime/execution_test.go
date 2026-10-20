@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -23,7 +22,7 @@ import (
 )
 
 func TestExecutionSurvivesCallerBudgetAndHostRestart(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof unavailable on current shared transport")
 	}
 	body := bytes.Repeat([]byte("service-owned-result"), 2048)
@@ -45,7 +44,7 @@ func TestExecutionSurvivesCallerBudgetAndHostRestart(t *testing.T) {
 	_, stop := runJobRuntime(t, o)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	jobs, err := client.New(o.Endpoint).ResolveJobs(ctx, client.Requirements{})
+	jobs, err := fixtureMachine(t, o.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}

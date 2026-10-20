@@ -27,6 +27,9 @@ const (
 const (
 	sidSystem         = "S-1-5-18"
 	sidAdministrators = "S-1-5-32-544"
+	// sidAppContainers is ALL APPLICATION PACKAGES: every AppContainer
+	// passes an access check through it, as it does on Program Files.
+	sidAppContainers = "S-1-15-2-1"
 )
 
 var account = sync.OnceValues(func() (string, error) {
@@ -40,11 +43,18 @@ var account = sync.OnceValues(func() (string, error) {
 // AccountSID is the SID of the process's account.
 func AccountSID() (string, error) { return account() }
 
-// folderSDDL is a protected DACL of three entries inherited by files and
-// folders: the account with access, SYSTEM and Administrators with full
-// control.
+// folderSDDL is a protected DACL inherited by files and folders: the
+// account with access, SYSTEM and Administrators with full control. The
+// read-only engine ACL also lets every AppContainer read and run the tree,
+// as Program Files does, so an engine OA launches in its AppContainer
+// starts from it without a grant of its own (provider kit KIT-P7). It
+// reads nothing secret: the tree is a published build.
 func folderSDDL(sid string, access Access) string {
-	return fmt.Sprintf("D:P(A;OICI;0x%x;;;%s)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", uint32(access), sid)
+	sddl := fmt.Sprintf("D:P(A;OICI;0x%x;;;%s)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", uint32(access), sid)
+	if access == ReadOnly {
+		sddl += fmt.Sprintf("(A;OICI;0x%x;;;AC)", uint32(ReadOnly))
+	}
+	return sddl
 }
 
 func folderDescriptor(sid string, access Access) (*windows.SECURITY_DESCRIPTOR, *windows.ACL, error) {
@@ -92,7 +102,8 @@ func setOwnFolderACL(folder, sid string, access Access) error {
 }
 
 // FolderACLIs reports whether folder's DACL is exactly the one SetFolderACL
-// writes for sid and access.
+// writes for sid and access. A read-only ACL written before AppContainers
+// read the tree, without that entry, still passes.
 func FolderACLIs(folder, sid string, access Access) (bool, error) {
 	sd, err := windows.GetNamedSecurityInfo(folder, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
@@ -114,6 +125,12 @@ func descriptorIs(sd *windows.SECURITY_DESCRIPTOR, sid string, access Access) (b
 		return false, err
 	}
 	want := map[string]Access{sid: access, sidSystem: FullControl, sidAdministrators: FullControl}
+	// The AppContainers' read entry is the only one that may be absent: an
+	// install before it lacks it and is still the read-only ACL.
+	optional := map[string]Access{}
+	if access == ReadOnly {
+		optional[sidAppContainers] = ReadOnly
+	}
 	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, i, &ace); err != nil {
@@ -126,12 +143,48 @@ func descriptorIs(sd *windows.SECURITY_DESCRIPTOR, sid string, access Access) (b
 		}
 		who := (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String()
 		mask, ok := want[who]
+		if !ok {
+			mask, ok = optional[who]
+			delete(optional, who)
+		} else {
+			delete(want, who)
+		}
 		if !ok || ace.Header.AceFlags != windows.OBJECT_INHERIT_ACE|windows.CONTAINER_INHERIT_ACE || Access(ace.Mask) != mask {
 			return false, nil
 		}
-		delete(want, who)
 	}
 	return len(want) == 0, nil
+}
+
+// ContainersRead reports whether folder's DACL lets every AppContainer read
+// and run it: the read-only engine ACL as Install writes it now. A tree
+// installed before that entry existed is installed again for it.
+func ContainersRead(folder string) (bool, error) {
+	sid, err := AccountSID()
+	if err != nil {
+		return false, err
+	}
+	sd, err := windows.GetNamedSecurityInfo(folder, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false, err
+	}
+	if ok, err := descriptorIs(sd, sid, ReadOnly); err != nil || !ok {
+		return false, err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return false, err
+	}
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return false, err
+		}
+		if (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String() == sidAppContainers {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // OwnerSID is the owner SID of a file or folder.

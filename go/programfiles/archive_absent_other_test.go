@@ -8,6 +8,13 @@ import (
 	"testing"
 )
 
+func redirectArchiveFixtureDir(t *testing.T, link, target string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("directory symlink unavailable: %v", err)
+	}
+}
+
 func TestAbsentArchiveUnsupportedHasNoEffects(t *testing.T) {
 	in, root := llamaInstall(t, writeArchive(t, llamaLike...))
 	if _, err := NewVerifier(Options{}).InstallAbsentFromArchive(t.Context(), in); err == nil {

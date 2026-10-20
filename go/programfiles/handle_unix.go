@@ -5,6 +5,7 @@ package programfiles
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
@@ -49,6 +50,16 @@ func openAncestor(p string) (*Handle, error) {
 }
 
 func (h *Handle) close() error { return unix.Close(h.fd) }
+
+// duplicate is a close-on-exec duplicate of the descriptor, owned by the
+// returned file.
+func (h *Handle) duplicate() (*os.File, error) {
+	fd, err := unix.FcntlInt(uintptr(h.fd), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "dup", Path: h.name, Err: err}
+	}
+	return os.NewFile(uintptr(fd), h.name), nil
+}
 
 // finalPath is the path the handle was opened by: openHeld and
 // openAncestor follow no symbolic link along it.

@@ -3,6 +3,7 @@
 """abstraction.facade.appmodel: generated contract types, vocabularies and service clients."""
 
 from ._codec import (
+    ApplicationCause,
     ApplicationListing,
     ApplicationOpenVerbs,
     ApplicationsQuery,
@@ -56,6 +57,7 @@ from ._codec import (
     UndoRequest,
     VERSIONS,
     decode,
+    decode_application_cause,
     decode_application_listing,
     decode_application_open_verbs,
     decode_applications_query,
@@ -94,6 +96,7 @@ from ._codec import (
     decode_selection,
     decode_undo_request,
     encode,
+    encode_application_cause,
     encode_application_listing,
     encode_application_open_verbs,
     encode_applications_query,
@@ -136,6 +139,7 @@ from ._codec import (
 )
 
 __all__ = [
+    "ApplicationCause",
     "ApplicationListing",
     "ApplicationOpenVerbs",
     "ApplicationsQuery",
@@ -189,6 +193,7 @@ __all__ = [
     "UndoRequest",
     "VERSIONS",
     "decode",
+    "decode_application_cause",
     "decode_application_listing",
     "decode_application_open_verbs",
     "decode_applications_query",
@@ -227,6 +232,7 @@ __all__ = [
     "decode_selection",
     "decode_undo_request",
     "encode",
+    "encode_application_cause",
     "encode_application_listing",
     "encode_application_open_verbs",
     "encode_applications_query",

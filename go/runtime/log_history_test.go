@@ -6,7 +6,8 @@ import (
 	client "github.com/openabstractions/abstraction-facade/go/client"
 	host "github.com/openabstractions/abstraction-facade/go/runtime"
 	"github.com/openabstractions/abstraction-identity/listen"
-	logging "github.com/openabstractions/abstraction-logging/go"
+	logwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,7 +23,7 @@ func TestResolvedLogHistory(t *testing.T) {
 	for _, key := range []string{"HOME", "APPDATA", "XDG_CONFIG_HOME", "ProgramData"} {
 		t.Setenv(key, root)
 	}
-	sink, err := logging.OpenFileSink(filepath.Join(root, "private-history"))
+	sink, err := logstore.OpenFileSink(filepath.Join(root, "private-history"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,19 +49,19 @@ func TestResolvedLogHistory(t *testing.T) {
 		}
 	}()
 	machine := client.New(options.Endpoint)
-	log, err := machine.ResolveLog(ctx, client.Requirements{})
+	log, err := machine.ResolveLoggingSink(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	history, err := machine.ResolveLogReader(ctx, client.Requirements{})
+	history, err := machine.ResolveLoggingReader(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := log.LogContext(ctx, 1, "resolved history", map[string]string{"test": "service"}); err != nil {
+	if err := log.WithContext(ctx).Write(logRecord(1, "resolved history", map[string]string{"test": "service"})); err != nil {
 		t.Fatal(err)
 	}
 	for {
-		page, err := history.ReadContext(ctx, "", 1, 65536)
+		page, err := history.WithContext(ctx).Read("", 1, 65536)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +69,7 @@ func TestResolvedLogHistory(t *testing.T) {
 			if page.Records[0].Msg != "resolved history" || page.Records[0].Attrs["test"] != "service" {
 				t.Fatalf("record: %+v", page)
 			}
-			end, err := history.ReadContext(ctx, page.Next, 1, 65536)
+			end, err := history.WithContext(ctx).Read(page.Next, 1, 65536)
 			if err != nil || !end.AtEnd || len(end.Records) != 0 || end.Next != page.Next {
 				t.Fatalf("continuation: %+v %v", end, err)
 			}
@@ -82,10 +83,17 @@ func TestResolvedLogHistory(t *testing.T) {
 	}
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	if _, err := history.ReadContext(canceled, "", 1, 65536); err == nil {
+	if _, err := history.WithContext(canceled).Read("", 1, 65536); err == nil {
 		t.Fatal("canceled history call succeeded")
 	}
-	if _, err := history.ReadContext(ctx, "", 1, 65536); err != nil {
+	if _, err := history.WithContext(ctx).Read("", 1, 65536); err != nil {
 		t.Fatal("cancellation poisoned binding", err)
 	}
+}
+
+// logRecord is one record as a writer sends it to sink@1, with the writer's
+// unverified self claim.
+func logRecord(level int64, msg string, attrs map[string]string) logwire.Record {
+	return logwire.Record{Schema: 1, Time: logwire.FormatTimestamp(time.Now()), Level: level, Msg: msg, Attrs: attrs,
+		Identity: []logwire.Attestation{{By: "self", UID: -1, GID: -1, PID: -1}}}
 }

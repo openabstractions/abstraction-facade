@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"fmt"
-	"runtime"
 	"testing"
 	"time"
 
@@ -12,15 +11,15 @@ import (
 )
 
 func TestResolvedInventoryPagesAndDrainedClose(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	o := jobOptions(t)
 	h, stop := runJobRuntime(t, o)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	m := client.New(o.Endpoint)
-	jobs, err := m.ResolveJobs(ctx, client.Requirements{})
+	m := fixtureMachine(t, o.Endpoint)
+	jobs, err := m.ResolveJobAcceptance(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -203,7 +203,7 @@ Go (`client` is `github.com/openabstractions/abstraction-facade/go/client`,
 `wire` is `.../go/abstraction/facade`):
 
 ```go
-sink, err := client.Discover().ResolveLog(ctx, client.Requirements{})
+sink, err := client.Discover().ResolveLoggingSink(ctx, client.Requirements{})
 var refused *client.ResolutionError
 if errors.As(err, &refused) {
 	if status, ok := refused.Refusal(); ok && status == wire.ResolutionStatusUnavailable {
@@ -218,7 +218,7 @@ C++:
 
 ```cpp
 try {
-    auto sink = abstraction::facade::Machine{}.resolve_log();
+    auto sink = abstraction::facade::Machine{}.resolve_logging_sink();
 } catch (const abstraction::facade::ResolutionError& e) {
     if (e.refusal() == abstraction::facade::ResolutionStatus::Unavailable) {
         // A runtime answered and registers no logging sink.
@@ -249,7 +249,7 @@ import abstraction.facade as wire
 from abstraction.facade.client import Machine, ResolutionError, RUNTIME_UNAVAILABLE
 
 try:
-    sink = Machine().resolve_log()
+    sink = Machine().resolve_logging_sink()
 except ResolutionError as error:
     if error.status == wire.ResolutionStatus.UNAVAILABLE:
         pass  # A runtime answered and registers no logging sink.
@@ -298,7 +298,7 @@ The central development command is `openabstractions serve runtime`, with
 `--jobs-root` and `--jobs-owner` for this optional provider. Those are host settings;
 applications receive typed service APIs and no storage path.
 
-C++ `abstraction::facade_jobs` supplies independent `JobsClient`/`resolve_jobs`
+C++ `abstraction::facade_jobs` supplies independent `JobsClient`/`resolve_job_acceptance`
 without the logging/config/router APIs or embedded job store. It preserves
 binding requirements into submissions and receipt validation, and pins the
 logical owner learned from history or explicitly supplied for recovery. The
@@ -306,7 +306,7 @@ application retains its key, epoch and owner before sending; timeout never
 becomes automatic resubmission. Windows tests run the same outside C++ program
 before and after a runtime restart and prove a single retained operation.
 
-Go `client.Machine.ResolveLog`, `ResolveConfig` and `ResolveRouter` resolve before
+Go `client.Machine.ResolveLoggingSink`, `ResolveConfigReader` and `ResolveRouter` resolve before
 constructing the selected typed client. The corresponding C++ accessors use the
 same reference binding. `oa-framed-local@1` binds the local OA endpoint for either
 concrete placement, `local` or `remote`. The service enforces the selected
@@ -336,9 +336,8 @@ Unix endpoint conventions and legacy standalone hosts retain their existing
 names. Sessions belonging to one Windows account share this namespace;
 installation must coordinate their runtime ownership. Endpoint naming supplies
 location; server authentication remains a separate boundary.
-Installation,
-server trust, automatic activation and a waiting budget shared by subsequent
-capability calls remain unfinished. These development APIs do not claim them.
+Server trust on every connector and a waiting budget shared by subsequent
+capability calls are not built. These development APIs do not claim them.
 
 Binding holds the selected endpoint. A later failure does not silently resolve
 again or start a local provider. Applications can resolve for future independent

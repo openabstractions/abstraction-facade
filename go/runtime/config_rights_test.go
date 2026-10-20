@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -11,12 +10,11 @@ import (
 	"github.com/openabstractions/abstraction-facade/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	rightsenforce "github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 func TestResolvedRightsEnforceConfigEditing(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("current Program proof limitation")
-	}
+	skipOnMacOS(t, whyListenerLifecycle)
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "APPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -27,7 +25,7 @@ func TestResolvedRightsEnforceConfigEditing(t *testing.T) {
 		enforce := ConfigEditPolicyFromRights(f.decider)
 		subjects := make(chan rightsclient.Subject, 8)
 		o.ConfigEditPolicy = func(ctx context.Context, peer *identity.Peer) error {
-			if subject, e := rightsclient.SubjectFromPeer(peer); e == nil {
+			if subject, e := rightsenforce.SubjectFromPeer(peer); e == nil {
 				select {
 				case subjects <- subject:
 				default:
@@ -39,7 +37,7 @@ func TestResolvedRightsEnforceConfigEditing(t *testing.T) {
 		defer stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		m := client.New(o.Endpoint)
+		m := fixtureMachine(t, o.Endpoint)
 		editor, err := m.ResolveConfigEditor(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
@@ -70,7 +68,7 @@ func TestResolvedRightsEnforceConfigEditing(t *testing.T) {
 		if err != nil || applied.Outcome != configwire.UserReplaceOutcomeApplied {
 			t.Fatalf("granted edit %+v %v", applied, err)
 		}
-		reader, err := m.ResolveConfig(ctx, client.Requirements{})
+		reader, err := m.ResolveConfigReader(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,5 +1,4 @@
-import {EndpointClient,RegistryClient,ResolverClient} from './js/abstraction/facade/index.mjs';
-import {MachineControlClient} from './js/abstraction/facade/machines/index.mjs';
+import {EndpointClient,ResolverClient} from './js/abstraction/facade/index.mjs';
 // The frame bounds and call budget of identity.thrift (abstraction-ipc IPC-F1, IPC-D1).
 import {ipcClientMaxFrame,ipcDefaultCallBudgetMs,ipcDefaultMaxFrame} from './js/abstraction/ipc/constants/index.mjs';
 // Optional native evidence proves initial open failure before protocol writes.
@@ -75,6 +74,13 @@ export class Binding {
   }
   writeFrame(frame) { return this.#transport().writeFrame(frame); }
   exchangeFrame(frame) { return this.#transport().exchangeFrame(frame); }
+  exchangeFrameTimed(frame, timedHead, timedTail) {
+    // An inherited timed method respects an existing subclass's ordinary exchange.
+    if (this.exchangeFrameTimed===Binding.prototype.exchangeFrameTimed &&
+        this.exchangeFrame!==Binding.prototype.exchangeFrame) return this.exchangeFrame(frame);
+    const transport=this.#transport();
+    return typeof transport.exchangeFrameTimed==='function' ? transport.exchangeFrameTimed(frame,timedHead,timedTail) : transport.exchangeFrame(frame);
+  }
   callScope() {
     return new Binding(this.connector,this.endpoint,{...this.waiting,
       deadline:this.waiting.deadline??performance.now()+this.waiting.timeout},this.reference);
@@ -146,8 +152,10 @@ export class Machine {
     return {binding:new Binding(this.#connector,endpoint,waiting),waiting,selectedDefault};
   }
   /** Select once. Reusable default calls each receive a fresh waiting budget. */
-  async resolveService(contract,{guarantees=[],scope='any',maxFrame=this.#waiting.maxFrame}={}) {
-    if(typeof contract!=='string'||!contract.includes('/')||!distinct(guarantees)||!['any','local','remote'].includes(scope))
+  /** waitMs is the longest wait one call of the service takes; each call's budget is the call budget plus waitMs. */
+  async resolveService(contract,{guarantees=[],scope='any',maxFrame=this.#waiting.maxFrame,waitMs=0}={}) {
+    if(typeof contract!=='string'||!contract.includes('/')||!distinct(guarantees)||!['any','local','remote'].includes(scope) ||
+        !Number.isSafeInteger(waitMs)||waitMs<0)
       throw new TypeError('invalid resolution requirements');
     const capability=contract.split('/')[0];
     const request={capability,contracts:[contract],guarantees:[...guarantees],scope};
@@ -162,6 +170,9 @@ export class Machine {
       {...binding.waiting,deadline:end,cancellation:waiting.cancellation,sessions:true},binding.reference);
     const exchange={
       async exchangeFrame(frame) { try { return await resolver.exchangeFrame(frame); } catch(error) { throw new Unreached(error); } },
+      async exchangeFrameTimed(frame,timedHead,timedTail) {
+        try { return await resolver.exchangeFrameTimed(frame,timedHead,timedTail); } catch(error) { throw new Unreached(error); }
+      },
       async writeFrame(frame) { try { return await resolver.writeFrame(frame); } catch(error) { throw new Unreached(error); } },
     };
     let result;
@@ -204,18 +215,7 @@ export class Machine {
     const ref=validateReference(request,result,lookedFor);
     if(!this.#connector.supports(ref.scope,ref.transport))
       throw new ResolutionError('unsupported_transport',{capability,contract,lookedFor});
-    return new Binding(this.#connector,ref.endpoint,{...waiting,maxFrame},ref);
-  }
-  /**
-   * The runtime's provider declarations, abstraction.facade/registry@1: an operator tool, whose
-   * every call the runtime decides as provider.manage.
-   */
-  async resolveRegistry({guarantees=[],scope='any'}={}) {
-    return new RegistryClient(await this.resolveService('abstraction.facade/registry@1',{guarantees,scope}));
-  }
-  /** Native local pairing control; the runtime's native question owns consent. */
-  async resolveMachineControl({guarantees=[],scope='local'}={}) {
-    return new MachineControlClient(await this.resolveService('abstraction.facade/machines@1',{guarantees,scope}));
+    return new Binding(this.#connector,ref.endpoint,{...waiting,maxFrame,timeout:waiting.timeout+waitMs},ref);
   }
   /**
    * abstraction.facade/endpoint@1 Describe on one local endpoint: the services it hosts and each

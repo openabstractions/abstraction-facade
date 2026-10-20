@@ -39,7 +39,7 @@ func (h *Host) refreshProviders() {
 		err = h.resolver.Update(catalog)
 	}
 	h.mu.Unlock()
-	if err != nil && h.onError != nil {
-		h.onError(err)
+	if err != nil && h.providerDiagnostics != nil {
+		h.providerDiagnostics.submit(err)
 	}
 }

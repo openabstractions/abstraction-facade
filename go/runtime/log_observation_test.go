@@ -3,19 +3,18 @@ package runtime
 import (
 	"context"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
 	"github.com/openabstractions/abstraction-facade/go/client"
-	logging "github.com/openabstractions/abstraction-logging/go"
+	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 )
 
 func TestResolvedLogObservation(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
-	sink, err := logging.OpenFileSink(filepath.Join(t.TempDir(), "history"))
+	sink, err := logstore.OpenFileSink(filepath.Join(t.TempDir(), "history"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,46 +23,46 @@ func TestResolvedLogObservation(t *testing.T) {
 	o.Sink = sink
 	h, stop := runJobRuntime(t, o)
 	defer stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := testContext(t)
 	defer cancel()
-	m := client.New(o.Endpoint)
-	observer, err := m.ResolveLogObserver(ctx, client.Requirements{})
+	m := fixtureMachine(t, o.Endpoint)
+	observer, err := m.ResolveLoggingObserver(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	writer, err := m.ResolveLog(ctx, client.Requirements{})
+	writer, err := m.ResolveLoggingSink(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	end, err := observer.ObserveContext(ctx, "", 1, 65536, 0)
+	end, err := observer.WithContext(ctx).Observe("", 1, 65536, 0)
 	if err != nil || end.Outcome.String() != "page" || !end.AtEnd || len(end.Records) != 0 {
 		t.Fatalf("initial end %+v %v", end, err)
 	}
 	short, stopWait := context.WithTimeout(ctx, 20*time.Millisecond)
-	_, err = observer.ObserveContext(short, end.Next, 1, 65536, 1000)
+	_, err = observer.WithContext(short).Observe(end.Next, 1, 65536, 1000)
 	stopWait()
 	if err == nil {
 		t.Fatal("wait ignored cancellation")
 	}
 	for _, msg := range []string{"first retained", "second retained"} {
-		if err := writer.LogContext(ctx, 1, msg, nil); err != nil {
+		if err := writer.WithContext(ctx).Write(logRecord(1, msg, nil)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, want := range []string{"first retained", "second retained"} {
-		page, err := observer.ObserveContext(ctx, end.Next, 1, 65536, 1000)
+		page, err := observer.WithContext(ctx).Observe(end.Next, 1, 65536, 1000)
 		if err != nil || page.Outcome.String() != "page" || len(page.Records) != 1 || page.Records[0].Msg != want || page.Next == end.Next {
 			t.Fatalf("observation %+v %v expected %s", page, err, want)
 		}
 		end = page
 	}
-	expired, err := observer.ObserveContext(ctx, end.Next, 1, 65536, 5)
+	expired, err := observer.WithContext(ctx).Observe(end.Next, 1, 65536, 5)
 	if err != nil || expired.Outcome.String() != "page" || len(expired.Records) != 0 || expired.Next != end.Next || !expired.AtEnd {
 		t.Fatalf("wait expiry %+v %v", expired, err)
 	}
 	h.logging.Close()
 	for {
-		_, err = m.ResolveLogObserver(ctx, client.Requirements{})
+		_, err = m.ResolveLoggingObserver(ctx, client.Requirements{})
 		if err != nil {
 			break
 		}
@@ -73,7 +72,7 @@ func TestResolvedLogObservation(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	if _, err := m.ResolveConfig(ctx, client.Requirements{}); err != nil {
+	if _, err := m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {
 		t.Fatal("logging failure disabled config", err)
 	}
 }

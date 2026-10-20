@@ -28,7 +28,7 @@ int main() {
     if (result.status != "unavailable" || result.reference) return 1;
     try { client.resolve_on_machine(request, "fixture-machine"); return 4; }
     catch (const wire::ServiceError& error) {
-        if (error.code != "handler_error") return 5;
+        if (error.code != "internal" || error.message != "handler failed") return 5;
     }
     request.scope = wire::Scope{};
     try { client.resolve(request); return 2; }

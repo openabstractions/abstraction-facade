@@ -6,4 +6,5 @@ export {
   ipcClientMaxFrame,
   ipcDefaultCallBudgetMs,
   ipcDefaultMaxFrame,
+  ipcInvalidArgument,
 } from "./internal.mjs";

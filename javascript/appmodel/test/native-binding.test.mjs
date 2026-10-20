@@ -6,6 +6,8 @@ import {createAppModel, McpSession, toolList} from '../index.mjs';
 import {toJson,newReadRequest} from '../../js/abstraction/facade/appmodel/index.mjs';
 const require=createRequire(import.meta.url);
 const native=process.env.OA_APPMODEL_TEST_ADDON?require(process.env.OA_APPMODEL_TEST_ADDON):undefined;
+// The binding's own plumbing, reached through its Symbol.for keys.
+const disposeSession=Symbol.for('@openabstractions/facade appmodel dispose'),pump=Symbol.for('@openabstractions/facade appmodel pump');
 const nativeTest=(name,fn)=>test(name,{skip:!native && 'native companion fixture not supplied'},fn);
 const pause=()=>new Promise(resolve=>setImmediate(resolve));
 nativeTest('failed partial session construction and callback completion retire local tokens',async()=>{
@@ -18,7 +20,7 @@ nativeTest('failed partial session construction and callback completion retire l
   const retained=app.callbacks.size;
   await assert.rejects(app.call('item.edit',Buffer.from(toJson('Invocation',{context:context.ref,arguments:'{}',mode:'apply',expectedRevision:context.revision,idempotencyKey:'fault',proposal:''}))),/callback failed/);assert.equal(entered,1);
   assert.equal(app.callbacks.size,retained);assert.equal(native.pending(app.handle),0n);
-  keeper.close();keeper.dispose();app.pump();context.close();app.close();app.dispose();
+  keeper.close();keeper[disposeSession]();app[pump]();context.close();app.close();app.dispose();
 });
 function fixture(){
   let value=0;
@@ -67,8 +69,8 @@ nativeTest('EOF suppresses output but retains an issued application callback unt
   const context=f.open(),session=new McpSession(f.app,{name:'fixture'});
   const invocation=toJson('Invocation',{context:context.ref,arguments:'{}',mode:'apply',expectedRevision:context.revision,idempotencyKey:'eof',proposal:''});
   const pending=session.receive(Buffer.concat([Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"item.edit","arguments":'),Buffer.from(invocation),Buffer.from('}}')]));
-  await started;session.close();assert.equal(session.requests.size,1);assert.throws(()=>session.dispose(),/remain owned/);
-  release();assert.equal(await pending,null);session.dispose();context.close();f.app.close();f.app.dispose();
+  await started;session.close();assert.equal(session.requests.size,1);assert.throws(()=>session[disposeSession](),/remain owned/);
+  release();assert.equal(await pending,null);session[disposeSession]();context.close();f.app.close();f.app.dispose();
 });
 nativeTest('an accepted unfinished Job refuses disposal until its reporting Promise completes',async()=>{
   let finish;const work=new Promise(resolve=>{finish=resolve;});
@@ -79,4 +81,37 @@ nativeTest('an accepted unfinished Job refuses disposal until its reporting Prom
   assert.equal(answer.value.outcome,'accepted');app.close();assert.throws(()=>app.dispose(),/remain owned/);
   const disposed=work.then(()=>{context.close();app.dispose();});
   finish({done:true});await disposed;await pause();
+});
+nativeTest('an idle outstanding request waits on the ABI3 wait handle without polling',async()=>{
+  let nexts=0;
+  const counted=Object.fromEntries(Object.getOwnPropertyNames(native).map(key=>[key,native[key]]));
+  counted.next=(...args)=>{nexts++;return native.next(...args);};
+  let value=0;
+  const app=createAppModel({instance:'wait-fixture',native:counted});app.kind({name:'item'});
+  const context=app.context({context:'document',read:()=>({entities:[{id:'one',kind:'item',properties:{value}}],collections:{}})});
+  const changes=(after,waitMs)=>app.call('app_changes',Buffer.from(toJson('ChangesRequest',{context:context.ref,afterRevision:after,waitMs:BigInt(waitMs)})));
+  const waiting=changes(context.revision,20000);
+  const before=nexts,cpu=process.cpuUsage();
+  await new Promise(resolve=>setTimeout(resolve,500));
+  // A 10 ms poll would call next about fifty times here.
+  assert.ok(nexts-before<=2,`next called ${nexts-before} times while idle`);
+  const used=process.cpuUsage(cpu);assert.ok(used.user+used.system<200000,`idle wait used ${used.user+used.system} us`);
+  value=1;context.commit();
+  const woken=await waiting;assert.equal(woken.value.changes.length,1);
+  const started=Date.now();const quiet=await changes(context.revision,100);
+  assert.ok(Date.now()-started>=90,'deadline answered early');assert.equal(quiet.value.changes.length,0);
+  context.close();app.close();app.dispose();
+});
+nativeTest('an application cause passes through a refusal and a context closed with it',async()=>{
+  // The detail beside the reason travels in the MCP answer's _meta (C++ mcp.cpp detail_negotiation).
+  const f=fixture();const marks=[];
+  f.app.command({name:'item.edit',class:'edit',apply:(args,info)=>{marks.push(info.byPerson);return {outcome:'unknown',reason:'app:page_error',detail:'The page threw a TypeError while editing.'};}});
+  const context=f.open(),ref=context.ref,revision=context.revision;
+  const invocation=key=>Buffer.from(toJson('Invocation',{context:ref,arguments:'{}',mode:'apply',expectedRevision:revision,idempotencyKey:key,proposal:''}));
+  const refused=(await f.app.call('item.edit',invocation('cause'))).value;
+  assert.equal(refused.outcome,'unknown');assert.equal(refused.reason,'app:page_error');assert.equal(refused.detail,undefined);assert.deepEqual(marks,[false]);
+  context.closeCause('app:page_unresponsive','The page stopped answering.');
+  const later=(await f.app.call('item.edit',invocation('later'))).value;
+  assert.equal(later.outcome,'unavailable');assert.equal(later.reason,'app:page_unresponsive');assert.equal(later.detail,undefined);
+  f.app.close();f.app.dispose();
 });

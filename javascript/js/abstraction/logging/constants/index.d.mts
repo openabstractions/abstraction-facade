@@ -4,7 +4,7 @@
 
 export declare class Refusal extends Error {
   constructor(word: string, offset: number);
-  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "bad_timestamp" | "depth_exceeded" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_schema" | "bad_enum" | "bad_value" | "trailing_bytes";
+  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "bad_timestamp" | "depth_exceeded" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_schema" | "bad_enum" | "bad_binary" | "bad_value" | "trailing_bytes";
   offset: number;
 }
 

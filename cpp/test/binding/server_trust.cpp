@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <chrono>
 #include <thread>
+#include <cstdio>
 static int opens, selections, releases, sessions;
 static oa_ipc_status selection_status=OA_IPC_OK;
 static bool default_endpoint=false;
@@ -59,6 +60,16 @@ static const unsigned char* reply_data(const oa_ipc_reply* reply,size_t* length)
  return reinterpret_cast<const unsigned char*>(fake->reply.data());
 }
 static void reply_release(oa_ipc_reply* reply){delete reinterpret_cast<Fake*>(reply);}
+static oa_ipc_status fixture_timed_call(const char*,size_t,uint32_t,oa_ipc_cancellation*,const oa_ipc_server_expectation*,
+ const void*,size_t,uint32_t,uint32_t,oa_ipc_retime_fn,void*,oa_ipc_reply**,size_t*){
+ throw std::runtime_error("bound client unexpectedly used a timed call");
+}
+// The fixture replaces the native IPC calls by macro, so these defines precede
+// every OA header that reaches abstraction/ipc/frame.hpp. A header included
+// earlier compiles the real calls, and the test then talks to the installed runtime.
+#ifndef ABSTRACTION_IPC_DETAIL_LINK_TIMED
+#define ABSTRACTION_IPC_DETAIL_LINK_TIMED
+#endif
 #define oa_ipc_select_runtime selected
 #define oa_ipc_selected_server selected_server
 #define oa_ipc_runtime_selection_release released
@@ -70,9 +81,11 @@ static void reply_release(oa_ipc_reply* reply){delete reinterpret_cast<Fake*>(re
 #define oa_ipc_close closed
 #define oa_ipc_features features
 #define oa_ipc_session_call fixture_session_call
+#define oa_ipc_session_call_timed fixture_timed_call
 #define oa_ipc_reply_data reply_data
 #define oa_ipc_reply_release reply_release
 #include <abstraction/facade/client.hpp>
+#include "log_record.hpp"
 #undef oa_ipc_open_verified
 #undef oa_ipc_open
 #undef oa_ipc_open_cancelable
@@ -81,6 +94,7 @@ static void reply_release(oa_ipc_reply* reply){delete reinterpret_cast<Fake*>(re
 #undef oa_ipc_close
 #undef oa_ipc_features
 #undef oa_ipc_session_call
+#undef oa_ipc_session_call_timed
 #undef oa_ipc_reply_data
 #undef oa_ipc_reply_release
 using namespace abstraction;
@@ -96,7 +110,7 @@ static void unsupported_platform_trust(){
  facade::ResolutionClient{}.with_server_expectation(ipc::ServerExpectation{2,"123","/installed/runtime"}).resolve(request);
  if(selections!=0||opens!=1)throw std::runtime_error("explicit server evidence selected an installation");
 }
-int main(){
+static void run(){
  if(!facade::unsupported_platform().empty()){unsupported_platform_trust();}else{
  default_endpoint=true;
  const auto request=facade::service_request<facade::ResolverService>();
@@ -109,11 +123,11 @@ int main(){
  facade::Machine machine;
  const auto machine_selections=selections;
  response_capability="abstraction.logging";response_contract="abstraction.logging/sink@1";
- auto logger=machine.resolve_log();refused([&]{logger.log(1,"private");});
+ auto logger=machine.resolve_logging_sink();refused([&]{logger.write(binding_test::record_of(1,"private"));});
  response_capability="abstraction.config";response_contract="abstraction.config/reader@1";
- auto configuration=machine.resolve_config();refused([&]{configuration.read_with_overrides({});});
+ auto configuration=machine.resolve_config_reader();refused([&]{configuration.read({});});
  response_capability="abstraction.job";response_contract="abstraction.job/acceptance@1";
- auto jobs=machine.resolve_jobs();refused([&]{jobs.get_history_window();});
+ auto jobs=machine.resolve_job_acceptance();refused([&]{jobs.get_history_window();});
  if(selections!=machine_selections+1)throw std::runtime_error("default Machine lost pinned selection");
  response_capability="abstraction.facade";response_contract="abstraction.facade/resolver@1";
  int before=opens;
@@ -129,19 +143,21 @@ int main(){
  // Explicit independent evidence remains usable despite unavailable installation.
  facade::ResolutionClient{}.with_server_expectation(ipc::ServerExpectation{2,"123","/installed/runtime"}).resolve(request);
  }
-#ifdef __APPLE__
- if(sessions==0)throw std::runtime_error("installed XPC calls escaped the session fixture");
-#endif
+ if(sessions==0)throw std::runtime_error("installed runtime calls escaped the session fixture");
  selection_status=OA_IPC_OK;default_endpoint=false;opens=0;
  const ipc::ServerExpectation s{2,"123","/installed/runtime"};
  facade::ResolutionClient resolver("resolver");resolver=resolver.with_server_expectation(s);
  auto bound=facade::resolve_service<facade::ResolverService>(resolver);
- const auto q=facade::service_request<facade::ResolverService>();refused([&]{bound->resolve(q);});if(opens!=2)return 1;
+ const auto q=facade::service_request<facade::ResolverService>();refused([&]{bound->resolve(q);});if(opens!=2)throw std::runtime_error("explicit endpoint open count");
  auto deadline=ipc::Clock::now()+std::chrono::seconds(1);
- refused([&]{logging::Logger("provider").with_server_expectation(s).log(1,"private");});
- refused([&]{config::Client("provider").with_server_expectation(s).read_with_overrides({});});
+ refused([&]{logging::Logger("provider").with_server_expectation(s).write(binding_test::record_of(1,"private"));});
+ refused([&]{config::Client("provider").with_server_expectation(s).read({});});
  refused([&]{config::Editor("provider").with_server_expectation(s).read_user();});
  refused([&]{router::Client("provider").with_server_expectation(s).models();});
  refused([&]{facade::JobsClient("provider").with_server_expectation(s).with_deadline(deadline).get_history_window();});
  refused([&]{facade::JobInventoryClient("provider").with_server_expectation(s).with_deadline(deadline).list_work("",1);});
+}
+int main(){
+ try{run();}
+ catch(const std::exception& e){std::fprintf(stderr,"facade_server_trust: %s\n",e.what());return 1;}
 }

@@ -5,6 +5,7 @@
 /** The frame transport a generated client calls: a facade binding or a connector's transport. */
 interface FrameTransport {
   exchangeFrame(frame: Uint8Array): Promise<Uint8Array>;
+  exchangeFrameTimed?(frame: Uint8Array, timedHead: Uint8Array, timedTail: Uint8Array): Promise<Uint8Array>;
   writeFrame(frame: Uint8Array): Promise<void>;
 }
 
@@ -617,8 +618,10 @@ export declare class RegistryClient {
   declarations(): Promise<DeclarationList>;
   /** Conditionally add one native or HTTP declaration, kept as providers/<name>.json in the runtime state. Gated by provider.manage. A remote declaration refuses as invalid, remote:registry@2, before writes, grants or TLS; use registry@2 with an explicit pin. A program cannot declare itself (invalid, program:self). A store:<name> resource writes the permit rule abstraction.storage/inventory.provide on store:<name> for program; an existing rule on a target is left as it is. A declaration grants nothing else. */
   declare(expectedRevision: string, declaration: Declaration): Promise<DeclarationChange>;
-  /** Conditionally remove one declaration: the runtime withdraws its candidates and hosts and ends a launched child. Gated by provider.manage. A declaration the installation or a product declared is disabled by name instead of removed, so a reinstall or a later probe does not resurrect it, and a later Declare of that name enables it again. Rules are left as they are. */
+  /** Conditionally remove one declaration: the runtime withdraws its candidates and hosts and ends a launched child. Gated by provider.manage. A declaration the installation or a product declared is disabled by name instead of removed, so a reinstall or a later probe does not resurrect it. A later Declare re-enables the name only for the person; for other callers it reports disabled. Rules are left as they are. */
   withdraw(expectedRevision: string, name: string): Promise<DeclarationChange>;
+  /** The person's native Panel, under provider.manage, clears an off-list name with no registration record. A current revision is required. Applied carries the current revision, including when the name was already on. A registration record uses registry@3 SetEnabled instead. Program verification and approval still gate the engine. */
+  turnOnDeclaration(name: string, revision: string): Promise<DeclarationChange>;
   /** Wait up to wait_ms milliseconds for the declarations or their readings to differ from cursor, then read them. An empty cursor answers at once. Gated by provider.manage. */
   observe(cursor: string, waitMs: bigint): Promise<DeclarationObservation>;
 }
@@ -719,7 +722,7 @@ export declare class ServiceError extends Error {
 }
 
 export type ServiceErrorCode = (typeof ServiceErrorCode)[keyof typeof ServiceErrorCode];
-export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode" }>;
+export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode"; Internal: "internal" }>;
 
 export type ServiceReadiness = (typeof ServiceReadiness)[keyof typeof ServiceReadiness];
 export declare const ServiceReadiness: Readonly<{ Ready: "ready"; NotReady: "not_ready"; Unknown: "unknown" }>;
@@ -754,6 +757,8 @@ export interface ServiceState {
   guarantees: string[];
   capabilities: { [key: string]: string };
 }
+
+export declare const applicationsV2Contract: "abstraction.facade/applications@2";
 
 export declare const declarationResourceKinds: readonly ["store", "host", "profile", "card"];
 
@@ -1018,6 +1023,16 @@ export declare function newServiceReference(): ServiceReference;
 export declare function newServiceState(): ServiceState;
 
 export declare const registryActions: readonly ["abstraction.facade/provider.manage"];
+
+export declare const registryContract: "abstraction.facade/registry@1";
+
+export declare const registryV2Contract: "abstraction.facade/registry@2";
+
+export declare function resolveApplicationsV2(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<ApplicationsClient>;
+
+export declare function resolveRegistry(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<RegistryClient>;
+
+export declare function resolveRegistryV2(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<RegistryV2Client>;
 
 export declare const toJson: <K extends keyof JsonRecords>(kind: K, value: JsonRecords[K]) => Uint8Array;
 

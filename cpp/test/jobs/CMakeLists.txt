@@ -5,11 +5,13 @@ option(OA_TEST_DOWNLOAD_REQUEST "Exercise typed HTTP requests through the instal
 if(OA_TEST_DOWNLOAD_REQUEST)
     find_package(abstraction_download_request CONFIG REQUIRED)
 endif()
-if(TARGET abstraction::logging_client OR TARGET abstraction::config_client OR TARGET abstraction::router_client OR TARGET abstraction::job OR TARGET abstraction::download_runner OR TARGET abstraction::download)
-    message(FATAL_ERROR "Job-only binding pulled unrelated clients or an embedded store")
+# The job resolvers are generated in abstraction/facade/client.hpp, which the
+# aggregate client carries. No provider or embedded store is imported.
+if(TARGET abstraction::job OR TARGET abstraction::download_runner OR TARGET abstraction::download)
+    message(FATAL_ERROR "Job consumer pulled a provider or an embedded store")
 endif()
 add_executable(facade_jobs_consumer main.cpp)
-target_link_libraries(facade_jobs_consumer PRIVATE abstraction::facade_jobs)
+target_link_libraries(facade_jobs_consumer PRIVATE abstraction::facade_client)
 if(OA_TEST_DOWNLOAD_REQUEST)
     target_link_libraries(facade_jobs_consumer PRIVATE abstraction::download_request)
     target_compile_definitions(facade_jobs_consumer PRIVATE OA_DOWNLOAD_REQUEST=1)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openabstractions/abstraction-identity/listen"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,7 +90,7 @@ func TestChatGrantAloneReadsOfferAndFit(t *testing.T) {
 	routerDone := make(chan error, 1)
 	go func() { routerDone <- rh.Serve(rctx) }()
 	defer func() { stopRouter(); <-routerDone }()
-	offered, err := routerclient.New(routerEndpoint).Offer(routerclient.OfferRequest{Placement: routerclient.PlacementHosted, Reserve: 4096, Fresh: true})
+	offered, err := routerclient.NewWithTransport(listen.FrameClient{Endpoint: routerEndpoint}).Offer(routerclient.OfferRequest{Placement: routerclient.PlacementHosted, Reserve: 4096, Fresh: true})
 	if err != nil || offered.Outcome != rwire.OfferOutcomeOffered {
 		t.Fatalf("chat grant Offer = %+v, %v", offered, err)
 	}
@@ -112,7 +113,7 @@ func TestChatGrantAloneReadsOfferAndFit(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- mh.Serve(mctx) }()
 		defer func() { stop(); <-done }()
-		got, err := modelclient.New(endpoint).FitContext(ctx, modelclient.CatalogUseCode)
+		got, err := modelclient.NewWithTransport(listen.FrameClient{Endpoint: endpoint}).FitContext(ctx, modelclient.CatalogUseCode)
 		if err != nil {
 			t.Fatal(err)
 		}

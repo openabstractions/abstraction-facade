@@ -79,12 +79,21 @@ static const unsigned char* reply_data_native(const oa_ipc_reply* reply,size_t* 
     return reinterpret_cast<const unsigned char*>(bytes.data());
 }
 static void reply_release_native(oa_ipc_reply* reply){delete reinterpret_cast<Reply*>(reply);}
+
+static oa_ipc_status timed_native(const char*,size_t,uint32_t,oa_ipc_cancellation*,const oa_ipc_server_expectation*,
+    const void*,size_t,uint32_t,uint32_t,oa_ipc_retime_fn,void*,oa_ipc_reply**,size_t*){
+    throw std::logic_error("activation fixture unexpectedly used a timed call");
+}
+#ifndef ABSTRACTION_IPC_DETAIL_LINK_TIMED
+#define ABSTRACTION_IPC_DETAIL_LINK_TIMED
+#endif
 #define oa_ipc_select_runtime select_native
 #define oa_ipc_selected_server selected_native
 #define oa_ipc_runtime_selection_release release_selection
 #define oa_ipc_features features_native
 #define oa_ipc_activate_runtime activate_native
 #define oa_ipc_session_call session_native
+#define oa_ipc_session_call_timed timed_native
 #define oa_ipc_reply_data reply_data_native
 #define oa_ipc_reply_release reply_release_native
 #include <abstraction/facade/client.hpp>
@@ -100,10 +109,12 @@ static void reply_release_native(oa_ipc_reply* reply){delete reinterpret_cast<Re
 #undef oa_ipc_write
 #undef oa_ipc_read
 #undef oa_ipc_session_call
+#undef oa_ipc_session_call_timed
 #undef oa_ipc_reply_data
 #undef oa_ipc_reply_release
 namespace f=abstraction::facade;
 namespace ipc=abstraction::ipc;
+struct PriorIdentityHeaders;
 struct Catalogue:f::Resolver {
     f::ResolveResult resolve_on_machine(const f::ResolveRequest&,const std::string&) override {
         throw std::logic_error("named-machine resolution is outside this fixture");
@@ -125,6 +136,8 @@ static void endpoint_override(const char* value){
 #endif
 }
 int main(){try{
+    require(f::activation_detail::has_activation<PriorIdentityHeaders>(0)==f::activation_supported(),
+        "previous Identity headers keep the original activation feature query");
     struct RestoreEndpoint{
         std::optional<std::string> original;
         RestoreEndpoint(){auto value=ipc::detail::runtime_endpoint_override();if(!value.empty())original=std::move(value);endpoint_override(nullptr);}
@@ -135,7 +148,7 @@ int main(){try{
     // fails before any service call and never enters installed activation.
     for(auto status:{OA_IPC_IO_ERROR,OA_IPC_UNTRUSTED,OA_IPC_PROOF_UNAVAILABLE,OA_IPC_CANCELLED,OA_IPC_TIMEOUT}){
         reset();state.session=status;bool failed=false;
-        try{(void)f::Machine{}.resolve_log();}catch(const std::exception&){failed=true;}
+        try{(void)f::Machine{}.resolve_logging_sink();}catch(const std::exception&){failed=true;}
         require(failed&&state.sessions==1&&!state.activations&&!state.opens,"Mac XPC failure never activates or preopens a stream");
     }
     reset();bool unsupported=false;
@@ -143,38 +156,38 @@ int main(){try{
     catch(const f::ActivationError& error){unsupported=error.kind==f::ActivationError::Kind::Unsupported;}
     require(unsupported&&!state.activations&&!state.sessions&&!state.opens,"Mac explicit activation remains unsupported");
 #else
-    reset();state.single_feature=false;unavailable([]{(void)f::Machine{}.resolve_log();});
+    reset();state.single_feature=false;unavailable([]{(void)f::Machine{}.resolve_logging_sink();});
     require(!state.opens&&!state.sessions&&!state.activations,"old native single-exchange feature refuses before I/O");
-    reset();state.open_feature=false;unavailable([]{(void)f::Machine{}.resolve_log();});
+    reset();state.open_feature=false;unavailable([]{(void)f::Machine{}.resolve_logging_sink();});
     require(state.opens==1&&!state.activations,"old native open-phase feature supplies no activation proof");
-    reset();state.open_feature=false;state.ready=true;(void)f::Machine{}.resolve_log();
+    reset();state.open_feature=false;state.ready=true;(void)f::Machine{}.resolve_logging_sink();
     require(state.opens==1&&!state.activations,"old open-phase feature still permits ordinary calls");
     for(auto outcome:{OA_IPC_ACTIVATION_REQUEST_COMPLETED,OA_IPC_ACTIVATION_ENDPOINT_PRESENT}){
-        reset();state.outcome=outcome;(void)f::Machine{}.resolve_log();
+        reset();state.outcome=outcome;(void)f::Machine{}.resolve_logging_sink();
         require(state.opens==2&&state.activations==1,"one native activation and one verified retry; no empty preopen");
     }
-    reset();state.selection_delay=25;(void)f::Machine{}.resolve_log();
+    reset();state.selection_delay=25;(void)f::Machine{}.resolve_logging_sink();
     require(state.activation_ms>15000&&state.activation_ms<19990,"default20s budget began before selection");
     reset();state.selection_delay=20;
-    (void)f::Machine{}.resolve_log({},f::Scope::Any,ipc::Clock::now()+std::chrono::milliseconds(750));
+    (void)f::Machine{}.resolve_logging_sink({},f::Scope::Any,ipc::Clock::now()+std::chrono::milliseconds(750));
     require(state.activation_ms>0&&state.activation_ms<740&&state.open_budgets.back()<=state.activation_ms,"retry keeps original caller budget");
     for(auto status:{OA_IPC_UNTRUSTED,OA_IPC_PROOF_UNAVAILABLE,OA_IPC_CANCELLED,OA_IPC_TIMEOUT}){
-        reset();state.opening=status;try{(void)f::Machine{}.resolve_log();}catch(const std::exception&){}
+        reset();state.opening=status;try{(void)f::Machine{}.resolve_logging_sink();}catch(const std::exception&){}
         require(!state.activations,"non-absence/proof/cancel/timeout never activates");
     }
     for(auto writing:{true,false}){
         reset();state.ready=true;state.write_failure=writing;state.read_failure=!writing;
-        unavailable([]{(void)f::Machine{}.resolve_log();});require(!state.activations,"write/read failure never activates or replays");
+        unavailable([]{(void)f::Machine{}.resolve_logging_sink();});require(!state.activations,"write/read failure never activates or replays");
     }
-    reset();unavailable([]{(void)f::Machine("explicit").resolve_log();});require(!state.activations,"explicit endpoint never activates");
-    reset();unavailable([]{(void)f::Machine{}.with_server_expectation(ipc::ServerExpectation{principal_kind,principal,program}).resolve_log();});
+    reset();unavailable([]{(void)f::Machine("explicit").resolve_logging_sink();});require(!state.activations,"explicit endpoint never activates");
+    reset();unavailable([]{(void)f::Machine{}.with_server_expectation(ipc::ServerExpectation{principal_kind,principal,program}).resolve_logging_sink();});
     require(!state.activations,"explicit subject never activates");
-    reset();endpoint_override("fixture-override");unavailable([]{(void)f::Machine{}.resolve_log();});
+    reset();endpoint_override("fixture-override");unavailable([]{(void)f::Machine{}.resolve_logging_sink();});
     require(!state.activations,"environment endpoint override never activates");endpoint_override(nullptr);
-    reset();state.selection=OA_IPC_UNTRUSTED;unavailable([]{(void)f::Machine{}.resolve_log();});require(!state.activations&&!state.opens,"missing selection never opens or activates");
-    reset();state.retry_failure=true;unavailable([]{(void)f::Machine{}.resolve_log();});require(state.activations==1&&state.opens==2,"failed retry never activates twice");
+    reset();state.selection=OA_IPC_UNTRUSTED;unavailable([]{(void)f::Machine{}.resolve_logging_sink();});require(!state.activations&&!state.opens,"missing selection never opens or activates");
+    reset();state.retry_failure=true;unavailable([]{(void)f::Machine{}.resolve_logging_sink();});require(state.activations==1&&state.opens==2,"failed retry never activates twice");
     for(auto outcome:{OA_IPC_ACTIVATION_UPGRADE_IN_PROGRESS,OA_IPC_ACTIVATION_REFUSED,OA_IPC_ACTIVATION_NONE}){
-        reset();state.outcome=outcome;auto error=unavailable([]{(void)f::Machine{}.resolve_log();});
+        reset();state.outcome=outcome;auto error=unavailable([]{(void)f::Machine{}.resolve_logging_sink();});
         require(state.activations==1&&state.opens==1,"refused activation has no retry");
         require(error.status==(outcome==OA_IPC_ACTIVATION_UPGRADE_IN_PROGRESS?f::kUpgradeInProgress:f::kRuntimeUnavailable),"closed outcome mapping");
     }

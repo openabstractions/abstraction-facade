@@ -3,14 +3,17 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
 
 // ErrUpgradeInProgress is an activation refused because an installer is
 // replacing the selected installation. `openabstractions start` reports it with
-// exit status 3; activation is possible again when the installation finishes.
+// exit status 1 and a record naming the upgrade exclusion; activation is
+// possible again when the installation finishes.
 var ErrUpgradeInProgress = errors.New("bootstrap: an upgrade of the installed runtime is in progress")
 
 // ErrActivationRefused is an activation this process may not perform, such as
@@ -49,6 +52,32 @@ func activateInstalledForCaller(ctx context.Context, selection Selection, testBi
 		return err
 	}
 	return activate(ctx, selection)
+}
+
+// startUpgradeRecord is what `openabstractions start` prints when an installer
+// holds the upgrade exclusion of its installation.
+const startUpgradeRecord = "an upgrade of this installation is in progress"
+
+// Exit statuses of `openabstractions start` from the binary's one table
+// (serve/CONTRACT.md RUN-E2).
+const (
+	startNotNow  = 1 // not now: the upgrade exclusion when the record names it
+	startRefused = 3 // refused: the caller sees a packaged app's private AppData
+)
+
+// startOutcome maps `openabstractions start`'s exit status and its bounded
+// output onto the activation's error. A 0.8 runtime's start exits 3 for the
+// upgrade exclusion; this reads that as ErrActivationRefused.
+func startOutcome(code int, detail, program string) error {
+	switch {
+	case code == 0:
+		return nil
+	case code == startNotNow && strings.Contains(detail, startUpgradeRecord):
+		return fmt.Errorf("%w: %s", ErrUpgradeInProgress, detail)
+	case code == startRefused:
+		return fmt.Errorf("%w: %s", ErrActivationRefused, detail)
+	}
+	return fmt.Errorf("bootstrap: %s start exited %d: %s", program, code, detail)
 }
 
 // activationTimeout is the `start --timeout` for ctx: its remaining time, or

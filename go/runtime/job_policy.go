@@ -7,6 +7,7 @@ import (
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
 	rights "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 // Job rights actions and their resource (research/rights-defaults/DECISION.md
@@ -18,6 +19,22 @@ const (
 	JobInventoryAction = "abstraction.job/inventory.read"
 	JobResource        = "abstraction.job/acceptance@1"
 )
+
+// The person's download operator's actions and their resource
+// (abstraction-download DL-O1).
+const (
+	DownloadOperatorReadAction  = "abstraction.download/operator.read"
+	DownloadScheduleRaiseAction = "abstraction.download/schedule.raise"
+	DownloadOperatorResource    = "abstraction.download/operator@1"
+)
+
+// actionResource is the resource a mapped action is decided on.
+func actionResource(action string) string {
+	if action == DownloadOperatorReadAction || action == DownloadScheduleRaiseAction {
+		return DownloadOperatorResource
+	}
+	return JobResource
+}
 
 // JobKindResource is the resource submitting one kind of job is decided on
 // (JOB-A13): job:<kind>, such as job:inference or job:download. A submit rule
@@ -44,7 +61,20 @@ func JobKindName(kind string) bool {
 var JobRightsActions = map[string]string{
 	"abstraction.job/acceptance@1#Submit":        JobSubmitAction,
 	"abstraction.job/operator@1#ListAccountWork": JobInventoryAction,
-	"abstraction.job/operator@1#CancelOperation": JobCancelAction,
+	// Units of work are read under the same rule [JOB-Y10].
+	"abstraction.job/operator@1#ListAccountUnits": JobInventoryAction,
+	"abstraction.job/operator@1#ReadAccountUnit":  JobInventoryAction,
+	// Its observe invalidates both lists under their rule [JOB-N4].
+	"abstraction.job/operator@1#ObserveAccountInventory": JobInventoryAction,
+	"abstraction.job/operator@1#CancelOperation":         JobCancelAction,
+	// Pausing another program's work is a reversible subset of cancelling
+	// it [JOB-A21].
+	"abstraction.job/operator@1#PauseOperation":  JobCancelAction,
+	"abstraction.job/operator@1#ResumeOperation": JobCancelAction,
+	// The person's download operator, served on the job endpoint, has
+	// actions of its own [DL-O1].
+	"abstraction.download/operator@1#ListDownloads":  DownloadOperatorReadAction,
+	"abstraction.download/operator@1#RaiseOperation": DownloadScheduleRaiseAction,
 }
 
 // JobPolicyFromRights decides before each mapped job method on JobResource.
@@ -70,7 +100,7 @@ func JobPolicyFromRights(decisions Decider, actions map[string]string) acceptanc
 			return nil
 		}
 		unavailable := acceptanceprovider.ErrPolicyUnavailable
-		err := requireDecision(ctx, decisions, peer, action, JobResource, unavailable)
+		err := requireDecision(ctx, decisions, peer, action, actionResource(action), unavailable)
 		kind, kinded := acceptanceprovider.SubmitKind(ctx)
 		if action != JobSubmitAction || !kinded || !JobKindName(kind) || refused(err, "denied") {
 			return err
@@ -101,13 +131,13 @@ func JobPolicyFromRights(decisions Decider, actions map[string]string) acceptanc
 
 // refused reports an evaluated refusal with this outcome.
 func refused(err error, outcome string) bool {
-	var decision *rights.DecisionError
+	var decision *enforce.DecisionError
 	return errors.As(err, &decision) && decision.Outcome == outcome
 }
 
 // A SubjectDecider decides one action on one resource for the account and
 // program a job journal recorded, asking nobody, and answers the decision's
-// outcome word. Rights' client.Evaluated owns which outcomes represent a
+// outcome word. Rights' enforce.Evaluated owns which outcomes represent a
 // policy decision; boundary errors represent a decision not obtained.
 type SubjectDecider func(ctx context.Context, account, program, action, resource string) (string, error)
 
@@ -127,7 +157,7 @@ var errJobStandingUnavailable = errors.New("runtime jobs: the submitter's rule c
 func JobStandingFromRights(decide SubjectDecider) acceptanceprovider.StandingDecider {
 	evaluated := func(word string) bool {
 		outcome, _ := rights.ParseDecisionOutcome(word)
-		return rights.Evaluated(outcome)
+		return enforce.Evaluated(outcome)
 	}
 	return func(ctx context.Context, subject acceptanceprovider.AuthenticatedSubject, kind string) (string, error) {
 		if decide == nil {

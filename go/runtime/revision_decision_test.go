@@ -10,13 +10,12 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestRevisionConfiguredFacadeReceiving(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("Program proof unavailable")
 	}
 	const action = "abstraction.storage/content.read"
@@ -37,14 +36,14 @@ func TestRevisionConfiguredFacadeReceiving(t *testing.T) {
 	}
 	o := jobOptions(t)
 	o.RightsPolicy = p
-	o.RightsEndpoint = o.JobEndpoint + "-rights"
+	o.RightsEndpoint = fixtureSibling(t, o.JobEndpoint, "-rights")
 	o.RightsEnforcer = func(ctx context.Context, peer *identity.Peer, a, r string) bool {
 		process, e := peer.Process.AtLeast(listen.Program.Process)
 		return e == nil && process.PID == os.Getpid() && a == action && r == "item"
 	}
 	_, stop := runJobRuntime(t, o)
 	defer stop()
-	c := rightsclient.New(o.RightsEndpoint)
+	c := rightsclient.NewWithTransport(listen.FrameClient{Endpoint: o.RightsEndpoint, Server: fixtureServer(o.RightsEndpoint)})
 	first, e := c.DecideForAtLeastRevisionContext(context.Background(), subject, action, "item", "")
 	if e != nil || first.Decision.Outcome != wire.DecisionOutcomePermitted || first.ObservedRevision == "" {
 		t.Fatal(first, e)

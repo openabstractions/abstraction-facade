@@ -19,7 +19,7 @@
 <p>Wire identity: <code>abstraction.facade/applications@3</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p>Existing operator reads an identical retained batch, or discovers the retained intent referenced by named members when source_program, expected_revision and staged_program are empty. Discovery is read-only and discloses only service-captured identities. Unknown intent admits no question, creates no state and authorizes no file adoption. Prepare requires all three fields nonempty.</p>
 <h3><code>FindAgentUpdate</code></h3><p><code>request-response</code> <code>AgentUpdateResult</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>AgentUpdateRequest</code> <code>request</code> (required, including zero/false/empty)</li>
@@ -74,9 +74,20 @@
 <li>Argument 1: <code>string</code> <code>application</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
+<p>Hold the caller&#39;s own current instance while this call waits, under the existing application.announce authority and the bound native program, account, kernel session and epoch that renewal requires. While the call waits the instance does not expire. The instance ends, recording no clean exit, when the caller closes the connection carrying this call or when the announcing process exits. The call answers applied when wait_ms ends with the instance current, and its lease runs again from that answer; stale at once when the instance is not current or ends for another reason; forbidden when announce authority is removed while waiting, which ends the instance; unavailable with reason hold_limit when the runtime holds its limit of instances, and then the caller renews with Announce. A later Hold of the same instance takes it over and the earlier call answers applied. Sent parked (IPC-A5) it has no wait end. An earlier applications@3 answers unknown_method; its caller renews with Announce.</p>
+<h3><code>Hold</code></h3><p><code>request-response</code> <code>facade.ApplicationChange</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>application</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
 <p>Read/wait through the existing caller-filtered directory and permission/lease recheck owner with epoch cursors.</p>
 <h3><code>Observe</code></h3><p><code>request-response</code> <code>Page</code> · readonly</p><ul>
 <li>Argument 1: <code>Query</code> <code>query</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Read or wait for the exact native caller&#39;s own registration status and Keep receipts. Does not require or create application.read or any grant.</p>
+<h3><code>ObserveOwn</code></h3><p><code>request-response</code> <code>OwnRegistrationPage</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
 <p>Persist key/canonical body under native subject and method before dispatch through the existing application atomic state owner. Equal key/body replays; changed body conflicts; expired/uncertain keys return unknown and cannot dispatch afresh. Recheck authority/manifest before protected replay. Authorize declared effect before start/delivery. Select only actual matching owned instance. New start holds private stdio and the same process GUI/backend association. Cancellation ends caller wait; independently accepted work retains its owner.</p>
 <h3><code>Activate</code></h3><p><code>request-response</code> <code>ActivationResult</code> · idempotency key key</p><ul>
@@ -105,6 +116,11 @@
 <li>Argument 1: <code>string</code> <code>key</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>appmodel.GatewayCall</code> <code>call</code> (required, including zero/false/empty)</li>
 </ul>
+<p>Call, answered with the application&#39;s detail beside an app: reason (architect ruling 2026-11-27). Receipt, key, admission, persistence, replay and every check are Call&#39;s: one key names one call whichever of the two methods sends or repeats it. A client that reads unknown_method from an earlier runtime calls Call once and shows the reason alone.</p>
+<h3><code>CallWithDetail</code></h3><p><code>request-response</code> <code>CallWithDetailResult</code> · idempotency key key</p><ul>
+<li>Argument 1: <code>string</code> <code>key</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>appmodel.GatewayCall</code> <code>call</code> (required, including zero/false/empty)</li>
+</ul>
 <p>Existing application.manage operator authority reads this account&#39;s sign-in start as the reconciler applied it. Reads only; registration confirmation remains the one way to turn it on.</p>
 <h3><code>ReadSignInStart</code></h3><p><code>request-response</code> <code>SignInStartResult</code> · readonly</p><ul>
 </ul>
@@ -112,7 +128,7 @@
 <h3><code>RequestSetup</code></h3><p><code>request-response</code> <code>SetupResult</code> · idempotent</p><ul>
 <li>Argument 1: <code>string</code> <code>use</code> (required; length 1..16 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
-<p>Existing native application.manage operator authority only. Wait up to20 seconds for a pending request; after acknowledges and clears the named request once the presenter launched the step. No presenter lifecycle or person&#39;s answer travels here.</p>
+<p>Existing native application.manage operator authority only. An ordinary receive waits up to 20 seconds for a pending request. A negotiated native parked receive waits for a request or a caller or runtime cutoff. The after argument acknowledges and clears the named request once the presenter launched the step. No presenter lifecycle or person&#39;s answer travels here.</p>
 <h3><code>ReceiveSetupRequest</code></h3><p><code>request-response</code> <code>SetupRequestRead</code> · idempotent</p><ul>
 <li>Argument 1: <code>string</code> <code>after</code> (required; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
@@ -120,15 +136,58 @@
 <h3><code>ReportSetupStep</code></h3><p><code>request-response</code> <code>SetupStepReport</code> · idempotency key receipt.key</p><ul>
 <li>Argument 1: <code>SetupPresenterReceipt</code> <code>receipt</code> (required, including zero/false/empty)</li>
 </ul>
+<p>Reports a local inference host from the caller&#39;s exact kept and enabled registration. The runtime verifies the socket owner&#39;s membership in the caller&#39;s job or, with no job, its live descent from the kept image. The declaration lives with the authenticated connection and the kept epoch. A call adds no grant.</p>
+<h3><code>DeclareLocalHost</code></h3><p><code>request-response</code> <code>DeclareLocalHostResult</code> · no idempotency or replay guarantee</p><ul>
+<li>Argument 1: <code>LocalHostDeclaration</code> <code>host</code> (required, including zero/false/empty)</li>
+</ul>
 <h2 id="service-ApplicationsOperator">Service <code>ApplicationsOperator</code> <span class="tag">[DEF-S1]</span></h2>
-<p>Operator-only applications service. Admission is the receiving same-account Program proof and the runtime&#39;s trusted typed-peer operator check, narrowed to the OpenAbstractions Panel program; every other caller is forbidden. Applications and the MCP gateway use abstraction.facade/applications@3, which does not carry these methods.</p>
+<p>Operator-only applications service. Admission is the receiving same-account Program proof and the runtime&#39;s trusted typed-peer operator check. ExpectConnect admits the OpenAbstractions Panel program alone. ReadBox, SetBox, ReadPanel, ReadBoxGrants and GrantBoxFolder admit the person&#39;s operator programs, the Panel and openabstractions. A caller inside a box and every other program are forbidden. Applications and the MCP gateway use abstraction.facade/applications@3, which does not carry these methods.</p>
 <p>Wire identity: <code>abstraction.applications/operator@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>The bound Panel alone reads its Download rows in pages (ruling AP). The rows are the kept registrations&#39; declared offers and the installed packages&#39; offers ReadModelOffer also reads. An empty cursor starts a reading. The cursor binds the caller, the runtime epoch, the offers reading and the last row returned. Family.offered is Router&#39;s relation and is not merged in. No readiness, grant, plan or download follows from this read. An older runtime returns unknown_method.</p>
+<h3><code>ListModelOffers</code></h3><p><code>request-response</code> <code>ModelOfferPage</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
+<li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>The bound Panel alone reads the exact selected model offer and obtains an opaque plan. A kept registration is the normal source. The first model may use only the separately authenticated installed package offer when no kept registration exists. No readiness, grant or download follows from this read.</p>
+<h3><code>ReadModelOffer</code></h3><p><code>request-response</code> <code>ModelOfferDownloadPlan</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>provider</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>model</code> (required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>string</code> <code>engine</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>The bound Panel reserves exactly the files of its native offer plan. The checked plan supplies all pins and no caller file inputs. One Job set acceptance is the consumption record. The same key recovers accepted work even after the plan expires. A stale or unknown plan without accepted work is invalid with offer_changed. The Panel forms one key per click with this definition&#39;s generated key function. An older runtime returns unknown_method.</p>
+<h3><code>ReserveOfferDownload</code></h3><p><code>request-response</code> <code>acceptance.SetAcceptance</code> · idempotency key key</p><ul>
+<li>Argument 1: <code>string</code> <code>plan</code> (required; length 48..48 UTF-8 bytes; pattern ascii_name; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>key</code> (required; length 1..1024 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
 <p>The Panel records the person&#39;s Connect click for one app (architect ruling 2026-11-11). Records one expectation for ten minutes. An equal app, normalized path and pin preserve the current unused expectation and its expiry while it is live. A different path or pin replaces it. A call after consumption or expiry records a new expectation. The app&#39;s own applications@3 register-self from the same normalized program path whose held image SHA-256 equals the pin, inside the window, records its waiting entry as kept with decision source panel_connect and consumes the expectation. A mismatching own registration for that app uses up the expectation and waits for the person&#39;s Keep question (AskConfirmation). An older runtime returns unknown_method.</p>
-<h3><code>ExpectConnect</code></h3><p><code>request-response</code> <code>facade.ApplicationChange</code> · no idempotency or replay guarantee <span class="tag">[DEF-S3]</span></p><ul>
+<h3><code>ExpectConnect</code></h3><p><code>request-response</code> <code>facade.ApplicationChange</code> · no idempotency or replay guarantee</p><ul>
 <li>Argument 1: <code>ConnectExpectation</code> <code>expectation</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Read one app&#39;s box state (box-by-declaration ruling 2026-11-23). The person&#39;s choice wins; without one, the declaration of the adopter OA ships for the app; without either, the app runs outside a box. An application name outside the box grammar (1 to 40 lower-case letters, digits and hyphens, not starting with a hyphen) is invalid. An older runtime returns unknown_method.</p>
+<h3><code>ReadBox</code></h3><p><code>request-response</code> <code>ApplicationBox</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>application</code> (required; length 1..40 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Record the person&#39;s choice for one app: true starts it in its box, false outside one, from its next start. Only the person sets it, from the Panel or from openabstractions box app run in their own terminal. Another app, an agent and a box are forbidden. No app boxes or unboxes another. A running app keeps how it started. An older runtime returns unknown_method.</p>
+<h3><code>SetBox</code></h3><p><code>request-response</code> <code>ApplicationBox</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>application</code> (required; length 1..40 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>bool</code> <code>boxed</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Read one registered app&#39;s kept Panel manifest: its declared settings and Panel sections (ruling 2026-11-27 panel-declarations ruling 0). Admits the person&#39;s operator programs alone, as ReadBox does. A declaration grants nothing. An older runtime returns unknown_method.</p>
+<h3><code>ReadPanel</code></h3><p><code>request-response</code> <code>PanelReading</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>application</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Read one app&#39;s boxes and the folders the person gave each (ruling 2026-11-27 panel-declarations item 3). Admits the person&#39;s operator programs alone, as ReadBox does. An application name outside the box grammar is invalid. An app with no box answers page with no workspaces. An older runtime returns unknown_method.</p>
+<h3><code>ReadBoxGrants</code></h3><p><code>request-response</code> <code>BoxGrants</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>application</code> (required; length 1..40 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Give the box of application in workspace one folder the person picked, as openabstractions box grant does: read gives read and run access, otherwise change access. A running box opens it at once. The protected folders and the application-data boundary of 2026-11-26 apply; a refused folder is invalid with a reason. Admits the person&#39;s operator programs alone. An older runtime returns unknown_method.</p>
+<h3><code>GrantBoxFolder</code></h3><p><code>request-response</code> <code>BoxGrants</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>application</code> (required; length 1..40 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>workspace</code> (required; length 1..1024 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>string</code> <code>folder</code> (required; length 1..1024 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 4: <code>bool</code> <code>read</code> (required, including zero/false/empty)</li>
 </ul>
 <h2 id="encoding">Encoding <span class="tag">[DEF-E1]</span></h2>
 <div class="wrap"><table>
@@ -147,9 +206,10 @@
 <div class="wrap"><table>
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
-<tr><td>built in</td><td><code>ActivationOutcome</code> <code>AgentEnrollmentState</code> <code>AgentUpdatePhase</code> <code>HostActivationOutcome</code> <code>Outcome</code> <code>SetupOutcome</code> <code>SetupReceiptOutcome</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
-<tr><td>declared below</td><td><code>ActivateRequest</code> <code>ActivationResult</code> <code>AgentEnrollment</code> <code>CapturedAgentApplication</code> <code>SetupRequest</code> <code>SignInStart</code> <code>appmodel.ApplicationListing</code> <code>appmodel.CommandListing</code> <code>appmodel.Envelope</code> <code>facade.ApplicationActivationRecipe</code> <code>facade.ApplicationDescriptor</code></td></tr>
-<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AgentEnrollment&gt;</code> <code>list&lt;AgentUpdateImage&gt;</code> <code>list&lt;AgentUpdateMember&gt;</code> <code>list&lt;registration.Registration&gt;</code></td></tr>
+<tr><td>built in</td><td><code>ActivationOutcome</code> <code>AgentEnrollmentState</code> <code>AgentUpdatePhase</code> <code>BoxSource</code> <code>HostActivationOutcome</code> <code>Outcome</code> <code>OwnRegistrationState</code> <code>SetupOutcome</code> <code>SetupReceiptOutcome</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
+<tr><td>declared below</td><td><code>ActivateRequest</code> <code>ActivationResult</code> <code>AgentEnrollment</code> <code>CapturedAgentApplication</code> <code>OwnRegistrationKeep</code> <code>SetupRequest</code> <code>SignInStart</code> <code>appmodel.ApplicationListing</code> <code>appmodel.CommandListing</code> <code>appmodel.Envelope</code> <code>facade.ApplicationActivationRecipe</code> <code>facade.ApplicationDescriptor</code> <code>registration.ModelOffer</code> <code>registration.PanelManifest</code></td></tr>
+<tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
+<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AgentEnrollment&gt;</code> <code>list&lt;AgentUpdateImage&gt;</code> <code>list&lt;AgentUpdateMember&gt;</code> <code>list&lt;BoxGrant&gt;</code> <code>list&lt;BoxWorkspace&gt;</code> <code>list&lt;ModelOfferRow&gt;</code> <code>list&lt;OwnRegistration&gt;</code> <code>list&lt;registration.Registration&gt;</code></td></tr>
 <tr><td>string map <span class="tag">[DEF-A10]</span></td><td><code>map&lt;string,string&gt;</code></td></tr>
 <tr><td>opaque <span class="tag">[DEF-A3]</span></td><td><code>json</code></td></tr>
 </tbody></table></div>
@@ -204,6 +264,56 @@
 <tr><td>1</td><td><code>application</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>program</code></td><td><code>string</code></td><td>required; length 1..4096 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>3</td><td><code>sha256</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ApplicationBox"><code>ApplicationBox</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>application</code></td><td><code>string</code></td><td>required; length ..40 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>boxed</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>source</code></td><td><code>BoxSource</code></td><td>required</td><td>—</td></tr>
+<tr><td>5</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-BoxGrant"><code>BoxGrant</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>folder</code></td><td><code>string</code></td><td>required; length 1..1024 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>read</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>picked</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-BoxWorkspace"><code>BoxWorkspace</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>workspace</code></td><td><code>string</code></td><td>required; length 1..1024 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>grants</code></td><td><code>list&lt;BoxGrant&gt;</code></td><td>required; length ..32 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-BoxGrants"><code>BoxGrants</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>application</code></td><td><code>string</code></td><td>required; length ..40 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>workspaces</code></td><td><code>list&lt;BoxWorkspace&gt;</code></td><td>required; length ..8 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>omitted</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>5</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-PanelReading"><code>PanelReading</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>application</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>manifest</code></td><td><code>registration.PanelManifest</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>4</td><td><code>digest</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..71 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-ChangeRequest"><code>ChangeRequest</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
@@ -388,6 +498,35 @@
 <tr><td>3</td><td><code>registrations</code></td><td><code>list&lt;registration.Registration&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>4</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-OwnRegistrationKeep"><code>OwnRegistrationKeep</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>question</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>requested_revision</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>committed_revision</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-OwnRegistration"><code>OwnRegistration</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>revision</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>state</code></td><td><code>OwnRegistrationState</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>keep</code></td><td><code>OwnRegistrationKeep</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-OwnRegistrationPage"><code>OwnRegistrationPage</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>cursor</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>registrations</code></td><td><code>list&lt;OwnRegistration&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
 <h3 id="struct-ActivationResult"><code>ActivationResult</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
 <div class="wrap"><table>
@@ -443,6 +582,16 @@
 <tr><td>2</td><td><code>answer</code></td><td><code>appmodel.Envelope</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>3</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-CallWithDetailResult"><code>CallWithDetailResult</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>answer</code></td><td><code>appmodel.Envelope</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>3</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>detail</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
 <h3 id="struct-ActivationConfiguration"><code>ActivationConfiguration</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
 <div class="wrap"><table>
@@ -450,6 +599,55 @@
 <tbody>
 <tr><td>1</td><td><code>expected</code></td><td><code>facade.ApplicationDescriptor</code></td><td>required</td><td>—</td></tr>
 <tr><td>2</td><td><code>activation</code></td><td><code>facade.ApplicationActivationRecipe</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-LocalHostDeclaration"><code>LocalHostDeclaration</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>base</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>profiles</code></td><td><code>list&lt;string&gt;</code></td><td>required; length 1..16 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>job</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 1..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-DeclareLocalHostResult"><code>DeclareLocalHostResult</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ModelOfferDownloadPlan"><code>ModelOfferDownloadPlan</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>offer</code></td><td><code>registration.ModelOffer</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>4</td><td><code>total_size</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 1..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>token</code></td><td><code>string</code></td><td>optional · omitted when absent; length 48..48 UTF-8 bytes; pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ModelOfferRow"><code>ModelOfferRow</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>provider</code></td><td><code>registration.Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>model</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>engine</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>title</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>total_size</code></td><td><code>i64</code></td><td>required; range 1..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ModelOfferPage"><code>ModelOfferPage</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>cursor</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>rows</code></td><td><code>list&lt;ModelOfferRow&gt;</code></td><td>required; length ..256 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h2 id="enums">Enumerations <span class="tag">[DEF-T5]</span></h2>
 <p>Enum fields carry JSON strings containing exact member wire spellings, never numeric IDs. Unknown names are preserved with grant and refused as bad_enum with refuse on read and write. Optional absent fields preserve presence separately from an empty string.</p>
@@ -492,6 +690,15 @@
 <tr><td>2</td><td><code>refused</code></td><td><code>refused</code></td></tr>
 <tr><td>3</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
 </tbody></table></div>
+<h3 id="enum-BoxSource"><code>BoxSource</code></h3>
+<p class="meta">a member this reader does not know is <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>none</code></td><td><code>none</code></td></tr>
+<tr><td>2</td><td><code>declaration</code></td><td><code>declaration</code></td></tr>
+<tr><td>3</td><td><code>person</code></td><td><code>person</code></td></tr>
+</tbody></table></div>
 <h3 id="enum-AgentEnrollmentState"><code>AgentEnrollmentState</code></h3>
 <p class="meta">a member this reader does not know is <code>refuse</code></p>
 <div class="wrap"><table>
@@ -529,6 +736,15 @@
 <tbody>
 <tr><td>2</td><td><code>started</code></td><td><code>started</code></td></tr>
 <tr><td>4</td><td><code>completed</code></td><td><code>completed</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-OwnRegistrationState"><code>OwnRegistrationState</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>pending</code></td><td><code>pending</code></td></tr>
+<tr><td>2</td><td><code>kept</code></td><td><code>kept</code></td></tr>
+<tr><td>3</td><td><code>disabled</code></td><td><code>disabled</code></td></tr>
 </tbody></table></div>
 <h2 id="refusals">Refusal words <span class="tag">[DEF-R1]</span></h2>
 <div class="wrap"><table>

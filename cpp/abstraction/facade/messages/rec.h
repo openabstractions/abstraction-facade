@@ -3,6 +3,8 @@
 #include <abstraction/rights/api/rec.h>
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -11,6 +13,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace abstraction { namespace ipc { namespace detail { struct GeneratedFrameCall; } } }
 
 namespace abstraction::facade::messages {
 
@@ -131,7 +135,7 @@ inline constexpr bool operator!=(std::string_view name, Delivery value) { return
 
 inline const std::vector<std::string> kDeliveryNames = {"queued", "delivered", "undelivered"};
 
-inline const std::vector<std::string> kUndeliveredReasonNames = {"expired", "refused", "context_closed", "receiver_removed", "peer_removed", "lost", "unconfirmed"};
+inline const std::vector<std::string> kUndeliveredReasonNames = {"expired", "refused", "context_closed", "receiver_removed", "peer_removed", "lost", "unconfirmed", "receiver_gone"};
 inline constexpr std::string_view kUndeliveredReasonExpired = "expired";
 inline constexpr std::string_view kUndeliveredReasonRefused = "refused";
 inline constexpr std::string_view kUndeliveredReasonContextClosed = "context_closed";
@@ -139,6 +143,7 @@ inline constexpr std::string_view kUndeliveredReasonReceiverRemoved = "receiver_
 inline constexpr std::string_view kUndeliveredReasonPeerRemoved = "peer_removed";
 inline constexpr std::string_view kUndeliveredReasonLost = "lost";
 inline constexpr std::string_view kUndeliveredReasonUnconfirmed = "unconfirmed";
+inline constexpr std::string_view kUndeliveredReasonReceiverGone = "receiver_gone";
 
 enum class DeliveryObservationOutcome : std::int32_t {
     Observed = 1,
@@ -298,6 +303,47 @@ inline constexpr bool operator!=(std::string_view name, InboxReach value) { retu
 
 inline const std::vector<std::string> kInboxReachNames = {"open", "queued", "starts_on_question"};
 
+enum class FullToolsOutcome : std::int32_t {
+    Allowed = 1,
+    Pending = 2,
+    NotAllowed = 3,
+    Forbidden = 4,
+    Invalid = 5,
+    Unavailable = 6,
+};
+
+// The member's name on the wire; empty for a value that names no member.
+inline constexpr std::string_view wire_name(FullToolsOutcome value) {
+    switch (value) {
+        case FullToolsOutcome::Allowed: return "allowed";
+        case FullToolsOutcome::Pending: return "pending";
+        case FullToolsOutcome::NotAllowed: return "not_allowed";
+        case FullToolsOutcome::Forbidden: return "forbidden";
+        case FullToolsOutcome::Invalid: return "invalid";
+        case FullToolsOutcome::Unavailable: return "unavailable";
+    }
+    return {};
+}
+
+// The member a wire name spells; empty for a name this vocabulary refuses.
+inline std::optional<FullToolsOutcome> parse_full_tools_outcome(std::string_view name) {
+    if (name == "allowed") return FullToolsOutcome::Allowed;
+    if (name == "pending") return FullToolsOutcome::Pending;
+    if (name == "not_allowed") return FullToolsOutcome::NotAllowed;
+    if (name == "forbidden") return FullToolsOutcome::Forbidden;
+    if (name == "invalid") return FullToolsOutcome::Invalid;
+    if (name == "unavailable") return FullToolsOutcome::Unavailable;
+    return std::nullopt;
+}
+
+// A member equals its wire name, so code holding the contract's word compares directly.
+inline constexpr bool operator==(FullToolsOutcome value, std::string_view name) { return wire_name(value) == name; }
+inline constexpr bool operator!=(FullToolsOutcome value, std::string_view name) { return wire_name(value) != name; }
+inline constexpr bool operator==(std::string_view name, FullToolsOutcome value) { return wire_name(value) == name; }
+inline constexpr bool operator!=(std::string_view name, FullToolsOutcome value) { return wire_name(value) != name; }
+
+inline const std::vector<std::string> kFullToolsOutcomeNames = {"allowed", "pending", "not_allowed", "forbidden", "invalid", "unavailable"};
+
 inline const std::vector<std::string> kChatOriginNames = {"desktop", "cli"};
 inline constexpr std::string_view kChatOriginDesktop = "desktop";
 inline constexpr std::string_view kChatOriginCli = "cli";
@@ -308,13 +354,14 @@ inline constexpr std::string_view kChatModeReadOnly = "read_only";
 inline constexpr std::string_view kChatModeDefault = "default";
 inline constexpr std::string_view kChatModeAcceptEdits = "accept_edits";
 
-inline const std::vector<std::string> kServiceErrorCodeNames = {"handler_error", "invalid_result", "unknown_version", "unknown_service", "unknown_method", "wrong_mode"};
+inline const std::vector<std::string> kServiceErrorCodeNames = {"handler_error", "invalid_result", "unknown_version", "unknown_service", "unknown_method", "wrong_mode", "internal"};
 inline constexpr std::string_view kServiceErrorCodeHandlerError = "handler_error";
 inline constexpr std::string_view kServiceErrorCodeInvalidResult = "invalid_result";
 inline constexpr std::string_view kServiceErrorCodeUnknownVersion = "unknown_version";
 inline constexpr std::string_view kServiceErrorCodeUnknownService = "unknown_service";
 inline constexpr std::string_view kServiceErrorCodeUnknownMethod = "unknown_method";
 inline constexpr std::string_view kServiceErrorCodeWrongMode = "wrong_mode";
+inline constexpr std::string_view kServiceErrorCodeInternal = "internal";
 
 enum class EndpointServiceReadiness : std::int32_t {
     Ready = 1,
@@ -553,9 +600,11 @@ struct InboxQuery {
 // values and320 UTF-8 bytes; CR, LF and Unicode line/paragraph separators
 // refuse. Headers sanitize remaining controls and bidi formatting. body is at
 // most8192 UTF-8 bytes. Times are Unix milliseconds; expiry is future and at
-// most7 days. Questions require answer_by_unix_ms no later than expiry. Reply
-// and withdrawal references supply no authority. Text is untrusted agent
-// content.
+// most7 days. Questions require answer_by_unix_ms no later than expiry.
+// reply_to on a reply names the question answered; on a note it names a local
+// note addressed to the source chat, the note goes back to that note's sender
+// chat and joins its thread. Reply and withdrawal references supply no
+// authority. Text is untrusted agent content.
 struct SendRequest {
     std::string to;
     std::string context;
@@ -600,7 +649,9 @@ struct ChatSendRequest {
 // Zero-wait observation never establishes watching; no durable lease, idle
 // delivery or rearm is implied. A local sent result names the chat it reached:
 // context is the receiving chat context and chat_title its listed title when
-// known. Both are display data and grant no authority.
+// known. Both are display data and grant no authority. loop_replies is the
+// configured display threshold for forbidden with reason loop and is absent on
+// other results.
 struct SendResult {
     Outcome outcome{};
     std::string message_id;
@@ -614,6 +665,7 @@ struct SendResult {
     std::optional<::abstraction::rights::api::RefusalDetail> refusal;
     std::string context;
     std::string chat_title;
+    std::int64_t loop_replies = 0;
 };
 
 // receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -688,6 +740,29 @@ struct TurnWakeResult {
     std::string reason;
 };
 
+// sender is the exact app:<name> of a local agent whose message started a
+// reply-only turn in the caller's chat, and sender_context its chat in that
+// thread. ask raises the person's question when no answer stands; without ask
+// the call only reads. The record supplies no authority.
+struct FullToolsRequest {
+    std::string sender;
+    std::string sender_context;
+    bool ask = false;
+};
+
+// question is the open Asks question's id, set with pending, which the agent
+// tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed means
+// the person allowed this sender's messages full use of the caller's tools in
+// this one thread until until_unix_ms. pending means the person's question is
+// open. not_allowed means no answer allows it: never asked, Not now, expired or
+// closed. forbidden means the caller does not own the chat or the two chats
+// share no thread. The answer grants no Messages, Rights or other permission.
+struct FullToolsResult {
+    FullToolsOutcome outcome{};
+    std::int64_t until_unix_ms = 0;
+    std::string question;
+};
+
 // Per-chat host correlation the native adapter supplies only from the host
 // session it holds: session ID, origin, permission mode and cwd. cwd is the
 // host's own spelling of this chat's working folder on the machine that
@@ -757,6 +832,50 @@ struct AgentApplication {
 struct ProgramChats {
     std::string program;
     std::int32_t chats = 0;
+};
+
+// The current stop of one local conversation. The opaque conversation and stop
+// generation select one exact continuation.
+struct LoopStop {
+    std::string conversation;
+    std::string id;
+    std::int64_t stopped_at_unix_ms = 0;
+};
+
+// One runtime-observed local program pair. Absent replies inherits the global
+// setting. Zero turns the loop limit off.
+struct LoopPair {
+    std::string id;
+    std::string first_application;
+    std::string second_application;
+    std::optional<std::int32_t> replies;
+    std::vector<LoopStop> stops;
+};
+
+// One page of at most 256 current stops and at most 960 KiB encoded. A page
+// carries the exact revision and private settings. A pair with stops on two
+// pages repeats its metadata. An empty cursor ends the listing. Other outcomes
+// carry an empty revision, cursor and pairs. Ignore replies on those outcomes.
+struct LoopPage {
+    Outcome outcome{};
+    std::string revision;
+    std::int32_t replies = 0;
+    std::vector<LoopPair> pairs;
+    std::string cursor;
+};
+
+// Conditional global or pair edit. An empty pair selects the global value.
+// Absent replies removes a pair override. Values are 0, 6, 12 or 24.
+struct LoopRepliesEdit {
+    std::string revision;
+    std::string pair;
+    std::optional<std::int32_t> replies;
+};
+
+// Page means the edit applied. Conflict, invalid, forbidden and unavailable
+// carry no private settings.
+struct LoopEditResult {
+    Outcome outcome{};
 };
 
 // Permission-filtered stable snapshot pages of at most64 inboxes. The first
@@ -851,16 +970,19 @@ struct Message {
 // deadlines, or nonrefused unexpired replies, for the exact receiving context.
 // Notes and outgoing or terminal events contribute neither hint. Body pages
 // omit both hints. Hints schedule expiry only. wake is the bytewise ordered
-// opaque durable identity of the newest authorized eligible incoming record for
-// this native actor/context, computed before header projection. Empty means no
-// eligible record. oldest_wake is the least key from the same set, absent when
-// empty or unsupported. Hosts persist a binding-scoped submitted high-water
-// mark and submit only a greater current wake, rechecking at submission. ACK or
-// completion may reveal an older wake that never exceeds a prior submitted
-// high-water mark. Body pages omit wake. The token grants no authority,
-// delivery or consent. Lost body replies acknowledge nothing. after
-// acknowledges only an earlier received page for this exact native owning
-// inbox; foreign/lost cursor is gap.
+// opaque durable identity of the newest authorized eligible incoming record or
+// unacknowledged outgoing undelivered report for this native actor/context,
+// computed before header projection; delivered reports project none. Empty
+// means no eligible record. oldest_wake is the least key from the same set,
+// absent when empty or unsupported. Hosts persist a binding-scoped submitted
+// high-water mark and submit only a greater current wake, rechecking at
+// submission. ACK or completion may reveal an older wake that never exceeds a
+// prior submitted high-water mark. Body pages omit wake. The token grants no
+// authority, delivery or consent. Lost body replies acknowledge nothing. after
+// acknowledges a received page of this inbox for its current native owner,
+// skipping expired entries; the last 8 acknowledged cursors are no-op
+// positions; an unknown cursor answers gap with the live unacknowledged page
+// and acknowledges nothing.
 struct Page {
     Outcome outcome{};
     std::string cursor;
@@ -1103,11 +1225,25 @@ struct OAMessagesInboxesForPersonArguments {
     std::string cursor;
 };
 
+struct OAMessagesLoopsForPersonArguments {
+    std::string cursor;
+};
+
+struct OAMessagesSetLoopRepliesForPersonArguments {
+    LoopRepliesEdit edit;
+};
+
+struct OAMessagesContinueLoopForPersonArguments {
+    std::string conversation;
+    std::string stop;
+};
+
 struct OAMessagesInboxOpenChatArguments {
     std::string instance;
     std::string source_context;
     std::string status;
     ChatBinding binding;
+    std::string predecessor;
 };
 
 struct OAMessagesSendChatArguments {
@@ -1162,10 +1298,21 @@ struct OAMessagesStopForPersonArguments {
     std::string message_id;
 };
 
+struct OAMessagesRequestFullToolsArguments {
+    std::string instance;
+    std::string source_context;
+    FullToolsRequest request;
+};
+
 struct OAMessagesTurnWakeArguments {
     std::string instance;
     std::string source_context;
     std::string wake;
+};
+
+struct OAMessagesPersonTurnArguments {
+    std::string instance;
+    std::string source_context;
 };
 
 struct OAServiceFrame {
@@ -1173,6 +1320,7 @@ struct OAServiceFrame {
     std::string service;
     std::string method;
     Raw arguments;
+    std::optional<std::int64_t> timeout_ms;
 };
 
 struct OAServiceReply {
@@ -1194,6 +1342,18 @@ struct OAMessagesObserveDeliveryResult {
 
 struct OAMessagesInboxesForPersonResult {
     InboxPage value;
+};
+
+struct OAMessagesLoopsForPersonResult {
+    LoopPage value;
+};
+
+struct OAMessagesSetLoopRepliesForPersonResult {
+    LoopEditResult value;
+};
+
+struct OAMessagesContinueLoopForPersonResult {
+    LoopEditResult value;
 };
 
 struct OAMessagesInboxOpenChatResult {
@@ -1236,7 +1396,15 @@ struct OAMessagesStopForPersonResult {
     StopResult value;
 };
 
+struct OAMessagesRequestFullToolsResult {
+    FullToolsResult value;
+};
+
 struct OAMessagesTurnWakeResult {
+    TurnWakeResult value;
+};
+
+struct OAMessagesPersonTurnResult {
     TurnWakeResult value;
 };
 inline void enc_observe_delivery_result(std::string&, const ObserveDeliveryResult&, int);
@@ -1251,6 +1419,8 @@ inline void enc_prepare_request(std::string&, const PrepareRequest&, int);
 inline void enc_prepare_result(std::string&, const PrepareResult&, int);
 inline void enc_stop_result(std::string&, const StopResult&, int);
 inline void enc_turn_wake_result(std::string&, const TurnWakeResult&, int);
+inline void enc_full_tools_request(std::string&, const FullToolsRequest&, int);
+inline void enc_full_tools_result(std::string&, const FullToolsResult&, int);
 inline void enc_chat_launch(std::string&, const ChatLaunch&, int);
 inline void enc_chat_binding(std::string&, const ChatBinding&, int);
 inline void enc_inbox_change(std::string&, const InboxChange&, int);
@@ -1258,6 +1428,11 @@ inline void enc_chat_inbox_change(std::string&, const ChatInboxChange&, int);
 inline void enc_inbox(std::string&, const Inbox&, int);
 inline void enc_agent_application(std::string&, const AgentApplication&, int);
 inline void enc_program_chats(std::string&, const ProgramChats&, int);
+inline void enc_loop_stop(std::string&, const LoopStop&, int);
+inline void enc_loop_pair(std::string&, const LoopPair&, int);
+inline void enc_loop_page(std::string&, const LoopPage&, int);
+inline void enc_loop_replies_edit(std::string&, const LoopRepliesEdit&, int);
+inline void enc_loop_edit_result(std::string&, const LoopEditResult&, int);
 inline void enc_inbox_page(std::string&, const InboxPage&, int);
 inline void enc_header(std::string&, const Header&, int);
 inline void enc_message(std::string&, const Message&, int);
@@ -1269,6 +1444,9 @@ inline void enc_endpoint_description(std::string&, const EndpointDescription&, i
 inline void enc_endpoint_description_result(std::string&, const EndpointDescriptionResult&, int);
 inline void enc_oa_messages_observe_delivery_arguments(std::string&, const OAMessagesObserveDeliveryArguments&, int);
 inline void enc_oa_messages_inboxes_for_person_arguments(std::string&, const OAMessagesInboxesForPersonArguments&, int);
+inline void enc_oa_messages_loops_for_person_arguments(std::string&, const OAMessagesLoopsForPersonArguments&, int);
+inline void enc_oa_messages_set_loop_replies_for_person_arguments(std::string&, const OAMessagesSetLoopRepliesForPersonArguments&, int);
+inline void enc_oa_messages_continue_loop_for_person_arguments(std::string&, const OAMessagesContinueLoopForPersonArguments&, int);
 inline void enc_oa_messages_inbox_open_chat_arguments(std::string&, const OAMessagesInboxOpenChatArguments&, int);
 inline void enc_oa_messages_send_chat_arguments(std::string&, const OAMessagesSendChatArguments&, int);
 inline void enc_oa_messages_prepare_arguments(std::string&, const OAMessagesPrepareArguments&, int);
@@ -1279,12 +1457,17 @@ inline void enc_oa_messages_send_arguments(std::string&, const OAMessagesSendArg
 inline void enc_oa_messages_wait_arguments(std::string&, const OAMessagesWaitArguments&, int);
 inline void enc_oa_messages_read_for_person_arguments(std::string&, const OAMessagesReadForPersonArguments&, int);
 inline void enc_oa_messages_stop_for_person_arguments(std::string&, const OAMessagesStopForPersonArguments&, int);
+inline void enc_oa_messages_request_full_tools_arguments(std::string&, const OAMessagesRequestFullToolsArguments&, int);
 inline void enc_oa_messages_turn_wake_arguments(std::string&, const OAMessagesTurnWakeArguments&, int);
+inline void enc_oa_messages_person_turn_arguments(std::string&, const OAMessagesPersonTurnArguments&, int);
 inline void enc_oa_service_frame(std::string&, const OAServiceFrame&, int);
 inline void enc_oa_service_reply(std::string&, const OAServiceReply&, int);
 inline void enc_oa_service_error(std::string&, const OAServiceError&, int);
 inline void enc_oa_messages_observe_delivery_result(std::string&, const OAMessagesObserveDeliveryResult&, int);
 inline void enc_oa_messages_inboxes_for_person_result(std::string&, const OAMessagesInboxesForPersonResult&, int);
+inline void enc_oa_messages_loops_for_person_result(std::string&, const OAMessagesLoopsForPersonResult&, int);
+inline void enc_oa_messages_set_loop_replies_for_person_result(std::string&, const OAMessagesSetLoopRepliesForPersonResult&, int);
+inline void enc_oa_messages_continue_loop_for_person_result(std::string&, const OAMessagesContinueLoopForPersonResult&, int);
 inline void enc_oa_messages_inbox_open_chat_result(std::string&, const OAMessagesInboxOpenChatResult&, int);
 inline void enc_oa_messages_send_chat_result(std::string&, const OAMessagesSendChatResult&, int);
 inline void enc_oa_messages_prepare_result(std::string&, const OAMessagesPrepareResult&, int);
@@ -1295,7 +1478,9 @@ inline void enc_oa_messages_send_result(std::string&, const OAMessagesSendResult
 inline void enc_oa_messages_wait_result(std::string&, const OAMessagesWaitResult&, int);
 inline void enc_oa_messages_read_for_person_result(std::string&, const OAMessagesReadForPersonResult&, int);
 inline void enc_oa_messages_stop_for_person_result(std::string&, const OAMessagesStopForPersonResult&, int);
+inline void enc_oa_messages_request_full_tools_result(std::string&, const OAMessagesRequestFullToolsResult&, int);
 inline void enc_oa_messages_turn_wake_result(std::string&, const OAMessagesTurnWakeResult&, int);
+inline void enc_oa_messages_person_turn_result(std::string&, const OAMessagesPersonTurnResult&, int);
 
 inline void enc_observe_delivery_result(std::string& out, const ObserveDeliveryResult& v, int depth) {
     if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
@@ -1617,6 +1802,7 @@ inline void enc_send_result(std::string& out, const SendResult& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.context.size()); n > 64ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.context.size(); ++i) { const auto c = static_cast<unsigned char>(v.context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.context.size() && static_cast<unsigned char>(v.context[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     if (const auto n = static_cast<std::uint64_t>(v.chat_title.size()); n > 800ULL) throw Refusal("bad_value",0);
+    if (v.loop_replies < 0LL || v.loop_replies > 1000LL) throw Refusal("bad_value",0);
     if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
     out += '{';
     out += '\n';
@@ -1701,6 +1887,14 @@ inline void enc_send_result(std::string& out, const SendResult& v, int depth) {
         esc(out, "chat_title");
         out += ": ";
         esc(out, v.chat_title);
+    }
+    if (v.loop_replies != 0) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "loop_replies");
+        out += ": ";
+        num(out, v.loop_replies);
     }
     out += '\n';
     pad(out, depth);
@@ -1872,6 +2066,66 @@ inline void enc_turn_wake_result(std::string& out, const TurnWakeResult& v, int 
         esc(out, "reason");
         out += ": ";
         esc(out, v.reason);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_full_tools_request(std::string& out, const FullToolsRequest& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.sender.size()); n < 1ULL || n > 68ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.sender.size(); ++i) { const auto c = static_cast<unsigned char>(v.sender[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.sender.size() && static_cast<unsigned char>(v.sender[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.sender_context.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.sender_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.sender_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.sender_context.size() && static_cast<unsigned char>(v.sender_context[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "sender");
+    out += ": ";
+    esc(out, v.sender);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "sender_context");
+    out += ": ";
+    esc(out, v.sender_context);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "ask");
+    out += ": ";
+    out += v.ask ? "true" : "false";
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_full_tools_result(std::string& out, const FullToolsResult& v, int depth) {
+    if (v.until_unix_ms < 0LL || v.until_unix_ms > 9223372036854775807LL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.question.size()); n != 0 && (n < 1ULL || n > 128ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.question.size(); ++i) { const auto c = static_cast<unsigned char>(v.question[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.question.size() && static_cast<unsigned char>(v.question[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    if (v.until_unix_ms != 0) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "until_unix_ms");
+        out += ": ";
+        num(out, v.until_unix_ms);
+    }
+    if (!v.question.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "question");
+        out += ": ";
+        esc(out, v.question);
     }
     out += '\n';
     pad(out, depth);
@@ -2157,6 +2411,173 @@ inline void enc_program_chats(std::string& out, const ProgramChats& v, int depth
     esc(out, "chats");
     out += ": ";
     num(out, v.chats);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_loop_stop(std::string& out, const LoopStop& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.conversation.size()); n < 64ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.conversation.size(); ++i) { const auto c = static_cast<unsigned char>(v.conversation[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.conversation.size() && static_cast<unsigned char>(v.conversation[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.id.size()); n < 48ULL || n > 48ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.id.size(); ++i) { const auto c = static_cast<unsigned char>(v.id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.id.size() && static_cast<unsigned char>(v.id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "conversation");
+    out += ": ";
+    esc(out, v.conversation);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "id");
+    out += ": ";
+    esc(out, v.id);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "stopped_at_unix_ms");
+    out += ": ";
+    num(out, v.stopped_at_unix_ms);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_loop_pair(std::string& out, const LoopPair& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.id.size()); n < 64ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.id.size(); ++i) { const auto c = static_cast<unsigned char>(v.id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.id.size() && static_cast<unsigned char>(v.id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.first_application.size()); n < 1ULL || n > 68ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.first_application.size(); ++i) { const auto c = static_cast<unsigned char>(v.first_application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.first_application.size() && static_cast<unsigned char>(v.first_application[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.second_application.size()); n < 1ULL || n > 68ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.second_application.size(); ++i) { const auto c = static_cast<unsigned char>(v.second_application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.second_application.size() && static_cast<unsigned char>(v.second_application[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (v.replies.has_value()) {
+    if (*v.replies < 0 || *v.replies > 24) throw Refusal("bad_value",0);
+    }
+    if (const auto n = static_cast<std::uint64_t>(v.stops.size()); n > 1024ULL) throw Refusal("bad_value",0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "id");
+    out += ": ";
+    esc(out, v.id);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "first_application");
+    out += ": ";
+    esc(out, v.first_application);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "second_application");
+    out += ": ";
+    esc(out, v.second_application);
+    if (v.replies.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "replies");
+        out += ": ";
+        num(out, *v.replies);
+    }
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "stops");
+    out += ": ";
+    enc_list<LoopStop>(out, v.stops, depth + 1, enc_loop_stop);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_loop_page(std::string& out, const LoopPage& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (v.replies < 0 || v.replies > 24) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.pairs.size()); n > 2080ULL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out += ": ";
+    esc(out, v.revision);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "replies");
+    out += ": ";
+    num(out, v.replies);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "pairs");
+    out += ": ";
+    enc_list<LoopPair>(out, v.pairs, depth + 1, enc_loop_pair);
+    if (!v.cursor.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "cursor");
+        out += ": ";
+        esc(out, v.cursor);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_loop_replies_edit(std::string& out, const LoopRepliesEdit& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n < 64ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.pair.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.pair.size(); ++i) { const auto c = static_cast<unsigned char>(v.pair[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.pair.size() && static_cast<unsigned char>(v.pair[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (v.replies.has_value()) {
+    if (*v.replies < 0 || *v.replies > 24) throw Refusal("bad_value",0);
+    }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out += ": ";
+    esc(out, v.revision);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "pair");
+    out += ": ";
+    esc(out, v.pair);
+    if (v.replies.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "replies");
+        out += ": ";
+        num(out, *v.replies);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_loop_edit_result(std::string& out, const LoopEditResult& v, int depth) {
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -2827,12 +3248,65 @@ inline void enc_oa_messages_inboxes_for_person_arguments(std::string& out, const
     out += '}';
 }
 
+inline void enc_oa_messages_loops_for_person_arguments(std::string& out, const OAMessagesLoopsForPersonArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    bool first = true;
+    if (!v.cursor.empty()) {
+        first = false;
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "cursor");
+        out += ": ";
+        esc(out, v.cursor);
+    }
+    if (!first) { out += '\n'; pad(out, depth); }
+    out += '}';
+}
+
+inline void enc_oa_messages_set_loop_replies_for_person_arguments(std::string& out, const OAMessagesSetLoopRepliesForPersonArguments& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "edit");
+    out += ": ";
+    enc_loop_replies_edit(out, v.edit, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_continue_loop_for_person_arguments(std::string& out, const OAMessagesContinueLoopForPersonArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.conversation.size()); n < 64ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.conversation.size(); ++i) { const auto c = static_cast<unsigned char>(v.conversation[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.conversation.size() && static_cast<unsigned char>(v.conversation[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.stop.size()); n < 48ULL || n > 48ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.stop.size(); ++i) { const auto c = static_cast<unsigned char>(v.stop[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.stop.size() && static_cast<unsigned char>(v.stop[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "conversation");
+    out += ": ";
+    esc(out, v.conversation);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "stop");
+    out += ": ";
+    esc(out, v.stop);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_oa_messages_inbox_open_chat_arguments(std::string& out, const OAMessagesInboxOpenChatArguments& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     if (const auto n = static_cast<std::uint64_t>(v.status.size()); n > 800ULL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.predecessor.size()); n != 0 && (n < 1ULL || n > 256ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.predecessor.size(); ++i) { const auto c = static_cast<unsigned char>(v.predecessor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.predecessor.size() && static_cast<unsigned char>(v.predecessor[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     out += '{';
     out += '\n';
     pad(out, depth + 1);
@@ -2857,6 +3331,14 @@ inline void enc_oa_messages_inbox_open_chat_arguments(std::string& out, const OA
     esc(out, "binding");
     out += ": ";
     enc_chat_binding(out, v.binding, depth + 1);
+    if (!v.predecessor.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "predecessor");
+        out += ": ";
+        esc(out, v.predecessor);
+    }
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3104,6 +3586,34 @@ inline void enc_oa_messages_stop_for_person_arguments(std::string& out, const OA
     out += '}';
 }
 
+inline void enc_oa_messages_request_full_tools_arguments(std::string& out, const OAMessagesRequestFullToolsArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "instance");
+    out += ": ";
+    esc(out, v.instance);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "source_context");
+    out += ": ";
+    esc(out, v.source_context);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "request");
+    out += ": ";
+    enc_full_tools_request(out, v.request, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_oa_messages_turn_wake_arguments(std::string& out, const OAMessagesTurnWakeArguments& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
@@ -3134,6 +3644,28 @@ inline void enc_oa_messages_turn_wake_arguments(std::string& out, const OAMessag
     out += '}';
 }
 
+inline void enc_oa_messages_person_turn_arguments(std::string& out, const OAMessagesPersonTurnArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "instance");
+    out += ": ";
+    esc(out, v.instance);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "source_context");
+    out += ": ";
+    esc(out, v.source_context);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_oa_service_frame(std::string& out, const OAServiceFrame& v, int depth) {
     out += '{';
     out += '\n';
@@ -3159,6 +3691,14 @@ inline void enc_oa_service_frame(std::string& out, const OAServiceFrame& v, int 
     esc(out, "arguments");
     out += ": ";
     out += v.arguments;
+    if (v.timeout_ms.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "timeout_ms");
+        out += ": ";
+        num(out, *v.timeout_ms);
+    }
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3237,6 +3777,42 @@ inline void enc_oa_messages_inboxes_for_person_result(std::string& out, const OA
     esc(out, "value");
     out += ": ";
     enc_inbox_page(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_loops_for_person_result(std::string& out, const OAMessagesLoopsForPersonResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_loop_page(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_set_loop_replies_for_person_result(std::string& out, const OAMessagesSetLoopRepliesForPersonResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_loop_edit_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_continue_loop_for_person_result(std::string& out, const OAMessagesContinueLoopForPersonResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_loop_edit_result(out, v.value, depth + 1);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3362,7 +3938,31 @@ inline void enc_oa_messages_stop_for_person_result(std::string& out, const OAMes
     out += '}';
 }
 
+inline void enc_oa_messages_request_full_tools_result(std::string& out, const OAMessagesRequestFullToolsResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_full_tools_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_oa_messages_turn_wake_result(std::string& out, const OAMessagesTurnWakeResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_turn_wake_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_person_turn_result(std::string& out, const OAMessagesPersonTurnResult& v, int depth) {
     out += '{';
     out += '\n';
     pad(out, depth + 1);
@@ -3835,6 +4435,8 @@ inline PrepareRequest decode_prepare_request(Reader& r);
 inline PrepareResult decode_prepare_result(Reader& r);
 inline StopResult decode_stop_result(Reader& r);
 inline TurnWakeResult decode_turn_wake_result(Reader& r);
+inline FullToolsRequest decode_full_tools_request(Reader& r);
+inline FullToolsResult decode_full_tools_result(Reader& r);
 inline ChatLaunch decode_chat_launch(Reader& r);
 inline ChatBinding decode_chat_binding(Reader& r);
 inline InboxChange decode_inbox_change(Reader& r);
@@ -3842,6 +4444,11 @@ inline ChatInboxChange decode_chat_inbox_change(Reader& r);
 inline Inbox decode_inbox(Reader& r);
 inline AgentApplication decode_agent_application(Reader& r);
 inline ProgramChats decode_program_chats(Reader& r);
+inline LoopStop decode_loop_stop(Reader& r);
+inline LoopPair decode_loop_pair(Reader& r);
+inline LoopPage decode_loop_page(Reader& r);
+inline LoopRepliesEdit decode_loop_replies_edit(Reader& r);
+inline LoopEditResult decode_loop_edit_result(Reader& r);
 inline InboxPage decode_inbox_page(Reader& r);
 inline Header decode_header(Reader& r);
 inline Message decode_message(Reader& r);
@@ -3853,6 +4460,9 @@ inline EndpointDescription decode_endpoint_description(Reader& r);
 inline EndpointDescriptionResult decode_endpoint_description_result(Reader& r);
 inline OAMessagesObserveDeliveryArguments decode_oa_messages_observe_delivery_arguments(Reader& r);
 inline OAMessagesInboxesForPersonArguments decode_oa_messages_inboxes_for_person_arguments(Reader& r);
+inline OAMessagesLoopsForPersonArguments decode_oa_messages_loops_for_person_arguments(Reader& r);
+inline OAMessagesSetLoopRepliesForPersonArguments decode_oa_messages_set_loop_replies_for_person_arguments(Reader& r);
+inline OAMessagesContinueLoopForPersonArguments decode_oa_messages_continue_loop_for_person_arguments(Reader& r);
 inline OAMessagesInboxOpenChatArguments decode_oa_messages_inbox_open_chat_arguments(Reader& r);
 inline OAMessagesSendChatArguments decode_oa_messages_send_chat_arguments(Reader& r);
 inline OAMessagesPrepareArguments decode_oa_messages_prepare_arguments(Reader& r);
@@ -3863,12 +4473,17 @@ inline OAMessagesSendArguments decode_oa_messages_send_arguments(Reader& r);
 inline OAMessagesWaitArguments decode_oa_messages_wait_arguments(Reader& r);
 inline OAMessagesReadForPersonArguments decode_oa_messages_read_for_person_arguments(Reader& r);
 inline OAMessagesStopForPersonArguments decode_oa_messages_stop_for_person_arguments(Reader& r);
+inline OAMessagesRequestFullToolsArguments decode_oa_messages_request_full_tools_arguments(Reader& r);
 inline OAMessagesTurnWakeArguments decode_oa_messages_turn_wake_arguments(Reader& r);
+inline OAMessagesPersonTurnArguments decode_oa_messages_person_turn_arguments(Reader& r);
 inline OAServiceFrame decode_oa_service_frame(Reader& r);
 inline OAServiceReply decode_oa_service_reply(Reader& r);
 inline OAServiceError decode_oa_service_error(Reader& r);
 inline OAMessagesObserveDeliveryResult decode_oa_messages_observe_delivery_result(Reader& r);
 inline OAMessagesInboxesForPersonResult decode_oa_messages_inboxes_for_person_result(Reader& r);
+inline OAMessagesLoopsForPersonResult decode_oa_messages_loops_for_person_result(Reader& r);
+inline OAMessagesSetLoopRepliesForPersonResult decode_oa_messages_set_loop_replies_for_person_result(Reader& r);
+inline OAMessagesContinueLoopForPersonResult decode_oa_messages_continue_loop_for_person_result(Reader& r);
 inline OAMessagesInboxOpenChatResult decode_oa_messages_inbox_open_chat_result(Reader& r);
 inline OAMessagesSendChatResult decode_oa_messages_send_chat_result(Reader& r);
 inline OAMessagesPrepareResult decode_oa_messages_prepare_result(Reader& r);
@@ -3879,7 +4494,9 @@ inline OAMessagesSendResult decode_oa_messages_send_result(Reader& r);
 inline OAMessagesWaitResult decode_oa_messages_wait_result(Reader& r);
 inline OAMessagesReadForPersonResult decode_oa_messages_read_for_person_result(Reader& r);
 inline OAMessagesStopForPersonResult decode_oa_messages_stop_for_person_result(Reader& r);
+inline OAMessagesRequestFullToolsResult decode_oa_messages_request_full_tools_result(Reader& r);
 inline OAMessagesTurnWakeResult decode_oa_messages_turn_wake_result(Reader& r);
+inline OAMessagesPersonTurnResult decode_oa_messages_person_turn_result(Reader& r);
 
 inline ObserveDeliveryResult decode_observe_delivery_result(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
@@ -4355,6 +4972,10 @@ inline SendResult decode_send_result(Reader& r) {
                 if (seen & 2048u) r.refuse("duplicate_field");
                 seen |= 2048u;
                 v.chat_title = r.str();
+            } else if (key == "loop_replies") {
+                if (seen & 4096u) r.refuse("duplicate_field");
+                seen |= 4096u;
+                v.loop_replies = r.integer(INT64_MIN, INT64_MAX);
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -4377,6 +4998,7 @@ inline SendResult decode_send_result(Reader& r) {
     if (const auto n = static_cast<std::uint64_t>(v.context.size()); n > 64ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.context.size(); ++i) { const auto c = static_cast<unsigned char>(v.context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.context.size() && static_cast<unsigned char>(v.context[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.chat_title.size()); n > 800ULL) r.refuse("bad_value");
+    if (v.loop_replies < 0LL || v.loop_replies > 1000LL) r.refuse("bad_value");
     if (wire_outcome) {
         const auto parsed = parse_outcome(*wire_outcome);
         if (!parsed) r.refuse("bad_enum");
@@ -4616,6 +5238,107 @@ inline TurnWakeResult decode_turn_wake_result(Reader& r) {
     for (std::size_t i = 0; i < v.reason.size(); ++i) { const auto c = static_cast<unsigned char>(v.reason[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.reason.size() && static_cast<unsigned char>(v.reason[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (wire_outcome) {
         const auto parsed = parse_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
+    return v;
+}
+
+inline FullToolsRequest decode_full_tools_request(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    FullToolsRequest v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "sender") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.sender = r.str();
+            } else if (key == "sender_context") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.sender_context = r.str();
+            } else if (key == "ask") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.ask = r.boolean();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.sender.size()); n < 1ULL || n > 68ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.sender.size(); ++i) { const auto c = static_cast<unsigned char>(v.sender[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.sender.size() && static_cast<unsigned char>(v.sender[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.sender_context.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.sender_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.sender_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.sender_context.size() && static_cast<unsigned char>(v.sender_context[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline FullToolsResult decode_full_tools_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    FullToolsResult v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "until_unix_ms") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.until_unix_ms = r.integer(INT64_MIN, INT64_MAX);
+            } else if (key == "question") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.question = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    if (v.until_unix_ms < 0LL || v.until_unix_ms > 9223372036854775807LL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.question.size()); n != 0 && (n < 1ULL || n > 128ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.question.size(); ++i) { const auto c = static_cast<unsigned char>(v.question[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.question.size() && static_cast<unsigned char>(v.question[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (wire_outcome) {
+        const auto parsed = parse_full_tools_outcome(*wire_outcome);
         if (!parsed) r.refuse("bad_enum");
         v.outcome = *parsed;
     }
@@ -5027,6 +5750,276 @@ inline ProgramChats decode_program_chats(Reader& r) {
     if (const auto n = static_cast<std::uint64_t>(v.program.size()); n < 1ULL || n > 68ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.program.size(); ++i) { const auto c = static_cast<unsigned char>(v.program[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.program.size() && static_cast<unsigned char>(v.program[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (v.chats < 1 || v.chats > 4096) r.refuse("bad_value");
+    return v;
+}
+
+inline LoopStop decode_loop_stop(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    LoopStop v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "conversation") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.conversation = r.str();
+            } else if (key == "id") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.id = r.str();
+            } else if (key == "stopped_at_unix_ms") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.stopped_at_unix_ms = r.integer(INT64_MIN, INT64_MAX);
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.conversation.size()); n < 64ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.conversation.size(); ++i) { const auto c = static_cast<unsigned char>(v.conversation[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.conversation.size() && static_cast<unsigned char>(v.conversation[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.id.size()); n < 48ULL || n > 48ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.id.size(); ++i) { const auto c = static_cast<unsigned char>(v.id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.id.size() && static_cast<unsigned char>(v.id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline LoopPair decode_loop_pair(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    LoopPair v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "id") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.id = r.str();
+            } else if (key == "first_application") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.first_application = r.str();
+            } else if (key == "second_application") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.second_application = r.str();
+            } else if (key == "replies") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.replies = static_cast<std::int32_t>(r.integer(INT32_MIN, INT32_MAX));
+            } else if (key == "stops") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.stops = decode_list<LoopStop>(r, decode_loop_stop);
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 23u) != 23u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.id.size()); n < 64ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.id.size(); ++i) { const auto c = static_cast<unsigned char>(v.id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.id.size() && static_cast<unsigned char>(v.id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.first_application.size()); n < 1ULL || n > 68ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.first_application.size(); ++i) { const auto c = static_cast<unsigned char>(v.first_application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.first_application.size() && static_cast<unsigned char>(v.first_application[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.second_application.size()); n < 1ULL || n > 68ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.second_application.size(); ++i) { const auto c = static_cast<unsigned char>(v.second_application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.second_application.size() && static_cast<unsigned char>(v.second_application[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (v.replies.has_value()) {
+    if (*v.replies < 0 || *v.replies > 24) r.refuse("bad_value");
+    }
+    if (const auto n = static_cast<std::uint64_t>(v.stops.size()); n > 1024ULL) r.refuse("bad_value");
+    return v;
+}
+
+inline LoopPage decode_loop_page(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    LoopPage v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "revision") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.revision = r.str();
+            } else if (key == "replies") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.replies = static_cast<std::int32_t>(r.integer(INT32_MIN, INT32_MAX));
+            } else if (key == "pairs") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.pairs = decode_list<LoopPair>(r, decode_loop_pair);
+            } else if (key == "cursor") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.cursor = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 15u) != 15u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (v.replies < 0 || v.replies > 24) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.pairs.size()); n > 2080ULL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (wire_outcome) {
+        const auto parsed = parse_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
+    return v;
+}
+
+inline LoopRepliesEdit decode_loop_replies_edit(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    LoopRepliesEdit v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "revision") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.revision = r.str();
+            } else if (key == "pair") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.pair = r.str();
+            } else if (key == "replies") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.replies = static_cast<std::int32_t>(r.integer(INT32_MIN, INT32_MAX));
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n < 64ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.pair.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.pair.size(); ++i) { const auto c = static_cast<unsigned char>(v.pair[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.pair.size() && static_cast<unsigned char>(v.pair[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (v.replies.has_value()) {
+    if (*v.replies < 0 || *v.replies > 24) r.refuse("bad_value");
+    }
+    return v;
+}
+
+inline LoopEditResult decode_loop_edit_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    LoopEditResult v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    if (wire_outcome) {
+        const auto parsed = parse_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
     return v;
 }
 
@@ -5830,6 +6823,120 @@ inline OAMessagesInboxesForPersonArguments decode_oa_messages_inboxes_for_person
     return v;
 }
 
+inline OAMessagesLoopsForPersonArguments decode_oa_messages_loops_for_person_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesLoopsForPersonArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "cursor") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.cursor = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline OAMessagesSetLoopRepliesForPersonArguments decode_oa_messages_set_loop_replies_for_person_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesSetLoopRepliesForPersonArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "edit") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.edit = decode_loop_replies_edit(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAMessagesContinueLoopForPersonArguments decode_oa_messages_continue_loop_for_person_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesContinueLoopForPersonArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "conversation") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.conversation = r.str();
+            } else if (key == "stop") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.stop = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.conversation.size()); n < 64ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.conversation.size(); ++i) { const auto c = static_cast<unsigned char>(v.conversation[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.conversation.size() && static_cast<unsigned char>(v.conversation[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.stop.size()); n < 48ULL || n > 48ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.stop.size(); ++i) { const auto c = static_cast<unsigned char>(v.stop[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.stop.size() && static_cast<unsigned char>(v.stop[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline OAMessagesInboxOpenChatArguments decode_oa_messages_inbox_open_chat_arguments(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -5862,6 +6969,10 @@ inline OAMessagesInboxOpenChatArguments decode_oa_messages_inbox_open_chat_argum
                 if (seen & 8u) r.refuse("duplicate_field");
                 seen |= 8u;
                 v.binding = decode_chat_binding(r);
+            } else if (key == "predecessor") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.predecessor = r.str();
             } else {
                 r.refuse("unknown_field");
             }
@@ -5879,6 +6990,8 @@ inline OAMessagesInboxOpenChatArguments decode_oa_messages_inbox_open_chat_argum
     if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.status.size()); n > 800ULL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.predecessor.size()); n != 0 && (n < 1ULL || n > 256ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.predecessor.size(); ++i) { const auto c = static_cast<unsigned char>(v.predecessor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.predecessor.size() && static_cast<unsigned char>(v.predecessor[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     return v;
 }
 
@@ -6304,6 +7417,53 @@ inline OAMessagesStopForPersonArguments decode_oa_messages_stop_for_person_argum
     return v;
 }
 
+inline OAMessagesRequestFullToolsArguments decode_oa_messages_request_full_tools_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesRequestFullToolsArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "instance") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.instance = r.str();
+            } else if (key == "source_context") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.source_context = r.str();
+            } else if (key == "request") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.request = decode_full_tools_request(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline OAMessagesTurnWakeArguments decode_oa_messages_turn_wake_arguments(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -6353,6 +7513,49 @@ inline OAMessagesTurnWakeArguments decode_oa_messages_turn_wake_arguments(Reader
     return v;
 }
 
+inline OAMessagesPersonTurnArguments decode_oa_messages_person_turn_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesPersonTurnArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "instance") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.instance = r.str();
+            } else if (key == "source_context") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.source_context = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline OAServiceFrame decode_oa_service_frame(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -6385,6 +7588,10 @@ inline OAServiceFrame decode_oa_service_frame(Reader& r) {
                 if (seen & 8u) r.refuse("duplicate_field");
                 seen |= 8u;
                 v.arguments = r.raw_value();
+            } else if (key == "timeout_ms") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.timeout_ms = r.integer(INT64_MIN, INT64_MAX);
             } else {
                 r.refuse("unknown_field");
             }
@@ -6545,6 +7752,111 @@ inline OAMessagesInboxesForPersonResult decode_oa_messages_inboxes_for_person_re
                 if (seen & 1u) r.refuse("duplicate_field");
                 seen |= 1u;
                 v.value = decode_inbox_page(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAMessagesLoopsForPersonResult decode_oa_messages_loops_for_person_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesLoopsForPersonResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_loop_page(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAMessagesSetLoopRepliesForPersonResult decode_oa_messages_set_loop_replies_for_person_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesSetLoopRepliesForPersonResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_loop_edit_result(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAMessagesContinueLoopForPersonResult decode_oa_messages_continue_loop_for_person_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesContinueLoopForPersonResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_loop_edit_result(r);
             } else {
                 r.refuse("unknown_field");
             }
@@ -6910,11 +8222,81 @@ inline OAMessagesStopForPersonResult decode_oa_messages_stop_for_person_result(R
     return v;
 }
 
+inline OAMessagesRequestFullToolsResult decode_oa_messages_request_full_tools_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesRequestFullToolsResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_full_tools_result(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
 inline OAMessagesTurnWakeResult decode_oa_messages_turn_wake_result(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
     ++r.pos;
     OAMessagesTurnWakeResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_turn_wake_result(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAMessagesPersonTurnResult decode_oa_messages_person_turn_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesPersonTurnResult v;
     std::uint32_t seen = 0;
     r.skip_ws();
     if (r.at() != '}') {
@@ -7141,6 +8523,36 @@ template <> inline TurnWakeResult from_json<TurnWakeResult>(std::string_view dat
     return v;
 }
 
+inline std::string to_json(const FullToolsRequest& v) {
+    std::string out;
+    detail::enc_full_tools_request(out, v, 0);
+    return out;
+}
+
+template <> inline FullToolsRequest from_json<FullToolsRequest>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    FullToolsRequest v = detail::decode_full_tools_request(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const FullToolsResult& v) {
+    std::string out;
+    detail::enc_full_tools_result(out, v, 0);
+    return out;
+}
+
+template <> inline FullToolsResult from_json<FullToolsResult>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    FullToolsResult v = detail::decode_full_tools_result(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const ChatLaunch& v) {
     std::string out;
     detail::enc_chat_launch(out, v, 0);
@@ -7241,6 +8653,81 @@ template <> inline ProgramChats from_json<ProgramChats>(std::string_view data) {
     detail::Reader r{data};
     r.skip_ws();
     ProgramChats v = detail::decode_program_chats(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const LoopStop& v) {
+    std::string out;
+    detail::enc_loop_stop(out, v, 0);
+    return out;
+}
+
+template <> inline LoopStop from_json<LoopStop>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    LoopStop v = detail::decode_loop_stop(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const LoopPair& v) {
+    std::string out;
+    detail::enc_loop_pair(out, v, 0);
+    return out;
+}
+
+template <> inline LoopPair from_json<LoopPair>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    LoopPair v = detail::decode_loop_pair(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const LoopPage& v) {
+    std::string out;
+    detail::enc_loop_page(out, v, 0);
+    return out;
+}
+
+template <> inline LoopPage from_json<LoopPage>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    LoopPage v = detail::decode_loop_page(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const LoopRepliesEdit& v) {
+    std::string out;
+    detail::enc_loop_replies_edit(out, v, 0);
+    return out;
+}
+
+template <> inline LoopRepliesEdit from_json<LoopRepliesEdit>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    LoopRepliesEdit v = detail::decode_loop_replies_edit(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const LoopEditResult& v) {
+    std::string out;
+    detail::enc_loop_edit_result(out, v, 0);
+    return out;
+}
+
+template <> inline LoopEditResult from_json<LoopEditResult>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    LoopEditResult v = detail::decode_loop_edit_result(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
     return v;
@@ -7401,16 +8888,54 @@ inline OAServiceFrame service_payload(std::string_view frame){Reader r{frame};r.
 struct FrameExchanger{virtual ~FrameExchanger()=default;virtual std::string exchange_frame(std::string_view frame)=0;};
 struct ServiceError:std::runtime_error{std::string code,message;ServiceError(std::string c,std::string m):std::runtime_error(m.empty()?c:m),code(c),message(m){}};
 namespace detail {
+struct ServiceRetime {
+ OAServiceFrame& request;
+ void operator()(std::uint32_t remaining_ms,std::string& rebuilt) const {
+  request.timeout_ms=remaining_ms;
+  rebuilt.clear();
+  enc_oa_service_frame(rebuilt,request,0);
+  service_payload(rebuilt);
+ }
+};
+template<class Transport,class Access=::abstraction::ipc::detail::GeneratedFrameCall>
+auto exchange_service_frame(Transport& transport,std::string_view frame,OAServiceFrame& request,int)
+ -> decltype(Access::exchange(transport,frame,ServiceRetime{request})) {
+ return Access::exchange(transport,frame,ServiceRetime{request});
+}
+template<class Transport>
+decltype(auto) exchange_service_frame(Transport& transport,std::string_view frame,OAServiceFrame&,long) {
+ return transport.exchange_frame(frame);
+}
 inline Raw service_response(std::string_view frame,std::string_view service,std::string_view method){
  Reader r{frame};r.skip_ws();auto v=decode_oa_service_reply(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");if(v.version!=1)throw DispatchError("unknown_version");if(v.service!=service||v.method!=method)throw DispatchError("mismatched_response");
  if(!v.ok){Reader e{v.payload};e.depth=1;e.skip_ws();auto error=decode_oa_service_error(e);e.skip_ws();if(e.pos!=e.buf.size())e.refuse("trailing_bytes");if(error.code.empty())throw DispatchError("invalid_error");throw ServiceError(error.code,error.message);}return v.payload;
 }
 inline std::string service_reply(const OAServiceFrame& request,const Raw& payload,const ServiceError* error=nullptr){
  OAServiceReply reply;reply.version=1;reply.service=request.service;reply.method=request.method;reply.ok=error==nullptr;reply.payload=payload;
- if(error){OAServiceError e;e.code=error->code.empty()?"handler_error":error->code;e.message=error->message;reply.payload.clear();enc_oa_service_error(reply.payload,e,1);}
+ if(error){OAServiceError e;e.code=error->code.empty()?"internal":error->code;e.message=error->code.empty()?"handler failed":error->message;reply.payload.clear();enc_oa_service_error(reply.payload,e,1);}
  std::string frame;enc_oa_service_reply(frame,reply,0);Reader r{frame};r.skip_ws();decode_oa_service_reply(r);return frame;
 }
 }  // namespace detail
+// The context a handler call runs under (abstraction-ipc IPC-A1, IPC-D5):
+// the caller's remaining time the frame carried as timeout_ms, and a flag the
+// receiver sets when the caller's connection closes. A handler reads it
+// through call_context() and stops its work once done().
+struct CallContext{
+ std::optional<std::chrono::steady_clock::time_point> deadline;
+ const std::atomic<bool>* closed=nullptr;
+ // Time left before the deadline, never below zero; none without one.
+ std::optional<std::chrono::milliseconds> remaining()const{if(!deadline)return std::nullopt;auto left=std::chrono::duration_cast<std::chrono::milliseconds>(*deadline-std::chrono::steady_clock::now());return left.count()<0?std::chrono::milliseconds(0):left;}
+ // Whether the caller's deadline passed or its connection closed.
+ bool done()const{if(closed&&closed->load())return true;return deadline&&std::chrono::steady_clock::now()>=*deadline;}
+};
+namespace detail {
+inline thread_local const CallContext* current_call=nullptr;
+struct CallScope{const CallContext* prior;explicit CallScope(const CallContext* c):prior(current_call){current_call=c;}~CallScope(){current_call=prior;}CallScope(const CallScope&)=delete;CallScope& operator=(const CallScope&)=delete;};
+inline CallContext call_context_of(const OAServiceFrame& v,const std::atomic<bool>* closed){CallContext c;c.closed=closed;if(v.timeout_ms&&*v.timeout_ms<=std::int64_t(86400000)*36500){auto ms=*v.timeout_ms<0?0:*v.timeout_ms;c.deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(ms);}return c;}
+}  // namespace detail
+// The CallContext of the handler call running on this thread; outside one, a
+// context with no deadline that never closes.
+inline CallContext call_context(){return detail::current_call?*detail::current_call:CallContext{};}
 
 // The base-protocol service every dispatcher answers beside its own.
 inline constexpr std::string_view kEndpointContract="abstraction.facade/endpoint@1";
@@ -7462,9 +8987,30 @@ template<class... Services>std::string describe_endpoint_with_checks(std::string
  }catch(const Refusal&e){ServiceError error(e.word,"");return detail::service_reply(v,"",&error);}
 }
 template<class... Services>std::string describe_endpoint(std::string_view frame,const std::string& program,const std::string& version,const Services&... services){return describe_endpoint_with_checks(frame,program,version,std::vector<EndpointProducerCheck>{},services...);}
+
+namespace detail {
+inline std::map<std::string,std::string> description_arguments(const EndpointDescription& description, std::string_view contract) {
+	if (description.outcome != EndpointDescriptionOutcome::Described) return {};
+	const EndpointServiceState* selected = nullptr;
+	for (const auto& service : description.services) {
+		if (service.service != contract) continue;
+		if (selected) return {};
+		selected = &service;
+	}
+	if (!selected || selected->readiness != EndpointServiceReadiness::Ready) return {};
+	return selected->capabilities;
+}
+inline bool description_supports(const std::map<std::string,std::string>& arguments, const std::string& member) {
+	auto capability = arguments.find(member);
+	return capability != arguments.end() && capability->second == "true";
+}
+}
 struct Messages{virtual ~Messages()=default;
 virtual ObserveDeliveryResult observe_delivery(const MessageRef& reference,const std::string& pairing_epoch)=0;
 virtual InboxPage inboxes_for_person(const std::string& cursor)=0;
+virtual LoopPage loops_for_person()=0;
+virtual LoopEditResult set_loop_replies_for_person(const LoopRepliesEdit& edit)=0;
+virtual LoopEditResult continue_loop_for_person(const std::string& conversation,const std::string& stop)=0;
 virtual ChatInboxChange inbox_open_chat(const std::string& instance,const std::string& source_context,const std::string& status,const ChatBinding& binding)=0;
 virtual SendResult send_chat(const std::string& instance,const std::string& source_context,const ChatSendRequest& request)=0;
 virtual PrepareResult prepare(const std::string& instance,const std::string& source_context,const PrepareRequest& request)=0;
@@ -7475,20 +9021,54 @@ virtual SendResult send(const std::string& instance,const std::string& source_co
 virtual Page wait(const std::string& instance,const std::string& context,const View& view,const std::string& after,const std::string& revision,const std::int64_t& wait_ms)=0;
 virtual Page read_for_person(const std::string& message_id)=0;
 virtual StopResult stop_for_person(const std::string& message_id)=0;
+virtual FullToolsResult request_full_tools(const std::string& instance,const std::string& source_context,const FullToolsRequest& request)=0;
 virtual TurnWakeResult turn_wake(const std::string& instance,const std::string& source_context,const std::string& wake)=0;
+virtual TurnWakeResult person_turn(const std::string& instance,const std::string& source_context)=0;
+virtual LoopPage loops_for_person_with_cursor(const std::optional<std::string>&){return loops_for_person();}
+virtual ChatInboxChange inbox_open_chat_with_predecessor(const std::string& instance,const std::string& source_context,const std::string& status,const ChatBinding& binding,const std::optional<std::string>&){return inbox_open_chat(instance,source_context,status,binding);}
 };
 template<class Transport>struct MessagesClient:Messages{Transport& transport_;explicit MessagesClient(Transport&t):transport_(t){}
+private:
+std::map<std::string,std::string> described_arguments_;
+public:
+// with_description uses the Describe result of this retained session.
+MessagesClient with_description(const EndpointDescription& description)const{MessagesClient client(transport_);client.described_arguments_=detail::description_arguments(description,"abstraction.facade/messages@1");return client;}
 ObserveDeliveryResult observe_delivery(const MessageRef& reference,const std::string& pairing_epoch)override{detail::OAMessagesObserveDeliveryArguments args;
 args.reference=reference;
 args.pairing_epoch=pairing_epoch;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ObserveDelivery";detail::enc_oa_messages_observe_delivery_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_observe_delivery_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_observe_delivery_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 InboxPage inboxes_for_person(const std::string& cursor)override{detail::OAMessagesInboxesForPersonArguments args;
 args.cursor=cursor;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxesForPerson";detail::enc_oa_messages_inboxes_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inboxes_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inboxes_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+LoopPage loops_for_person()override{detail::OAMessagesLoopsForPersonArguments args;
+return send_loops_for_person(args);}
+LoopPage loops_for_person_with_cursor(const std::optional<std::string>& cursor)override{if(!detail::description_supports(described_arguments_,"LoopsForPerson.cursor"))throw DispatchError("unknown_field");detail::OAMessagesLoopsForPersonArguments args;
+if(cursor)args.cursor=*cursor;
+return send_loops_for_person(args);}
+private:
+LoopPage send_loops_for_person(const detail::OAMessagesLoopsForPersonArguments& args){
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="LoopsForPerson";detail::enc_oa_messages_loops_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_loops_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+public:
+LoopEditResult set_loop_replies_for_person(const LoopRepliesEdit& edit)override{detail::OAMessagesSetLoopRepliesForPersonArguments args;
+args.edit=edit;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="SetLoopRepliesForPerson";detail::enc_oa_messages_set_loop_replies_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_set_loop_replies_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+LoopEditResult continue_loop_for_person(const std::string& conversation,const std::string& stop)override{detail::OAMessagesContinueLoopForPersonArguments args;
+args.conversation=conversation;
+args.stop=stop;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ContinueLoopForPerson";detail::enc_oa_messages_continue_loop_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_continue_loop_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ChatInboxChange inbox_open_chat(const std::string& instance,const std::string& source_context,const std::string& status,const ChatBinding& binding)override{detail::OAMessagesInboxOpenChatArguments args;
@@ -7496,16 +9076,27 @@ args.instance=instance;
 args.source_context=source_context;
 args.status=status;
 args.binding=binding;
+return send_inbox_open_chat(args);}
+ChatInboxChange inbox_open_chat_with_predecessor(const std::string& instance,const std::string& source_context,const std::string& status,const ChatBinding& binding,const std::optional<std::string>& predecessor)override{if(!detail::description_supports(described_arguments_,"InboxOpenChat.predecessor"))throw DispatchError("unknown_field");detail::OAMessagesInboxOpenChatArguments args;
+args.instance=instance;
+args.source_context=source_context;
+args.status=status;
+args.binding=binding;
+if(predecessor)args.predecessor=*predecessor;
+return send_inbox_open_chat(args);}
+private:
+ChatInboxChange send_inbox_open_chat(const detail::OAMessagesInboxOpenChatArguments& args){
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxOpenChat";detail::enc_oa_messages_inbox_open_chat_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inbox_open_chat_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inbox_open_chat_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
+public:
 SendResult send_chat(const std::string& instance,const std::string& source_context,const ChatSendRequest& request)override{detail::OAMessagesSendChatArguments args;
 args.instance=instance;
 args.source_context=source_context;
 args.request=request;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="SendChat";detail::enc_oa_messages_send_chat_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_send_chat_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_send_chat_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 PrepareResult prepare(const std::string& instance,const std::string& source_context,const PrepareRequest& request)override{detail::OAMessagesPrepareArguments args;
@@ -7513,7 +9104,7 @@ args.instance=instance;
 args.source_context=source_context;
 args.request=request;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Prepare";detail::enc_oa_messages_prepare_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_prepare_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_prepare_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 SendResult reply(const std::string& instance,const std::string& source_context,const std::string& message_id,const std::string& body)override{detail::OAMessagesReplyArguments args;
@@ -7522,7 +9113,7 @@ args.source_context=source_context;
 args.message_id=message_id;
 args.body=body;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Reply";detail::enc_oa_messages_reply_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_reply_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_reply_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 InboxChange inbox_open(const std::string& instance,const std::string& context,const std::string& status)override{detail::OAMessagesInboxOpenArguments args;
@@ -7530,13 +9121,13 @@ args.instance=instance;
 args.context=context;
 args.status=status;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxOpen";detail::enc_oa_messages_inbox_open_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inbox_open_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inbox_open_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 InboxPage inboxes_list(const InboxQuery& query)override{detail::OAMessagesInboxesListArguments args;
 args.query=query;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxesList";detail::enc_oa_messages_inboxes_list_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inboxes_list_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inboxes_list_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 SendResult send(const std::string& instance,const std::string& source_context,const SendRequest& request)override{detail::OAMessagesSendArguments args;
@@ -7544,7 +9135,7 @@ args.instance=instance;
 args.source_context=source_context;
 args.request=request;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Send";detail::enc_oa_messages_send_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_send_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_send_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 Page wait(const std::string& instance,const std::string& context,const View& view,const std::string& after,const std::string& revision,const std::int64_t& wait_ms)override{detail::OAMessagesWaitArguments args;
@@ -7555,19 +9146,27 @@ args.after=after;
 args.revision=revision;
 args.wait_ms=wait_ms;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Wait";detail::enc_oa_messages_wait_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_wait_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_wait_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 Page read_for_person(const std::string& message_id)override{detail::OAMessagesReadForPersonArguments args;
 args.message_id=message_id;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ReadForPerson";detail::enc_oa_messages_read_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_read_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_read_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 StopResult stop_for_person(const std::string& message_id)override{detail::OAMessagesStopForPersonArguments args;
 args.message_id=message_id;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="StopForPerson";detail::enc_oa_messages_stop_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_stop_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_stop_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+FullToolsResult request_full_tools(const std::string& instance,const std::string& source_context,const FullToolsRequest& request)override{detail::OAMessagesRequestFullToolsArguments args;
+args.instance=instance;
+args.source_context=source_context;
+args.request=request;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="RequestFullTools";detail::enc_oa_messages_request_full_tools_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_request_full_tools_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 TurnWakeResult turn_wake(const std::string& instance,const std::string& source_context,const std::string& wake)override{detail::OAMessagesTurnWakeArguments args;
@@ -7575,7 +9174,14 @@ args.instance=instance;
 args.source_context=source_context;
 args.wake=wake;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="TurnWake";detail::enc_oa_messages_turn_wake_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=transport_.exchange_frame(frame);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_turn_wake_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_turn_wake_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+TurnWakeResult person_turn(const std::string& instance,const std::string& source_context)override{detail::OAMessagesPersonTurnArguments args;
+args.instance=instance;
+args.source_context=source_context;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="PersonTurn";detail::enc_oa_messages_person_turn_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_person_turn_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 };
@@ -7585,12 +9191,18 @@ struct MessagesDispatcher:FrameWriter,FrameExchanger{Messages&handler;explicit M
 template<class H,class=decltype(static_cast<Messages&>(*static_cast<H*>(nullptr)))>explicit MessagesDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/messages@1",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:a67a6a5fef4428a3e5ace2a8e88758ddce5f9af53be5bcdc973aadde2358f653";}
+std::string describe_service_definition_hash()const{return "sha256:c323dba2008707165b97adb33d78fed6fb22d972c6ee29add7dd972f43dae39e";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/messages@1")throw DispatchError("unknown_service");
 if(v.method=="ObserveDelivery"){
 throw DispatchError("wrong_mode");}
 if(v.method=="InboxesForPerson"){
+throw DispatchError("wrong_mode");}
+if(v.method=="LoopsForPerson"){
+throw DispatchError("wrong_mode");}
+if(v.method=="SetLoopRepliesForPerson"){
+throw DispatchError("wrong_mode");}
+if(v.method=="ContinueLoopForPerson"){
 throw DispatchError("wrong_mode");}
 if(v.method=="InboxOpenChat"){
 throw DispatchError("wrong_mode");}
@@ -7612,15 +9224,30 @@ if(v.method=="ReadForPerson"){
 throw DispatchError("wrong_mode");}
 if(v.method=="StopForPerson"){
 throw DispatchError("wrong_mode");}
+if(v.method=="RequestFullTools"){
+throw DispatchError("wrong_mode");}
 if(v.method=="TurnWake"){
 throw DispatchError("wrong_mode");}
+if(v.method=="PersonTurn"){
+throw DispatchError("wrong_mode");}
 throw DispatchError("unknown_method");}
-std::string exchange_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service==kEndpointContract)return describe_endpoint(frame,std::string(),std::string(),*this);if(v.service==kEndpointV2Contract)return describe_endpoint(frame,std::string(),std::string(),*this);if(v.service!="abstraction.facade/messages@1"){ServiceError e("unknown_service","");return detail::service_reply(v,"",&e);}
+std::string exchange_frame(std::string_view frame)override{return exchange_frame(frame,nullptr);}
+// Answers frame. closed, a flag the receiver sets when the caller's connection
+// closes, and the frame's timeout_ms make the CallContext the handler reads
+// through call_context().
+std::string exchange_frame(std::string_view frame,const std::atomic<bool>* closed){auto v=detail::service_payload(frame);if(v.service==kEndpointContract)return describe_endpoint(frame,std::string(),std::string(),*this);if(v.service==kEndpointV2Contract)return describe_endpoint(frame,std::string(),std::string(),*this);if(v.service!="abstraction.facade/messages@1"){ServiceError e("unknown_service","");return detail::service_reply(v,"",&e);}
+const CallContext call=detail::call_context_of(v,closed);detail::CallScope scope(&call);
 try{
 if(v.method=="ObserveDelivery"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_observe_delivery_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_observe_delivery(args);return detail::service_reply(v,payload);}
 if(v.method=="InboxesForPerson"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_inboxes_for_person_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_inboxes_for_person(args);return detail::service_reply(v,payload);}
+if(v.method=="LoopsForPerson"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_loops_for_person_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_loops_for_person(args);return detail::service_reply(v,payload);}
+if(v.method=="SetLoopRepliesForPerson"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_set_loop_replies_for_person_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_set_loop_replies_for_person(args);return detail::service_reply(v,payload);}
+if(v.method=="ContinueLoopForPerson"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_continue_loop_for_person_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_continue_loop_for_person(args);return detail::service_reply(v,payload);}
 if(v.method=="InboxOpenChat"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_inbox_open_chat_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_inbox_open_chat(args);return detail::service_reply(v,payload);}
 if(v.method=="SendChat"){
@@ -7641,8 +9268,12 @@ if(v.method=="ReadForPerson"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_read_for_person_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_read_for_person(args);return detail::service_reply(v,payload);}
 if(v.method=="StopForPerson"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_stop_for_person_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_stop_for_person(args);return detail::service_reply(v,payload);}
+if(v.method=="RequestFullTools"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_request_full_tools_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_request_full_tools(args);return detail::service_reply(v,payload);}
 if(v.method=="TurnWake"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_turn_wake_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_turn_wake(args);return detail::service_reply(v,payload);}
+if(v.method=="PersonTurn"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_person_turn_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_person_turn(args);return detail::service_reply(v,payload);}
 throw ServiceError("unknown_method","");}catch(const ServiceError&e){return detail::service_reply(v,"",&e);}catch(const Refusal&e){ServiceError error(e.word,"");return detail::service_reply(v,"",&error);}
 }
 private:
@@ -7650,7 +9281,7 @@ Raw invoke_observe_delivery(const detail::OAMessagesObserveDeliveryArguments&arg
 ObserveDeliveryResult result{};
 try{
 result=handler.observe_delivery(args.reference,args.pairing_epoch);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesObserveDeliveryResult value;
 value.value=result;
@@ -7661,18 +9292,51 @@ Raw invoke_inboxes_for_person(const detail::OAMessagesInboxesForPersonArguments&
 InboxPage result{};
 try{
 result=handler.inboxes_for_person(args.cursor);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesInboxesForPersonResult value;
 value.value=result;
 Raw payload;detail::enc_oa_messages_inboxes_for_person_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_inboxes_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
 }catch(...){throw ServiceError("invalid_result","");}
 }
+Raw invoke_loops_for_person(const detail::OAMessagesLoopsForPersonArguments&args){
+LoopPage result{};
+try{
+result=handler.loops_for_person_with_cursor(!args.cursor.empty()?std::optional<std::string>{args.cursor}:std::nullopt);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAMessagesLoopsForPersonResult value;
+value.value=result;
+Raw payload;detail::enc_oa_messages_loops_for_person_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_loops_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_set_loop_replies_for_person(const detail::OAMessagesSetLoopRepliesForPersonArguments&args){
+LoopEditResult result{};
+try{
+result=handler.set_loop_replies_for_person(args.edit);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAMessagesSetLoopRepliesForPersonResult value;
+value.value=result;
+Raw payload;detail::enc_oa_messages_set_loop_replies_for_person_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_set_loop_replies_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_continue_loop_for_person(const detail::OAMessagesContinueLoopForPersonArguments&args){
+LoopEditResult result{};
+try{
+result=handler.continue_loop_for_person(args.conversation,args.stop);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAMessagesContinueLoopForPersonResult value;
+value.value=result;
+Raw payload;detail::enc_oa_messages_continue_loop_for_person_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_continue_loop_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
 Raw invoke_inbox_open_chat(const detail::OAMessagesInboxOpenChatArguments&args){
 ChatInboxChange result{};
 try{
-result=handler.inbox_open_chat(args.instance,args.source_context,args.status,args.binding);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+result=handler.inbox_open_chat_with_predecessor(args.instance,args.source_context,args.status,args.binding,!args.predecessor.empty()?std::optional<std::string>{args.predecessor}:std::nullopt);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesInboxOpenChatResult value;
 value.value=result;
@@ -7683,7 +9347,7 @@ Raw invoke_send_chat(const detail::OAMessagesSendChatArguments&args){
 SendResult result{};
 try{
 result=handler.send_chat(args.instance,args.source_context,args.request);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesSendChatResult value;
 value.value=result;
@@ -7694,7 +9358,7 @@ Raw invoke_prepare(const detail::OAMessagesPrepareArguments&args){
 PrepareResult result{};
 try{
 result=handler.prepare(args.instance,args.source_context,args.request);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesPrepareResult value;
 value.value=result;
@@ -7705,7 +9369,7 @@ Raw invoke_reply(const detail::OAMessagesReplyArguments&args){
 SendResult result{};
 try{
 result=handler.reply(args.instance,args.source_context,args.message_id,args.body);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesReplyResult value;
 value.value=result;
@@ -7716,7 +9380,7 @@ Raw invoke_inbox_open(const detail::OAMessagesInboxOpenArguments&args){
 InboxChange result{};
 try{
 result=handler.inbox_open(args.instance,args.context,args.status);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesInboxOpenResult value;
 value.value=result;
@@ -7727,7 +9391,7 @@ Raw invoke_inboxes_list(const detail::OAMessagesInboxesListArguments&args){
 InboxPage result{};
 try{
 result=handler.inboxes_list(args.query);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesInboxesListResult value;
 value.value=result;
@@ -7738,7 +9402,7 @@ Raw invoke_send(const detail::OAMessagesSendArguments&args){
 SendResult result{};
 try{
 result=handler.send(args.instance,args.source_context,args.request);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesSendResult value;
 value.value=result;
@@ -7749,7 +9413,7 @@ Raw invoke_wait(const detail::OAMessagesWaitArguments&args){
 Page result{};
 try{
 result=handler.wait(args.instance,args.context,args.view,args.after,args.revision,args.wait_ms);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesWaitResult value;
 value.value=result;
@@ -7760,7 +9424,7 @@ Raw invoke_read_for_person(const detail::OAMessagesReadForPersonArguments&args){
 Page result{};
 try{
 result=handler.read_for_person(args.message_id);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesReadForPersonResult value;
 value.value=result;
@@ -7771,22 +9435,44 @@ Raw invoke_stop_for_person(const detail::OAMessagesStopForPersonArguments&args){
 StopResult result{};
 try{
 result=handler.stop_for_person(args.message_id);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesStopForPersonResult value;
 value.value=result;
 Raw payload;detail::enc_oa_messages_stop_for_person_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_stop_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
 }catch(...){throw ServiceError("invalid_result","");}
 }
+Raw invoke_request_full_tools(const detail::OAMessagesRequestFullToolsArguments&args){
+FullToolsResult result{};
+try{
+result=handler.request_full_tools(args.instance,args.source_context,args.request);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAMessagesRequestFullToolsResult value;
+value.value=result;
+Raw payload;detail::enc_oa_messages_request_full_tools_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_request_full_tools_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
 Raw invoke_turn_wake(const detail::OAMessagesTurnWakeArguments&args){
 TurnWakeResult result{};
 try{
 result=handler.turn_wake(args.instance,args.source_context,args.wake);
-}catch(const ServiceError&){throw;}catch(...){throw ServiceError("handler_error","handler failed");}
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesTurnWakeResult value;
 value.value=result;
 Raw payload;detail::enc_oa_messages_turn_wake_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_turn_wake_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_person_turn(const detail::OAMessagesPersonTurnArguments&args){
+TurnWakeResult result{};
+try{
+result=handler.person_turn(args.instance,args.source_context);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAMessagesPersonTurnResult value;
+value.value=result;
+Raw payload;detail::enc_oa_messages_person_turn_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_person_turn_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
 }catch(...){throw ServiceError("invalid_result","");}
 }
 private:
@@ -7885,6 +9571,20 @@ inline std::string encode_turn_wake_result(const TurnWakeResult& v){return detai
 inline TurnWakeResult decode_turn_wake_result(std::string_view in){std::size_t n=0;auto v=detail::decode_turn_wake_result_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
+inline FullToolsRequest decode_full_tools_request_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_full_tools_request(r);consumed=r.pos;return v;}
+inline std::string encode_full_tools_request_at(const FullToolsRequest& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_full_tools_request(out,v,depth);std::size_t n=0;decode_full_tools_request_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_full_tools_request(const FullToolsRequest& v){return detail::encode_full_tools_request_at(v,0)+"\n";}
+inline FullToolsRequest decode_full_tools_request(std::string_view in){std::size_t n=0;auto v=detail::decode_full_tools_request_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline FullToolsResult decode_full_tools_result_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_full_tools_result(r);consumed=r.pos;return v;}
+inline std::string encode_full_tools_result_at(const FullToolsResult& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_full_tools_result(out,v,depth);std::size_t n=0;decode_full_tools_result_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_full_tools_result(const FullToolsResult& v){return detail::encode_full_tools_result_at(v,0)+"\n";}
+inline FullToolsResult decode_full_tools_result(std::string_view in){std::size_t n=0;auto v=detail::decode_full_tools_result_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
 inline ChatLaunch decode_chat_launch_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_chat_launch(r);consumed=r.pos;return v;}
 inline std::string encode_chat_launch_at(const ChatLaunch& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_chat_launch(out,v,depth);std::size_t n=0;decode_chat_launch_at(out,depth,64,n);return out;}
 }  // namespace detail
@@ -7932,6 +9632,41 @@ inline std::string encode_program_chats_at(const ProgramChats& v,int depth){deta
 }  // namespace detail
 inline std::string encode_program_chats(const ProgramChats& v){return detail::encode_program_chats_at(v,0)+"\n";}
 inline ProgramChats decode_program_chats(std::string_view in){std::size_t n=0;auto v=detail::decode_program_chats_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline LoopStop decode_loop_stop_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_loop_stop(r);consumed=r.pos;return v;}
+inline std::string encode_loop_stop_at(const LoopStop& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_loop_stop(out,v,depth);std::size_t n=0;decode_loop_stop_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_loop_stop(const LoopStop& v){return detail::encode_loop_stop_at(v,0)+"\n";}
+inline LoopStop decode_loop_stop(std::string_view in){std::size_t n=0;auto v=detail::decode_loop_stop_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline LoopPair decode_loop_pair_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_loop_pair(r);consumed=r.pos;return v;}
+inline std::string encode_loop_pair_at(const LoopPair& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_loop_pair(out,v,depth);std::size_t n=0;decode_loop_pair_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_loop_pair(const LoopPair& v){return detail::encode_loop_pair_at(v,0)+"\n";}
+inline LoopPair decode_loop_pair(std::string_view in){std::size_t n=0;auto v=detail::decode_loop_pair_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline LoopPage decode_loop_page_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_loop_page(r);consumed=r.pos;return v;}
+inline std::string encode_loop_page_at(const LoopPage& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_loop_page(out,v,depth);std::size_t n=0;decode_loop_page_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_loop_page(const LoopPage& v){return detail::encode_loop_page_at(v,0)+"\n";}
+inline LoopPage decode_loop_page(std::string_view in){std::size_t n=0;auto v=detail::decode_loop_page_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline LoopRepliesEdit decode_loop_replies_edit_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_loop_replies_edit(r);consumed=r.pos;return v;}
+inline std::string encode_loop_replies_edit_at(const LoopRepliesEdit& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_loop_replies_edit(out,v,depth);std::size_t n=0;decode_loop_replies_edit_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_loop_replies_edit(const LoopRepliesEdit& v){return detail::encode_loop_replies_edit_at(v,0)+"\n";}
+inline LoopRepliesEdit decode_loop_replies_edit(std::string_view in){std::size_t n=0;auto v=detail::decode_loop_replies_edit_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline LoopEditResult decode_loop_edit_result_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_loop_edit_result(r);consumed=r.pos;return v;}
+inline std::string encode_loop_edit_result_at(const LoopEditResult& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_loop_edit_result(out,v,depth);std::size_t n=0;decode_loop_edit_result_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_loop_edit_result(const LoopEditResult& v){return detail::encode_loop_edit_result_at(v,0)+"\n";}
+inline LoopEditResult decode_loop_edit_result(std::string_view in){std::size_t n=0;auto v=detail::decode_loop_edit_result_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline InboxPage decode_inbox_page_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_inbox_page(r);consumed=r.pos;return v;}

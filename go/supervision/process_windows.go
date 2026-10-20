@@ -25,7 +25,7 @@ const attributeJobList = 0x0002000d
 const attributeSecurityCapabilities = 0x00020009
 
 // securityCapabilities is SECURITY_CAPABILITIES: the AppContainer's SID and
-// its capabilities, here ContainerCapabilitySID alone.
+// its capabilities: Options.AppCapability's, or none.
 type securityCapabilities struct {
 	AppContainerSid *windows.SID
 	Capabilities    *windows.SIDAndAttributes
@@ -51,6 +51,67 @@ func containerSID(s string, env []string) (*windows.SID, error) {
 		return nil, fmt.Errorf("%w: the environment names no LOCALAPPDATA, which a contained start needs", ErrContainer)
 	}
 	return sid, nil
+}
+
+var procDeriveCapabilitySids = windows.NewLazySystemDLL("kernelbase.dll").NewProc("DeriveCapabilitySidsFromName")
+
+// AppCapabilitySID is the capability SID Windows derives from the name
+// openabstractions.app.<app> (DeriveCapabilitySidsFromName): the one
+// capability a box of app carries when its declaration carries the
+// ancestor-attributes widening (Options.AppCapability), and the SID the
+// per-machine install names on the system drive's root and the profiles
+// folder (provider kit KIT-S7). Windows derives it from the name alone, so it
+// is the same for every account and workspace.
+func AppCapabilitySID(app string) (string, error) {
+	if !validCapabilityApp(app) {
+		return "", fmt.Errorf("%w: %q is no box app name", ErrContainer, app)
+	}
+	if err := procDeriveCapabilitySids.Find(); err != nil {
+		return "", err
+	}
+	name, err := windows.UTF16PtrFromString(appCapabilityPrefix + app)
+	if err != nil {
+		return "", err
+	}
+	var groups, caps **windows.SID
+	var groupCount, capCount uint32
+	ok, _, callErr := procDeriveCapabilitySids.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&groups)), uintptr(unsafe.Pointer(&groupCount)),
+		uintptr(unsafe.Pointer(&caps)), uintptr(unsafe.Pointer(&capCount)))
+	if ok == 0 {
+		return "", fmt.Errorf("supervision: DeriveCapabilitySidsFromName %s: %w", appCapabilityPrefix+app, callErr)
+	}
+	var got string
+	if capCount == 1 {
+		got = (*caps).String()
+	}
+	for _, list := range []struct {
+		p **windows.SID
+		n uint32
+	}{{groups, groupCount}, {caps, capCount}} {
+		for _, sid := range unsafe.Slice(list.p, list.n) {
+			windows.LocalFree(windows.Handle(unsafe.Pointer(sid)))
+		}
+		windows.LocalFree(windows.Handle(unsafe.Pointer(list.p)))
+	}
+	if parts := strings.Split(got, "-"); len(parts) != 13 || !strings.HasPrefix(got, "S-1-15-3-1024-") {
+		return "", fmt.Errorf("supervision: %s derives no capability SID (%d)", appCapabilityPrefix+app, capCount)
+	}
+	return got, nil
+}
+
+// appCapability is the SID Options.AppCapability names, or nil.
+func appCapability(app, container string) (*windows.SID, error) {
+	if app == "" {
+		return nil, nil
+	}
+	if container == "" {
+		return nil, fmt.Errorf("%w: an app capability needs a container", ErrContainer)
+	}
+	value, err := AppCapabilitySID(app)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the capability of %s: %v", ErrContainer, app, err)
+	}
+	return windows.StringToSid(value)
 }
 
 var queryJobProc = windows.NewLazySystemDLL("kernel32.dll").NewProc("QueryInformationJobObject")
@@ -122,7 +183,11 @@ func setJob(job windows.Handle, class int32, data unsafe.Pointer, size uint32) e
 }
 
 type Process struct {
-	handle, job         windows.Handle
+	handle, job windows.Handle
+	// rootMu serializes a nonblocking liveness check with the root handle's
+	// close. The job and its members have their own lock.
+	rootMu              sync.Mutex
+	rootClosed          bool
 	container           string
 	id                  int
 	started             time.Time
@@ -163,6 +228,33 @@ func (p *Process) Exit() (Exit, bool) {
 
 func (p *Process) PID() int             { return p.id }
 func (p *Process) StartTime() time.Time { return p.started }
+
+// Alive reports whether the started process is still running. It checks
+// the held handle without waiting for the process. It doesn't report
+// whether the rest of the tree has ended.
+func (p *Process) Alive() (bool, error) {
+	p.rootMu.Lock()
+	defer p.rootMu.Unlock()
+	if p.rootClosed {
+		return false, nil
+	}
+	return heldProcessAlive(p.handle)
+}
+
+func heldProcessAlive(handle windows.Handle) (bool, error) {
+	status, err := windows.WaitForSingleObject(handle, 0)
+	if err != nil {
+		return false, err
+	}
+	switch status {
+	case uint32(windows.WAIT_TIMEOUT):
+		return true, nil
+	case windows.WAIT_OBJECT_0:
+		return false, nil
+	default:
+		return false, fmt.Errorf("supervision: process liveness wait returned 0x%x", status)
+	}
+}
 
 // Contains verifies that the exact PID and creation-time identity is a member
 // of this still-owned job. It does not infer ownership from a parent PID.
@@ -235,11 +327,11 @@ func (p *Process) LendTo(h uintptr, access uint32, pid int) (uintptr, error) {
 	if inJob == 0 {
 		return 0, fmt.Errorf("supervision: process %d is outside the owned job", pid)
 	}
-	status, err := windows.WaitForSingleObject(process, 0)
+	alive, err := heldProcessAlive(process)
 	if err != nil {
 		return 0, fmt.Errorf("supervision: check engine process %d: %w", pid, err)
 	}
-	if status != uint32(windows.WAIT_TIMEOUT) {
+	if !alive {
 		return 0, fmt.Errorf("supervision: engine process %d has ended", pid)
 	}
 	container, err := processContainerSID(process)
@@ -320,15 +412,16 @@ func (p *Process) memberHandles() ([]windows.Handle, error) {
 			return nil, err
 		}
 		counts := (*[2]uint32)(unsafe.Pointer(&data[0]))
-		ids := unsafe.Slice((*uintptr)(unsafe.Add(unsafe.Pointer(&data[0]), 8)), int(counts[1]))
+		count := counts[1]
+		if count > uint32(capacity) || count != counts[0] {
+			return nil, errors.New("supervision: job process list is incomplete")
+		}
+		ids := unsafe.Slice((*uintptr)(unsafe.Add(unsafe.Pointer(&data[0]), 8)), int(count))
 		for _, id := range ids {
 			if time.Now().After(p.terminationDeadline) {
 				return result, errors.New("supervision: member observation deadline")
 			}
-			h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(id))
-			if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
-				continue
-			} // Already exited and released.
+			h, err := p.openMemberHandle(uint32(id))
 			if err != nil {
 				return result, err
 			}
@@ -338,6 +431,31 @@ func (p *Process) memberHandles() ([]windows.Handle, error) {
 	}
 	return nil, errors.New("supervision: job process list exceeds observation bound")
 }
+
+// Check the opened process itself before using its signal. A process ID from
+// the list does not prove that the process opened under it still belongs to
+// this job.
+func (p *Process) openMemberHandle(id uint32) (windows.Handle, error) {
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, id)
+	if err != nil {
+		return 0, fmt.Errorf("supervision: open listed process %d: %w", id, err)
+	}
+	var inJob uint32
+	ok, _, checkErr := isProcessInJobProc.Call(uintptr(h), uintptr(p.job), uintptr(unsafe.Pointer(&inJob)))
+	if ok == 0 {
+		windows.CloseHandle(h)
+		return 0, fmt.Errorf("supervision: check listed process %d's job: %w", id, checkErr)
+	}
+	if inJob == 0 {
+		status, err := windows.WaitForSingleObject(h, 0)
+		if err != nil || status != windows.WAIT_OBJECT_0 {
+			windows.CloseHandle(h)
+			return 0, errors.Join(fmt.Errorf("supervision: listed process %d is outside the job and its exit is unconfirmed", id), err)
+		}
+	}
+	return h, nil
+}
+
 func (p *Process) closeJob() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -373,7 +491,7 @@ func (p *Process) Wait() (int, error) {
 }
 
 func (p *Process) wait() (int, error) {
-	defer windows.CloseHandle(p.handle)
+	defer p.closeRoot()
 	defer p.closeJob()
 	code, exited, stopped, err := p.waitTree()
 	if exited {
@@ -383,6 +501,14 @@ func (p *Process) wait() (int, error) {
 		p.exit, p.exitKnown = Exit{Unknown: err.Error(), ProcessMemoryLimit: p.memoryLimit}, true
 	}
 	return int(code), err
+}
+
+func (p *Process) closeRoot() {
+	p.rootMu.Lock()
+	defer p.rootMu.Unlock()
+	p.rootClosed = true
+	//unchecked: Wait owns this handle's single close after observing the process
+	_ = windows.CloseHandle(p.handle)
 }
 
 // stoppedBy decides whether Stop ended the parent: a stop was asked for, the
@@ -447,8 +573,19 @@ func (p *Process) observe(code uint32, stopped bool) {
 // is true once the parent's exit code was read, and stopped when Stop came
 // before the parent's exit.
 func (p *Process) waitTree() (code uint32, exited, stopped bool, _ error) {
-	if _, err := windows.WaitForSingleObject(p.handle, windows.INFINITE); err != nil {
+	status, err := windows.WaitForSingleObject(p.handle, windows.INFINITE)
+	if err != nil {
 		return 0, false, false, err
+	}
+	if status != windows.WAIT_OBJECT_0 {
+		return 0, false, false, fmt.Errorf("supervision: root process wait returned 0x%x", status)
+	}
+	pid, err := windows.GetProcessId(p.handle)
+	if err != nil {
+		return 0, false, false, fmt.Errorf("supervision: read the signaled root identity: %w", err)
+	}
+	if pid == 0 || int(pid) != p.id {
+		return 0, false, false, errors.New("supervision: signaled handle does not name the owned root process")
 	}
 	if err := windows.GetExitCodeProcess(p.handle, &code); err != nil {
 		return 0, false, false, err
@@ -477,21 +614,29 @@ func (p *Process) waitTree() (code uint32, exited, stopped bool, _ error) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	for _, member := range p.members {
-		remaining := time.Until(deadline)
-		if remaining < 0 {
-			return code, true, stopped, errors.New("supervision: process signals exceeded force deadline")
+	return code, true, stopped, waitStoppedMembers(p.members, deadline)
+}
+
+// After the force deadline, an exact held signal can still confirm an exit
+// without waiting further. An unsignaled member leaves the tree unconfirmed.
+func waitStoppedMembers(members []windows.Handle, deadline time.Time) error {
+	for _, member := range members {
+		var ms uint32
+		if remaining := time.Until(deadline); remaining > 0 {
+			ms = uint32((remaining + time.Millisecond - 1) / time.Millisecond)
 		}
-		ms := uint32((remaining + time.Millisecond - 1) / time.Millisecond)
 		status, err := windows.WaitForSingleObject(member, ms)
 		if err != nil {
-			return code, true, stopped, err
+			return err
 		}
 		if status != windows.WAIT_OBJECT_0 {
-			return code, true, stopped, errors.New("supervision: process termination not signaled within force deadline")
+			if ms == 0 {
+				return errors.New("supervision: process signals exceeded force deadline")
+			}
+			return errors.New("supervision: process termination not signaled within force deadline")
 		}
 	}
-	return code, true, stopped, nil
+	return nil
 }
 
 // checkInherit refuses an Inherit list the handle list cannot carry as given:
@@ -536,7 +681,7 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	if !retained && o.ForceTimeout <= 0 {
 		return nil, errors.New("supervision: positive force timeout required")
 	}
-	if retained && (o.Container != "" || o.AllowBreakaway || o.InheritConsole) {
+	if retained && (o.Container != "" || o.AllowBreakaway || o.InheritConsole || o.BeforeRun != nil) {
 		return nil, errors.New("supervision: retained start needs an independent hidden job")
 	}
 	if strings.IndexByte(o.Dir, 0) >= 0 {
@@ -559,8 +704,15 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 		return nil, err
 	}
 	var container *windows.SID
+	capability, err := appCapability(o.AppCapability, o.Container)
+	if err != nil {
+		return nil, err
+	}
 	if o.Container != "" && o.AllowBreakaway {
 		return nil, fmt.Errorf("%w: a contained start never allows breakaway", ErrContainer)
+	}
+	if o.BeforeRun != nil && o.AllowBreakaway {
+		return nil, errors.New("supervision: a start that admits its job before it runs never allows breakaway")
 	}
 	if o.Container != "" {
 		var err error
@@ -674,18 +826,18 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 		return nil, fmt.Errorf("supervision: atomic job assignment: %w", err)
 	}
 	// The AppContainer is part of the same CreateProcess: the child's first
-	// instruction already runs contained, with OA's one capability and no
-	// other (FAC-P3).
+	// instruction already runs contained, with the caller's capabilities and
+	// no other (FAC-P3).
 	var capabilities securityCapabilities
 	var granted []windows.SIDAndAttributes
 	if container != nil {
-		capability, sidErr := windows.StringToSid(ContainerCapabilitySID)
-		if sidErr != nil {
-			return nil, fmt.Errorf("%w: the OA capability: %v", ErrContainer, sidErr)
+		if capability != nil {
+			granted = append(granted, windows.SIDAndAttributes{Sid: capability, Attributes: windows.SE_GROUP_ENABLED})
 		}
-		granted = []windows.SIDAndAttributes{{Sid: capability, Attributes: windows.SE_GROUP_ENABLED}}
 		capabilities.AppContainerSid = container
-		capabilities.Capabilities, capabilities.CapabilityCount = &granted[0], uint32(len(granted))
+		if len(granted) > 0 {
+			capabilities.Capabilities, capabilities.CapabilityCount = &granted[0], uint32(len(granted))
+		}
 		if err = attrs.Update(attributeSecurityCapabilities, unsafe.Pointer(&capabilities), unsafe.Sizeof(capabilities)); err != nil {
 			return nil, fmt.Errorf("%w: the AppContainer attribute: %v", ErrContainer, err)
 		}
@@ -718,6 +870,9 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 		// If our parent job forbids a breakaway, CreateProcess refuses the start.
 		flags |= windows.CREATE_BREAKAWAY_FROM_JOB | windows.CREATE_NEW_PROCESS_GROUP
 	}
+	if o.BeforeRun != nil {
+		flags |= windows.CREATE_SUSPENDED
+	}
 	var envBlock []uint16
 	if o.Env != nil {
 		envBlock, err = windowsEnvironmentBlock(o.Env)
@@ -737,6 +892,7 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	runtime.KeepAlive(job)
 	runtime.KeepAlive(envBlock)
 	runtime.KeepAlive(capabilities)
+	runtime.KeepAlive(capability)
 	runtime.KeepAlive(granted)
 	runtime.KeepAlive(container)
 	if err != nil {
@@ -745,13 +901,22 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 		}
 		return nil, fmt.Errorf("supervision: atomic contained creation: %w", err)
 	}
-	windows.CloseHandle(pi.Thread)
 	var creation, exited, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(pi.Process, &creation, &exited, &kernel, &user); err != nil {
 		windows.TerminateJobObject(job, 1)
+		windows.CloseHandle(pi.Thread)
 		windows.CloseHandle(pi.Process)
 		return nil, fmt.Errorf("supervision: process creation time: %w", err)
 	}
+	if o.BeforeRun != nil {
+		if err := beforeRun(job, pi.Thread, o.BeforeRun); err != nil {
+			windows.TerminateJobObject(job, 1)
+			windows.CloseHandle(pi.Thread)
+			windows.CloseHandle(pi.Process)
+			return nil, err
+		}
+	}
+	windows.CloseHandle(pi.Thread)
 	success = true
 	containerName := ""
 	if container != nil {
@@ -759,6 +924,25 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	}
 	return &Process{handle: pi.Process, job: job, container: containerName, id: int(pi.ProcessId), started: time.Unix(0, creation.Nanoseconds()), budget: o.ForceTimeout,
 		waitDone: make(chan struct{}), port: port, memoryLimit: o.ProcessMemoryLimit}, nil
+}
+
+// jobObjectQuery is JOB_OBJECT_QUERY (winnt.h), which x/sys does not name.
+const jobObjectQuery = 0x0004
+
+// beforeRun hands a query-only duplicate of job to run while the first
+// process waits suspended, and resumes its first thread once run accepts.
+func beforeRun(job, thread windows.Handle, run func(uintptr) error) error {
+	var query windows.Handle
+	if err := windows.DuplicateHandle(windows.CurrentProcess(), job, windows.CurrentProcess(), &query, jobObjectQuery, false, 0); err != nil {
+		return fmt.Errorf("supervision: a query handle to the job: %w", err)
+	}
+	if err := run(uintptr(query)); err != nil {
+		return err
+	}
+	if _, err := windows.ResumeThread(thread); err != nil {
+		return fmt.Errorf("supervision: resume the first thread: %w", err)
+	}
+	return nil
 }
 
 func windowsEnvironmentBlock(env []string) ([]uint16, error) {

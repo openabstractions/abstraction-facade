@@ -6,6 +6,10 @@ import "time"
 
 import "runtime/debug"
 
+import "log/slog"
+
+import "context"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -1934,11 +1938,12 @@ const (
 	ServiceErrorCodeUnknownService ServiceErrorCode = "unknown_service"
 	ServiceErrorCodeUnknownMethod  ServiceErrorCode = "unknown_method"
 	ServiceErrorCodeWrongMode      ServiceErrorCode = "wrong_mode"
+	ServiceErrorCodeInternal       ServiceErrorCode = "internal"
 )
 
 // ServiceErrorCodeValues returns every member of ServiceErrorCode in declaration order, in a new slice.
 func ServiceErrorCodeValues() []ServiceErrorCode {
-	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode}
+	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode, ServiceErrorCodeInternal}
 }
 
 // IsKnown reports whether v is a declared member of ServiceErrorCode.
@@ -1947,7 +1952,7 @@ func (v ServiceErrorCode) IsKnown() bool { return v.Known() }
 // Known reports whether v is a member of ServiceErrorCode.
 func (v ServiceErrorCode) Known() bool {
 	switch v {
-	case ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode:
+	case ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode, ServiceErrorCodeInternal:
 		return true
 	}
 	return false
@@ -3188,6 +3193,11 @@ type oaRegistryWithdrawArguments struct {
 	Name             string
 }
 
+type oaRegistryTurnOnDeclarationArguments struct {
+	Name     string
+	Revision string
+}
+
 type oaRegistryObserveArguments struct {
 	Cursor string
 	WaitMs int64
@@ -3272,6 +3282,8 @@ type oaServiceFrame struct {
 	Service   string
 	Method    string
 	Arguments Raw
+	TimeoutMs *int64
+	Park      *bool
 }
 
 type oaServiceReply struct {
@@ -3312,6 +3324,10 @@ type oaRegistryDeclareResult struct {
 }
 
 type oaRegistryWithdrawResult struct {
+	Value DeclarationChange
+}
+
+type oaRegistryTurnOnDeclarationResult struct {
 	Value DeclarationChange
 }
 
@@ -5334,6 +5350,40 @@ func encOARegistryWithdrawArguments(out []byte, v *oaRegistryWithdrawArguments, 
 	return append(out, '}')
 }
 
+func encOARegistryTurnOnDeclarationArguments(out []byte, v *oaRegistryTurnOnDeclarationArguments, depth int) []byte {
+	if n := len(v.Name); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Revision); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Revision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "name")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Name)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "revision")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Revision)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOARegistryObserveArguments(out []byte, v *oaRegistryObserveArguments, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -5638,6 +5688,26 @@ func encOAServiceFrame(out []byte, v *oaServiceFrame, depth int) []byte {
 	out = esc(out, "arguments")
 	out = append(out, ':', ' ')
 	out = append(out, v.Arguments...)
+	if v.TimeoutMs != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "timeout_ms")
+		out = append(out, ':', ' ')
+		out = num(out, *v.TimeoutMs)
+	}
+	if v.Park != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "park")
+		out = append(out, ':', ' ')
+		if *v.Park {
+			out = append(out, 't', 'r', 'u', 'e')
+		} else {
+			out = append(out, 'f', 'a', 'l', 's', 'e')
+		}
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -5774,6 +5844,18 @@ func encOARegistryDeclareResult(out []byte, v *oaRegistryDeclareResult, depth in
 }
 
 func encOARegistryWithdrawResult(out []byte, v *oaRegistryWithdrawResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encDeclarationChange(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryTurnOnDeclarationResult(out []byte, v *oaRegistryTurnOnDeclarationResult, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -11912,6 +11994,91 @@ func (r *reader) decodeOARegistryWithdrawArguments() (*oaRegistryWithdrawArgumen
 	return v, nil
 }
 
+func (r *reader) decodeOARegistryTurnOnDeclarationArguments() (*oaRegistryTurnOnDeclarationArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryTurnOnDeclarationArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "name":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Name = x
+			case "revision":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Revision = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Name); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Revision); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Revision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOARegistryObserveArguments() (*oaRegistryObserveArguments, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -13097,6 +13264,26 @@ func (r *reader) decodeOAServiceFrame() (*oaServiceFrame, error) {
 					return nil, err
 				}
 				v.Arguments = x
+			case "timeout_ms":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.TimeoutMs = &x
+			case "park":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.Park = &x
 			default:
 				return nil, r.refuse("unknown_field")
 			}
@@ -13649,6 +13836,65 @@ func (r *reader) decodeOARegistryWithdrawResult() (*oaRegistryWithdrawResult, er
 	}
 	r.pos++
 	v := &oaRegistryWithdrawResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeDeclarationChange()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryTurnOnDeclarationResult() (*oaRegistryTurnOnDeclarationResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryTurnOnDeclarationResult{}
 	var seen uint32
 	r.ws()
 	if r.at() != '}' {
@@ -15807,8 +16053,9 @@ func refusalRank(word string) int {
 type FrameWriter interface{ WriteFrame(frame []byte) error }
 type DispatchError string
 
-func (e DispatchError) Error() string { return string(e) }
-func servicePayload(frame []byte) (*oaServiceFrame, error) {
+func (e DispatchError) Error() string                      { return string(e) }
+func servicePayload(frame []byte) (*oaServiceFrame, error) { return servicePayloadMode(frame, false) }
+func servicePayloadMode(frame []byte, allowPark bool) (*oaServiceFrame, error) {
 	r := &reader{buf: frame}
 	r.ws()
 	v, err := r.decodeOAServiceFrame()
@@ -15822,7 +16069,102 @@ func servicePayload(frame []byte) (*oaServiceFrame, error) {
 	if v.Version != 1 {
 		return nil, DispatchError("unknown_version")
 	}
+	if v.Park != nil {
+		if !allowPark {
+			return nil, DispatchError("unknown_field")
+		}
+		if !*v.Park {
+			return nil, DispatchError("bad_value")
+		}
+	}
 	return v, nil
+}
+
+// CallContext is the context a handler of frame runs under: parent, the
+// transport's call context, which ends when the caller's connection closes,
+// ending also when the caller's remaining time the envelope carries runs out
+// (timeout_ms, abstraction-ipc IPC-A1). A frame without timeout_ms keeps
+// parent's own deadline, the server's documented default.
+func CallContext(parent context.Context, frame []byte) (context.Context, context.CancelFunc) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return context.WithCancel(parent)
+	}
+	return callContext(parent, v)
+}
+
+// maxTimeoutMs is 100 years: a timeout_ms above it reads as absent (IPC-A1).
+const maxTimeoutMs = int64(100 * 365 * 24 * 3600 * 1000)
+
+func callContext(parent context.Context, v *oaServiceFrame) (context.Context, context.CancelFunc) {
+	if v.TimeoutMs == nil || *v.TimeoutMs > maxTimeoutMs {
+		return context.WithCancel(parent)
+	}
+	ms := *v.TimeoutMs
+	if ms < 0 {
+		ms = 0
+	}
+	return context.WithTimeout(parent, time.Duration(ms)*time.Millisecond)
+}
+
+// RetimedFrame is frame with its timeout_ms set to timeoutMs, or removed when
+// timeoutMs is nil, for a relay that forwards a frame it received
+// (abstraction-ipc IPC-D2): the remainder to a peer that reads it, nothing to
+// one that did not advertise it (IPC-S6).
+func RetimedFrame(frame []byte, timeoutMs *int64) (out []byte, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				out = nil
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	v, err := servicePayload(frame)
+	if err != nil {
+		return nil, err
+	}
+	v.TimeoutMs = timeoutMs
+	out = encOAServiceFrame(nil, v, 0)
+	if _, err = servicePayload(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// exchangeTimed sends a client's frame. A transport whose peer reads
+// timeout_ms (IPC-S6) has it rebuilt with the call's remaining milliseconds
+// when it writes; any other transport sends frame as it is.
+func exchangeTimed(t interface{}, frame []byte, v oaServiceFrame) ([]byte, error) {
+	if x, ok := t.(interface {
+		ExchangeFrameTimed([]byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return x.ExchangeFrameTimed(frame, func(ms int64) (out []byte, err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					if e, ok := p.(*Refusal); ok {
+						out = nil
+						err = e
+					} else {
+						panic(p)
+					}
+				}
+			}()
+			v.TimeoutMs = &ms
+			out = encOAServiceFrame(nil, &v, 0)
+			if _, err = servicePayload(out); err != nil {
+				return nil, err
+			}
+			return out, nil
+		})
+	}
+	x, ok := t.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return x.ExchangeFrame(frame)
 }
 
 // ServiceName validates the request envelope and version for routing. The chosen
@@ -15913,13 +16255,13 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	}()
 	reply := oaServiceReply{Version: 1, Service: v.Service, Method: v.Method, Ok: err == nil, Payload: payload}
 	if err != nil {
-		e := oaServiceError{Code: string(ServiceErrorCodeHandlerError), Message: "handler failed"}
+		e := oaServiceError{Code: string(ServiceErrorCodeInternal), Message: "handler failed"}
 		switch x := err.(type) {
 		case *ServiceError:
 			if x.Code != "" {
 				e.Code = string(x.Code)
+				e.Message = x.Message
 			}
-			e.Message = x.Message
 		case DispatchError:
 			e.Code = string(x)
 			e.Message = ""
@@ -15939,7 +16281,12 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	return frame, nil
 }
 
-// handlerPanic writes a recovered handler panic and its stack to standard error.
+// handlerPanicSlog is log/slog's handler as this package found it; a program
+// that replaces it receives handler panics (logging LOG-S18).
+var handlerPanicSlog = slog.Default().Handler()
+
+// handlerPanic writes a recovered handler panic and its stack to standard
+// error, and to the program's own slog handler when it installed one.
 func handlerPanic(service, method string, p interface{}) {
 	value := "a value that is neither a string nor an error"
 	func() {
@@ -15953,7 +16300,14 @@ func handlerPanic(service, method string, p interface{}) {
 			value = v.String()
 		}
 	}()
-	print(service, " ", method, ": handler panic: ", value, "\n", string(debug.Stack()))
+	stack := string(debug.Stack())
+	print(service, " ", method, ": handler panic: ", value, "\n", stack)
+	go func() {
+		defer func() { _ = recover() }()
+		if slog.Default().Handler() != handlerPanicSlog {
+			slog.Error("handler panic", "crash.kind", "panic", "crash.source", "dispatcher", "crash.service", service, "crash.method", method, "crash.value", value, "crash.stack", stack)
+		}
+	}()
 }
 
 // EndpointContract is abstraction.facade/endpoint@1, which every dispatcher
@@ -16071,6 +16425,18 @@ func ServeEndpoint(frame []byte, program, version string, services ...ServedServ
 
 // ServeEndpointWithChecks supplies one program-level observation list.
 func ServeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
+	return serveEndpoint(context.Background(), frame, program, version, checks, services...)
+}
+
+// ServeEndpointContext is ServeEndpoint under the transport's call context,
+// which ends when the caller's connection closes. Each service answers
+// through its ExchangeFrameContext, whose handler runs under ctx ending also
+// at the caller's timeout_ms.
+func ServeEndpointContext(ctx context.Context, frame []byte, program, version string, services ...ServedService) ([]byte, error) {
+	return serveEndpoint(ctx, frame, program, version, nil, services...)
+}
+
+func serveEndpoint(ctx context.Context, frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -16085,6 +16451,11 @@ func ServeEndpointWithChecks(frame []byte, program, version string, checks []End
 	for _, service := range services {
 		if service.ServiceContract() != v.Service {
 			continue
+		}
+		if exchanger, ok := service.(interface {
+			ExchangeFrameContext(context.Context, []byte) ([]byte, error)
+		}); ok {
+			return exchanger.ExchangeFrameContext(ctx, frame)
 		}
 		if exchanger, ok := service.(interface{ ExchangeFrame([]byte) ([]byte, error) }); ok {
 			return exchanger.ExchangeFrame(frame)
@@ -16165,7 +16536,7 @@ func ServeEndpointRemote(frame []byte, program, version string, admit func(contr
 		defer func() {
 			if p := recover(); p != nil {
 				handlerPanic(v.Service, v.Method+" admission", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}()
 		return admit(v.Service, v.Method, profile)
@@ -16230,6 +16601,107 @@ func RemoteMethodProfile(service interface{}, contract, method string) string {
 	return "local"
 }
 
+// contextTransport sends each frame under one context. A context already done
+// sends nothing; otherwise the frame goes through the transport's
+// ExchangeFrameContext or WriteFrameContext when it has them, as
+// listen.FrameClient does, or its ExchangeFrame or WriteFrame.
+type contextTransport struct {
+	transport interface{}
+	ctx       context.Context
+}
+
+func withContext(transport interface{}, ctx context.Context) contextTransport {
+	if c, ok := transport.(contextTransport); ok {
+		transport = c.transport
+	}
+	return contextTransport{transport: transport, ctx: ctx}
+}
+func (c contextTransport) ExchangeFrame(frame []byte) ([]byte, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameContext(context.Context, []byte) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameContext(c.ctx, frame)
+	}
+	t, ok := c.transport.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return t.ExchangeFrame(frame)
+}
+func (c contextTransport) ExchangeFrameTimed(frame []byte, timed func(int64) ([]byte, error)) ([]byte, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameTimedContext(context.Context, []byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameTimedContext(c.ctx, frame, timed)
+	}
+	return c.ExchangeFrame(frame)
+}
+func (c contextTransport) WriteFrame(frame []byte) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	if t, ok := c.transport.(interface {
+		WriteFrameContext(context.Context, []byte) error
+	}); ok {
+		return t.WriteFrameContext(c.ctx, frame)
+	}
+	t, ok := c.transport.(interface{ WriteFrame([]byte) error })
+	if !ok {
+		return DispatchError("wrong_mode")
+	}
+	return t.WriteFrame(frame)
+}
+
+func (c contextTransport) ExchangeFrameParked(frame []byte, timed func(int64) ([]byte, error), parked func(*int64) ([]byte, error)) ([]byte, bool, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameParkedContext(context.Context, []byte, func(int64) ([]byte, error), func(*int64) ([]byte, error)) ([]byte, bool, error)
+	}); ok {
+		return t.ExchangeFrameParkedContext(c.ctx, frame, timed, parked)
+	}
+	reply, err := c.ExchangeFrameTimed(frame, timed)
+	return reply, false, err
+}
+func exchangeParkedWait(t interface{}, frame []byte, v oaServiceFrame) ([]byte, bool, error) {
+	if x, ok := t.(interface {
+		ExchangeFrameParked([]byte, func(int64) ([]byte, error), func(*int64) ([]byte, error)) ([]byte, bool, error)
+	}); ok {
+		build := func(park bool, ms *int64) (out []byte, err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					if e, ok := p.(*Refusal); ok {
+						out = nil
+						err = e
+					} else {
+						panic(p)
+					}
+				}
+			}()
+			request := v
+			request.TimeoutMs = ms
+			if park {
+				request.Park = &park
+			}
+			out = encOAServiceFrame(nil, &request, 0)
+			if _, err = servicePayloadMode(out, park); err != nil {
+				return nil, err
+			}
+			return out, nil
+		}
+		return x.ExchangeFrameParked(frame, func(ms int64) ([]byte, error) { return build(false, &ms) }, func(ms *int64) ([]byte, error) { return build(true, ms) })
+	}
+	reply, err := exchangeTimed(t, frame, v)
+	return reply, false, err
+}
+
 type Resolver interface {
 	Resolve(request ResolveRequest) (ResolveResult, error)
 	ResolveOnMachine(request ResolveRequest, bindingName string) (ResolveResult, error)
@@ -16241,8 +16713,26 @@ type ResolverClient struct{ transport ResolverTransport }
 
 func NewResolverClient(t ResolverTransport) *ResolverClient { return &ResolverClient{transport: t} }
 
-type ResolverDispatcher struct{ Handler Resolver }
+type ResolverDispatcher struct {
+	Handler Resolver
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) Resolver
+}
 
+func (d *ResolverDispatcher) handler(ctx context.Context, v *oaServiceFrame) (Resolver, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *ResolverClient) WithContext(ctx context.Context) *ResolverClient {
+	return &ResolverClient{transport: withContext(c.transport, ctx)}
+}
 func (d *ResolverDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -16278,7 +16768,7 @@ func (c *ResolverClient) Resolve(request ResolveRequest) (result ResolveResult, 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -16320,7 +16810,7 @@ func (c *ResolverClient) ResolveOnMachine(request ResolveRequest, bindingName st
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -16393,7 +16883,16 @@ func (d *ResolverDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *ResolverDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *ResolverDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -16419,7 +16918,9 @@ func (d *ResolverDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeResolve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeResolve(h, args)
 		return serviceReply(v, payload, err)
 	case "ResolveOnMachine":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -16432,13 +16933,15 @@ func (d *ResolverDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeResolveOnMachine(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeResolveOnMachine(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *ResolverDispatcher) invokeResolve(args *oaResolverResolveArguments) (payload Raw, err error) {
+func (d *ResolverDispatcher) invokeResolve(h Resolver, args *oaResolverResolveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -16446,12 +16949,12 @@ func (d *ResolverDispatcher) invokeResolve(args *oaResolverResolveArguments) (pa
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/resolver@1", "Resolve", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ResolveResult
-	result, err = d.Handler.Resolve(args.Request)
+	result, err = h.Resolve(args.Request)
 	if err != nil {
 		return
 	}
@@ -16471,7 +16974,7 @@ func (d *ResolverDispatcher) invokeResolve(args *oaResolverResolveArguments) (pa
 	}
 	return
 }
-func (d *ResolverDispatcher) invokeResolveOnMachine(args *oaResolverResolveOnMachineArguments) (payload Raw, err error) {
+func (d *ResolverDispatcher) invokeResolveOnMachine(h Resolver, args *oaResolverResolveOnMachineArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -16479,12 +16982,12 @@ func (d *ResolverDispatcher) invokeResolveOnMachine(args *oaResolverResolveOnMac
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/resolver@1", "ResolveOnMachine", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ResolveResult
-	result, err = d.Handler.ResolveOnMachine(args.Request, args.BindingName)
+	result, err = h.ResolveOnMachine(args.Request, args.BindingName)
 	if err != nil {
 		return
 	}
@@ -16515,8 +17018,26 @@ type CallerClient struct{ transport CallerTransport }
 
 func NewCallerClient(t CallerTransport) *CallerClient { return &CallerClient{transport: t} }
 
-type CallerDispatcher struct{ Handler Caller }
+type CallerDispatcher struct {
+	Handler Caller
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) Caller
+}
 
+func (d *CallerDispatcher) handler(ctx context.Context, v *oaServiceFrame) (Caller, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *CallerClient) WithContext(ctx context.Context) *CallerClient {
+	return &CallerClient{transport: withContext(c.transport, ctx)}
+}
 func (d *CallerDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -16550,7 +17071,7 @@ func (c *CallerClient) Observe() (result CallerObservation, err error) {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -16621,7 +17142,16 @@ func (d *CallerDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *CallerDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *CallerDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -16647,13 +17177,15 @@ func (d *CallerDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *CallerDispatcher) invokeObserve(args *oaCallerObserveArguments) (payload Raw, err error) {
+func (d *CallerDispatcher) invokeObserve(h Caller, args *oaCallerObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -16661,12 +17193,12 @@ func (d *CallerDispatcher) invokeObserve(args *oaCallerObserveArguments) (payloa
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/caller@1", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result CallerObservation
-	result, err = d.Handler.Observe()
+	result, err = h.Observe()
 	if err != nil {
 		return
 	}
@@ -16697,8 +17229,26 @@ type EndpointClient struct{ transport EndpointTransport }
 
 func NewEndpointClient(t EndpointTransport) *EndpointClient { return &EndpointClient{transport: t} }
 
-type EndpointDispatcher struct{ Handler Endpoint }
+type EndpointDispatcher struct {
+	Handler Endpoint
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) Endpoint
+}
 
+func (d *EndpointDispatcher) handler(ctx context.Context, v *oaServiceFrame) (Endpoint, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *EndpointClient) WithContext(ctx context.Context) *EndpointClient {
+	return &EndpointClient{transport: withContext(c.transport, ctx)}
+}
 func (d *EndpointDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@2" && method == "Describe" {
 		return "see", true
@@ -16729,7 +17279,7 @@ func (c *EndpointClient) Describe() (result Description, err error) {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -16800,7 +17350,16 @@ func (d *EndpointDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *EndpointDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *EndpointDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -16823,13 +17382,15 @@ func (d *EndpointDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDescribe(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDescribe(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *EndpointDispatcher) invokeDescribe(args *oaEndpointDescribeArguments) (payload Raw, err error) {
+func (d *EndpointDispatcher) invokeDescribe(h Endpoint, args *oaEndpointDescribeArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -16837,12 +17398,12 @@ func (d *EndpointDispatcher) invokeDescribe(args *oaEndpointDescribeArguments) (
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/endpoint@1", "Describe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Description
-	result, err = d.Handler.Describe()
+	result, err = h.Describe()
 	if err != nil {
 		return
 	}
@@ -16867,6 +17428,7 @@ type Registry interface {
 	Declarations() (DeclarationList, error)
 	Declare(expectedRevision string, declaration Declaration) (DeclarationChange, error)
 	Withdraw(expectedRevision, name string) (DeclarationChange, error)
+	TurnOnDeclaration(name, revision string) (DeclarationChange, error)
 	Observe(cursor string, waitMs int64) (DeclarationObservation, error)
 }
 type RegistryTransport interface {
@@ -16876,8 +17438,26 @@ type RegistryClient struct{ transport RegistryTransport }
 
 func NewRegistryClient(t RegistryTransport) *RegistryClient { return &RegistryClient{transport: t} }
 
-type RegistryDispatcher struct{ Handler Registry }
+type RegistryDispatcher struct {
+	Handler Registry
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) Registry
+}
 
+func (d *RegistryDispatcher) handler(ctx context.Context, v *oaServiceFrame) (Registry, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *RegistryClient) WithContext(ctx context.Context) *RegistryClient {
+	return &RegistryClient{transport: withContext(c.transport, ctx)}
+}
 func (d *RegistryDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -16894,6 +17474,8 @@ func (d *RegistryDispatcher) RemoteMethodProfile(contract, method string) (strin
 	case "Declare":
 		return "local", true
 	case "Withdraw":
+		return "local", true
+	case "TurnOnDeclaration":
 		return "local", true
 	case "Observe":
 		return "local", true
@@ -16917,7 +17499,7 @@ func (c *RegistryClient) Declarations() (result DeclarationList, err error) {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -16959,7 +17541,7 @@ func (c *RegistryClient) Declare(expectedRevision string, declaration Declaratio
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17001,7 +17583,7 @@ func (c *RegistryClient) Withdraw(expectedRevision, name string) (result Declara
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17014,6 +17596,48 @@ func (c *RegistryClient) Withdraw(expectedRevision, name string) (result Declara
 	r.ws()
 	var decoded *oaRegistryWithdrawResult
 	decoded, err = r.decodeOARegistryWithdrawResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *RegistryClient) TurnOnDeclaration(name, revision string) (result DeclarationChange, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaRegistryTurnOnDeclarationArguments{Name: name, Revision: revision}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/registry@1", Method: "TurnOnDeclaration", Arguments: Raw(encOARegistryTurnOnDeclarationArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaRegistryTurnOnDeclarationResult
+	decoded, err = r.decodeOARegistryTurnOnDeclarationResult()
 	if err != nil {
 		return
 	}
@@ -17043,7 +17667,7 @@ func (c *RegistryClient) Observe(cursor string, waitMs int64) (result Declaratio
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17097,7 +17721,7 @@ func (d *RegistryDispatcher) ServiceContract() string { return "abstraction.faca
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *RegistryDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:dcc146369655f98e19c0057c7edfa4e34757024b23d78b7a869c256edfed1308"
+	return "sha256:a50a3cc4aab114f866a4cfe2ea44992f6e8a41910d799186a22fa552f75a36c8"
 }
 func (d *RegistryDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -17114,13 +17738,24 @@ func (d *RegistryDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("wrong_mode")
 	case "Withdraw":
 		return DispatchError("wrong_mode")
+	case "TurnOnDeclaration":
+		return DispatchError("wrong_mode")
 	case "Observe":
 		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *RegistryDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *RegistryDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -17146,7 +17781,9 @@ func (d *RegistryDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDeclarations(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDeclarations(h, args)
 		return serviceReply(v, payload, err)
 	case "Declare":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17159,7 +17796,9 @@ func (d *RegistryDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDeclare(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDeclare(h, args)
 		return serviceReply(v, payload, err)
 	case "Withdraw":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17172,7 +17811,24 @@ func (d *RegistryDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeWithdraw(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeWithdraw(h, args)
+		return serviceReply(v, payload, err)
+	case "TurnOnDeclaration":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOARegistryTurnOnDeclarationArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeTurnOnDeclaration(h, args)
 		return serviceReply(v, payload, err)
 	case "Observe":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17185,13 +17841,15 @@ func (d *RegistryDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *RegistryDispatcher) invokeDeclarations(args *oaRegistryDeclarationsArguments) (payload Raw, err error) {
+func (d *RegistryDispatcher) invokeDeclarations(h Registry, args *oaRegistryDeclarationsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -17199,12 +17857,12 @@ func (d *RegistryDispatcher) invokeDeclarations(args *oaRegistryDeclarationsArgu
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@1", "Declarations", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationList
-	result, err = d.Handler.Declarations()
+	result, err = h.Declarations()
 	if err != nil {
 		return
 	}
@@ -17224,7 +17882,7 @@ func (d *RegistryDispatcher) invokeDeclarations(args *oaRegistryDeclarationsArgu
 	}
 	return
 }
-func (d *RegistryDispatcher) invokeDeclare(args *oaRegistryDeclareArguments) (payload Raw, err error) {
+func (d *RegistryDispatcher) invokeDeclare(h Registry, args *oaRegistryDeclareArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -17232,12 +17890,12 @@ func (d *RegistryDispatcher) invokeDeclare(args *oaRegistryDeclareArguments) (pa
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@1", "Declare", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationChange
-	result, err = d.Handler.Declare(args.ExpectedRevision, args.Declaration)
+	result, err = h.Declare(args.ExpectedRevision, args.Declaration)
 	if err != nil {
 		return
 	}
@@ -17257,7 +17915,7 @@ func (d *RegistryDispatcher) invokeDeclare(args *oaRegistryDeclareArguments) (pa
 	}
 	return
 }
-func (d *RegistryDispatcher) invokeWithdraw(args *oaRegistryWithdrawArguments) (payload Raw, err error) {
+func (d *RegistryDispatcher) invokeWithdraw(h Registry, args *oaRegistryWithdrawArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -17265,12 +17923,12 @@ func (d *RegistryDispatcher) invokeWithdraw(args *oaRegistryWithdrawArguments) (
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@1", "Withdraw", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationChange
-	result, err = d.Handler.Withdraw(args.ExpectedRevision, args.Name)
+	result, err = h.Withdraw(args.ExpectedRevision, args.Name)
 	if err != nil {
 		return
 	}
@@ -17290,7 +17948,40 @@ func (d *RegistryDispatcher) invokeWithdraw(args *oaRegistryWithdrawArguments) (
 	}
 	return
 }
-func (d *RegistryDispatcher) invokeObserve(args *oaRegistryObserveArguments) (payload Raw, err error) {
+func (d *RegistryDispatcher) invokeTurnOnDeclaration(h Registry, args *oaRegistryTurnOnDeclarationArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/registry@1", "TurnOnDeclaration", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result DeclarationChange
+	result, err = h.TurnOnDeclaration(args.Name, args.Revision)
+	if err != nil {
+		return
+	}
+	value := oaRegistryTurnOnDeclarationResult{Value: result}
+	payload = Raw(encOARegistryTurnOnDeclarationResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOARegistryTurnOnDeclarationResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *RegistryDispatcher) invokeObserve(h Registry, args *oaRegistryObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -17298,12 +17989,12 @@ func (d *RegistryDispatcher) invokeObserve(args *oaRegistryObserveArguments) (pa
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@1", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationObservation
-	result, err = d.Handler.Observe(args.Cursor, args.WaitMs)
+	result, err = h.Observe(args.Cursor, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -17344,8 +18035,26 @@ func NewRegistryV2Client(t RegistryV2Transport) *RegistryV2Client {
 	return &RegistryV2Client{transport: t}
 }
 
-type RegistryV2Dispatcher struct{ Handler RegistryV2 }
+type RegistryV2Dispatcher struct {
+	Handler RegistryV2
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) RegistryV2
+}
 
+func (d *RegistryV2Dispatcher) handler(ctx context.Context, v *oaServiceFrame) (RegistryV2, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *RegistryV2Client) WithContext(ctx context.Context) *RegistryV2Client {
+	return &RegistryV2Client{transport: withContext(c.transport, ctx)}
+}
 func (d *RegistryV2Dispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -17395,7 +18104,7 @@ func (c *RegistryV2Client) Declarations() (result DeclarationListV2, err error) 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17437,7 +18146,7 @@ func (c *RegistryV2Client) Declare(expectedRevision string, declaration Declarat
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17479,7 +18188,7 @@ func (c *RegistryV2Client) Withdraw(expectedRevision, name string) (result Decla
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17521,7 +18230,7 @@ func (c *RegistryV2Client) Observe(cursor string, waitMs int64) (result Declarat
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17563,7 +18272,7 @@ func (c *RegistryV2Client) DeclarationsPinned() (result PinnedDeclarationList, e
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17605,7 +18314,7 @@ func (c *RegistryV2Client) DeclarePinned(expectedRevision string, declaration Pi
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17647,7 +18356,7 @@ func (c *RegistryV2Client) ReplacePinned(expectedRevision string, declaration Pi
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17689,7 +18398,7 @@ func (c *RegistryV2Client) ObservePinned(cursor string, waitMs int64) (result Pi
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17731,7 +18440,7 @@ func (c *RegistryV2Client) Standings() (result ProviderStandingList, err error) 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -17818,7 +18527,16 @@ func (d *RegistryV2Dispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *RegistryV2Dispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -17844,7 +18562,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDeclarations(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDeclarations(h, args)
 		return serviceReply(v, payload, err)
 	case "Declare":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17857,7 +18577,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDeclare(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDeclare(h, args)
 		return serviceReply(v, payload, err)
 	case "Withdraw":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17870,7 +18592,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeWithdraw(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeWithdraw(h, args)
 		return serviceReply(v, payload, err)
 	case "Observe":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17883,7 +18607,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	case "DeclarationsPinned":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17896,7 +18622,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDeclarationsPinned(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDeclarationsPinned(h, args)
 		return serviceReply(v, payload, err)
 	case "DeclarePinned":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17909,7 +18637,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDeclarePinned(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDeclarePinned(h, args)
 		return serviceReply(v, payload, err)
 	case "ReplacePinned":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17922,7 +18652,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReplacePinned(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReplacePinned(h, args)
 		return serviceReply(v, payload, err)
 	case "ObservePinned":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17935,7 +18667,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObservePinned(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObservePinned(h, args)
 		return serviceReply(v, payload, err)
 	case "Standings":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -17948,13 +18682,15 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeStandings(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeStandings(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *RegistryV2Dispatcher) invokeDeclarations(args *oaRegistryV2DeclarationsArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeDeclarations(h RegistryV2, args *oaRegistryV2DeclarationsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -17962,12 +18698,12 @@ func (d *RegistryV2Dispatcher) invokeDeclarations(args *oaRegistryV2Declarations
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "Declarations", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationListV2
-	result, err = d.Handler.Declarations()
+	result, err = h.Declarations()
 	if err != nil {
 		return
 	}
@@ -17987,7 +18723,7 @@ func (d *RegistryV2Dispatcher) invokeDeclarations(args *oaRegistryV2Declarations
 	}
 	return
 }
-func (d *RegistryV2Dispatcher) invokeDeclare(args *oaRegistryV2DeclareArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeDeclare(h RegistryV2, args *oaRegistryV2DeclareArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -17995,12 +18731,12 @@ func (d *RegistryV2Dispatcher) invokeDeclare(args *oaRegistryV2DeclareArguments)
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "Declare", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationChange
-	result, err = d.Handler.Declare(args.ExpectedRevision, args.Declaration)
+	result, err = h.Declare(args.ExpectedRevision, args.Declaration)
 	if err != nil {
 		return
 	}
@@ -18020,7 +18756,7 @@ func (d *RegistryV2Dispatcher) invokeDeclare(args *oaRegistryV2DeclareArguments)
 	}
 	return
 }
-func (d *RegistryV2Dispatcher) invokeWithdraw(args *oaRegistryV2WithdrawArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeWithdraw(h RegistryV2, args *oaRegistryV2WithdrawArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18028,12 +18764,12 @@ func (d *RegistryV2Dispatcher) invokeWithdraw(args *oaRegistryV2WithdrawArgument
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "Withdraw", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationChange
-	result, err = d.Handler.Withdraw(args.ExpectedRevision, args.Name)
+	result, err = h.Withdraw(args.ExpectedRevision, args.Name)
 	if err != nil {
 		return
 	}
@@ -18053,7 +18789,7 @@ func (d *RegistryV2Dispatcher) invokeWithdraw(args *oaRegistryV2WithdrawArgument
 	}
 	return
 }
-func (d *RegistryV2Dispatcher) invokeObserve(args *oaRegistryV2ObserveArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeObserve(h RegistryV2, args *oaRegistryV2ObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18061,12 +18797,12 @@ func (d *RegistryV2Dispatcher) invokeObserve(args *oaRegistryV2ObserveArguments)
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationObservationV2
-	result, err = d.Handler.Observe(args.Cursor, args.WaitMs)
+	result, err = h.Observe(args.Cursor, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -18086,7 +18822,7 @@ func (d *RegistryV2Dispatcher) invokeObserve(args *oaRegistryV2ObserveArguments)
 	}
 	return
 }
-func (d *RegistryV2Dispatcher) invokeDeclarationsPinned(args *oaRegistryV2DeclarationsPinnedArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeDeclarationsPinned(h RegistryV2, args *oaRegistryV2DeclarationsPinnedArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18094,12 +18830,12 @@ func (d *RegistryV2Dispatcher) invokeDeclarationsPinned(args *oaRegistryV2Declar
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "DeclarationsPinned", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result PinnedDeclarationList
-	result, err = d.Handler.DeclarationsPinned()
+	result, err = h.DeclarationsPinned()
 	if err != nil {
 		return
 	}
@@ -18119,7 +18855,7 @@ func (d *RegistryV2Dispatcher) invokeDeclarationsPinned(args *oaRegistryV2Declar
 	}
 	return
 }
-func (d *RegistryV2Dispatcher) invokeDeclarePinned(args *oaRegistryV2DeclarePinnedArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeDeclarePinned(h RegistryV2, args *oaRegistryV2DeclarePinnedArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18127,12 +18863,12 @@ func (d *RegistryV2Dispatcher) invokeDeclarePinned(args *oaRegistryV2DeclarePinn
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "DeclarePinned", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationChange
-	result, err = d.Handler.DeclarePinned(args.ExpectedRevision, args.Declaration)
+	result, err = h.DeclarePinned(args.ExpectedRevision, args.Declaration)
 	if err != nil {
 		return
 	}
@@ -18152,7 +18888,7 @@ func (d *RegistryV2Dispatcher) invokeDeclarePinned(args *oaRegistryV2DeclarePinn
 	}
 	return
 }
-func (d *RegistryV2Dispatcher) invokeReplacePinned(args *oaRegistryV2ReplacePinnedArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeReplacePinned(h RegistryV2, args *oaRegistryV2ReplacePinnedArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18160,12 +18896,12 @@ func (d *RegistryV2Dispatcher) invokeReplacePinned(args *oaRegistryV2ReplacePinn
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "ReplacePinned", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result DeclarationChange
-	result, err = d.Handler.ReplacePinned(args.ExpectedRevision, args.Declaration)
+	result, err = h.ReplacePinned(args.ExpectedRevision, args.Declaration)
 	if err != nil {
 		return
 	}
@@ -18185,7 +18921,7 @@ func (d *RegistryV2Dispatcher) invokeReplacePinned(args *oaRegistryV2ReplacePinn
 	}
 	return
 }
-func (d *RegistryV2Dispatcher) invokeObservePinned(args *oaRegistryV2ObservePinnedArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeObservePinned(h RegistryV2, args *oaRegistryV2ObservePinnedArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18193,12 +18929,12 @@ func (d *RegistryV2Dispatcher) invokeObservePinned(args *oaRegistryV2ObservePinn
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "ObservePinned", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result PinnedDeclarationObservation
-	result, err = d.Handler.ObservePinned(args.Cursor, args.WaitMs)
+	result, err = h.ObservePinned(args.Cursor, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -18218,7 +18954,7 @@ func (d *RegistryV2Dispatcher) invokeObservePinned(args *oaRegistryV2ObservePinn
 	}
 	return
 }
-func (d *RegistryV2Dispatcher) invokeStandings(args *oaRegistryV2StandingsArguments) (payload Raw, err error) {
+func (d *RegistryV2Dispatcher) invokeStandings(h RegistryV2, args *oaRegistryV2StandingsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18226,12 +18962,12 @@ func (d *RegistryV2Dispatcher) invokeStandings(args *oaRegistryV2StandingsArgume
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/registry@2", "Standings", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ProviderStandingList
-	result, err = d.Handler.Standings()
+	result, err = h.Standings()
 	if err != nil {
 		return
 	}
@@ -18250,6 +18986,29 @@ func (d *RegistryV2Dispatcher) invokeStandings(args *oaRegistryV2StandingsArgume
 		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 	}
 	return
+}
+
+// ApplicationsSessionTransport is the context-aware exchange of a retained,
+// verified local IPC session. The transport owns its hello and park admission.
+type ApplicationsSessionTransport interface {
+	ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error)
+	ExchangeFrameParkedContext(ctx context.Context, frame []byte, timed func(int64) ([]byte, error), parked func(*int64) ([]byte, error)) ([]byte, bool, error)
+}
+
+// NewApplicationsSessionClient uses the given dedicated session until its
+// caller closes it. A session that declines parking retains timed exchanges.
+func NewApplicationsSessionClient(ctx context.Context, t ApplicationsSessionTransport) *ApplicationsClient {
+	return &ApplicationsClient{transport: withContext(t, ctx)}
+}
+
+// ParkedServiceMethod reads the untrusted envelope for local preflight. It
+// leaves transport negotiation and typed argument validation to the receiver.
+func ParkedServiceMethod(frame []byte) (service, method string, parked bool, err error) {
+	v, err := servicePayloadMode(frame, true)
+	if err != nil {
+		return "", "", false, err
+	}
+	return v.Service, v.Method, v.Park != nil, nil
 }
 
 type Applications interface {
@@ -18271,8 +19030,26 @@ func NewApplicationsClient(t ApplicationsTransport) *ApplicationsClient {
 	return &ApplicationsClient{transport: t}
 }
 
-type ApplicationsDispatcher struct{ Handler Applications }
+type ApplicationsDispatcher struct {
+	Handler Applications
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) Applications
+}
 
+func (d *ApplicationsDispatcher) handler(ctx context.Context, v *oaServiceFrame) (Applications, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *ApplicationsClient) WithContext(ctx context.Context) *ApplicationsClient {
+	return &ApplicationsClient{transport: withContext(c.transport, ctx)}
+}
 func (d *ApplicationsDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -18320,7 +19097,7 @@ func (c *ApplicationsClient) Register(descriptor ApplicationDescriptor) (result 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -18362,7 +19139,7 @@ func (c *ApplicationsClient) AskConfirmation(application string) (result Applica
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -18404,7 +19181,7 @@ func (c *ApplicationsClient) Remove(application string) (result ApplicationChang
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -18446,7 +19223,7 @@ func (c *ApplicationsClient) Announce(presence ApplicationPresence) (result Appl
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -18488,7 +19265,7 @@ func (c *ApplicationsClient) Withdraw(application, instance string) (result Appl
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -18513,7 +19290,20 @@ func (c *ApplicationsClient) Withdraw(application, instance string) (result Appl
 	result = decoded.Value
 	return
 }
+
+// ObserveWithPrevious waits from the exact previous page of the same caller and
+// runtime. A parked local deadline preserves that page without a new read.
+func (c *ApplicationsClient) ObserveWithPrevious(previous ApplicationPage) (ApplicationPage, error) {
+	if previous.Outcome != ApplicationOutcomePage || previous.Cursor == "" || len(previous.Cursor) > 128 {
+		return ApplicationPage{}, DispatchError("bad_value")
+	}
+	return c.sendObserve(oaApplicationsObserveArguments{Cursor: previous.Cursor, WaitMs: 30000}, &previous)
+}
 func (c *ApplicationsClient) Observe(cursor string, waitMs int64) (result ApplicationPage, err error) {
+	args := oaApplicationsObserveArguments{Cursor: cursor, WaitMs: waitMs}
+	return c.sendObserve(args, nil)
+}
+func (c *ApplicationsClient) sendObserve(args oaApplicationsObserveArguments, previous *ApplicationPage) (result ApplicationPage, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -18523,14 +19313,21 @@ func (c *ApplicationsClient) Observe(cursor string, waitMs int64) (result Applic
 			}
 		}
 	}()
-	args := oaApplicationsObserveArguments{Cursor: cursor, WaitMs: waitMs}
 	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/applications@2", Method: "Observe", Arguments: Raw(encOAApplicationsObserveArguments(nil, &args, 1))}
 	frame := encOAServiceFrame(nil, &v, 0)
 	if _, err = servicePayload(frame); err != nil {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	if previous != nil {
+		var expired bool
+		response, expired, err = exchangeParkedWait(c.transport, frame, v)
+		if expired && err == nil {
+			return *previous, nil
+		}
+	} else {
+		response, err = exchangeTimed(c.transport, frame, v)
+	}
 	if err != nil {
 		return
 	}
@@ -18572,7 +19369,7 @@ func (c *ApplicationsClient) Activate(application string) (result ApplicationAct
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -18614,7 +19411,7 @@ func (c *ApplicationsClient) ListStarts(cursor string, limit int64) (result Appl
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -18699,7 +19496,16 @@ func (d *ApplicationsDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *ApplicationsDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -18725,7 +19531,9 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRegister(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRegister(h, args)
 		return serviceReply(v, payload, err)
 	case "AskConfirmation":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -18738,7 +19546,9 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAskConfirmation(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAskConfirmation(h, args)
 		return serviceReply(v, payload, err)
 	case "Remove":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -18751,7 +19561,9 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRemove(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRemove(h, args)
 		return serviceReply(v, payload, err)
 	case "Announce":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -18764,7 +19576,9 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAnnounce(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAnnounce(h, args)
 		return serviceReply(v, payload, err)
 	case "Withdraw":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -18777,7 +19591,9 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeWithdraw(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeWithdraw(h, args)
 		return serviceReply(v, payload, err)
 	case "Observe":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -18790,7 +19606,9 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	case "Activate":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -18803,7 +19621,9 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeActivate(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeActivate(h, args)
 		return serviceReply(v, payload, err)
 	case "ListStarts":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -18816,13 +19636,78 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListStarts(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListStarts(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *ApplicationsDispatcher) invokeRegister(args *oaApplicationsRegisterArguments) (payload Raw, err error) {
+
+// PreflightParkedFrame validates a parked envelope and this service's typed
+// arguments before any handler or transport lifetime change. The caller must
+// still prove native local session negotiation and admit the request.
+func (d *ApplicationsDispatcher) PreflightParkedFrame(frame []byte) error {
+	_, _, err := d.prepareParkedFrame(frame)
+	return err
+}
+
+// ExchangeParkedFrame admits the validated request before constructing a
+// handler. Its transport supplies the parked context and owns reply I/O.
+func (d *ApplicationsDispatcher) ExchangeParkedFrame(frame []byte, admit func(*int64) (context.Context, context.CancelFunc, error)) ([]byte, error) {
+	timeout, invoke, err := d.prepareParkedFrame(frame)
+	if err != nil {
+		return nil, err
+	}
+	if admit == nil || d.HandlerFor == nil {
+		return nil, DispatchError("wrong_mode")
+	}
+	ctx, end, err := admit(timeout)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return invoke(d.HandlerFor(ctx))
+}
+func (d *ApplicationsDispatcher) prepareParkedFrame(frame []byte) (*int64, func(Applications) ([]byte, error), error) {
+	v, err := servicePayloadMode(frame, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if v.Park == nil {
+		return nil, nil, DispatchError("bad_value")
+	}
+	if v.Service != "abstraction.facade/applications@2" {
+		return nil, nil, DispatchError("unknown_service")
+	}
+	switch v.Method {
+	case "Observe":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAApplicationsObserveArguments()
+		if err != nil {
+			return nil, nil, err
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return nil, nil, r.refuse("trailing_bytes")
+		}
+		if len(args.Cursor) > 128 || args.WaitMs != 30000 {
+			return nil, nil, DispatchError("bad_value")
+		}
+		return v.TimeoutMs, func(h Applications) ([]byte, error) {
+			payload, err := d.invokeObserve(h, args)
+			return serviceReply(v, payload, err)
+		}, nil
+	default:
+		return nil, nil, DispatchError("unknown_field")
+	}
+}
+func (d *ApplicationsDispatcher) invokeRegister(h Applications, args *oaApplicationsRegisterArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18830,12 +19715,12 @@ func (d *ApplicationsDispatcher) invokeRegister(args *oaApplicationsRegisterArgu
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/applications@2", "Register", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ApplicationChange
-	result, err = d.Handler.Register(args.Descriptor)
+	result, err = h.Register(args.Descriptor)
 	if err != nil {
 		return
 	}
@@ -18855,7 +19740,7 @@ func (d *ApplicationsDispatcher) invokeRegister(args *oaApplicationsRegisterArgu
 	}
 	return
 }
-func (d *ApplicationsDispatcher) invokeAskConfirmation(args *oaApplicationsAskConfirmationArguments) (payload Raw, err error) {
+func (d *ApplicationsDispatcher) invokeAskConfirmation(h Applications, args *oaApplicationsAskConfirmationArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18863,12 +19748,12 @@ func (d *ApplicationsDispatcher) invokeAskConfirmation(args *oaApplicationsAskCo
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/applications@2", "AskConfirmation", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ApplicationChange
-	result, err = d.Handler.AskConfirmation(args.Application)
+	result, err = h.AskConfirmation(args.Application)
 	if err != nil {
 		return
 	}
@@ -18888,7 +19773,7 @@ func (d *ApplicationsDispatcher) invokeAskConfirmation(args *oaApplicationsAskCo
 	}
 	return
 }
-func (d *ApplicationsDispatcher) invokeRemove(args *oaApplicationsRemoveArguments) (payload Raw, err error) {
+func (d *ApplicationsDispatcher) invokeRemove(h Applications, args *oaApplicationsRemoveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18896,12 +19781,12 @@ func (d *ApplicationsDispatcher) invokeRemove(args *oaApplicationsRemoveArgument
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/applications@2", "Remove", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ApplicationChange
-	result, err = d.Handler.Remove(args.Application)
+	result, err = h.Remove(args.Application)
 	if err != nil {
 		return
 	}
@@ -18921,7 +19806,7 @@ func (d *ApplicationsDispatcher) invokeRemove(args *oaApplicationsRemoveArgument
 	}
 	return
 }
-func (d *ApplicationsDispatcher) invokeAnnounce(args *oaApplicationsAnnounceArguments) (payload Raw, err error) {
+func (d *ApplicationsDispatcher) invokeAnnounce(h Applications, args *oaApplicationsAnnounceArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18929,12 +19814,12 @@ func (d *ApplicationsDispatcher) invokeAnnounce(args *oaApplicationsAnnounceArgu
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/applications@2", "Announce", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ApplicationChange
-	result, err = d.Handler.Announce(args.Presence)
+	result, err = h.Announce(args.Presence)
 	if err != nil {
 		return
 	}
@@ -18954,7 +19839,7 @@ func (d *ApplicationsDispatcher) invokeAnnounce(args *oaApplicationsAnnounceArgu
 	}
 	return
 }
-func (d *ApplicationsDispatcher) invokeWithdraw(args *oaApplicationsWithdrawArguments) (payload Raw, err error) {
+func (d *ApplicationsDispatcher) invokeWithdraw(h Applications, args *oaApplicationsWithdrawArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18962,12 +19847,12 @@ func (d *ApplicationsDispatcher) invokeWithdraw(args *oaApplicationsWithdrawArgu
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/applications@2", "Withdraw", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ApplicationChange
-	result, err = d.Handler.Withdraw(args.Application, args.Instance)
+	result, err = h.Withdraw(args.Application, args.Instance)
 	if err != nil {
 		return
 	}
@@ -18987,7 +19872,7 @@ func (d *ApplicationsDispatcher) invokeWithdraw(args *oaApplicationsWithdrawArgu
 	}
 	return
 }
-func (d *ApplicationsDispatcher) invokeObserve(args *oaApplicationsObserveArguments) (payload Raw, err error) {
+func (d *ApplicationsDispatcher) invokeObserve(h Applications, args *oaApplicationsObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -18995,12 +19880,12 @@ func (d *ApplicationsDispatcher) invokeObserve(args *oaApplicationsObserveArgume
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/applications@2", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ApplicationPage
-	result, err = d.Handler.Observe(args.Cursor, args.WaitMs)
+	result, err = h.Observe(args.Cursor, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -19020,7 +19905,7 @@ func (d *ApplicationsDispatcher) invokeObserve(args *oaApplicationsObserveArgume
 	}
 	return
 }
-func (d *ApplicationsDispatcher) invokeActivate(args *oaApplicationsActivateArguments) (payload Raw, err error) {
+func (d *ApplicationsDispatcher) invokeActivate(h Applications, args *oaApplicationsActivateArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -19028,12 +19913,12 @@ func (d *ApplicationsDispatcher) invokeActivate(args *oaApplicationsActivateArgu
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/applications@2", "Activate", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ApplicationActivationResult
-	result, err = d.Handler.Activate(args.Application)
+	result, err = h.Activate(args.Application)
 	if err != nil {
 		return
 	}
@@ -19053,7 +19938,7 @@ func (d *ApplicationsDispatcher) invokeActivate(args *oaApplicationsActivateArgu
 	}
 	return
 }
-func (d *ApplicationsDispatcher) invokeListStarts(args *oaApplicationsListStartsArguments) (payload Raw, err error) {
+func (d *ApplicationsDispatcher) invokeListStarts(h Applications, args *oaApplicationsListStartsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -19061,12 +19946,12 @@ func (d *ApplicationsDispatcher) invokeListStarts(args *oaApplicationsListStarts
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.facade/applications@2", "ListStarts", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ApplicationStartPage
-	result, err = d.Handler.ListStarts(args.Cursor, args.Limit)
+	result, err = h.ListStarts(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}

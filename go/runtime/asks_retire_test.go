@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ import (
 )
 
 func TestResolvedQuestionOperatorRetirement(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	if programProofUnavailable() {
 		t.Skip("current Program proof limitation")
 	}
 	path := filepath.Join(t.TempDir(), "questions.json")
@@ -27,7 +26,7 @@ func TestResolvedQuestionOperatorRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := jobOptions(t)
-	o.QuestionBook, o.QuestionEndpoint = book, o.JobEndpoint+"-asks"
+	o.QuestionBook, o.QuestionEndpoint = book, fixtureSibling(t, o.JobEndpoint, "-asks")
 	var allow atomic.Bool
 	o.QuestionOperator = func(ctx context.Context, peer *identity.Peer) error {
 		process, err := peer.Process.AtLeast(listen.Program.Process)
@@ -45,8 +44,8 @@ func TestResolvedQuestionOperatorRetirement(t *testing.T) {
 	func() {
 		_, stop := runJobRuntime(t, o)
 		defer stop()
-		m := client.New(o.Endpoint)
-		app, err := m.ResolveAsks(ctx, client.Requirements{})
+		m := fixtureMachine(t, o.Endpoint)
+		app, err := m.ResolveAsksApplication(ctx, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,12 +119,12 @@ func TestResolvedQuestionOperatorRetirement(t *testing.T) {
 	o.QuestionBook = book
 	_, stop := runJobRuntime(t, o)
 	defer stop()
-	m := client.New(o.Endpoint)
+	m := fixtureMachine(t, o.Endpoint)
 	operator, err := m.ResolveAsksOperator(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := m.ResolveAsks(ctx, client.Requirements{})
+	app, err := m.ResolveAsksApplication(ctx, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
