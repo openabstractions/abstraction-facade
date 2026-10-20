@@ -1,10 +1,44 @@
 package client
 
 import (
+	"bytes"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
+	"github.com/openabstractions/abstraction-facade/go/internal/descriptorinput"
 )
+
+func TestApplicationDescriptorGeneratedFileProfileKeepsOmittedGuidance(t *testing.T) {
+	input := strings.Replace(manifestJSON(""), `,"start_guidance":"Starts the example."`, "", 1)
+	got, err := ParseApplicationDescriptor([]byte(input))
+	if err != nil || got.StartGuidance != "" {
+		t.Fatalf("documented optional file guidance: %+v %v", got, err)
+	}
+	encoded := wire.EncodeApplicationDescriptor(&got)
+	if !strings.Contains(string(encoded), `"start_guidance": ""`) {
+		t.Fatalf("complete RPC descriptor lost required guidance: %s", encoded)
+	}
+}
+
+func TestApplicationDescriptorGeneratedGrammarRefusals(t *testing.T) {
+	for _, tc := range []struct{ name, input, word string }{
+		{"null guidance", strings.Replace(manifestJSON(""), `"start_guidance":"Starts the example."`, `"start_guidance":null`, 1), "wrong_type"},
+		{"unpaired Unicode", strings.Replace(manifestJSON(""), `"title":"Example"`, `"title":"\ud800"`, 1), "bad_string"},
+		{"invalid UTF8", strings.Replace(manifestJSON(""), `"title":"Example"`, "\"title\":\""+string([]byte{0xff})+"\"", 1), "bad_string"},
+		{"escaped duplicate", manifestJSON(`,"ti\u0074le":"Again"`), "duplicate_field"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseApplicationDescriptor([]byte(tc.input))
+			var refusal *descriptorinput.Refusal
+			if !errors.As(err, &refusal) || refusal.Word != tc.word || !strings.Contains(err.Error(), "manifest is malformed") {
+				t.Fatalf("got %v, want generated %s wrapped as malformed manifest", err, tc.word)
+			}
+		})
+	}
+}
 
 func manifestProgram() string {
 	return filepath.Join(filepath.VolumeName(`C:\`)+string(filepath.Separator), "apps", "example", "example.exe")
@@ -61,6 +95,25 @@ func TestParseApplicationDescriptorRefusesMalformedManifests(t *testing.T) {
 	} {
 		if _, err := ParseApplicationDescriptor([]byte(text)); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestApplicationDescriptorLegacyBytesStayClosed(t *testing.T) {
+	raw := []byte(`{
+  "name": "example",
+  "program": "/apps/example",
+  "title": "Example",
+  "start_guidance": "Open Example"
+}
+`)
+	v, err := wire.DecodeApplicationDescriptor(raw)
+	if err != nil || !bytes.Equal(wire.EncodeApplicationDescriptor(v), raw) {
+		t.Fatalf("legacy descriptor changed: %v", err)
+	}
+	for _, extra := range []string{`,"profiles":{"entries":[]}`, `,"profiles":[]`} {
+		if _, err := ParseApplicationDescriptor([]byte(manifestJSON(extra))); err == nil {
+			t.Fatal("legacy descriptor accepted new manifest field")
 		}
 	}
 }

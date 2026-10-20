@@ -23,9 +23,13 @@ func TestJobStandingDecidesAsSubmitDid(t *testing.T) {
 		{name: "default off, no rule", contract: "not_granted", kind: "not_granted", want: "rights:not_granted"},
 		{name: "app Blocked on the kind", contract: "permitted", kind: "denied", want: "rights:denied"},
 		{name: "app Blocked on the contract", contract: "denied", kind: "permitted", want: "rights:denied"},
-		{name: "forbidden", contract: "not_granted", kind: "forbidden", want: "rights:forbidden"},
+		{name: "forbidden boundary", contract: "not_granted", kind: "forbidden", unavailable: true},
+		{name: "unknown action evaluated", contract: "not_granted", kind: "unknown_action", want: "rights:unknown_action"},
+		{name: "unknown contract evaluated", contract: "unknown_action", kind: "not_granted", want: "rights:not_granted"},
 		{name: "kind unanswered under a permit", contract: "permitted", kind: "unavailable", unavailable: true},
 		{name: "contract unanswered", contract: "unavailable", kind: "not_granted", unavailable: true},
+		{name: "contract boundary refusal under kind permit", contract: "forbidden", kind: "permitted", unavailable: true},
+		{name: "contract unanswered under kind permit", contract: "unavailable", kind: "permitted", unavailable: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var asked []string

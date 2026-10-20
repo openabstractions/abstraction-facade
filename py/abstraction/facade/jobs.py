@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 import threading
 import time
 from abstraction.ipc import Cancellation, FrameTransport, Library
+from abstraction.ipc.constants import IPC_CLIENT_MAX_FRAME, IPC_DEFAULT_CALL_BUDGET_MS
 import abstraction.job.acceptance as wire
 
 class JobError(RuntimeError):
@@ -50,7 +51,7 @@ class Owner:
                     "invalid_acceptance", "logical owner absent or changed")
             self.value = value
 
-class Jobs(wire.RecoverableAcceptance, wire.OperationControl):
+class Jobs(wire.RecoverableAcceptance, wire.OperationControlClient):
     def __init__(self, transport, *, required_guarantees=(), expected_owner="", _owner=None):
         require(isinstance(expected_owner, str), "invalid_submission", "invalid expected owner")
         self._transport = transport
@@ -64,12 +65,12 @@ class Jobs(wire.RecoverableAcceptance, wire.OperationControl):
         """Use caller-retained endpoint/owner/complete requirements after restart."""
         require(text(owner), "invalid_submission", "persisted logical owner required")
         library = library if library is not None else (waiting["cancellation"]._library if waiting.get("cancellation") is not None else Library())
-        return cls(FrameTransport(library, endpoint, max_frame=2*1024*1024, **waiting),
+        return cls(FrameTransport(library, endpoint, max_frame=IPC_CLIENT_MAX_FRAME, **waiting),
                    required_guarantees=required_guarantees, expected_owner=owner)
 
     @classmethod
     def restore_installed(cls, endpoint, owner, *, required_guarantees=(), library=None,
-                          timeout=5.0, deadline=None, cancellation=None):
+                          timeout=IPC_DEFAULT_CALL_BUDGET_MS / 1000, deadline=None, cancellation=None):
         """Restore retained work using independently selected installation trust."""
         require(text(owner), "invalid_submission", "persisted logical owner required")
         library = library if library is not None else (cancellation._library if cancellation is not None else Library())

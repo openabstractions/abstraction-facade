@@ -3,6 +3,8 @@
 // passing provider text through redact fails where it shows the text.
 package redacttest
 
+import "strings"
+
 // Case is one provider line and the text OA may show for it.
 type Case struct {
 	In, Want string
@@ -103,6 +105,9 @@ var Cases = []Case{
 	// own name, and a long number is no count.
 	{"pass: 1234", "pass: [redacted]"},
 	{"api_key: 98765432109", "api_key: [redacted]"},
+	// A name part runs at most 64 characters before or after its secret
+	// word; a longer run is no name.
+	{strings.Repeat("x", 70) + "_token=boundVal next", strings.Repeat("x", 70) + "_token=boundVal next"},
 	// A word after key is redacted: a key's value can be a word.
 	{"primary key: id", "primary key: [redacted]"},
 	// A content digest names bytes; a bare 64-hex run is redacted.

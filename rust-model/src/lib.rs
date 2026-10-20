@@ -42,14 +42,9 @@ fn source(s: &request::Source) -> bool {
     !authority.is_empty() && !authority.contains('@') && !authority.starts_with(':')
 }
 
-/// Checks a lookup result against its contract before exposing a request:
-/// only `resolved` carries one, with a SHA256 digest and anonymous HTTP(S) sources.
+/// Checks request content after the generated RPC outcome/presence validation:
+/// a SHA256 digest and anonymous HTTP(S) sources.
 pub fn check_lookup<E>(r: &wire::LookupResult) -> Result<(), Error<E>> {
-    require(
-        matches!(r.outcome.as_str(), "resolved" | "invalid" | "unavailable" | "unsupported_mapping" | "forbidden"),
-        "lookup outcome",
-    )?;
-    require((r.outcome == "resolved") == r.request.is_some(), "lookup request presence")?;
     if let Some(v) = &r.request {
         require(
             digest(&v.artifact.digest) && v.artifact.size >= 0 && !v.sources.is_empty() && v.sources.iter().all(source),
@@ -106,7 +101,7 @@ mod tests {
         wire::LookupResult { outcome: wire::LookupOutcome::Resolved, request: Some(v) }
     }
     #[test]
-    fn lookup_results_keep_their_shapes() {
+    fn lookup_request_content_is_portable() {
         assert!(check_lookup::<()>(&resolved("https://example.invalid/weights")).is_ok());
         assert!(check_lookup::<()>(&resolved("https://user@example.invalid/weights")).is_err());
         assert!(check_lookup::<()>(&resolved("http://example.invalid/weights")).is_err());
@@ -114,14 +109,5 @@ mod tests {
         let mut empty = resolved("https://example.invalid/weights");
         empty.request.as_mut().unwrap().sources.clear();
         assert!(check_lookup::<()>(&empty).is_err());
-        use wire::LookupOutcome::{Forbidden, Invalid, Unavailable, UnsupportedMapping};
-        for outcome in [Forbidden, Unavailable, Invalid, UnsupportedMapping] {
-            let mut r = wire::LookupResult { outcome, request: None };
-            assert!(check_lookup::<()>(&r).is_ok(), "{outcome}");
-            r.request = resolved("https://example.invalid/w").request;
-            assert!(check_lookup::<()>(&r).is_err(), "{outcome} with request");
-        }
-        let bare = wire::LookupResult { outcome: wire::LookupOutcome::Resolved, request: None };
-        assert!(check_lookup::<()>(&bare).is_err());
     }
 }

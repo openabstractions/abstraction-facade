@@ -33,6 +33,9 @@ func TestDarwinSelectionIgnoresSpoofedHOME(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", t.TempDir())
+	// The account lookup below names only this test's folder, so selection
+	// reads no installed runtime; the test-binary guard needs the opt-in.
+	t.Setenv(allowInstalledRuntimeInTests, "1")
 	uid := strconv.Itoa(os.Geteuid())
 	selected, err := selectDarwinInstalled(context.Background(), func(requested string) (*user.User, error) {
 		if requested != uid {

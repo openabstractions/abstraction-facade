@@ -59,6 +59,7 @@ const (
 	LogObserverContract        = client.LogObserverContract
 	LogReaderContract          = client.LogReaderContract
 	ModelContract              = client.ModelContract
+	ModelCatalogContract       = client.ModelCatalogContract
 	RegistryContract           = client.RegistryContract
 	RegistryV2Contract         = client.RegistryV2Contract
 	ResourceLeasesContract     = client.ResourceLeasesContract

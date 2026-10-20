@@ -13,10 +13,70 @@ import (
 	asks "github.com/openabstractions/abstraction-asks/go"
 	asksservice "github.com/openabstractions/abstraction-asks/go/application"
 	askclient "github.com/openabstractions/abstraction-asks/go/client"
+	cas "github.com/openabstractions/abstraction-cas/go"
 	"github.com/openabstractions/abstraction-facade/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
+	rights "github.com/openabstractions/abstraction-rights/go"
+	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 )
+
+func TestExistingRightsPolicyPreparesResponderBeforeBook(t *testing.T) {
+	bookPath := filepath.Join(t.TempDir(), "questions.json")
+	if runtime.GOOS == "darwin" {
+		t.Skip("native Program fixture; no XPC proof")
+	}
+	book, err := asks.LoadApplicationBook(bookPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, _, err := book.AskApplication("runtime-only", "runtime", "prepare", asks.FirstUseKey, map[string]string{"program": filepath.Join(t.TempDir(), "target.exe"), "action": "abstraction.model/lookup", "resource": "hf"}, listen.Seen{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := rights.LoadDecisionPolicy(filepath.Join(t.TempDir(), "rights.json"), []string{rights.MetaAnswerAction})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refreshes atomic.Int64
+	policy.RefreshMetaHolder = func(ctx context.Context) error {
+		refreshes.Add(1)
+		bounded, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		_, err := cas.ReadLimitContext(bounded, bookPath, 16<<20)
+		return err
+	}
+	o := jobOptions(t)
+	o.RightsPolicy, o.RightsEndpoint = policy, o.JobEndpoint+"-rights"
+	o.QuestionBook, o.QuestionEndpoint = book, o.JobEndpoint+"-asks"
+	target := rwire.Subject{Account: "test-account", Program: filepath.Join(t.TempDir(), "answerer.exe")}
+	o.QuestionResponder = func(ctx context.Context, _ *identity.Peer, _ asks.Record, _, _ string) (asksservice.ResponderEffect, error) {
+		decision := policy.ExplainForContext(ctx, target, rights.MetaAnswerAction, rights.MetaScopeApps)
+		if decision.Outcome != rwire.DecisionOutcomeNotGranted {
+			return nil, errors.New("outer preparation lost before Book authorization")
+		}
+		return nil, nil
+	}
+	o.QuestionResponderWait = func(context.Context, *identity.Peer) (bool, error) { return true, nil }
+	_, stop := runJobRuntime(t, o)
+	defer stop()
+	m := client.New(o.Endpoint)
+	binding, err := m.ResolveService(t.Context(), askclient.ResponderWaitContract, client.Requirements{Scope: client.ScopeLocal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, release := book.ObserveQuestionWait(record.ID)
+	defer release()
+	page, err := askclient.NewResponderWaitWithTransport(binding.Transport()).ListWaitingContext(t.Context(), "", 64)
+	if err != nil || page.Outcome.String() != "page" || len(page.IDs) != 1 || page.IDs[0] != record.ID || refreshes.Load() != 1 {
+		t.Fatal(page, err, refreshes.Load())
+	}
+	refreshes.Store(0)
+	got, err := askclient.NewResponder(o.QuestionEndpoint).AnswerContext(t.Context(), record.ID, "allow")
+	if err != nil || got.Outcome.String() != "answered" || refreshes.Load() != 1 {
+		t.Fatal(got, err, refreshes.Load())
+	}
+}
 
 func TestResolvedQuestionOperatorAuthorityAndRestart(t *testing.T) {
 	if runtime.GOOS == "darwin" {

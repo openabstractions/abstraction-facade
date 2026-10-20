@@ -16,8 +16,10 @@
 // transition is one line on process.stderr.
 import {EventEmitter} from 'node:events';
 import {ResolutionError} from './index.js';
+import * as loggingDefaults from './js/abstraction/logging/constants/index.mjs';
 
-export const gapMessage = 'records dropped while the sink was unreachable';
+export const gapMessage = loggingDefaults.writerGapMessage;
+const backoffJitter = loggingDefaults.writerBackoffJitterPercent / 100;
 const sinkContract = 'abstraction.logging/sink@1';
 
 /** A delivery that did not settle within the write timeout. */
@@ -61,7 +63,7 @@ export class ResolvedSink extends EventEmitter {
    * sink has write(record) returning a promise. rebind resolves the service
    * again and returns the new sink, or rejects with the resolution error.
    */
-  constructor(sink, {rebind = null, capacity = 1024, writeTimeout = 5000, initialBackoff = 100, maxBackoff = 5000, program = ''} = {}) {
+  constructor(sink, {rebind = null, capacity = loggingDefaults.defaultAsyncCapacity, writeTimeout = loggingDefaults.defaultWriteTimeoutMs, initialBackoff = loggingDefaults.defaultInitialBackoffMs, maxBackoff = loggingDefaults.defaultMaxBackoffMs, program = ''} = {}) {
     super();
     if (typeof sink?.write !== 'function') throw new TypeError('sink must provide write(record)');
     if (rebind !== null && typeof rebind !== 'function') throw new TypeError('rebind must be a function');
@@ -268,7 +270,7 @@ export class ResolvedSink extends EventEmitter {
     this.#transition('failure', cause, this.counts());
     let delay = this.#options.initialBackoff;
     for (;;) {
-      await sleep(delay * (0.8 + 0.4 * Math.random()), this.#stop.signal);
+      await sleep(delay * (1 - backoffJitter + 2 * backoffJitter * Math.random()), this.#stop.signal);
       if (this.#stop.signal.aborted) return false;
       delay = Math.min(delay * 2, this.#options.maxBackoff);
       try {

@@ -22,7 +22,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The message of the WARN record a recovery delivers.
-pub const GAP_MESSAGE: &str = "records dropped while the sink was unreachable";
+pub const GAP_MESSAGE: &str = crate::logging::WRITER_GAP_MESSAGE;
+const BACKOFF_JITTER: f64 = crate::logging::WRITER_BACKOFF_JITTER_PERCENT as f64 / 100.0;
 
 /// A failed delivery or rebind. `class` is the resolution status when a rebind
 /// failed, `timeout` for a delivery that exceeded its write timeout, and
@@ -106,10 +107,10 @@ pub struct AsyncOptions {
 impl Default for AsyncOptions {
     fn default() -> Self {
         Self {
-            capacity: 1024,
-            write_timeout: Some(Duration::from_secs(5)),
-            initial_backoff: Duration::from_millis(100),
-            max_backoff: Duration::from_secs(5),
+            capacity: crate::logging::DEFAULT_ASYNC_CAPACITY as usize,
+            write_timeout: Some(Duration::from_millis(crate::logging::DEFAULT_WRITE_TIMEOUT_MS as u64)),
+            initial_backoff: Duration::from_millis(crate::logging::DEFAULT_INITIAL_BACKOFF_MS as u64),
+            max_backoff: Duration::from_millis(crate::logging::DEFAULT_MAX_BACKOFF_MS as u64),
             program: String::new(),
             on_failure: None,
             on_recovery: None,
@@ -188,7 +189,7 @@ impl AsyncWriter {
         report: Arc<dyn Fn(&str) + Send + Sync>,
     ) -> Self {
         if options.capacity == 0 {
-            options.capacity = 1024;
+            options.capacity = crate::logging::DEFAULT_ASYNC_CAPACITY as usize;
         }
         if options.on_failure.is_none()
             && options.on_recovery.is_none()
@@ -535,7 +536,7 @@ impl Delivery {
         loop {
             {
                 let state = self.shared.lock();
-                let pause = delay.mul_f64(0.8 + 0.4 * jitter());
+                let pause = delay.mul_f64(1.0 - BACKOFF_JITTER + 2.0 * BACKOFF_JITTER * jitter());
                 let (state, _) = self
                     .shared
                     .changed
@@ -949,7 +950,15 @@ mod tests {
         };
         let mut last = Counts::default();
         for (index, step) in f.at("steps").items().iter().enumerate() {
-            if let Some(messages) = step.get("log") {
+            if let Some(defaults) = step.get("defaults") {
+                let options = AsyncOptions::default();
+                assert_eq!(options.capacity as f64, defaults.at("capacity").number());
+                assert_eq!(options.initial_backoff.as_millis() as f64, defaults.at("initial_backoff_ms").number());
+                assert_eq!(options.max_backoff.as_millis() as f64, defaults.at("max_backoff_ms").number());
+                assert_eq!(options.write_timeout.expect("default timeout").as_millis() as f64, defaults.at("write_timeout_ms").number());
+                assert_eq!(BACKOFF_JITTER * 100.0, defaults.at("jitter_percent").number());
+                assert_eq!(GAP_MESSAGE, defaults.at("gap_message").text());
+            } else if let Some(messages) = step.get("log") {
                 for message in messages.texts() {
                     writer.log(0, &message, BTreeMap::new());
                 }

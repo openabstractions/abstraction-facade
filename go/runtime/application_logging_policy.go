@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	identity "github.com/openabstractions/abstraction-identity"
+	"github.com/openabstractions/abstraction-identity/go/budget"
 	logging "github.com/openabstractions/abstraction-logging/go"
 	logwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
 	logservice "github.com/openabstractions/abstraction-logging/go/service"
@@ -34,6 +35,15 @@ func (c *batchFrameCounter) ExchangeFrame(frame []byte) ([]byte, error) {
 func applicationLogBatch(q logservice.ApplicationHistoryQuery) (rwire.CheckBatchRequest, error) {
 	key := rwire.PermissionKey{Action: logging.ApplicationLogReadAction, ResourceProfile: logging.ApplicationLogResourceProfile}
 	request := rwire.CheckBatchRequest{Resources: []rwire.ConcreteResource{}}
+	if q.AboutCaller {
+		// caller-log@1 has one target, the rule subject itself; no emitter is
+		// checked because rows are chosen by the runtime's subject stamp.
+		if q.Selection != 0 || q.Target != (logwire.ApplicationLogResource{}) || len(q.Emitters) != 0 {
+			return request, errors.New("logging: caller-log query names no target")
+		}
+		request.Resources = append(request.Resources, rwire.ConcreteResource{Permission: rwire.PermissionKey{Action: logging.ApplicationLogReadAction, ResourceProfile: logging.CallerLogResourceProfile}, Target: logging.CallerLogTarget()})
+		return request, nil
+	}
 	switch q.Selection {
 	case logwire.ApplicationLogSelectionOneApp:
 		target := logging.EncodeApplicationResource(q.Target)
@@ -70,12 +80,12 @@ func applicationLogFrameFits(subject rwire.Subject, request rwire.CheckBatchRequ
 
 func checkedApplicationLogBatch(result rwire.BatchDecision, q logservice.ApplicationHistoryQuery) ([]bool, error) {
 	prefix := 0
-	if q.Selection == logwire.ApplicationLogSelectionOneApp {
+	if q.Selection == logwire.ApplicationLogSelectionOneApp || q.AboutCaller {
 		prefix = 1
 	}
 	if result.Outcome != rwire.BatchCheckOutcomeChecked || result.Revision == "" || len(result.Outcomes) != prefix+len(q.Emitters) {
 		if result.Outcome == rwire.BatchCheckOutcomeForbidden {
-			return nil, &rightsclient.DecisionError{Outcome: "forbidden"}
+			return nil, &rightsclient.DecisionError{Outcome: rwire.DecisionOutcomeForbidden.String()}
 		}
 		return nil, logservice.ErrHistoryPolicyUnavailable
 	}
@@ -93,11 +103,13 @@ func checkedApplicationLogBatch(result rwire.BatchDecision, q logservice.Applica
 	}
 	allowed := make([]bool, len(q.Emitters))
 	for i, outcome := range result.Outcomes[prefix:] {
-		switch outcome {
-		case rwire.DecisionOutcomePermitted:
+		switch {
+		case outcome == rwire.DecisionOutcomePermitted:
 			allowed[i] = true
-		case rwire.DecisionOutcomeDenied, rwire.DecisionOutcomeNotGranted:
+		case rightsclient.Evaluated(outcome) && outcome != rwire.DecisionOutcomeUnknownAction:
 		default:
+			// The emitter batch requires a known operation for every row;
+			// an unknown action cannot establish a partial history projection.
 			return nil, logservice.ErrHistoryPolicyUnavailable
 		}
 	}
@@ -121,7 +133,7 @@ func ApplicationHistoryPolicyFromRights(decisions Decider) logservice.Applicatio
 			if absentDecider(decisions) {
 				return nil, logservice.ErrHistoryPolicyUnavailable
 			}
-			ctx, cancel := context.WithTimeout(ctx, rights.DecisionReadBudget)
+			ctx, cancel := budget.Within(ctx, rights.DecisionReadBudget, rights.DecisionReadBudget)
 			defer cancel()
 			subject, err := rightsclient.SubjectFromPeer(peer)
 			if err != nil || ctx.Err() != nil {
@@ -152,7 +164,7 @@ func requireLegacyLogHistory(ctx context.Context, decisions Decider, peer *ident
 	if absentDecider(decisions) {
 		return logservice.ErrHistoryPolicyUnavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, rights.DecisionReadBudget)
+	ctx, cancel := budget.Within(ctx, rights.DecisionReadBudget, rights.DecisionReadBudget)
 	defer cancel()
 	subject, err := rightsclient.SubjectFromPeer(peer)
 	if err != nil || ctx.Err() != nil {

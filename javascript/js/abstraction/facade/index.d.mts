@@ -169,7 +169,7 @@ export interface ApplicationStartPage {
   completeSinceUnixMs: bigint;
 }
 
-/** Experimental application-presence profile owned by the OA service. Persistent operator descriptors and transient app announcements have distinct authority and lifetime. This is a local directory; MCP/UI metadata are claims, and invocation remains behind OA capability mediation. Native callers retain their actual account/program identity. Unsupported platform identity refuses access. */
+/** [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence profile owned by the OA service. Persistent operator descriptors and transient app announcements have distinct authority and lifetime. This is a local directory; MCP/UI metadata are claims, and invocation remains behind OA capability mediation. Native callers retain their actual account/program identity. Unsupported platform identity refuses access. */
 export declare class ApplicationsClient {
   constructor(transport: FrameTransport);
   /** Add an installed descriptor. Requires application.manage on account for another program's descriptor, or application.register_self on account for the caller's own program, which the account-wide registration default permits; such an entry is self_registered until confirmed. A title that reads as OpenAbstractions is invalid with reason title. Existing names conflict; a program's second self-registration while one is unconfirmed conflicts with reason unconfirmed. Does not launch or grant use. */
@@ -221,7 +221,7 @@ export interface CallerAttribute {
 /** The runtime resolver endpoint's echo of its bound caller, for diagnostics such as the control panel. Local transport only: a remote service states its own authentication and never inherits these proofs. */
 export declare class CallerClient {
   constructor(transport: FrameTransport);
-  /** Return what the receiving boundary bound for this connection's caller. It is the same Program evidence every runtime-hosted local service requires. unavailable means the binding could not be rechecked; forbidden is reserved for a boundary policy that withholds the echo; invalid for a request this provider cannot interpret. Observe grants, checks and changes nothing. */
+  /** Return what the receiving boundary bound for this connection's caller. It is the same [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need) evidence every runtime-hosted local service requires. unavailable means the binding could not be rechecked; forbidden is reserved for a boundary policy that withholds the echo; invalid for a request this provider cannot interpret. Observe grants, checks and changes nothing. */
   observe(): Promise<CallerObservation>;
 }
 
@@ -391,7 +391,8 @@ export interface DeclarationObservation {
 }
 
 // The registry@2 declarations and readings from one snapshot. The cursor
-// includes extension inventory changes.
+// includes extension inventory. Remote server pins are omitted from this
+// published projection.
 export interface DeclarationObservationV2 {
   outcome: DeclarationListOutcome;
   cursor: string;
@@ -455,6 +456,7 @@ export interface DeclarationWithExtensions {
   supportedExtensions: DeclarationExtension[];
 }
 
+// [Description](https://openabstractions.github.io/reference.html#concept-facade.endpoint-description):
 // described lists every service the endpoint hosts, in the endpoint's order.
 // program and version are the display name and version the provider gives
 // itself, possibly empty, and never authority: the caller binds the server by
@@ -493,9 +495,92 @@ export interface HostReading {
   why: string;
 }
 
+// JsonRecords maps each record name toJson and fromJson take to its type.
+export interface JsonRecords {
+  ResolveRequest: ResolveRequest;
+  ServiceReference: ServiceReference;
+  ResolveResult: ResolveResult;
+  BootstrapObservation: BootstrapObservation;
+  CapabilityObservation: CapabilityObservation;
+  RuntimeObservation: RuntimeObservation;
+  CallerAttribute: CallerAttribute;
+  CallerObservation: CallerObservation;
+  ServiceState: ServiceState;
+  Description: Description;
+  RemoteTrust: RemoteTrust;
+  DeclarationCeiling: DeclarationCeiling;
+  DeclarationHost: DeclarationHost;
+  DeclarationExtension: DeclarationExtension;
+  Declaration: Declaration;
+  DeclarationWithExtensions: DeclarationWithExtensions;
+  HostReading: HostReading;
+  DeclarationState: DeclarationState;
+  DeclarationList: DeclarationList;
+  DeclarationChange: DeclarationChange;
+  DeclarationObservation: DeclarationObservation;
+  DeclarationStateV2: DeclarationStateV2;
+  DeclarationListV2: DeclarationListV2;
+  DeclarationObservationV2: DeclarationObservationV2;
+  PinnedDeclaration: PinnedDeclaration;
+  PinnedDeclarationState: PinnedDeclarationState;
+  PinnedDeclarationList: PinnedDeclarationList;
+  PinnedDeclarationObservation: PinnedDeclarationObservation;
+  ApplicationInterface: ApplicationInterface;
+  ApplicationActivationRecipe: ApplicationActivationRecipe;
+  ApplicationDescriptor: ApplicationDescriptor;
+  ApplicationContext: ApplicationContext;
+  ApplicationPresence: ApplicationPresence;
+  ApplicationInstance: ApplicationInstance;
+  ApplicationEntry: ApplicationEntry;
+  ApplicationChange: ApplicationChange;
+  ApplicationPage: ApplicationPage;
+  ApplicationActivationResult: ApplicationActivationResult;
+  ApplicationStart: ApplicationStart;
+  ApplicationStartPage: ApplicationStartPage;
+}
+
+// One atomic registry@2 edit: base declaration, extension inventory and
+// explicit remote server leaf SPKI SHA-256 pin. A remote edit requires
+// remote_server_key_sha256 as 64 lowercase hexadecimal digits; native and HTTP
+// edits must omit it. The inventory is validated against served inference
+// profiles. All fields are stored in the same declaration generation; the pin
+// is configuration, not authentication evidence.
+export interface PinnedDeclaration {
+  declaration: Declaration;
+  supportedExtensions: DeclarationExtension[];
+  remoteServerKeySha256: string;
+}
+
+// Complete registry@2 configuration and readings at one edit revision. Pins
+// configure remote servers; they are not caller or process authentication
+// evidence. Refusals carry empty revision and declarations.
+export interface PinnedDeclarationList {
+  outcome: DeclarationListOutcome;
+  revision: string;
+  declarations: PinnedDeclarationState[];
+}
+
+// Complete registry@2 configuration and readings from one snapshot, including
+// extension inventory and remote pin changes. Refusals carry empty cursor and
+// declarations.
+export interface PinnedDeclarationObservation {
+  outcome: DeclarationListOutcome;
+  cursor: string;
+  declarations: PinnedDeclarationState[];
+}
+
+// The registry@1 state, extension inventory and remote server leaf SPKI pin
+// from the same declaration snapshot. Old CA-only records have no pin and
+// remain inert; native and HTTP records omit it.
+export interface PinnedDeclarationState {
+  state: DeclarationState;
+  supportedExtensions: DeclarationExtension[];
+  remoteServerKeySha256: string;
+}
+
 export declare class Refusal extends Error {
   constructor(word: string, offset: number);
-  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "trailing_bytes";
+  word: "malformed" | "bad_string" | "number_spelling" | "wrong_type" | "depth_exceeded" | "duplicate_key" | "duplicate_field" | "unknown_field" | "missing_field" | "bad_enum" | "bad_value" | "trailing_bytes";
   offset: number;
 }
 
@@ -504,7 +589,7 @@ export declare class RegistryClient {
   constructor(transport: FrameTransport);
   /** Read every declaration and its reading. Gated by abstraction.facade/provider.manage on resource account. */
   declarations(): Promise<DeclarationList>;
-  /** Conditionally add one declaration, kept as providers/<name>.json in the runtime state. Gated by provider.manage. A program cannot declare itself (invalid, program:self). A store:<name> resource writes the permit rule abstraction.storage/inventory.provide on store:<name> for program, and a remote declaration writes abstraction.inference/complete on host:<name> for the runtime's operator programs and the caller; an existing rule on a target is left as it is. A declaration grants nothing else. */
+  /** Conditionally add one native or HTTP declaration, kept as providers/<name>.json in the runtime state. Gated by provider.manage. A remote declaration refuses as invalid, remote:registry@2, before writes, grants or TLS; use registry@2 with an explicit pin. A program cannot declare itself (invalid, program:self). A store:<name> resource writes the permit rule abstraction.storage/inventory.provide on store:<name> for program; an existing rule on a target is left as it is. A declaration grants nothing else. */
   declare(expectedRevision: string, declaration: Declaration): Promise<DeclarationChange>;
   /** Conditionally remove one declaration: the runtime withdraws its candidates and hosts and ends a launched child. Gated by provider.manage. A declaration the installation or a product declared is disabled by name instead of removed, so a reinstall or a later probe does not resurrect it, and a later Declare of that name enables it again. Rules are left as they are. */
   withdraw(expectedRevision: string, name: string): Promise<DeclarationChange>;
@@ -514,21 +599,30 @@ export declare class RegistryClient {
 
 export declare const RegistryService: Readonly<{ wireName: "abstraction.facade/registry@1"; Client: typeof RegistryClient }>;
 
-/** The local operator registry with per-profile required extension inventory. It shares the authenticated endpoint, rights decision, revisions and withdrawal authority with registry@1. A registry@1 reading omits extension metadata; a registry@1 Declare creates an empty extension inventory. */
+/** The local operator registry with extension inventory and explicit remote server pins. It shares the authenticated endpoint, rights decision, revisions and withdrawal authority with registry@1. A registry@1 reading omits successor metadata and remains readable by published decoders. A registry@1 Declare refuses remote declarations; native and HTTP Declare create an empty inventory. */
 export declare class RegistryV2Client {
   constructor(transport: FrameTransport);
   /** Read all declarations, readings and extension inventories under provider.manage. */
   declarations(): Promise<DeclarationListV2>;
-  /** Conditionally add the declaration and its extension inventory as one generation, under provider.manage. The registry@1 Declare semantics for rules and ownership apply. */
+  /** Conditionally add native or HTTP declarations and extension inventory under provider.manage. Pinless remote edits refuse before writes, rules or TLS; use DeclarePinned with explicit server configuration. */
   declare(expectedRevision: string, declaration: DeclarationWithExtensions): Promise<DeclarationChange>;
   /** Conditionally withdraw a declaration under provider.manage, with the registry@1 semantics. */
   withdraw(expectedRevision: string, name: string): Promise<DeclarationChange>;
   /** Wait for declarations, readings or extension inventories to change, under provider.manage. */
   observe(cursor: string, waitMs: bigint): Promise<DeclarationObservationV2>;
+  /** Read complete configuration, extension inventories, remote server pins and readings under provider.manage. */
+  declarationsPinned(): Promise<PinnedDeclarationList>;
+  /** Conditionally add complete configuration as one generation under provider.manage. Remote edits require the explicit server SPKI pin; native and HTTP edits omit it. No fallback to pinless methods. */
+  declarePinned(expectedRevision: string, declaration: PinnedDeclaration): Promise<DeclarationChange>;
+  /** Conditionally replace an enabled operator record of the same name under provider.manage. Installed/product and disabled records refuse; stale revisions and precommit rejection retain the prior declaration. One new generation invalidates old readiness. Postcommit rule errors remain Applied; write uncertainty requires reread, never blind rollback. */
+  replacePinned(expectedRevision: string, declaration: PinnedDeclaration): Promise<DeclarationChange>;
+  /** Wait for complete configuration and readings, including remote server pin changes, under provider.manage. */
+  observePinned(cursor: string, waitMs: bigint): Promise<PinnedDeclarationObservation>;
 }
 
 export declare const RegistryV2Service: Readonly<{ wireName: "abstraction.facade/registry@2"; Client: typeof RegistryV2Client }>;
 
+// [RemoteTrust](https://openabstractions.github.io/reference.html#concept-facade.registry-remote-trust):
 // The explicit mutual-TLS trust of a remote runtime. server_name is the name
 // its certificate must carry. roots, certificate and key are absolute paths of
 // PEM files on this machine: the roots trusted for that server, and this
@@ -571,6 +665,8 @@ export declare class ResolverClient {
   constructor(transport: FrameTransport);
   /** Find an authorized ready candidate satisfying an exact acceptable contract and all required guarantees. Does not submit work, activate an embedded provider, or transfer ownership. */
   resolve(request: ResolveRequest): Promise<ResolveResult>;
+  /** Resolve on the exact current paired machine binding. Empty binding_name follows Resolve. A named binding with local scope is invalid. Named resolution never falls back to another machine or the local runtime; the returned local mediator retains the exact pairing generation and contract authority through calls. */
+  resolveOnMachine(request: ResolveRequest, bindingName: string): Promise<ResolveResult>;
 }
 
 export declare const ResolverService: Readonly<{ wireName: "abstraction.facade/resolver@1"; Client: typeof ResolverClient }>;
@@ -600,6 +696,7 @@ export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error";
 export type ServiceReadiness = (typeof ServiceReadiness)[keyof typeof ServiceReadiness];
 export declare const ServiceReadiness: Readonly<{ Ready: "ready"; NotReady: "not_ready"; Unknown: "unknown" }>;
 
+// [ServiceReference](https://openabstractions.github.io/reference.html#concept-facade.service-reference):
 // A candidate service binding, not acceptance or authority. Provider identifies
 // a logical provider, not a PID. Scope is the concrete execution placement,
 // local or remote; transport and endpoint describe the application connection.
@@ -616,7 +713,8 @@ export interface ServiceReference {
   endpoint: string;
 }
 
-// One service an endpoint hosts. contract is its wire name. readiness is ready
+// [ServiceState](https://openabstractions.github.io/reference.html#concept-facade.endpoint-service-state):
+// one service an endpoint hosts. contract is its wire name. readiness is ready
 // unless the handler's readiness hook reports otherwise; why names the reason
 // when it is not ready and is empty when ready. guarantees are those the
 // provider states for the service. capabilities is an open map of display
@@ -633,9 +731,171 @@ export declare const declarationResourceKinds: readonly ["store", "host", "profi
 
 export declare function decode(data: Uint8Array): ResolveResult;
 
+export declare function decodeApplicationActivationRecipe(data: Uint8Array): ApplicationActivationRecipe;
+
+export declare function decodeApplicationActivationResult(data: Uint8Array): ApplicationActivationResult;
+
+export declare function decodeApplicationChange(data: Uint8Array): ApplicationChange;
+
+export declare function decodeApplicationContext(data: Uint8Array): ApplicationContext;
+
+export declare function decodeApplicationDescriptor(data: Uint8Array): ApplicationDescriptor;
+
+export declare function decodeApplicationEntry(data: Uint8Array): ApplicationEntry;
+
+export declare function decodeApplicationInstance(data: Uint8Array): ApplicationInstance;
+
+export declare function decodeApplicationInterface(data: Uint8Array): ApplicationInterface;
+
+export declare function decodeApplicationPage(data: Uint8Array): ApplicationPage;
+
+export declare function decodeApplicationPresence(data: Uint8Array): ApplicationPresence;
+
+export declare function decodeApplicationStart(data: Uint8Array): ApplicationStart;
+
+export declare function decodeApplicationStartPage(data: Uint8Array): ApplicationStartPage;
+
+export declare function decodeBootstrapObservation(data: Uint8Array): BootstrapObservation;
+
+export declare function decodeCallerAttribute(data: Uint8Array): CallerAttribute;
+
+export declare function decodeCallerObservation(data: Uint8Array): CallerObservation;
+
+export declare function decodeCapabilityObservation(data: Uint8Array): CapabilityObservation;
+
+export declare function decodeDeclaration(data: Uint8Array): Declaration;
+
+export declare function decodeDeclarationCeiling(data: Uint8Array): DeclarationCeiling;
+
+export declare function decodeDeclarationChange(data: Uint8Array): DeclarationChange;
+
+export declare function decodeDeclarationExtension(data: Uint8Array): DeclarationExtension;
+
+export declare function decodeDeclarationHost(data: Uint8Array): DeclarationHost;
+
+export declare function decodeDeclarationList(data: Uint8Array): DeclarationList;
+
+export declare function decodeDeclarationListV2(data: Uint8Array): DeclarationListV2;
+
+export declare function decodeDeclarationObservation(data: Uint8Array): DeclarationObservation;
+
+export declare function decodeDeclarationObservationV2(data: Uint8Array): DeclarationObservationV2;
+
+export declare function decodeDeclarationState(data: Uint8Array): DeclarationState;
+
+export declare function decodeDeclarationStateV2(data: Uint8Array): DeclarationStateV2;
+
+export declare function decodeDeclarationWithExtensions(data: Uint8Array): DeclarationWithExtensions;
+
+export declare function decodeDescription(data: Uint8Array): Description;
+
+export declare function decodeHostReading(data: Uint8Array): HostReading;
+
+export declare function decodePinnedDeclaration(data: Uint8Array): PinnedDeclaration;
+
+export declare function decodePinnedDeclarationList(data: Uint8Array): PinnedDeclarationList;
+
+export declare function decodePinnedDeclarationObservation(data: Uint8Array): PinnedDeclarationObservation;
+
+export declare function decodePinnedDeclarationState(data: Uint8Array): PinnedDeclarationState;
+
+export declare function decodeRemoteTrust(data: Uint8Array): RemoteTrust;
+
+export declare function decodeResolveRequest(data: Uint8Array): ResolveRequest;
+
+export declare function decodeResolveResult(data: Uint8Array): ResolveResult;
+
+export declare function decodeRuntimeObservation(data: Uint8Array): RuntimeObservation;
+
+export declare function decodeServiceReference(data: Uint8Array): ServiceReference;
+
+export declare function decodeServiceState(data: Uint8Array): ServiceState;
+
 export declare const defaultRuntimeContracts: readonly ["abstraction.logging/sink@1", "abstraction.config/reader@1", "abstraction.job/acceptance@1", "abstraction.job/operations@1", "abstraction.config/editor@1"];
 
 export declare function encode(v: ResolveResult): Uint8Array;
+
+export declare function encodeApplicationActivationRecipe(v: ApplicationActivationRecipe): Uint8Array;
+
+export declare function encodeApplicationActivationResult(v: ApplicationActivationResult): Uint8Array;
+
+export declare function encodeApplicationChange(v: ApplicationChange): Uint8Array;
+
+export declare function encodeApplicationContext(v: ApplicationContext): Uint8Array;
+
+export declare function encodeApplicationDescriptor(v: ApplicationDescriptor): Uint8Array;
+
+export declare function encodeApplicationEntry(v: ApplicationEntry): Uint8Array;
+
+export declare function encodeApplicationInstance(v: ApplicationInstance): Uint8Array;
+
+export declare function encodeApplicationInterface(v: ApplicationInterface): Uint8Array;
+
+export declare function encodeApplicationPage(v: ApplicationPage): Uint8Array;
+
+export declare function encodeApplicationPresence(v: ApplicationPresence): Uint8Array;
+
+export declare function encodeApplicationStart(v: ApplicationStart): Uint8Array;
+
+export declare function encodeApplicationStartPage(v: ApplicationStartPage): Uint8Array;
+
+export declare function encodeBootstrapObservation(v: BootstrapObservation): Uint8Array;
+
+export declare function encodeCallerAttribute(v: CallerAttribute): Uint8Array;
+
+export declare function encodeCallerObservation(v: CallerObservation): Uint8Array;
+
+export declare function encodeCapabilityObservation(v: CapabilityObservation): Uint8Array;
+
+export declare function encodeDeclaration(v: Declaration): Uint8Array;
+
+export declare function encodeDeclarationCeiling(v: DeclarationCeiling): Uint8Array;
+
+export declare function encodeDeclarationChange(v: DeclarationChange): Uint8Array;
+
+export declare function encodeDeclarationExtension(v: DeclarationExtension): Uint8Array;
+
+export declare function encodeDeclarationHost(v: DeclarationHost): Uint8Array;
+
+export declare function encodeDeclarationList(v: DeclarationList): Uint8Array;
+
+export declare function encodeDeclarationListV2(v: DeclarationListV2): Uint8Array;
+
+export declare function encodeDeclarationObservation(v: DeclarationObservation): Uint8Array;
+
+export declare function encodeDeclarationObservationV2(v: DeclarationObservationV2): Uint8Array;
+
+export declare function encodeDeclarationState(v: DeclarationState): Uint8Array;
+
+export declare function encodeDeclarationStateV2(v: DeclarationStateV2): Uint8Array;
+
+export declare function encodeDeclarationWithExtensions(v: DeclarationWithExtensions): Uint8Array;
+
+export declare function encodeDescription(v: Description): Uint8Array;
+
+export declare function encodeHostReading(v: HostReading): Uint8Array;
+
+export declare function encodePinnedDeclaration(v: PinnedDeclaration): Uint8Array;
+
+export declare function encodePinnedDeclarationList(v: PinnedDeclarationList): Uint8Array;
+
+export declare function encodePinnedDeclarationObservation(v: PinnedDeclarationObservation): Uint8Array;
+
+export declare function encodePinnedDeclarationState(v: PinnedDeclarationState): Uint8Array;
+
+export declare function encodeRemoteTrust(v: RemoteTrust): Uint8Array;
+
+export declare function encodeResolveRequest(v: ResolveRequest): Uint8Array;
+
+export declare function encodeResolveResult(v: ResolveResult): Uint8Array;
+
+export declare function encodeRuntimeObservation(v: RuntimeObservation): Uint8Array;
+
+export declare function encodeServiceReference(v: ServiceReference): Uint8Array;
+
+export declare function encodeServiceState(v: ServiceState): Uint8Array;
+
+export declare const fromJson: <K extends keyof JsonRecords>(kind: K, data: Uint8Array) => JsonRecords[K];
 
 export declare function newApplicationActivationRecipe(): ApplicationActivationRecipe;
 
@@ -697,6 +957,14 @@ export declare function newDescription(): Description;
 
 export declare function newHostReading(): HostReading;
 
+export declare function newPinnedDeclaration(): PinnedDeclaration;
+
+export declare function newPinnedDeclarationList(): PinnedDeclarationList;
+
+export declare function newPinnedDeclarationObservation(): PinnedDeclarationObservation;
+
+export declare function newPinnedDeclarationState(): PinnedDeclarationState;
+
 export declare function newRemoteTrust(): RemoteTrust;
 
 export declare function newResolveRequest(): ResolveRequest;
@@ -710,5 +978,7 @@ export declare function newServiceReference(): ServiceReference;
 export declare function newServiceState(): ServiceState;
 
 export declare const registryActions: readonly ["abstraction.facade/provider.manage"];
+
+export declare const toJson: <K extends keyof JsonRecords>(kind: K, value: JsonRecords[K]) => Uint8Array;
 
 export {};

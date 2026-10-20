@@ -1,4 +1,9 @@
 import {EndpointClient,RegistryClient,ResolverClient} from './js/abstraction/facade/index.mjs';
+import {MachineControlClient} from './js/abstraction/facade/machines/index.mjs';
+// The frame bounds and call budget of identity.thrift (abstraction-ipc IPC-F1, IPC-D1).
+import {ipcClientMaxFrame,ipcDefaultCallBudgetMs,ipcDefaultMaxFrame} from './js/abstraction/ipc/constants/index.mjs';
+// Optional native evidence proves initial open failure before protocol writes.
+const activationOpenIoError=10;
 /** The status of a resolution that selected or reached no runtime. */
 export const runtimeUnavailable='runtime_unavailable';
 /**
@@ -44,10 +49,10 @@ export function validateReference(request, result, lookedFor=null) {
   return Object.freeze({...ref,guarantees:Object.freeze([...ref.guarantees])});
 }
 function options(value={}) {
-  const result={timeout:5000,deadline:null,cancellation:null,maxFrame:1048576,...value};
+  const result={timeout:ipcDefaultCallBudgetMs,deadline:null,cancellation:null,maxFrame:ipcDefaultMaxFrame,...value};
   if(!Number.isFinite(result.timeout)||result.timeout<0||result.timeout>0xffffffff ||
       result.deadline!==null&&!Number.isFinite(result.deadline) ||
-      !Number.isInteger(result.maxFrame)||result.maxFrame<1||result.maxFrame>2097152)
+      !Number.isInteger(result.maxFrame)||result.maxFrame<1||result.maxFrame>ipcClientMaxFrame)
     throw new TypeError('invalid waiting or frame bounds');
   if(result.server!==undefined&&result.server!==null) {
     const s=result.server;
@@ -76,6 +81,12 @@ export class Binding {
   }
   withWaiting({deadline=null,cancellation=null}={}) {
     return new Binding(this.connector,this.endpoint,{...this.waiting,deadline,cancellation},this.reference);
+  }
+  /** One call keeps any earlier caller deadline and the retained cancellation. */
+  withCallDeadline(deadline) {
+    if(!Number.isFinite(deadline))throw new TypeError('invalid call deadline');
+    return new Binding(this.connector,this.endpoint,{...this.waiting,
+      deadline:this.waiting.deadline===null?deadline:Math.min(this.waiting.deadline,deadline)},this.reference);
   }
   client(clientClass) { const Client = clientClass; return new Client(this); }
 }
@@ -111,7 +122,7 @@ export class Machine {
     const platform=unsupportedPlatform(this.#connector.platform??globalThis.process?.platform);
     if(platform!==null)
       throw new ResolutionError(runtimeUnavailable,{capability,contract,lookedFor:'the installed runtime',platform});
-    let waiting=this.#waiting;
+    let waiting=this.#waiting,selectedDefault=false;
     const unavailable=cause=>new ResolutionError(runtimeUnavailable,{capability,contract,lookedFor:'the installed runtime',cause});
     // Identity first: the resolver and the provider it names are reached only as
     // the installation declares them. A connector without selectRuntime verifies
@@ -125,13 +136,14 @@ export class Machine {
       }
       if(typeof server!=='object'||server===null)throw unavailable(new TypeError('connector selected no runtime identity'));
       waiting=options({...waiting,server});
+      selectedDefault=true;
     }
     let endpoint,cause;
     try { endpoint=this.#connector.runtimeEndpoint(); } catch(error) { cause=error; }
     if(cause===undefined&&(typeof endpoint!=='string'||!endpoint||endpoint.includes('\0')))
       cause=new TypeError('connector returned an invalid runtime endpoint');
     if(cause!==undefined)throw unavailable(cause);
-    return {binding:new Binding(this.#connector,endpoint,waiting),waiting};
+    return {binding:new Binding(this.#connector,endpoint,waiting),waiting,selectedDefault};
   }
   /** Select once. Reusable default calls each receive a fresh waiting budget. */
   async resolveService(contract,{guarantees=[],scope='any',maxFrame=this.#waiting.maxFrame}={}) {
@@ -141,12 +153,12 @@ export class Machine {
     const request={capability,contracts:[contract],guarantees:[...guarantees],scope};
     // Selection and the resolver exchange share one budget.
     const end=this.#waiting.deadline??performance.now()+this.#waiting.timeout;
-    const {binding,waiting}=await this.#resolver(capability,contract,end);
+    const {binding,waiting,selectedDefault}=await this.#resolver(capability,contract,end);
     const lookedFor=this.#endpoint===null?`the installed runtime at ${binding.endpoint}`:`the explicit endpoint ${binding.endpoint}`;
     // The resolver endpoint serves sessions (FRAMING.md "Sessions"): a connector
     // that keeps connections reuses this one for the next resolution. Provider
     // bindings below carry the caller's waiting alone.
-    const resolver=new Binding(binding.connector,binding.endpoint,
+    let resolver=new Binding(binding.connector,binding.endpoint,
       {...binding.waiting,deadline:end,cancellation:waiting.cancellation,sessions:true},binding.reference);
     const exchange={
       async exchangeFrame(frame) { try { return await resolver.exchangeFrame(frame); } catch(error) { throw new Unreached(error); } },
@@ -159,7 +171,35 @@ export class Machine {
       if(!(error instanceof Unreached))throw error;
       // The caller's own cancellation stays the connector's outcome.
       if(this.#waiting.cancellation?.aborted)throw error.cause;
+      const cause=error.cause;
+      if(selectedDefault && cause?.status===activationOpenIoError &&
+          !globalThis.process?.env?.ABSTRACTION_RUNTIME_ENDPOINT &&
+          (this.#connector.platform??globalThis.process?.platform)!=='darwin' &&
+          !binding.endpoint.startsWith('xpc:') && typeof this.#connector.activateRuntime==='function') {
+        try {
+          const outcome=await this.#connector.activateRuntime(waiting.server,
+            {timeout:waiting.timeout,deadline:end,cancellation:waiting.cancellation});
+          if(outcome!==1&&outcome!==2) {
+            const refused=new Error(outcome===3?'runtime upgrade in progress':'runtime activation refused');
+            refused.status=activationOpenIoError;refused.transferred=0;throw refused;
+          }
+          resolver=new Binding(binding.connector,binding.endpoint,
+            {...binding.waiting,deadline:Math.min(end,performance.now()+2000),cancellation:waiting.cancellation,sessions:true},binding.reference);
+        } catch(retry) {
+          const terminal=retry instanceof Unreached?retry.cause:retry;
+          if(this.#waiting.cancellation?.aborted)throw terminal;
+          if(retry instanceof ResolutionError)throw retry;
+          throw new ResolutionError(runtimeUnavailable,{capability,contract,lookedFor,cause:terminal});
+        }
+        try { result=await new ResolverClient(exchange).resolve(request); }
+        catch(retry) {
+          if(!(retry instanceof Unreached))throw retry;
+          if(this.#waiting.cancellation?.aborted)throw retry.cause;
+          throw new ResolutionError(runtimeUnavailable,{capability,contract,lookedFor,cause:retry.cause});
+        }
+      } else {
       throw new ResolutionError(runtimeUnavailable,{capability,contract,lookedFor,cause:error.cause});
+      }
     }
     const ref=validateReference(request,result,lookedFor);
     if(!this.#connector.supports(ref.scope,ref.transport))
@@ -172,6 +212,10 @@ export class Machine {
    */
   async resolveRegistry({guarantees=[],scope='any'}={}) {
     return new RegistryClient(await this.resolveService('abstraction.facade/registry@1',{guarantees,scope}));
+  }
+  /** Native local pairing control; the runtime's native question owns consent. */
+  async resolveMachineControl({guarantees=[],scope='local'}={}) {
+    return new MachineControlClient(await this.resolveService('abstraction.facade/machines@1',{guarantees,scope}));
   }
   /**
    * abstraction.facade/endpoint@1 Describe on one local endpoint: the services it hosts and each

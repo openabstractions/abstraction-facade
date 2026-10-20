@@ -3,8 +3,10 @@ package runtime
 import (
 	"context"
 	"errors"
+	"slices"
 
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
+	registration "github.com/openabstractions/abstraction-facade/go/abstraction/facade/registration"
 	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
@@ -35,7 +37,16 @@ func (h *Host) addRegistryCandidate(options Options) {
 	}
 	h.registry = options.Registry
 	h.registryIndex = len(h.candidates)
-	for _, contract := range []string{RegistryContract, RegistryV2Contract} {
+	contracts := []string{RegistryContract, RegistryV2Contract}
+	if composed, ok := options.Registry.(interface{ RegistryContracts() []string }); ok {
+		registryV3 := (&registration.RegistryV3Dispatcher{}).ServiceContract()
+		for _, contract := range composed.RegistryContracts() {
+			if (contract == registryV3 || contract == "abstraction.facade/machines@1") && !slices.Contains(contracts, contract) {
+				contracts = append(contracts, contract)
+			}
+		}
+	}
+	for _, contract := range contracts {
 		h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.facade", Contract: contract,
 			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RegistryEndpoint, Guarantees: []string{},

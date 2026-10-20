@@ -4,7 +4,7 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-This optional crate adds `AsksMachine` to the pure facade `Machine<C>`.
+This optional crate adds `AsksMachine` to the pure facade [`Machine<C>`](https://openabstractions.github.io/reference.html#concept-facade.machine-client).
 `resolve_asks(vec![], abstraction_facade_native::Scope::Local)` returns `Questions<Binding<C>>` for
 `abstraction.asks/application@1`; `resolve_asks_operator(vec![], abstraction_facade_native::Scope::Local)` returns
 `Operator<Binding<C>>` for `abstraction.asks/operator@1`. Select installed native

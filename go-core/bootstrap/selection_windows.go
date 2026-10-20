@@ -90,7 +90,7 @@ func selectInstalled(ctx context.Context) (Selection, error) {
 	if err != nil {
 		return Selection{}, err
 	}
-	endpointName := os.Getenv("ABSTRACTION_RUNTIME_ENDPOINT")
+	endpointName := os.Getenv(RuntimeEndpointVariable)
 	fromEnvironment := endpointName != ""
 	if !fromEnvironment {
 		endpointName, err = Endpoint("runtime-v1")

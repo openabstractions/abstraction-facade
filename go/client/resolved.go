@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"github.com/openabstractions/abstraction-identity/go/budget"
 	"slices"
 	"strings"
 	"time"
@@ -160,6 +161,45 @@ func (m *Machine) ResolveService(ctx context.Context, contract string, need Requ
 	return Binding{transport: transport, reference: reference}, nil
 }
 
+// resolveBudget is the least time a resolution has: selection, the resolver
+// call and binding. A caller deadline with more time remaining bounds it
+// instead (budget.Within), and a caller without a deadline gets this.
+const resolveBudget = 2 * time.Second
+
+// ResolveServiceOnMachine retains an exact paired-machine selection. Empty
+// bindingName uses the existing service resolution and activation behavior.
+func (m *Machine) ResolveServiceOnMachine(caller context.Context, contract string, need Requirements, bindingName string) (Binding, error) {
+	if bindingName == "" {
+		return m.ResolveService(caller, contract, need)
+	}
+	capability, profile, found := strings.Cut(contract, "/")
+	if !found || capability == "" || profile == "" {
+		return Binding{}, errors.New("invalid resolution requirements")
+	}
+	ctx, cancel := budget.Within(caller, resolveBudget, resolveBudget)
+	defer cancel()
+	resolver, server, _, lookedFor, err := m.resolverSelection(ctx)
+	if err != nil {
+		return Binding{}, resolution.Unreachable(caller, err, capability, contract, lookedFor)
+	}
+	if need.Scope == 0 {
+		need.Scope = wire.ScopeAny
+	}
+	request := wire.ResolveRequest{Capability: capability, Contracts: []string{contract}, Guarantees: need.Guarantees, Scope: need.Scope}
+	result, err := resolver.ResolveOnMachine(ctx, request, bindingName)
+	if err != nil {
+		return Binding{}, resolution.Unreachable(caller, err, capability, contract, lookedFor)
+	}
+	if result.Status != wire.ResolutionStatusResolved {
+		return Binding{}, &ResolutionError{Status: ResolutionErrorStatus(result.Status.String()), Capability: capability, Contract: contract, LookedFor: lookedFor}
+	}
+	transport, err := resolution.BindLocal(ctx, *result.Reference, server, m.providerTrust)
+	if err != nil {
+		return Binding{}, err
+	}
+	return Binding{transport: transport, reference: *result.Reference}, nil
+}
+
 // resolveReference also returns the selected reference, for bindings whose
 // callers persist the selection for restart.
 //
@@ -171,7 +211,7 @@ func (m *Machine) resolveReference(caller context.Context, capability, contract 
 	if err := caller.Err(); err != nil {
 		return listen.FrameClient{}, wire.ServiceReference{}, err
 	}
-	ctx, cancel := context.WithTimeout(caller, 2*time.Second)
+	ctx, cancel := budget.Within(caller, resolveBudget, resolveBudget)
 	defer cancel()
 	resolver, server, environmentEndpoint, lookedFor, err := m.resolverSelection(ctx)
 	if err != nil {

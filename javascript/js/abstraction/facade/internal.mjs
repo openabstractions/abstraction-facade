@@ -39,46 +39,14 @@ function strs(out, v, depth) {
 
 const isWs = (c) => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d;
 
+// raw writes an opaque value's bytes as they are ([DEF-A3]).
 function raw(out, s, depth) {
   const b = typeof s === "string" ? ENC.encode(s) : s;
-  let i = 0;
-  while (i < b.length) {
-    const c = b[i];
-    if (isWs(c)) { i++; continue; }
-    if (c === 0x22) {
-      let j = i + 1;
-      while (j < b.length) {
-        if (b[j] === 0x5c) { j += 2; continue; }
-        if (b[j] === 0x22) { j++; break; }
-        j++;
-      }
-      for (let k = i; k < j; k++) out.byte(b[k]);
-      i = j;
-    } else if (c === 0x7b || c === 0x5b) {
-      out.byte(c);
-      i++;
-      let j = i;
-      while (j < b.length && isWs(b[j])) j++;
-      if (j < b.length && (b[j] === 0x7d || b[j] === 0x5d)) { out.byte(b[j]); i = j + 1; }
-      else { depth++; out.byte(0x0a); pad(out, depth); }
-    } else if (c === 0x7d || c === 0x5d) {
-      depth--;
-      out.byte(0x0a);
-      pad(out, depth);
-      out.byte(c);
-      i++;
-    } else if (c === 0x2c) {
-      out.ascii(",\n");
-      pad(out, depth);
-      i++;
-    } else if (c === 0x3a) {
-      out.ascii(": ");
-      i++;
-    } else {
-      out.byte(c);
-      i++;
-    }
-  }
+  // Whitespace around the value is not part of it.
+  let i = 0, j = b.length;
+  while (i < j && isWs(b[i])) i++;
+  while (j > i && isWs(b[j - 1])) j--;
+  for (let k = i; k < j; k++) out.byte(b[k]);
 }
 
 // A JavaScript string sorts by UTF-16 code unit, which puts U+1D11E before
@@ -1121,6 +1089,124 @@ function writeDeclarationObservationV2(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writePinnedDeclaration(out, v, depth) {
+  { const n = v.supportedExtensions.length; if (n > 64) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.remoteServerKeySha256).length; if (n !== 0 && (n < 64 || n > 64)) throw new Refusal("bad_value",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "declaration");
+  out.ascii(": ");
+  writeDeclaration(out, v.declaration, depth + 1);
+  if (v.supportedExtensions.length !== 0) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "supported_extensions");
+    out.ascii(": ");
+    writeList(out, v.supportedExtensions, depth + 1, writeDeclarationExtension);
+  }
+  if (v.remoteServerKeySha256 !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "remote_server_key_sha256");
+    out.ascii(": ");
+    esc(out, v.remoteServerKeySha256);
+  }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writePinnedDeclarationState(out, v, depth) {
+  { const n = v.supportedExtensions.length; if (n > 64) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.remoteServerKeySha256).length; if (n !== 0 && (n < 64 || n > 64)) throw new Refusal("bad_value",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "state");
+  out.ascii(": ");
+  writeDeclarationState(out, v.state, depth + 1);
+  if (v.supportedExtensions.length !== 0) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "supported_extensions");
+    out.ascii(": ");
+    writeList(out, v.supportedExtensions, depth + 1, writeDeclarationExtension);
+  }
+  if (v.remoteServerKeySha256 !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "remote_server_key_sha256");
+    out.ascii(": ");
+    esc(out, v.remoteServerKeySha256);
+  }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writePinnedDeclarationList(out, v, depth) {
+  { const n = ENC.encode(v.revision).length; if (n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw new Refusal("bad_value",0);
+  { const n = v.declarations.length; if (n > 64) throw new Refusal("bad_value",0); }
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "page" && v.outcome !== "invalid" && v.outcome !== "forbidden" && v.outcome !== "unavailable") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "revision");
+  out.ascii(": ");
+  esc(out, v.revision);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "declarations");
+  out.ascii(": ");
+  writeList(out, v.declarations, depth + 1, writePinnedDeclarationState);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writePinnedDeclarationObservation(out, v, depth) {
+  { const n = ENC.encode(v.cursor).length; if (n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw new Refusal("bad_value",0);
+  { const n = v.declarations.length; if (n > 64) throw new Refusal("bad_value",0); }
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "page" && v.outcome !== "invalid" && v.outcome !== "forbidden" && v.outcome !== "unavailable") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "cursor");
+  out.ascii(": ");
+  esc(out, v.cursor);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "declarations");
+  out.ascii(": ");
+  writeList(out, v.declarations, depth + 1, writePinnedDeclarationState);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeApplicationInterface(out, v, depth) {
   out.byte(0x7b);
   out.byte(0x0a);
@@ -1501,6 +1587,26 @@ function writeOAResolverResolveArguments(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOAResolverResolveOnMachineArguments(out, v, depth) {
+  { const n = ENC.encode(v.bindingName).length; if (n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.bindingName)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "request");
+  out.ascii(": ");
+  writeResolveRequest(out, v.request, depth + 1);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "binding_name");
+  out.ascii(": ");
+  esc(out, v.bindingName);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOACallerObserveArguments(out, v, depth) {
   out.byte(0x7b);
   out.byte(0x7d);
@@ -1612,6 +1718,71 @@ function writeOARegistryV2WithdrawArguments(out, v, depth) {
 }
 
 function writeOARegistryV2ObserveArguments(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "cursor");
+  out.ascii(": ");
+  esc(out, v.cursor);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "wait_ms");
+  out.ascii(": ");
+  num(out, v.waitMs);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOARegistryV2DeclarationsPinnedArguments(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x7d);
+}
+
+function writeOARegistryV2DeclarePinnedArguments(out, v, depth) {
+  { const n = ENC.encode(v.expectedRevision).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.expectedRevision)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "expected_revision");
+  out.ascii(": ");
+  esc(out, v.expectedRevision);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "declaration");
+  out.ascii(": ");
+  writePinnedDeclaration(out, v.declaration, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOARegistryV2ReplacePinnedArguments(out, v, depth) {
+  { const n = ENC.encode(v.expectedRevision).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.expectedRevision)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "expected_revision");
+  out.ascii(": ");
+  esc(out, v.expectedRevision);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "declaration");
+  out.ascii(": ");
+  writePinnedDeclaration(out, v.declaration, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOARegistryV2ObservePinnedArguments(out, v, depth) {
+  { const n = ENC.encode(v.cursor).length; if (n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw new Refusal("bad_value",0);
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -1839,6 +2010,18 @@ function writeOAResolverResolveResult(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOAResolverResolveOnMachineResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeResolveResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOACallerObserveResult(out, v, depth) {
   out.byte(0x7b);
   out.byte(0x0a);
@@ -1954,6 +2137,54 @@ function writeOARegistryV2ObserveResult(out, v, depth) {
   esc(out, "value");
   out.ascii(": ");
   writeDeclarationObservationV2(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOARegistryV2DeclarationsPinnedResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writePinnedDeclarationList(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOARegistryV2DeclarePinnedResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeDeclarationChange(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOARegistryV2ReplacePinnedResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeDeclarationChange(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOARegistryV2ObservePinnedResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writePinnedDeclarationObservation(out, v.value, depth + 1);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -2108,7 +2339,7 @@ function validUtf8(b) {
 }
 
 class Reader {
-  constructor(buf) { this.buf = buf; this.pos = 0; this.depth = 0; }
+  constructor(buf) { this.buf = buf; this.pos = 0; this.depth = 0; this.limit = DEPTH_LIMIT; }
 
   refuse(word) { return new Refusal(word, this.pos); }
 
@@ -2120,7 +2351,7 @@ class Reader {
 
   enter() {
     this.depth++;
-    if (this.depth > DEPTH_LIMIT) throw this.refuse("depth_exceeded");
+    if (this.depth > this.limit) throw this.refuse("depth_exceeded");
   }
 
   string() {
@@ -2394,6 +2625,7 @@ export function newResolveRequest() {
   return { capability: "", contracts: [], guarantees: [], scope: "" };
 }
 
+// [ServiceReference](https://openabstractions.github.io/reference.html#concept-facade.service-reference):
 // A candidate service binding, not acceptance or authority. Provider identifies
 // a logical provider, not a PID. Scope is the concrete execution placement,
 // local or remote; transport and endpoint describe the application connection.
@@ -2464,7 +2696,8 @@ export function newCallerObservation() {
   return { outcome: "", mechanism: "", account: "", program: "", pid: 0n, attributes: [], platform: "", transport: "", bindable: false, stronger: "" };
 }
 
-// One service an endpoint hosts. contract is its wire name. readiness is ready
+// [ServiceState](https://openabstractions.github.io/reference.html#concept-facade.endpoint-service-state):
+// one service an endpoint hosts. contract is its wire name. readiness is ready
 // unless the handler's readiness hook reports otherwise; why names the reason
 // when it is not ready and is empty when ready. guarantees are those the
 // provider states for the service. capabilities is an open map of display
@@ -2473,6 +2706,7 @@ export function newServiceState() {
   return { contract: "", readiness: "", why: "", guarantees: [], capabilities: {} };
 }
 
+// [Description](https://openabstractions.github.io/reference.html#concept-facade.endpoint-description):
 // described lists every service the endpoint hosts, in the endpoint's order.
 // program and version are the display name and version the provider gives
 // itself, possibly empty, and never authority: the caller binds the server by
@@ -2484,6 +2718,7 @@ export function newDescription() {
   return { outcome: "", program: "", version: "", services: [] };
 }
 
+// [RemoteTrust](https://openabstractions.github.io/reference.html#concept-facade.registry-remote-trust):
 // The explicit mutual-TLS trust of a remote runtime. server_name is the name
 // its certificate must carry. roots, certificate and key are absolute paths of
 // PEM files on this machine: the roots trusted for that server, and this
@@ -2631,8 +2866,40 @@ export function newDeclarationListV2() {
 }
 
 // The registry@2 declarations and readings from one snapshot. The cursor
-// includes extension inventory changes.
+// includes extension inventory. Remote server pins are omitted from this
+// published projection.
 export function newDeclarationObservationV2() {
+  return { outcome: "", cursor: "", declarations: [] };
+}
+
+// One atomic registry@2 edit: base declaration, extension inventory and
+// explicit remote server leaf SPKI SHA-256 pin. A remote edit requires
+// remote_server_key_sha256 as 64 lowercase hexadecimal digits; native and HTTP
+// edits must omit it. The inventory is validated against served inference
+// profiles. All fields are stored in the same declaration generation; the pin
+// is configuration, not authentication evidence.
+export function newPinnedDeclaration() {
+  return { declaration: newDeclaration(), supportedExtensions: [], remoteServerKeySha256: "" };
+}
+
+// The registry@1 state, extension inventory and remote server leaf SPKI pin
+// from the same declaration snapshot. Old CA-only records have no pin and
+// remain inert; native and HTTP records omit it.
+export function newPinnedDeclarationState() {
+  return { state: newDeclarationState(), supportedExtensions: [], remoteServerKeySha256: "" };
+}
+
+// Complete registry@2 configuration and readings at one edit revision. Pins
+// configure remote servers; they are not caller or process authentication
+// evidence. Refusals carry empty revision and declarations.
+export function newPinnedDeclarationList() {
+  return { outcome: "", revision: "", declarations: [] };
+}
+
+// Complete registry@2 configuration and readings from one snapshot, including
+// extension inventory and remote pin changes. Refusals carry empty cursor and
+// declarations.
+export function newPinnedDeclarationObservation() {
   return { outcome: "", cursor: "", declarations: [] };
 }
 
@@ -2757,6 +3024,10 @@ function newOAResolverResolveArguments() {
   return { request: newResolveRequest() };
 }
 
+function newOAResolverResolveOnMachineArguments() {
+  return { request: newResolveRequest(), bindingName: "" };
+}
+
 function newOACallerObserveArguments() {
   return { };
 }
@@ -2794,6 +3065,22 @@ function newOARegistryV2WithdrawArguments() {
 }
 
 function newOARegistryV2ObserveArguments() {
+  return { cursor: "", waitMs: 0n };
+}
+
+function newOARegistryV2DeclarationsPinnedArguments() {
+  return { };
+}
+
+function newOARegistryV2DeclarePinnedArguments() {
+  return { expectedRevision: "", declaration: newPinnedDeclaration() };
+}
+
+function newOARegistryV2ReplacePinnedArguments() {
+  return { expectedRevision: "", declaration: newPinnedDeclaration() };
+}
+
+function newOARegistryV2ObservePinnedArguments() {
   return { cursor: "", waitMs: 0n };
 }
 
@@ -2845,6 +3132,10 @@ function newOAResolverResolveResult() {
   return { value: newResolveResult() };
 }
 
+function newOAResolverResolveOnMachineResult() {
+  return { value: newResolveResult() };
+}
+
 function newOACallerObserveResult() {
   return { value: newCallerObservation() };
 }
@@ -2883,6 +3174,22 @@ function newOARegistryV2WithdrawResult() {
 
 function newOARegistryV2ObserveResult() {
   return { value: newDeclarationObservationV2() };
+}
+
+function newOARegistryV2DeclarationsPinnedResult() {
+  return { value: newPinnedDeclarationList() };
+}
+
+function newOARegistryV2DeclarePinnedResult() {
+  return { value: newDeclarationChange() };
+}
+
+function newOARegistryV2ReplacePinnedResult() {
+  return { value: newDeclarationChange() };
+}
+
+function newOARegistryV2ObservePinnedResult() {
+  return { value: newPinnedDeclarationObservation() };
 }
 
 function newOAApplicationsRegisterResult() {
@@ -4093,6 +4400,190 @@ function readDeclarationObservationV2(r) {
   return v;
 }
 
+function readPinnedDeclaration(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newPinnedDeclaration();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "declaration") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.declaration = readDeclaration(r);
+      } else if (key === "supported_extensions") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.supportedExtensions = readList(r, readDeclarationExtension);
+      } else if (key === "remote_server_key_sha256") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.remoteServerKeySha256 = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  { const n = v.supportedExtensions.length; if (n > 64) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.remoteServerKeySha256).length; if (n !== 0 && (n < 64 || n > 64)) throw r.refuse("bad_value"); }
+  return v;
+}
+
+function readPinnedDeclarationState(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newPinnedDeclarationState();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "state") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.state = readDeclarationState(r);
+      } else if (key === "supported_extensions") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.supportedExtensions = readList(r, readDeclarationExtension);
+      } else if (key === "remote_server_key_sha256") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.remoteServerKeySha256 = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  { const n = v.supportedExtensions.length; if (n > 64) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.remoteServerKeySha256).length; if (n !== 0 && (n < 64 || n > 64)) throw r.refuse("bad_value"); }
+  return v;
+}
+
+function readPinnedDeclarationList(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newPinnedDeclarationList();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "revision") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.revision = r.string();
+      } else if (key === "declarations") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.declarations = readList(r, readPinnedDeclarationState);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.revision).length; if (n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw r.refuse("bad_value");
+  { const n = v.declarations.length; if (n > 64) throw r.refuse("bad_value"); }
+    if (v.outcome !== "page" && v.outcome !== "invalid" && v.outcome !== "forbidden" && v.outcome !== "unavailable") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readPinnedDeclarationObservation(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newPinnedDeclarationObservation();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "cursor") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.cursor = r.string();
+      } else if (key === "declarations") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.declarations = readList(r, readPinnedDeclarationState);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.cursor).length; if (n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw r.refuse("bad_value");
+  { const n = v.declarations.length; if (n > 64) throw r.refuse("bad_value"); }
+    if (v.outcome !== "page" && v.outcome !== "invalid" && v.outcome !== "forbidden" && v.outcome !== "unavailable") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
 function readApplicationInterface(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -4693,6 +5184,47 @@ function readOAResolverResolveArguments(r) {
   return v;
 }
 
+function readOAResolverResolveOnMachineArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAResolverResolveOnMachineArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "request") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.request = readResolveRequest(r);
+      } else if (key === "binding_name") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.bindingName = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.bindingName).length; if (n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.bindingName)) throw r.refuse("bad_value");
+  return v;
+}
+
 function readOACallerObserveArguments(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -5048,6 +5580,160 @@ function readOARegistryV2ObserveArguments(r) {
   r.pos++;
   r.depth--;
   if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOARegistryV2DeclarationsPinnedArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOARegistryV2DeclarationsPinnedArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (false) {
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  return v;
+}
+
+function readOARegistryV2DeclarePinnedArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOARegistryV2DeclarePinnedArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "expected_revision") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.expectedRevision = r.string();
+      } else if (key === "declaration") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.declaration = readPinnedDeclaration(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.expectedRevision).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.expectedRevision)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readOARegistryV2ReplacePinnedArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOARegistryV2ReplacePinnedArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "expected_revision") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.expectedRevision = r.string();
+      } else if (key === "declaration") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.declaration = readPinnedDeclaration(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.expectedRevision).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.expectedRevision)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readOARegistryV2ObservePinnedArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOARegistryV2ObservePinnedArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "cursor") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.cursor = r.string();
+      } else if (key === "wait_ms") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.waitMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.cursor).length; if (n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw r.refuse("bad_value");
   return v;
 }
 
@@ -5515,6 +6201,41 @@ function readOAResolverResolveResult(r) {
   return v;
 }
 
+function readOAResolverResolveOnMachineResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAResolverResolveOnMachineResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readResolveResult(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
 function readOACallerObserveResult(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -5865,6 +6586,146 @@ function readOARegistryV2ObserveResult(r) {
   return v;
 }
 
+function readOARegistryV2DeclarationsPinnedResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOARegistryV2DeclarationsPinnedResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readPinnedDeclarationList(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOARegistryV2DeclarePinnedResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOARegistryV2DeclarePinnedResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readDeclarationChange(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOARegistryV2ReplacePinnedResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOARegistryV2ReplacePinnedResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readDeclarationChange(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOARegistryV2ObservePinnedResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOARegistryV2ObservePinnedResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readPinnedDeclarationObservation(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
 function readOAApplicationsRegisterResult(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -6154,8 +7015,73 @@ export function decode(data) {
   return v;
 }
 
+const JSON_RECORDS = Object.freeze({
+  ResolveRequest: [writeResolveRequest, readResolveRequest],
+  ServiceReference: [writeServiceReference, readServiceReference],
+  ResolveResult: [writeResolveResult, readResolveResult],
+  BootstrapObservation: [writeBootstrapObservation, readBootstrapObservation],
+  CapabilityObservation: [writeCapabilityObservation, readCapabilityObservation],
+  RuntimeObservation: [writeRuntimeObservation, readRuntimeObservation],
+  CallerAttribute: [writeCallerAttribute, readCallerAttribute],
+  CallerObservation: [writeCallerObservation, readCallerObservation],
+  ServiceState: [writeServiceState, readServiceState],
+  Description: [writeDescription, readDescription],
+  RemoteTrust: [writeRemoteTrust, readRemoteTrust],
+  DeclarationCeiling: [writeDeclarationCeiling, readDeclarationCeiling],
+  DeclarationHost: [writeDeclarationHost, readDeclarationHost],
+  DeclarationExtension: [writeDeclarationExtension, readDeclarationExtension],
+  Declaration: [writeDeclaration, readDeclaration],
+  DeclarationWithExtensions: [writeDeclarationWithExtensions, readDeclarationWithExtensions],
+  HostReading: [writeHostReading, readHostReading],
+  DeclarationState: [writeDeclarationState, readDeclarationState],
+  DeclarationList: [writeDeclarationList, readDeclarationList],
+  DeclarationChange: [writeDeclarationChange, readDeclarationChange],
+  DeclarationObservation: [writeDeclarationObservation, readDeclarationObservation],
+  DeclarationStateV2: [writeDeclarationStateV2, readDeclarationStateV2],
+  DeclarationListV2: [writeDeclarationListV2, readDeclarationListV2],
+  DeclarationObservationV2: [writeDeclarationObservationV2, readDeclarationObservationV2],
+  PinnedDeclaration: [writePinnedDeclaration, readPinnedDeclaration],
+  PinnedDeclarationState: [writePinnedDeclarationState, readPinnedDeclarationState],
+  PinnedDeclarationList: [writePinnedDeclarationList, readPinnedDeclarationList],
+  PinnedDeclarationObservation: [writePinnedDeclarationObservation, readPinnedDeclarationObservation],
+  ApplicationInterface: [writeApplicationInterface, readApplicationInterface],
+  ApplicationActivationRecipe: [writeApplicationActivationRecipe, readApplicationActivationRecipe],
+  ApplicationDescriptor: [writeApplicationDescriptor, readApplicationDescriptor],
+  ApplicationContext: [writeApplicationContext, readApplicationContext],
+  ApplicationPresence: [writeApplicationPresence, readApplicationPresence],
+  ApplicationInstance: [writeApplicationInstance, readApplicationInstance],
+  ApplicationEntry: [writeApplicationEntry, readApplicationEntry],
+  ApplicationChange: [writeApplicationChange, readApplicationChange],
+  ApplicationPage: [writeApplicationPage, readApplicationPage],
+  ApplicationActivationResult: [writeApplicationActivationResult, readApplicationActivationResult],
+  ApplicationStart: [writeApplicationStart, readApplicationStart],
+  ApplicationStartPage: [writeApplicationStartPage, readApplicationStartPage],
+});
+
+// toJson writes one record, named by kind, as JSON laid out as this module's
+// documents are and without the document terminator.
+export function toJson(kind, value) {
+  const codec = Object.hasOwn(JSON_RECORDS, kind) ? JSON_RECORDS[kind] : undefined;
+  if (codec === undefined) throw new TypeError("toJson takes a record name of this module, not " + String(kind));
+  const out = new Out();
+  codec[0](out, value, 0);
+  return out.bytes();
+}
+
+// fromJson reads one record, named by kind, from data; a refused input throws Refusal.
+export function fromJson(kind, data) {
+  const codec = Object.hasOwn(JSON_RECORDS, kind) ? JSON_RECORDS[kind] : undefined;
+  if (codec === undefined) throw new TypeError("fromJson takes a record name of this module, not " + String(kind));
+  const r = new Reader(data);
+  r.ws();
+  const v = codec[1](r);
+  r.ws();
+  if (r.pos < r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
 // refusals is in the order two of them are chosen between.
-const refusals = ["malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "trailing_bytes"];
+const refusals = ["malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "trailing_bytes"];
 
 function refusalRank(word) {
   return refusals.indexOf(word);
@@ -6238,6 +7164,10 @@ _serviceRecords["DeclarationObservation"] = [["outcome","string","never"],["curs
 _serviceRecords["DeclarationStateV2"] = [["state","DeclarationState","never"],["supportedExtensions","list<DeclarationExtension>","zero"],];
 _serviceRecords["DeclarationListV2"] = [["outcome","string","never"],["revision","string","never"],["declarations","list<DeclarationStateV2>","never"],];
 _serviceRecords["DeclarationObservationV2"] = [["outcome","string","never"],["cursor","string","never"],["declarations","list<DeclarationStateV2>","never"],];
+_serviceRecords["PinnedDeclaration"] = [["declaration","Declaration","never"],["supportedExtensions","list<DeclarationExtension>","zero"],["remoteServerKeySha256","string","zero"],];
+_serviceRecords["PinnedDeclarationState"] = [["state","DeclarationState","never"],["supportedExtensions","list<DeclarationExtension>","zero"],["remoteServerKeySha256","string","zero"],];
+_serviceRecords["PinnedDeclarationList"] = [["outcome","string","never"],["revision","string","never"],["declarations","list<PinnedDeclarationState>","never"],];
+_serviceRecords["PinnedDeclarationObservation"] = [["outcome","string","never"],["cursor","string","never"],["declarations","list<PinnedDeclarationState>","never"],];
 _serviceRecords["ApplicationInterface"] = [["name","string","never"],["protocol","string","never"],["contract","string","never"],];
 _serviceRecords["ApplicationActivationRecipe"] = [["arguments","list<string>","never"],["readiness","ApplicationInterface","never"],["readinessTimeoutMs","i64","never"],];
 _serviceRecords["ApplicationDescriptor"] = [["name","string","never"],["program","string","never"],["title","string","never"],["startGuidance","string","never"],["activation","ApplicationActivationRecipe","absent"],];
@@ -6251,6 +7181,7 @@ _serviceRecords["ApplicationActivationResult"] = [["outcome","string","never"],[
 _serviceRecords["ApplicationStart"] = [["application","string","never"],["program","string","never"],["title","string","never"],["startedUnixMs","i64","never"],["launched","bool","never"],];
 _serviceRecords["ApplicationStartPage"] = [["outcome","string","never"],["starts","list<ApplicationStart>","never"],["cursor","string","never"],["complete","bool","never"],["completeSinceUnixMs","i64","never"],];
 _serviceRecords["OAResolverResolveArguments"] = [["request","ResolveRequest","never"],];
+_serviceRecords["OAResolverResolveOnMachineArguments"] = [["request","ResolveRequest","never"],["bindingName","string","never"],];
 _serviceRecords["OACallerObserveArguments"] = [];
 _serviceRecords["OAEndpointDescribeArguments"] = [];
 _serviceRecords["OARegistryDeclarationsArguments"] = [];
@@ -6261,6 +7192,10 @@ _serviceRecords["OARegistryV2DeclarationsArguments"] = [];
 _serviceRecords["OARegistryV2DeclareArguments"] = [["expectedRevision","string","never"],["declaration","DeclarationWithExtensions","never"],];
 _serviceRecords["OARegistryV2WithdrawArguments"] = [["expectedRevision","string","never"],["name","string","never"],];
 _serviceRecords["OARegistryV2ObserveArguments"] = [["cursor","string","never"],["waitMs","i64","never"],];
+_serviceRecords["OARegistryV2DeclarationsPinnedArguments"] = [];
+_serviceRecords["OARegistryV2DeclarePinnedArguments"] = [["expectedRevision","string","never"],["declaration","PinnedDeclaration","never"],];
+_serviceRecords["OARegistryV2ReplacePinnedArguments"] = [["expectedRevision","string","never"],["declaration","PinnedDeclaration","never"],];
+_serviceRecords["OARegistryV2ObservePinnedArguments"] = [["cursor","string","never"],["waitMs","i64","never"],];
 _serviceRecords["OAApplicationsRegisterArguments"] = [["descriptor","ApplicationDescriptor","never"],];
 _serviceRecords["OAApplicationsAskConfirmationArguments"] = [["application","string","never"],];
 _serviceRecords["OAApplicationsRemoveArguments"] = [["application","string","never"],];
@@ -6273,6 +7208,7 @@ _serviceRecords["OAServiceFrame"] = [["version","i32","never"],["service","strin
 _serviceRecords["OAServiceReply"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["ok","bool","never"],["payload","json","never"],];
 _serviceRecords["OAServiceError"] = [["code","string","never"],["message","string","never"],];
 _serviceRecords["OAResolverResolveResult"] = [["value","ResolveResult","never"],];
+_serviceRecords["OAResolverResolveOnMachineResult"] = [["value","ResolveResult","never"],];
 _serviceRecords["OACallerObserveResult"] = [["value","CallerObservation","never"],];
 _serviceRecords["OAEndpointDescribeResult"] = [["value","Description","never"],];
 _serviceRecords["OARegistryDeclarationsResult"] = [["value","DeclarationList","never"],];
@@ -6283,6 +7219,10 @@ _serviceRecords["OARegistryV2DeclarationsResult"] = [["value","DeclarationListV2
 _serviceRecords["OARegistryV2DeclareResult"] = [["value","DeclarationChange","never"],];
 _serviceRecords["OARegistryV2WithdrawResult"] = [["value","DeclarationChange","never"],];
 _serviceRecords["OARegistryV2ObserveResult"] = [["value","DeclarationObservationV2","never"],];
+_serviceRecords["OARegistryV2DeclarationsPinnedResult"] = [["value","PinnedDeclarationList","never"],];
+_serviceRecords["OARegistryV2DeclarePinnedResult"] = [["value","DeclarationChange","never"],];
+_serviceRecords["OARegistryV2ReplacePinnedResult"] = [["value","DeclarationChange","never"],];
+_serviceRecords["OARegistryV2ObservePinnedResult"] = [["value","PinnedDeclarationObservation","never"],];
 _serviceRecords["OAApplicationsRegisterResult"] = [["value","ApplicationChange","never"],];
 _serviceRecords["OAApplicationsAskConfirmationResult"] = [["value","ApplicationChange","never"],];
 _serviceRecords["OAApplicationsRemoveResult"] = [["value","ApplicationChange","never"],];
@@ -6323,6 +7263,19 @@ export class ResolverClient {
     const _request = _serviceRequest("abstraction.facade/resolver@1", "Resolve", _payload);
     const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/resolver@1", "Resolve");
     const _result = _serviceDecode(readOAResolverResolveResult, _reply, 1);
+    return _result.value;
+  }
+
+  async resolveOnMachine(request, bindingName) {
+    const _args = newOAResolverResolveOnMachineArguments();
+    _args.request = request;
+    _args.bindingName = bindingName;
+    _serviceCheck("OAResolverResolveOnMachineArguments", _args);
+    const _payload = _serviceEncode(writeOAResolverResolveOnMachineArguments, _args, 1);
+    _serviceDecode(readOAResolverResolveOnMachineArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/resolver@1", "ResolveOnMachine", _payload);
+    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/resolver@1", "ResolveOnMachine");
+    const _result = _serviceDecode(readOAResolverResolveOnMachineResult, _reply, 1);
     return _result.value;
   }
 }
@@ -6467,6 +7420,56 @@ export class RegistryV2Client {
     const _result = _serviceDecode(readOARegistryV2ObserveResult, _reply, 1);
     return _result.value;
   }
+
+  async declarationsPinned() {
+    const _args = newOARegistryV2DeclarationsPinnedArguments();
+    _serviceCheck("OARegistryV2DeclarationsPinnedArguments", _args);
+    const _payload = _serviceEncode(writeOARegistryV2DeclarationsPinnedArguments, _args, 1);
+    _serviceDecode(readOARegistryV2DeclarationsPinnedArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/registry@2", "DeclarationsPinned", _payload);
+    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/registry@2", "DeclarationsPinned");
+    const _result = _serviceDecode(readOARegistryV2DeclarationsPinnedResult, _reply, 1);
+    return _result.value;
+  }
+
+  async declarePinned(expectedRevision, declaration) {
+    const _args = newOARegistryV2DeclarePinnedArguments();
+    _args.expectedRevision = expectedRevision;
+    _args.declaration = declaration;
+    _serviceCheck("OARegistryV2DeclarePinnedArguments", _args);
+    const _payload = _serviceEncode(writeOARegistryV2DeclarePinnedArguments, _args, 1);
+    _serviceDecode(readOARegistryV2DeclarePinnedArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/registry@2", "DeclarePinned", _payload);
+    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/registry@2", "DeclarePinned");
+    const _result = _serviceDecode(readOARegistryV2DeclarePinnedResult, _reply, 1);
+    return _result.value;
+  }
+
+  async replacePinned(expectedRevision, declaration) {
+    const _args = newOARegistryV2ReplacePinnedArguments();
+    _args.expectedRevision = expectedRevision;
+    _args.declaration = declaration;
+    _serviceCheck("OARegistryV2ReplacePinnedArguments", _args);
+    const _payload = _serviceEncode(writeOARegistryV2ReplacePinnedArguments, _args, 1);
+    _serviceDecode(readOARegistryV2ReplacePinnedArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/registry@2", "ReplacePinned", _payload);
+    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/registry@2", "ReplacePinned");
+    const _result = _serviceDecode(readOARegistryV2ReplacePinnedResult, _reply, 1);
+    return _result.value;
+  }
+
+  async observePinned(cursor, waitMs) {
+    const _args = newOARegistryV2ObservePinnedArguments();
+    _args.cursor = cursor;
+    _args.waitMs = waitMs;
+    _serviceCheck("OARegistryV2ObservePinnedArguments", _args);
+    const _payload = _serviceEncode(writeOARegistryV2ObservePinnedArguments, _args, 1);
+    _serviceDecode(readOARegistryV2ObservePinnedArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/registry@2", "ObservePinned", _payload);
+    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.facade/registry@2", "ObservePinned");
+    const _result = _serviceDecode(readOARegistryV2ObservePinnedResult, _reply, 1);
+    return _result.value;
+  }
 }
 export const RegistryV2Service = Object.freeze({wireName:"abstraction.facade/registry@2",Client:RegistryV2Client});
 
@@ -6573,3 +7576,1720 @@ export class ApplicationsClient {
   }
 }
 export const ApplicationsService = Object.freeze({wireName:"abstraction.facade/applications@2",Client:ApplicationsClient});
+
+const _namedRecords = Object.create(null);
+_namedRecords["ResolveRequest"] = [["capability","string","never"],["contracts","list<string>","never"],["guarantees","list<string>","never"],["scope","string","never"],];
+_namedRecords["ServiceReference"] = [["provider","string","never"],["capability","string","never"],["contract","string","never"],["guarantees","list<string>","never"],["scope","string","never"],["transport","string","never"],["endpoint","string","never"],];
+_namedRecords["ResolveResult"] = [["status","string","never"],["reference","ServiceReference","absent"],];
+_namedRecords["BootstrapObservation"] = [["state","string","never"],["detail","string","absent"],];
+_namedRecords["CapabilityObservation"] = [["request","ResolveRequest","never"],["result","ResolveResult","absent"],];
+_namedRecords["RuntimeObservation"] = [["bootstrap","BootstrapObservation","never"],["capabilities","list<CapabilityObservation>","never"],];
+_namedRecords["CallerAttribute"] = [["attribute","string","never"],["proof","string","never"],["ceiling","string","never"],];
+_namedRecords["CallerObservation"] = [["outcome","string","never"],["mechanism","string","never"],["account","string","never"],["program","string","never"],["pid","i64","never"],["attributes","list<CallerAttribute>","never"],["platform","string","never"],["transport","string","never"],["bindable","bool","never"],["stronger","string","never"],];
+_namedRecords["ServiceState"] = [["contract","string","never"],["readiness","string","never"],["why","string","never"],["guarantees","list<string>","never"],["capabilities","map<string,string>","never"],];
+_namedRecords["Description"] = [["outcome","string","never"],["program","string","never"],["version","string","never"],["services","list<ServiceState>","never"],];
+_namedRecords["RemoteTrust"] = [["serverName","string","never"],["roots","string","never"],["certificate","string","never"],["key","string","never"],["credential","string","zero"],];
+_namedRecords["DeclarationCeiling"] = [["tokensPerDay","i64","zero"],["microsPerDay","i64","zero"],["requestsPerDay","i64","zero"],["imagesPerDay","i64","zero"],["audioSecondsPerDay","i64","zero"],["charactersPerDay","i64","zero"],];
+_namedRecords["DeclarationHost"] = [["base","string","never"],["kind","string","never"],["hosted","bool","never"],["credential","string","zero"],["ceiling","DeclarationCeiling","absent"],];
+_namedRecords["DeclarationExtension"] = [["profile","string","never"],["key","string","never"],];
+_namedRecords["Declaration"] = [["name","string","never"],["program","string","never"],["arguments","list<string>","never"],["endpoint","string","never"],["transport","string","never"],["contracts","list<string>","never"],["guarantees","list<string>","zero"],["resources","list<string>","zero"],["activation","string","never"],["remote","RemoteTrust","absent"],["models","list<string>","zero"],["role","string","zero"],["host","DeclarationHost","absent"],];
+_namedRecords["DeclarationWithExtensions"] = [["declaration","Declaration","never"],["supportedExtensions","list<DeclarationExtension>","zero"],];
+_namedRecords["HostReading"] = [["up","bool","never"],["why","string","never"],];
+_namedRecords["DeclarationState"] = [["declaration","Declaration","never"],["declaredBy","string","never"],["declaredUnixMs","i64","never"],["readiness","string","never"],["why","string","never"],["restarts","i64","never"],["described","list<ServiceState>","never"],["accepted","list<string>","zero"],["role","string","zero"],["host","HostReading","absent"],];
+_namedRecords["DeclarationList"] = [["outcome","string","never"],["revision","string","never"],["declarations","list<DeclarationState>","never"],];
+_namedRecords["DeclarationChange"] = [["outcome","string","never"],["revision","string","never"],["reason","string","never"],];
+_namedRecords["DeclarationObservation"] = [["outcome","string","never"],["cursor","string","never"],["declarations","list<DeclarationState>","never"],];
+_namedRecords["DeclarationStateV2"] = [["state","DeclarationState","never"],["supportedExtensions","list<DeclarationExtension>","zero"],];
+_namedRecords["DeclarationListV2"] = [["outcome","string","never"],["revision","string","never"],["declarations","list<DeclarationStateV2>","never"],];
+_namedRecords["DeclarationObservationV2"] = [["outcome","string","never"],["cursor","string","never"],["declarations","list<DeclarationStateV2>","never"],];
+_namedRecords["PinnedDeclaration"] = [["declaration","Declaration","never"],["supportedExtensions","list<DeclarationExtension>","zero"],["remoteServerKeySha256","string","zero"],];
+_namedRecords["PinnedDeclarationState"] = [["state","DeclarationState","never"],["supportedExtensions","list<DeclarationExtension>","zero"],["remoteServerKeySha256","string","zero"],];
+_namedRecords["PinnedDeclarationList"] = [["outcome","string","never"],["revision","string","never"],["declarations","list<PinnedDeclarationState>","never"],];
+_namedRecords["PinnedDeclarationObservation"] = [["outcome","string","never"],["cursor","string","never"],["declarations","list<PinnedDeclarationState>","never"],];
+_namedRecords["ApplicationInterface"] = [["name","string","never"],["protocol","string","never"],["contract","string","never"],];
+_namedRecords["ApplicationActivationRecipe"] = [["arguments","list<string>","never"],["readiness","ApplicationInterface","never"],["readinessTimeoutMs","i64","never"],];
+_namedRecords["ApplicationDescriptor"] = [["name","string","never"],["program","string","never"],["title","string","never"],["startGuidance","string","never"],["activation","ApplicationActivationRecipe","absent"],];
+_namedRecords["ApplicationContext"] = [["name","string","never"],["title","string","never"],["revision","string","never"],];
+_namedRecords["ApplicationPresence"] = [["application","string","never"],["instance","string","never"],["interfaces","list<ApplicationInterface>","never"],["contexts","list<ApplicationContext>","never"],["leaseMs","i64","never"],];
+_namedRecords["ApplicationInstance"] = [["instance","string","never"],["interfaces","list<ApplicationInterface>","never"],["contexts","list<ApplicationContext>","never"],["expiresUnixMs","i64","never"],];
+_namedRecords["ApplicationEntry"] = [["descriptor","ApplicationDescriptor","never"],["instances","list<ApplicationInstance>","never"],["scope","string","never"],["selfRegistered","bool","zero"],];
+_namedRecords["ApplicationChange"] = [["outcome","string","never"],["instance","string","never"],["reason","string","never"],];
+_namedRecords["ApplicationPage"] = [["outcome","string","never"],["cursor","string","never"],["applications","list<ApplicationEntry>","never"],];
+_namedRecords["ApplicationActivationResult"] = [["outcome","string","never"],["instance","string","never"],["started","bool","never"],["reason","string","never"],];
+_namedRecords["ApplicationStart"] = [["application","string","never"],["program","string","never"],["title","string","never"],["startedUnixMs","i64","never"],["launched","bool","never"],];
+_namedRecords["ApplicationStartPage"] = [["outcome","string","never"],["starts","list<ApplicationStart>","never"],["cursor","string","never"],["complete","bool","never"],["completeSinceUnixMs","i64","never"],];
+function _namedCheck(kind, value, depth = 0, limit = DEPTH_LIMIT) {
+  if (depth > limit) throw new Refusal("depth_exceeded", 0);
+  let valid = false;
+  if (kind === "string") {
+    valid = typeof value === "string";
+    if (valid) for (const ch of value) {
+      const cp = ch.codePointAt(0);
+      if (cp >= 0xd800 && cp <= 0xdfff) throw new Refusal("bad_string", 0);
+    }
+  } else if (kind === "i32") {
+    valid = typeof value === "number" && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
+  } else if (kind === "i64") {
+    valid = typeof value === "bigint" && value >= -9223372036854775808n && value <= 9223372036854775807n;
+  } else if (kind === "bool") valid = typeof value === "boolean";
+  else if (kind === "json") {
+    valid = typeof value === "string" || value instanceof Uint8Array;
+    if (valid) { const r = new Reader(typeof value === "string" ? ENC.encode(value) : value); r.depth = depth; r.ws(); r.rawValue(); r.ws(); if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes"); }
+  } else if (kind.startsWith("list<")) {
+    valid = Array.isArray(value);
+    if (valid) for (const item of value) _namedCheck(kind.slice(5,-1), item, depth + 1, limit);
+  } else if (kind.startsWith("map<string,")) {
+    valid = value !== null && typeof value === "object" && !Array.isArray(value);
+    if (valid) for (const [key,item] of Object.entries(value)) { _namedCheck("string",key,depth+1,limit); _namedCheck(kind.slice(11,-1),item,depth+1,limit); }
+  } else {
+    const fields = _namedRecords[kind];
+    valid = fields !== undefined && value !== null && typeof value === "object" && !Array.isArray(value);
+    if (valid) for (const [name,type,omit] of fields) {
+      if (!Object.hasOwn(value,name)) throw new Refusal("missing_field",0);
+      const item = value[name];
+      if (omit === "absent" && item === null) continue;
+      _namedCheck(type,item,depth+1,limit);
+    }
+  }
+  if (!valid) throw new Refusal("wrong_type", 0);
+}
+
+export function checkResolveRequest(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ResolveRequest", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkServiceReference(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ServiceReference", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkResolveResult(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ResolveResult", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkBootstrapObservation(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("BootstrapObservation", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkCapabilityObservation(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("CapabilityObservation", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkRuntimeObservation(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("RuntimeObservation", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkCallerAttribute(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("CallerAttribute", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkCallerObservation(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("CallerObservation", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkServiceState(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ServiceState", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDescription(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("Description", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkRemoteTrust(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("RemoteTrust", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationCeiling(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationCeiling", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationHost(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationHost", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationExtension(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationExtension", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclaration(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("Declaration", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationWithExtensions(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationWithExtensions", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkHostReading(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("HostReading", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationState(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationState", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationList(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationList", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationChange(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationChange", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationObservation(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationObservation", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationStateV2(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationStateV2", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationListV2(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationListV2", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkDeclarationObservationV2(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("DeclarationObservationV2", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkPinnedDeclaration(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("PinnedDeclaration", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkPinnedDeclarationState(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("PinnedDeclarationState", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkPinnedDeclarationList(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("PinnedDeclarationList", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkPinnedDeclarationObservation(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("PinnedDeclarationObservation", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationInterface(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationInterface", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationActivationRecipe(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationActivationRecipe", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationDescriptor(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationDescriptor", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationContext(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationContext", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationPresence(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationPresence", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationInstance(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationInstance", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationEntry(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationEntry", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationChange(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationChange", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationPage(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationPage", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationActivationResult(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationActivationResult", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationStart(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationStart", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkApplicationStartPage(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ApplicationStartPage", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function decodeResolveRequestAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readResolveRequest(r);
+  return [v, r.pos];
+}
+
+export function encodeResolveRequestAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkResolveRequest(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeResolveRequest(out, v, depth);
+  const bytes = out.bytes();
+  decodeResolveRequestAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeResolveRequest(v) {
+  const bytes = encodeResolveRequestAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeResolveRequest(data) {
+  const [v, n] = decodeResolveRequestAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeServiceReferenceAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readServiceReference(r);
+  return [v, r.pos];
+}
+
+export function encodeServiceReferenceAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkServiceReference(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeServiceReference(out, v, depth);
+  const bytes = out.bytes();
+  decodeServiceReferenceAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeServiceReference(v) {
+  const bytes = encodeServiceReferenceAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeServiceReference(data) {
+  const [v, n] = decodeServiceReferenceAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeResolveResultAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readResolveResult(r);
+  return [v, r.pos];
+}
+
+export function encodeResolveResultAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkResolveResult(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeResolveResult(out, v, depth);
+  const bytes = out.bytes();
+  decodeResolveResultAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeResolveResult(v) {
+  const bytes = encodeResolveResultAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeResolveResult(data) {
+  const [v, n] = decodeResolveResultAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeBootstrapObservationAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readBootstrapObservation(r);
+  return [v, r.pos];
+}
+
+export function encodeBootstrapObservationAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkBootstrapObservation(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeBootstrapObservation(out, v, depth);
+  const bytes = out.bytes();
+  decodeBootstrapObservationAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeBootstrapObservation(v) {
+  const bytes = encodeBootstrapObservationAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeBootstrapObservation(data) {
+  const [v, n] = decodeBootstrapObservationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeCapabilityObservationAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readCapabilityObservation(r);
+  return [v, r.pos];
+}
+
+export function encodeCapabilityObservationAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkCapabilityObservation(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeCapabilityObservation(out, v, depth);
+  const bytes = out.bytes();
+  decodeCapabilityObservationAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeCapabilityObservation(v) {
+  const bytes = encodeCapabilityObservationAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeCapabilityObservation(data) {
+  const [v, n] = decodeCapabilityObservationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeRuntimeObservationAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readRuntimeObservation(r);
+  return [v, r.pos];
+}
+
+export function encodeRuntimeObservationAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkRuntimeObservation(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeRuntimeObservation(out, v, depth);
+  const bytes = out.bytes();
+  decodeRuntimeObservationAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeRuntimeObservation(v) {
+  const bytes = encodeRuntimeObservationAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeRuntimeObservation(data) {
+  const [v, n] = decodeRuntimeObservationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeCallerAttributeAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readCallerAttribute(r);
+  return [v, r.pos];
+}
+
+export function encodeCallerAttributeAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkCallerAttribute(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeCallerAttribute(out, v, depth);
+  const bytes = out.bytes();
+  decodeCallerAttributeAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeCallerAttribute(v) {
+  const bytes = encodeCallerAttributeAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeCallerAttribute(data) {
+  const [v, n] = decodeCallerAttributeAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeCallerObservationAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readCallerObservation(r);
+  return [v, r.pos];
+}
+
+export function encodeCallerObservationAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkCallerObservation(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeCallerObservation(out, v, depth);
+  const bytes = out.bytes();
+  decodeCallerObservationAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeCallerObservation(v) {
+  const bytes = encodeCallerObservationAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeCallerObservation(data) {
+  const [v, n] = decodeCallerObservationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeServiceStateAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readServiceState(r);
+  return [v, r.pos];
+}
+
+export function encodeServiceStateAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkServiceState(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeServiceState(out, v, depth);
+  const bytes = out.bytes();
+  decodeServiceStateAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeServiceState(v) {
+  const bytes = encodeServiceStateAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeServiceState(data) {
+  const [v, n] = decodeServiceStateAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDescriptionAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDescription(r);
+  return [v, r.pos];
+}
+
+export function encodeDescriptionAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDescription(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDescription(out, v, depth);
+  const bytes = out.bytes();
+  decodeDescriptionAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDescription(v) {
+  const bytes = encodeDescriptionAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDescription(data) {
+  const [v, n] = decodeDescriptionAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeRemoteTrustAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readRemoteTrust(r);
+  return [v, r.pos];
+}
+
+export function encodeRemoteTrustAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkRemoteTrust(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeRemoteTrust(out, v, depth);
+  const bytes = out.bytes();
+  decodeRemoteTrustAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeRemoteTrust(v) {
+  const bytes = encodeRemoteTrustAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeRemoteTrust(data) {
+  const [v, n] = decodeRemoteTrustAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationCeilingAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationCeiling(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationCeilingAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationCeiling(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationCeiling(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationCeilingAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationCeiling(v) {
+  const bytes = encodeDeclarationCeilingAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationCeiling(data) {
+  const [v, n] = decodeDeclarationCeilingAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationHostAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationHost(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationHostAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationHost(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationHost(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationHostAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationHost(v) {
+  const bytes = encodeDeclarationHostAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationHost(data) {
+  const [v, n] = decodeDeclarationHostAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationExtensionAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationExtension(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationExtensionAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationExtension(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationExtension(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationExtensionAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationExtension(v) {
+  const bytes = encodeDeclarationExtensionAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationExtension(data) {
+  const [v, n] = decodeDeclarationExtensionAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclaration(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclaration(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclaration(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclaration(v) {
+  const bytes = encodeDeclarationAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclaration(data) {
+  const [v, n] = decodeDeclarationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationWithExtensionsAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationWithExtensions(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationWithExtensionsAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationWithExtensions(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationWithExtensions(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationWithExtensionsAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationWithExtensions(v) {
+  const bytes = encodeDeclarationWithExtensionsAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationWithExtensions(data) {
+  const [v, n] = decodeDeclarationWithExtensionsAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeHostReadingAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readHostReading(r);
+  return [v, r.pos];
+}
+
+export function encodeHostReadingAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkHostReading(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeHostReading(out, v, depth);
+  const bytes = out.bytes();
+  decodeHostReadingAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeHostReading(v) {
+  const bytes = encodeHostReadingAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeHostReading(data) {
+  const [v, n] = decodeHostReadingAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationStateAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationState(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationStateAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationState(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationState(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationStateAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationState(v) {
+  const bytes = encodeDeclarationStateAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationState(data) {
+  const [v, n] = decodeDeclarationStateAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationListAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationList(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationListAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationList(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationList(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationListAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationList(v) {
+  const bytes = encodeDeclarationListAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationList(data) {
+  const [v, n] = decodeDeclarationListAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationChangeAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationChange(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationChangeAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationChange(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationChange(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationChangeAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationChange(v) {
+  const bytes = encodeDeclarationChangeAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationChange(data) {
+  const [v, n] = decodeDeclarationChangeAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationObservationAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationObservation(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationObservationAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationObservation(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationObservation(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationObservationAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationObservation(v) {
+  const bytes = encodeDeclarationObservationAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationObservation(data) {
+  const [v, n] = decodeDeclarationObservationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationStateV2At(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationStateV2(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationStateV2At(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationStateV2(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationStateV2(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationStateV2At(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationStateV2(v) {
+  const bytes = encodeDeclarationStateV2At(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationStateV2(data) {
+  const [v, n] = decodeDeclarationStateV2At(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationListV2At(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationListV2(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationListV2At(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationListV2(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationListV2(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationListV2At(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationListV2(v) {
+  const bytes = encodeDeclarationListV2At(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationListV2(data) {
+  const [v, n] = decodeDeclarationListV2At(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeDeclarationObservationV2At(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readDeclarationObservationV2(r);
+  return [v, r.pos];
+}
+
+export function encodeDeclarationObservationV2At(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkDeclarationObservationV2(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeDeclarationObservationV2(out, v, depth);
+  const bytes = out.bytes();
+  decodeDeclarationObservationV2At(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeDeclarationObservationV2(v) {
+  const bytes = encodeDeclarationObservationV2At(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeDeclarationObservationV2(data) {
+  const [v, n] = decodeDeclarationObservationV2At(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodePinnedDeclarationAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readPinnedDeclaration(r);
+  return [v, r.pos];
+}
+
+export function encodePinnedDeclarationAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkPinnedDeclaration(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writePinnedDeclaration(out, v, depth);
+  const bytes = out.bytes();
+  decodePinnedDeclarationAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodePinnedDeclaration(v) {
+  const bytes = encodePinnedDeclarationAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodePinnedDeclaration(data) {
+  const [v, n] = decodePinnedDeclarationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodePinnedDeclarationStateAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readPinnedDeclarationState(r);
+  return [v, r.pos];
+}
+
+export function encodePinnedDeclarationStateAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkPinnedDeclarationState(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writePinnedDeclarationState(out, v, depth);
+  const bytes = out.bytes();
+  decodePinnedDeclarationStateAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodePinnedDeclarationState(v) {
+  const bytes = encodePinnedDeclarationStateAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodePinnedDeclarationState(data) {
+  const [v, n] = decodePinnedDeclarationStateAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodePinnedDeclarationListAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readPinnedDeclarationList(r);
+  return [v, r.pos];
+}
+
+export function encodePinnedDeclarationListAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkPinnedDeclarationList(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writePinnedDeclarationList(out, v, depth);
+  const bytes = out.bytes();
+  decodePinnedDeclarationListAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodePinnedDeclarationList(v) {
+  const bytes = encodePinnedDeclarationListAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodePinnedDeclarationList(data) {
+  const [v, n] = decodePinnedDeclarationListAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodePinnedDeclarationObservationAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readPinnedDeclarationObservation(r);
+  return [v, r.pos];
+}
+
+export function encodePinnedDeclarationObservationAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkPinnedDeclarationObservation(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writePinnedDeclarationObservation(out, v, depth);
+  const bytes = out.bytes();
+  decodePinnedDeclarationObservationAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodePinnedDeclarationObservation(v) {
+  const bytes = encodePinnedDeclarationObservationAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodePinnedDeclarationObservation(data) {
+  const [v, n] = decodePinnedDeclarationObservationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationInterfaceAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationInterface(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationInterfaceAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationInterface(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationInterface(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationInterfaceAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationInterface(v) {
+  const bytes = encodeApplicationInterfaceAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationInterface(data) {
+  const [v, n] = decodeApplicationInterfaceAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationActivationRecipeAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationActivationRecipe(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationActivationRecipeAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationActivationRecipe(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationActivationRecipe(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationActivationRecipeAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationActivationRecipe(v) {
+  const bytes = encodeApplicationActivationRecipeAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationActivationRecipe(data) {
+  const [v, n] = decodeApplicationActivationRecipeAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationDescriptorAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationDescriptor(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationDescriptorAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationDescriptor(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationDescriptor(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationDescriptorAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationDescriptor(v) {
+  const bytes = encodeApplicationDescriptorAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationDescriptor(data) {
+  const [v, n] = decodeApplicationDescriptorAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationContextAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationContext(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationContextAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationContext(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationContext(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationContextAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationContext(v) {
+  const bytes = encodeApplicationContextAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationContext(data) {
+  const [v, n] = decodeApplicationContextAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationPresenceAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationPresence(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationPresenceAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationPresence(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationPresence(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationPresenceAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationPresence(v) {
+  const bytes = encodeApplicationPresenceAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationPresence(data) {
+  const [v, n] = decodeApplicationPresenceAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationInstanceAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationInstance(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationInstanceAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationInstance(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationInstance(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationInstanceAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationInstance(v) {
+  const bytes = encodeApplicationInstanceAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationInstance(data) {
+  const [v, n] = decodeApplicationInstanceAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationEntryAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationEntry(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationEntryAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationEntry(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationEntry(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationEntryAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationEntry(v) {
+  const bytes = encodeApplicationEntryAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationEntry(data) {
+  const [v, n] = decodeApplicationEntryAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationChangeAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationChange(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationChangeAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationChange(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationChange(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationChangeAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationChange(v) {
+  const bytes = encodeApplicationChangeAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationChange(data) {
+  const [v, n] = decodeApplicationChangeAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationPageAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationPage(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationPageAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationPage(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationPage(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationPageAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationPage(v) {
+  const bytes = encodeApplicationPageAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationPage(data) {
+  const [v, n] = decodeApplicationPageAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationActivationResultAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationActivationResult(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationActivationResultAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationActivationResult(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationActivationResult(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationActivationResultAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationActivationResult(v) {
+  const bytes = encodeApplicationActivationResultAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationActivationResult(data) {
+  const [v, n] = decodeApplicationActivationResultAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationStartAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationStart(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationStartAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationStart(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationStart(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationStartAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationStart(v) {
+  const bytes = encodeApplicationStartAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationStart(data) {
+  const [v, n] = decodeApplicationStartAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeApplicationStartPageAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readApplicationStartPage(r);
+  return [v, r.pos];
+}
+
+export function encodeApplicationStartPageAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkApplicationStartPage(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeApplicationStartPage(out, v, depth);
+  const bytes = out.bytes();
+  decodeApplicationStartPageAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeApplicationStartPage(v) {
+  const bytes = encodeApplicationStartPageAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeApplicationStartPage(data) {
+  const [v, n] = decodeApplicationStartPageAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}

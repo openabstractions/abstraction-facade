@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	asks "github.com/openabstractions/abstraction-asks/go"
@@ -131,6 +132,9 @@ func FirstUsePermissionRules(account string, record askclient.RecordMetadata, pe
 	permit := record.Option == "allow"
 	var rules []rights.PolicyRule
 	for _, target := range permission.Targets {
+		if strings.HasPrefix(target.Action, applicationCommandPrefix) {
+			return nil // app effects require the complete retained typed occurrence
+		}
 		rules = append(rules, rights.PolicyRule{Subject: rights.Subject{Account: target.Account, Program: target.Program}, Action: target.Action, Resource: target.Resource, Permit: permit})
 	}
 	return rules
@@ -146,6 +150,9 @@ const (
 	// RuleDelegated: a delegated responder recorded the answer under a bounded
 	// permit (ASK-R4). RetryFirstUseRule refuses to make it permanent.
 	RuleDelegated = "delegated"
+	// RuleCompleted is the occurrence receipt confirmed at the freshly listed
+	// revision. Current permits never establish this proof.
+	RuleCompleted = "completed"
 )
 
 // FirstUseRuleState reads the rule an answered first-use question names and
@@ -189,7 +196,7 @@ func ListedFirstUseRuleState(ctx context.Context, questions QuestionReader, poli
 	if !ok {
 		return "unavailable"
 	}
-	details, err := askclient.ReadDetailsContext(ctx, detailsReader, account, record.ID)
+	details, err := readQuestionDetails(ctx, detailsReader, account, record.ID)
 	if err != nil {
 		return "unavailable"
 	}
@@ -222,6 +229,9 @@ type Answered struct {
 	Paired      *rights.PolicyRule `json:"paired,omitempty"`
 	PairedEdit  *rights.PolicyEdit `json:"paired_edit,omitempty"`
 	RuleOutcome string             `json:"rule_outcome,omitempty"`
+	// NotSaved is an Allow whose rule its owner could not save. The owner
+	// released the answer: the app's next first use asks afresh.
+	NotSaved bool `json:"not_saved,omitempty"`
 }
 
 // AnswerQuestion records the person's option, then, when the question is a
@@ -246,7 +256,7 @@ func AnswerQuestion(ctx context.Context, questions QuestionOperator, policy Rule
 	if !ok {
 		return result, errors.New("asks: structured question reader unavailable")
 	}
-	details, err := askclient.ReadDetailsContext(ctx, detailsReader, account, id)
+	details, err := readQuestionDetails(ctx, detailsReader, account, id)
 	if err != nil {
 		return result, err
 	}
@@ -254,20 +264,37 @@ func AnswerQuestion(ctx context.Context, questions QuestionOperator, policy Rule
 	if read.Outcome != askclient.OperatorQuestionOutcomeFound || read.Record == nil || read.Record.ID != id || read.Record.Option != option || details.Permission == nil {
 		return result, errors.New("asks: the answered permission occurrence is unavailable")
 	}
-	return writeFirstUseRule(ctx, policy, account, result, *details.Permission)
+	result, err = writeFirstUseRule(ctx, policy, account, result, *details.Permission)
+	result.NotSaved = firstUseAllowReleased(ctx, detailsReader, account, id, result, err)
+	return result, err
+}
+
+// firstUseAllowReleased reads, after an Allow's rule did not save, whether
+// its owner released the answer.
+func firstUseAllowReleased(ctx context.Context, questions askclient.DetailsReader, account, id string, result Answered, err error) bool {
+	if result.Decision.Record == nil || result.Decision.Record.Option != "allow" || result.Rule == nil || result.RuleOutcome == RuleCompleted ||
+		err == nil && result.Edit != nil && result.Edit.Outcome == rights.PolicyEditOutcomeApplied {
+		return false
+	}
+	return questionReleased(ctx, func(ctx context.Context) (askclient.OperatorQuestionOutcome, error) {
+		reread, err := readQuestionDetails(ctx, questions, account, id)
+		return reread.Question.Question.Outcome, err
+	})
 }
 
 // RetryFirstUseRule reads the question's recorded answer (ASK-O7) and writes
 // the rule a first-use answer names, as AnswerQuestion would have. It never
 // answers. A pending question reads conflict; the read's unknown, invalid,
 // forbidden and unavailable keep their words. Decision carries the recorded
-// record when the read found an answer.
+// record when the read found an answer. An Allow reconciles its native receipt:
+// conflict at the freshly listed revision is RuleCompleted. Other conflicts
+// relist within three attempts, without recording another answer.
 func RetryFirstUseRule(ctx context.Context, questions QuestionReader, policy RuleOperator, account, id string) (Answered, error) {
 	detailsReader, ok := questions.(askclient.DetailsReader)
 	if !ok {
 		return Answered{}, errors.New("asks: structured question reader unavailable")
 	}
-	details, err := askclient.ReadDetailsContext(ctx, detailsReader, account, id)
+	details, err := readQuestionDetails(ctx, detailsReader, account, id)
 	if err != nil {
 		return Answered{}, err
 	}
@@ -295,7 +322,14 @@ func RetryFirstUseRule(ctx context.Context, questions QuestionReader, policy Rul
 	if details.Permission == nil {
 		return result, nil
 	}
-	return writeFirstUseRule(ctx, policy, account, result, *details.Permission)
+	for attempt := 0; attempt < 3; attempt++ {
+		result, err = writeFirstUseRule(ctx, policy, account, Answered{Decision: result.Decision}, *details.Permission)
+		if err != nil || result.RuleOutcome == RuleCompleted || result.Edit == nil || result.Edit.Outcome != rights.PolicyEditOutcomeConflict {
+			break
+		}
+	}
+	result.NotSaved = firstUseAllowReleased(ctx, detailsReader, account, id, result, err)
+	return result, err
 }
 
 // writeFirstUseRule writes the answer's one or two exact rules in one rights
@@ -313,6 +347,10 @@ func writeFirstUseRule(ctx context.Context, policy RuleOperator, account string,
 	}
 	if page.Outcome != rights.PolicyPageOutcomePage {
 		result.RuleOutcome = page.Outcome.String()
+		return result, nil
+	}
+	if page.Revision == "" {
+		result.RuleOutcome = rights.PolicyEditOutcomeUnavailable.String()
 		return result, nil
 	}
 	var edit rights.PolicyEdit
@@ -336,6 +374,9 @@ func writeFirstUseRule(ctx context.Context, policy RuleOperator, account string,
 		return result, err
 	}
 	result.Edit = &edit
+	if result.Decision.Record.Option == "allow" && edit.Outcome == rights.PolicyEditOutcomeConflict && edit.Revision == page.Revision {
+		result.RuleOutcome = RuleCompleted
+	}
 	if len(rules) == 2 {
 		pairedEdit := edit
 		pairedEdit.Current = nil

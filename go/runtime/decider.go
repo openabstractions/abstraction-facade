@@ -6,8 +6,23 @@ import (
 	"reflect"
 
 	identity "github.com/openabstractions/abstraction-identity"
+	"github.com/openabstractions/abstraction-identity/remote"
 	rights "github.com/openabstractions/abstraction-rights/go/client"
 )
+
+// remotePeer reports a peer of another machine: one bound over the paired
+// runtimes' mutual-TLS transport, or one whose subject program is a remote
+// key (remote.SubjectPrefix). Its decisions keep the ordinary path.
+func remotePeer(peer *identity.Peer) bool {
+	if peer == nil {
+		return false
+	}
+	if peer.Transport == remote.Transport {
+		return true
+	}
+	subject, err := rights.SubjectFromPeer(peer)
+	return err == nil && remote.ValidSubjectProgram(subject.Program)
+}
 
 // Decider decides one exact rights rule for the caller a receiving service
 // bound. Require returns nil only for permitted, a *rights.DecisionError for
@@ -52,9 +67,9 @@ func quietDecision(ctx context.Context, decisions Decider, peer *identity.Peer, 
 }
 
 // requireDecision returns nil for a permit, the decision error for an evaluated
-// refusal (denied, not_granted, forbidden), and unavailable joined with the
-// cause for every decision that could not be obtained, including an absent
-// decider, an unavailable policy, an unknown action and missing caller proof.
+// refusal, and unavailable joined with the cause for every decision that could
+// not be obtained, including an absent decider, a boundary refusal, an
+// unavailable policy and missing caller proof.
 func requireDecision(ctx context.Context, decisions Decider, peer *identity.Peer, action, resource string, unavailable error) error {
 	if absentDecider(decisions) || action == "" {
 		return unavailable
@@ -69,11 +84,8 @@ func classifyDecision(err error, unavailable error) error {
 		return nil
 	}
 	var decision *rights.DecisionError
-	if errors.As(err, &decision) {
-		switch decision.Outcome {
-		case "denied", "not_granted", "forbidden":
-			return err
-		}
+	if errors.As(err, &decision) && rights.Evaluated(decision.DecisionOutcome()) {
+		return err
 	}
 	return errors.Join(unavailable, err)
 }

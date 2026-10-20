@@ -387,7 +387,7 @@ impl<C: super::Connector> Jobs<super::Binding<C>> {
     ) -> Result<Self, Error<super::TransportError<C>>> {
         require(!owner.is_empty(), "retained owner")?;
         let binding =
-            super::Binding::restore(connector, endpoint, deadline, cancellation, 2 * 1024 * 1024)
+            super::Binding::restore(connector, endpoint, deadline, cancellation, abstraction_facade_service::CLIENT_MAX_FRAME)
                 .map_err(|e| Error::Call(wire::CallError::Transport(e)))?;
         Self::new(binding, owner, required)
     }

@@ -2,7 +2,7 @@
 #include <abstraction/facade/rec.h>
 #include <abstraction/facade/activation.hpp>
 #include <abstraction/ipc/frame.hpp>
-#include <abstraction/ipc/bootstrap.hpp>
+#include <abstraction/facade/bootstrap.hpp>
 #include <algorithm>
 #include <exception>
 #include <memory>
@@ -13,7 +13,7 @@
 #endif
 namespace abstraction::facade {
 
-inline std::string runtime_endpoint() { return ipc::runtime_endpoint(); }
+inline std::string runtime_endpoint() { return bootstrap::runtime_endpoint(); }
 
 // Client-side resolution statuses; the resolver's own refusals keep their words.
 inline constexpr std::string_view kRuntimeUnavailable = "runtime_unavailable";
@@ -174,9 +174,9 @@ inline ServiceReference local_binding(const ResolveRequest& request, const Resol
 // resolve (observation) never activate.
 class ResolutionClient {
 public:
-    ResolutionClient() : endpoint_(runtime_endpoint()), timeout_(5000), selection_(std::make_shared<Selection>()) {}
+    ResolutionClient() : endpoint_(runtime_endpoint()), timeout_(ipc::kDefaultCallBudgetMs), selection_(std::make_shared<Selection>()) {}
     explicit ResolutionClient(std::string endpoint,
-                              std::uint32_t timeout_ms = 5000)
+                              std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs)
         : endpoint_(std::move(endpoint)), timeout_(timeout_ms) {}
 
     ResolutionClient with_cancellation(ipc::CancellationToken token) const {
@@ -200,7 +200,7 @@ public:
     ResolveResult resolve(const ResolveRequest& request, ipc::Deadline deadline) const {
         validate_resolve_request(request);
         auto server = selected_server(deadline);
-        ipc::FrameTransport transport(endpoint_, deadline, 1 << 20);
+        ipc::FrameTransport transport(endpoint_, deadline, ipc::kDefaultMaxFrame);
         transport = transport.with_cancellation(cancellation_).with_server_expectation(server);
         return resolve(request, transport);
     }
@@ -209,7 +209,10 @@ public:
     // what was looked for; see ResolutionError for the exceptions.
     // An activation without a caller deadline runs within kDefaultActivationBudget.
     ServiceReference bind_local(const ResolveRequest& request) const {
-        return bind_local(request, ipc::Clock::now() + std::chrono::milliseconds(timeout_), std::nullopt);
+        const auto started=ipc::Clock::now();
+        const auto first=started+std::chrono::milliseconds(timeout_);
+        const auto budget=selection_&&activation_supported()?started+kDefaultActivationBudget:first;
+        return bind_local(request,std::min(first,budget),budget);
     }
     ServiceReference bind_local(const ResolveRequest& request, ipc::Deadline deadline) const {
         return bind_local(request, deadline, deadline);
@@ -222,7 +225,7 @@ public:
     }
 private:
     ServiceReference bind_local(const ResolveRequest& request, ipc::Deadline deadline,
-                                std::optional<ipc::Deadline> caller) const {
+                                ipc::Deadline budget) const {
         const std::string capability = request.capability;
         const std::string contract = request.contracts.empty() ? std::string() : request.contracts.front();
         try {
@@ -243,13 +246,13 @@ private:
         auto result = resolve_selected(request, deadline, server, true);
         if (!result) {
             try {
-                activate_installed(*server, caller);
+                activation_detail::activate_native(*server,budget,cancellation_);
             } catch (const ActivationError& e) {
                 const auto status = e.kind == ActivationError::Kind::UpgradeInProgress ? kUpgradeInProgress : kRuntimeUnavailable;
                 throw ResolutionError(std::string(status), capability, contract, looked_for(true), std::current_exception());
             }
             const auto retry = ipc::Clock::now() + std::chrono::seconds(2);
-            result = resolve_selected(request, caller ? std::min(*caller, retry) : retry, server, false);
+            result = resolve_selected(request,std::min(budget,retry),server,false);
         }
         return local_binding(request, *result, looked_for(true));
     }
@@ -261,13 +264,15 @@ private:
         const std::string capability = request.capability;
         const std::string contract = request.contracts.empty() ? std::string() : request.contracts.front();
         try {
-            ipc::FrameTransport transport(endpoint_, deadline, 1 << 20);
+            ipc::FrameTransport transport(endpoint_, deadline, ipc::kDefaultMaxFrame);
             transport = transport.with_cancellation(cancellation_).with_server_expectation(server);
             return resolve(request, transport);
         } catch (const ipc::FrameError& e) {
             if (e.status == ipc::Status::Cancelled) throw;
-            if (activatable && selection_ && server && activation_supported() && e.status == ipc::Status::IoError &&
-                ipc::Clock::now() < deadline && activation_detail::endpoint_absent(endpoint_))
+            const auto override_endpoint=ipc::detail::runtime_endpoint_override();
+            if (activatable && selection_ && server && activation_supported() && e.status == ipc::Status::OpenIoError &&
+                dynamic_cast<const ipc::detail::PreSendFrameError*>(&e) &&
+                override_endpoint.empty() && endpoint_==bootstrap::runtime_endpoint() && ipc::Clock::now()<deadline)
                 return std::nullopt;
             throw ResolutionError(std::string(kRuntimeUnavailable), capability, contract, looked_for(true), std::current_exception());
         } catch (const ResolutionError& e) {
@@ -354,7 +359,7 @@ BoundService<Service, ipc::FrameTransport> resolve_service(
         Scope scope, ipc::Deadline deadline) {
     auto request = service_request<Service>(guarantees, scope);
     auto reference = resolver.bind_local(request, deadline);
-    auto transport = ipc::FrameTransport(reference.endpoint, deadline, 2 * 1024 * 1024)
+    auto transport = ipc::FrameTransport(reference.endpoint, deadline, ipc::kClientMaxFrame)
         .with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
     return {std::move(reference), std::move(transport)};
 }
@@ -365,7 +370,7 @@ BoundService<Service, ipc::FrameTransport> resolve_service(
         Scope scope = Scope::Any) {
     auto request = service_request<Service>(guarantees, scope);
     auto reference = resolver.bind_local(request);
-    auto transport = ipc::FrameTransport(reference.endpoint, resolver.timeout(), 2 * 1024 * 1024)
+    auto transport = ipc::FrameTransport(reference.endpoint, resolver.timeout(), ipc::kClientMaxFrame)
         .with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
     return {std::move(reference), std::move(transport)};
 }
@@ -381,9 +386,9 @@ inline BoundService<RegistryService, ipc::FrameTransport> resolve_registry(
 // abstraction.facade/endpoint@1 Describe on one local endpoint: the services it
 // hosts and each one's readiness. The description's program is the provider's
 // own claim; pass a server expectation to bind the server.
-inline Description describe_endpoint(const std::string& endpoint, std::uint32_t timeout_ms = 5000,
+inline Description describe_endpoint(const std::string& endpoint, std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs,
         std::optional<ipc::ServerExpectation> server = std::nullopt) {
-    auto transport = ipc::FrameTransport(endpoint, timeout_ms, 1024 * 1024);
+    auto transport = ipc::FrameTransport(endpoint, timeout_ms, ipc::kDefaultMaxFrame);
     if (server) transport = std::move(transport).with_server_expectation(server);
     EndpointClient<ipc::FrameTransport> client(transport);
     return client.describe();

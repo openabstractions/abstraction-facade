@@ -91,7 +91,6 @@ impl<T: wire::FrameTransport + Clone> Questions<T> {
         let r = wire::QuestionApplicationClient::new(self.transport.clone())
             .ask(q)
             .map_err(Error::Call)?;
-        check_observation(&r)?;
         Ok(r)
     }
     /// `gone` reports a retired or forgotten question: neither approval nor refusal.
@@ -100,7 +99,6 @@ impl<T: wire::FrameTransport + Clone> Questions<T> {
         let r = wire::QuestionApplicationClient::new(self.transport.clone())
             .observe(request_key.into(), wait_ms)
             .map_err(Error::Call)?;
-        check_observation(&r)?;
         Ok(r)
     }
 }
@@ -186,6 +184,17 @@ mod tests {
             r.answered = "2026-09-15T00:00:00Z".into();
         }
         r
+    }
+    #[test]
+    fn exported_observation_validator_keeps_its_direct_call_contract() {
+        for outcome in [wire::ObservationOutcome::Pending, wire::ObservationOutcome::Answered] {
+            let mut value = wire::QuestionObservation { outcome, answer: None };
+            assert!(check_observation::<()>(&value).is_err());
+            value.answer = Some(wire::Answer::default());
+            assert!(check_observation::<()>(&value).is_ok());
+        }
+        let value = wire::QuestionObservation { outcome: wire::ObservationOutcome::Unknown, answer: Some(wire::Answer::default()) };
+        assert!(check_observation::<()>(&value).is_err());
     }
     #[test]
     fn operator_results_keep_their_shapes() {

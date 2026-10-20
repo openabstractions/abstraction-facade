@@ -64,3 +64,15 @@ func (m *Machine) ResolveStorageWriter(ctx context.Context, need Requirements) (
 	}
 	return storage.NewWriterWithTransport(endpoint), nil
 }
+
+// ResolveStorageRemovalInventory selects the runtime operator's private
+// committed store catalogue. Resolution grants no metadata access.
+func (m *Machine) ResolveStorageRemovalInventory(ctx context.Context) (listen.FrameClient, error) {
+	return m.resolve(ctx, "abstraction.storage", "abstraction.storage/inventory-source@1", Requirements{
+		Scope: ScopeLocal, Guarantees: []string{"openabstractions.storage.removal-inventory"},
+	})
+}
+
+func (m *Machine) ResolveStorageRemover(ctx context.Context) (listen.FrameClient, error) {
+	return m.resolve(ctx, "abstraction.storage", "abstraction.storage/content-remover@1", Requirements{Scope: ScopeLocal})
+}

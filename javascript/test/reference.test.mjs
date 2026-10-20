@@ -4,8 +4,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Binding, Machine} from '../index.js';
+import * as protocol from '../js/abstraction/facade/index.mjs';
+import * as machines from '../js/abstraction/facade/machines/index.mjs';
+import net from 'node:net';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
+
+test('typed factories and generic binding retain generated profile clients', async () => {
+  const profiles=Object.values({...protocol,...machines}).filter(value=>value?.wireName&&value?.Client);
+  const connector={connect(){throw new Error('surface inspection must not connect');},supports(){return true;}};
+  const binding=new Binding(connector,'fixed'),machine=new Machine('resolver',{connector});
+  let contract;
+  machine.resolveService=async value=>{contract=value;return binding;};
+  const factories=Object.getOwnPropertyNames(Machine.prototype).filter(name=>/^resolve[A-Z]/.test(name)&&Machine.prototype[name].length===0);
+  assert(factories.length);
+  for(const name of factories){
+    const client=await machine[name](),profile=profiles.find(value=>value.wireName===contract);
+    assert(profile,`${name}: unknown generated profile`);
+    for(const method of Object.getOwnPropertyNames(profile.Client.prototype).filter(name=>name!=='constructor'))
+      assert.equal(client[method],profile.Client.prototype[method],`${name}.${method}`);
+  }
+  for(const profile of profiles){
+    const client=binding.client(profile.Client);
+    for(const method of Object.getOwnPropertyNames(profile.Client.prototype).filter(name=>name!=='constructor'))
+      assert.equal(client[method],profile.Client.prototype[method],`${profile.wireName}.${method}`);
+  }
+});
 
 const served = {provider: 'openabstractions.user-runtime', capability: 'abstraction.storage',
   contract: 'abstraction.storage/content-reader@1', guarantees: ['abstraction.storage/local-only@1'],
@@ -23,6 +51,100 @@ class Scripted {
     }, writeFrame: async () => {}};
   }
 }
+
+test('fresh default absence requests activation once with the same expectation and deadline', async () => {
+  const connector=new Scripted(served),server={principalKind:2,principal:'1000',program:'/runtime'};
+  const deadline=performance.now()+1000,calls=[],activations=[];
+  connector.selectRuntime=async()=>server;
+  const original=connector.connect.bind(connector);
+  connector.connect=(endpoint,options)=>{
+    calls.push(options);
+    if(calls.length===1)return {exchangeFrame:async()=>{throw Object.assign(new Error('initial native open failed'),{status:10,transferred:0});}};
+    return original(endpoint,options);
+  };
+  connector.activateRuntime=async(expected,options)=>{activations.push({expected,options});return 2;};
+  const binding=await new Machine(null,{connector,deadline}).resolveService(served.contract);
+  assert.equal(binding.endpoint,served.endpoint);
+  assert.equal(calls.length,2);assert.equal(activations.length,1);
+  assert.deepEqual(activations[0].expected,server);
+  assert.equal(activations[0].options.deadline,deadline);assert.equal(calls[1].deadline,deadline);
+});
+
+test('native Node/Bun selected default activates only after a proven initial open failure', {
+  skip: !['win32','linux'].includes(process.platform) || !process.env.OA_FACADE_NATIVE_TEST_CONNECTOR,
+}, async () => {
+  const folder=mkdtempSync(join(tmpdir(),'oa-facade-open-'));
+  const endpoint=process.platform==='win32'?`\\\\.\\pipe\\oa-facade-open-${process.pid}-${process.hrtime.bigint()}`:join(folder,'resolver');
+  const supplied=await import(process.env.OA_FACADE_NATIVE_TEST_CONNECTOR);
+  const Native=supplied.NativeConnector??supplied.BunNativeConnector;
+  const connector=new Native();
+  const principal=process.platform==='win32'?execFileSync('whoami',['/user','/fo','csv','/nh'],{encoding:'utf8'}).trim().split(',').at(-1).replaceAll('"',''):String(process.getuid());
+  const expected={principalKind:process.platform==='win32'?1:2,principal,program:process.execPath};
+  const sockets=new Set();let activations=0;
+  const server=net.createServer(socket=>{
+    sockets.add(socket);socket.on('close',()=>sockets.delete(socket));socket.on('error',()=>{});
+    let bytes=Buffer.alloc(0);
+    socket.on('data',part=>{
+      bytes=Buffer.concat([bytes,part]);if(bytes.length<4)return;
+      const size=bytes.readUInt32BE();if(size>2**21){socket.destroy();return;}
+      if(bytes.length<4+size)return;
+      const request=JSON.parse(bytes.subarray(4,4+size).toString());
+      assert.equal(request.method,'Resolve');
+      const body=Buffer.from(JSON.stringify({version:1,service:'abstraction.facade/resolver@1',method:'Resolve',ok:true,payload:{value:{status:'resolved',reference:served}}}));
+      const header=Buffer.alloc(4);header.writeUInt32BE(body.length);socket.end(Buffer.concat([header,body]));
+    });
+  });
+  connector.selectRuntime=async()=>expected;connector.runtimeEndpoint=()=>endpoint;
+  connector.activateRuntime=async(serverExpectation)=>{
+    activations++;assert.deepEqual(serverExpectation,expected);
+    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(endpoint,resolve);});return 2;
+  };
+  try {
+    const binding=await new Machine(null,{connector,timeout:5000}).resolveService(served.contract);
+    assert.equal(binding.endpoint,served.endpoint);assert.equal(activations,1);
+  } finally {
+    for(const socket of sockets)socket.destroy();
+    if(server.listening)await new Promise(resolve=>server.close(resolve));
+    rmSync(folder,{recursive:true,force:true});
+  }
+});
+
+test('explicit, zero-count write/read/empty-unknown, partial, untrusted and upgrade failures remain terminal', async () => {
+  for(const [endpoint,status,transferred,outcome,phase] of [['resolver',10,0,1,'open'],[null,3,0,1,'write'],
+      [null,3,0,1,'read'],[null,3,0,1,'empty request acceptance unknown'],[null,3,0,1,'old feature set'],
+      [null,3,1,1,'partial write'],[null,8,0,1,'proof'],[null,10,0,3,'open']]) {
+    const connector=new Scripted(served);let activated=0,calls=0;
+    connector.selectRuntime=async()=>({principalKind:2,principal:'1000',program:'/runtime'});
+    connector.connect=()=>({exchangeFrame:async()=>{calls++;throw Object.assign(new Error(phase),{status,transferred});}});
+    connector.activateRuntime=async()=>{activated++;return outcome;};
+    await assert.rejects(new Machine(endpoint,{connector}).resolveService(served.contract),error=>error.status==='runtime_unavailable');
+    assert.equal(calls,1,phase);assert.equal(activated,endpoint===null&&status===10?1:0,phase);
+  }
+});
+
+test('typed open proof retains selected-default, environment, XPC, platform and cancellation guards', async () => {
+  const saved=process.env.ABSTRACTION_RUNTIME_ENDPOINT;
+  try {
+    for(const guard of ['explicit identity','environment','xpc','darwin','cancelled']) {
+      const connector=new Scripted(served),server={principalKind:2,principal:'1000',program:'/runtime'},cancellation=new AbortController();
+      let activated=0;
+      delete process.env.ABSTRACTION_RUNTIME_ENDPOINT;
+      if(guard==='environment')process.env.ABSTRACTION_RUNTIME_ENDPOINT='explicit-runtime';
+      connector.selectRuntime=async()=>server;
+      if(guard==='xpc')connector.runtimeEndpoint=()=> 'xpc:fixture';
+      if(guard==='darwin')connector.platform='darwin';
+      connector.connect=()=>({exchangeFrame:async()=>{
+        if(guard==='cancelled')cancellation.abort();
+        throw Object.assign(Error('initial open'),{status:10,transferred:0});
+      }});
+      connector.activateRuntime=async()=>{activated++;return 2;};
+      await assert.rejects(new Machine(null,{connector,cancellation:cancellation.signal,...(guard==='explicit identity'?{server}:{})}).resolveService(served.contract));
+      assert.equal(activated,0,guard);
+    }
+  } finally {
+    if(saved===undefined)delete process.env.ABSTRACTION_RUNTIME_ENDPOINT;else process.env.ABSTRACTION_RUNTIME_ENDPOINT=saved;
+  }
+});
 
 test('a resolved binding carries the reference the runtime returned', async () => {
   const connector = new Scripted(served);
@@ -50,4 +172,38 @@ test('a new waiting policy keeps the selected reference', async () => {
 test('a binding restored from a retained endpoint carries no reference', () => {
   const restored = new Binding(new Scripted(served), 'content-reader-endpoint');
   assert.equal(restored.reference, null);
+});
+
+test('bounded calls keep the earliest absolute deadline and retained binding options', async () => {
+  const abort = new AbortController(), calls = [];
+  const connector = {connect(endpoint, waiting) {
+    calls.push({endpoint, waiting});
+    return {exchangeFrame: async () => {
+      if(waiting.cancellation?.aborted)throw new Error('cancelled');
+      if(waiting.deadline<=performance.now())throw new Error('expired');
+      return new Uint8Array();
+    }};
+  }};
+  const now = performance.now(), server = {principalKind: 2, principal: '1000', program: '/runtime'};
+  for(const retained of [now-1000,now+2000,now+120000,null]) {
+    const binding = new Binding(connector,'selected',{deadline:retained,cancellation:abort.signal,maxFrame:32768,server},served);
+    const candidate = now+30000, call = binding.withCallDeadline(candidate);
+    assert.equal(call.reference,served);
+    const expected = retained===null?candidate:Math.min(retained,candidate);
+    const result = call.exchangeFrame(new Uint8Array());
+    if(expected<=performance.now())await assert.rejects(result,/expired/);else await result;
+    const recorded = calls.at(-1);
+    assert.equal(recorded.endpoint,'selected');
+    assert.equal(recorded.waiting.deadline,expected);
+    assert.equal(recorded.waiting.cancellation,abort.signal);
+    assert.equal(recorded.waiting.maxFrame,32768);
+    assert.deepEqual(recorded.waiting.server,server);
+    const replaced = binding.withWaiting({deadline:candidate+5000,cancellation:null});
+    assert.equal(replaced.waiting.deadline,candidate+5000);
+    assert.equal(replaced.waiting.cancellation,null);
+  }
+  const binding = new Binding(connector,'selected',{cancellation:abort.signal});
+  abort.abort();
+  await assert.rejects(binding.withCallDeadline(now+30000).exchangeFrame(new Uint8Array()),/cancelled/);
+  assert.throws(()=>binding.withCallDeadline(Infinity),TypeError);
 });

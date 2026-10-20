@@ -1,6 +1,7 @@
 package bootstrap_test
 
 import (
+	"crypto/sha256"
 	"os"
 	"os/exec"
 	"runtime"
@@ -8,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
-	"github.com/openabstractions/abstraction-facade/go-core/resolution"
 )
 
 // The outside C++ consumer supplies independent implementation evidence. On
@@ -32,12 +32,14 @@ func TestCppRuntimeBootstrapAgreement(t *testing.T) {
 		}
 		t.Run(contract, func(t *testing.T) {
 			t.Setenv("ABSTRACTION_RUNTIME_ENDPOINT", override)
-			var want string
+			var want [32]byte
 			var err error
 			if runtime.GOOS == "darwin" {
-				want, err = bootstrap.InstalledEndpoint("runtime-v1")
+				want, err = bootstrap.EndpointNameFingerprintForTest("runtime-v1", true)
+			} else if override != "" {
+				want = sha256.Sum256([]byte(override))
 			} else {
-				want, err = resolution.CheckedDefaultEndpoint()
+				want, err = bootstrap.EndpointNameFingerprintForTest("runtime-v1", false)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -46,8 +48,8 @@ func TestCppRuntimeBootstrapAgreement(t *testing.T) {
 			if err != nil {
 				t.Fatalf("C++ endpoint: %v %s", err, output)
 			}
-			if actual := strings.TrimSpace(string(output)); actual != want {
-				t.Fatalf("C++ %q differs from Go %q", actual, want)
+			if actual := sha256.Sum256([]byte(strings.TrimSpace(string(output)))); actual != want {
+				t.Fatalf("C++ name fingerprint %x differs from Go %x", actual, want)
 			}
 		})
 	}

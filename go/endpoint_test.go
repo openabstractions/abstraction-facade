@@ -9,9 +9,39 @@ import (
 
 	config "github.com/openabstractions/abstraction-config/go/abstraction/config"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
+	applications "github.com/openabstractions/abstraction-facade/go/abstraction/facade/applications"
+	appmodel "github.com/openabstractions/abstraction-facade/go/abstraction/facade/appmodel"
 	jobs "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 	logging "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
 )
+
+type auditHeaderApplications struct {
+	applications.Applications
+	calls int
+}
+
+func (h *auditHeaderApplications) Call(string, appmodel.GatewayCall) (applications.CallResult, error) {
+	h.calls++
+	panic("malformed typed Call reached handler")
+}
+
+func TestNativeCallHeaderBeforeTypedRefusal(t *testing.T) {
+	const secret = "private-argument-marker"
+	frame := []byte(`{"version":1,"service":"abstraction.facade/applications@3","method":"Call","arguments":{"key":"fixture","call":{"application":7,"arguments":{"secret":"` + secret + `"}}}}`)
+	service, method, err := wire.ServiceMethod(frame)
+	if err != nil || service != "abstraction.facade/applications@3" || method != "Call" {
+		t.Fatal(service, method, err)
+	}
+	oldService, err := wire.ServiceName(frame)
+	if err != nil || oldService != service {
+		t.Fatal("old selector changed", oldService, err)
+	}
+	h := &auditHeaderApplications{}
+	reply, err := (&applications.ApplicationsDispatcher{Handler: h}).ExchangeFrame(frame)
+	if err != nil || h.calls != 0 || !strings.Contains(string(reply), `"ok": false`) || strings.Contains(string(reply), secret) {
+		t.Fatalf("typed refusal or privacy changed: calls=%d err=%v reply=%s", h.calls, err, reply)
+	}
+}
 
 // exchange is a transport that hands each frame to answer.
 type exchange func([]byte) ([]byte, error)

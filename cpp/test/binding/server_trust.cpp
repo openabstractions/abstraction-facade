@@ -39,8 +39,11 @@ static oa_ipc_status read(oa_ipc_connection* h,void* out,size_t size,size_t* mov
 static void closed(oa_ipc_connection* h){delete reinterpret_cast<Fake*>(h);}
 // XPC uses one request-scoped session call. Feed it the same checked fixture
 // response as the stream path while keeping each call's server expectation.
-static uint32_t features(){return OA_IPC_FEATURE_XPC;}
-static oa_ipc_status fixture_session_call(const char* endpoint,size_t length,uint32_t ms,oa_ipc_cancellation* token,const oa_ipc_server_expectation* server,const void*,size_t frame_length,uint32_t,uint32_t,oa_ipc_reply** reply,size_t* sent){
+static uint32_t features(){return OA_IPC_FEATURE_XPC | OA_IPC_FEATURE_SINGLE_EXCHANGE | OA_IPC_FEATURE_OPEN_FAILURE;}
+static oa_ipc_status fixture_session_call(const char* endpoint,size_t length,uint32_t ms,oa_ipc_cancellation* token,const oa_ipc_server_expectation* server,const void*,size_t frame_length,uint32_t,uint32_t flags,oa_ipc_reply** reply,size_t* sent){
+ if(std::string(endpoint,length).compare(0,4,"xpc:")!=0 &&
+    (flags & ~uint32_t(OA_IPC_CALL_ONE_WAY | OA_IPC_CALL_REPORT_OPEN_FAILURE))!=OA_IPC_CALL_SINGLE_EXCHANGE)
+  throw std::runtime_error("ordinary bound client escaped native single exchange");
  ++sessions;
  *reply=nullptr;*sent=0;
  oa_ipc_connection* connection=nullptr;

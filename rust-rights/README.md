@@ -4,7 +4,7 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-This optional crate adds `RightsMachine` to the pure facade `Machine<C>`.
+This optional crate adds `RightsMachine` to the pure facade [`Machine<C>`](https://openabstractions.github.io/reference.html#concept-facade.machine-client).
 `resolve_rights(vec![], abstraction_facade_native::Scope::Local)` returns
 `Decisions<Binding<C>>` for `abstraction.rights/authorization@1`;
 `resolve_rights_operator(vec![], abstraction_facade_native::Scope::Local)` returns

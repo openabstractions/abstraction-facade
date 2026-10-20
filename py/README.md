@@ -6,7 +6,7 @@ Install status: source only — build the native IPC library locally, then `pip 
 
 Python clients resolve logging, configuration and durable work through generated
 interfaces over `abstraction.ipc`. An operator configures a shared-library path or
-prefix. `Machine()` selects the installed runtime's program and account through
+prefix. [`Machine()`](https://openabstractions.github.io/reference.html#concept-facade.machine-client) selects the installed runtime's program and account through
 the shared native library and verifies that identity at resolver and provider
 connections. `ABSTRACTION_RUNTIME_ENDPOINT` changes the connection location while
 preserving installation trust. Services retain their private state.
@@ -43,6 +43,13 @@ client keeps its endpoint and waiting policy; failed calls are not reselected or
 replayed. write completion confirms local transport submission, not durable log
 storage. Provider errors on a one-way call remain service-side diagnostics.
 
+For a development runtime, `select_development(program, endpoint="", library=None)`
+pairs the explicit endpoint (or `ABSTRACTION_RUNTIME_ENDPOINT`) with the absolute
+program and the shared native current-process principal. Missing endpoint or
+relative program refuses before native loading. This path uses a supplied
+`Library`, the client's bundled library, or explicit native-library configuration;
+it performs no installation-registry lookup, runtime connection or activation.
+
 ## Ask a model
 
 ```python
@@ -72,9 +79,9 @@ print("".join(part.text for part in reply.message.parts))
 ## Naming the provider that served you
 
 `machine.resolve_service(contract)` binds one exact versioned contract identity
-and returns a `Binding`. `binding.reference` names the provider that answered,
+and returns a [`Binding`](https://openabstractions.github.io/reference.html#concept-facade.service-binding). `binding.reference` names the provider that answered,
 read-only, so an application can say which provider served it (CONTRACT.md
-`FAC-B4`). It is the resolver's `ServiceReference`: `provider`, `capability`,
+`FAC-B4`). It is the resolver's [`ServiceReference`](https://openabstractions.github.io/reference.html#concept-facade.service-reference): `provider`, `capability`,
 `contract`, `guarantees`, `scope`, `transport` and `endpoint`. Each read returns
 an independent copy, and the reference grants nothing.
 `reference(client)` reads the same reference from a capability client the
@@ -94,6 +101,11 @@ The caller can pass a shared cancellation signal. A fixed deadline includes time
 between resolution and use; create another Machine for a later budget. Default
 bindings use fresh per-call timeouts. The consumer supplies no identity claims;
 the production receiving boundary establishes caller evidence.
+
+Default resolution may request cold-runtime activation only after native
+`OPEN_IO_ERROR` proves an initial open failed before a protocol write attempt.
+Other I/O failures, including zero confirmed payload bytes, never authorize
+activation or replay. Older native libraries supply no open-phase proof.
 
 `machine.resolve_applications()` binds the experimental local application
 directory using the same verified transport. Its generated client provides

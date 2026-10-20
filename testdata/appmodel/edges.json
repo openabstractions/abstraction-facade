@@ -1,0 +1,98 @@
+{
+  "about": "Edge cases both cores replay with the harness of session.json (FAC-M30): a propose naming a proposal on a command without proposable, at the current revision and after the revision moved (FAC-M10), an undo after a step on a sibling property and after a step on the same property (FAC-M13), a call that is both invalid and conflict (FAC-M9), a proposal whose apply reads conflict on expected_revision (FAC-M10), members without a documented bound and an unknown context (FAC-M29, FAC-M2), a person's step during an apply and between its steps (FAC-M3, FAC-M13), and FAC-M11's order after the application closed. README.md in this folder states the format and the rule each row pins.",
+  "application": {
+    "instance": "i1",
+    "extensions": ["collection_delta", "undo", "proposal"],
+    "bounds": {"snapshot_bytes": 65536, "change_bytes": 65536, "retained_revisions": 16, "pending_proposals": 16, "calls_in_flight": 16},
+    "kinds": [
+      {
+        "name": "note",
+        "title": "Note",
+        "schema": {"type": "object", "properties": {"text": {"type": "string"}, "color": {"type": "string"}}, "additionalProperties": false},
+        "fields": []
+      }
+    ],
+    "commands": [
+      {
+        "name": "note.set_text",
+        "title": "Set a note's text",
+        "description": "Replaces the text of one note.",
+        "class": "edit",
+        "input_schema": {"type": "object", "properties": {"note": {"type": "string"}, "text": {"type": "string"}}, "required": ["note", "text"], "additionalProperties": false},
+        "output_schema": {"type": "object"},
+        "targets": ["note"],
+        "proposable": true,
+        "undoable": true,
+        "idempotent": true,
+        "long_running": false,
+        "effect": {"set": {"entity_argument": "note", "property": "text", "value_argument": "text"}}
+      },
+      {
+        "name": "note.set_color",
+        "title": "Set a note's color",
+        "description": "Replaces the color of one note.",
+        "class": "edit",
+        "input_schema": {"type": "object", "properties": {"note": {"type": "string"}, "color": {"type": "string"}}, "required": ["note", "color"], "additionalProperties": false},
+        "output_schema": {"type": "object"},
+        "targets": ["note"],
+        "proposable": false,
+        "undoable": true,
+        "idempotent": true,
+        "long_running": false,
+        "effect": {"set": {"entity_argument": "note", "property": "color", "value_argument": "color"}}
+      }
+    ],
+    "context": {"context": "board", "title": "Board"},
+    "entities": [
+      {"id": "n1", "kind": "note", "label": "First", "properties": {"text": "a", "color": "red"}},
+      {"id": "n2", "kind": "note", "label": "Second", "properties": {"text": "b", "color": "red"}},
+      {"id": "n3", "kind": "note", "label": "Third", "properties": {"text": "c", "color": "red"}}
+    ],
+    "collections": [{"parent": "", "kind": "note", "ids": ["n1", "n2", "n3"]}],
+    "selections": []
+  },
+  "setup": [
+    {"tool": "app_contexts", "arguments": {}, "expect": "page", "capture": {"context": "contexts.0.context", "epoch": "contexts.0.context.epoch"}}
+  ],
+  "steps": [
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": [], "cursor": "", "limit": 100}, "expect": "page", "capture": {"r0": "revision"}},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n1", "text": "b"}, "mode": "propose", "expected_revision": "", "idempotency_key": ""}, "expect": "proposed", "capture": {"p1": "proposal"}},
+    {"tool": "note.set_color", "arguments": {"context": "$context", "arguments": {}, "mode": "propose", "expected_revision": "", "idempotency_key": "", "proposal": "$p1"}, "expect": "invalid"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {}, "mode": "propose", "expected_revision": "", "idempotency_key": "", "proposal": "$p1"}, "expect": "invalid"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {}, "mode": "apply", "expected_revision": "$r0", "idempotency_key": "k1", "proposal": "$p1"}, "expect": "applied", "capture": {"g1": "undo_group"}},
+    {"person": "set", "entity": "n1", "property": "color", "value": "blue"},
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": ["n1"], "cursor": "", "limit": 1}, "expect": "page", "capture": {"r2": "revision"}},
+    {"tool": "app_undo", "arguments": {"context": "$context", "undo_group": "$g1", "expected_revision": "$r2", "idempotency_key": "u1"}, "expect": "applied", "capture": {"r3": "revision"}},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n1", "text": "c"}, "mode": "apply", "expected_revision": "$r3", "idempotency_key": "k2"}, "expect": "applied", "capture": {"g2": "undo_group"}},
+    {"person": "set", "entity": "n1", "property": "text", "value": "d"},
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": ["n1"], "cursor": "", "limit": 1}, "expect": "page", "capture": {"r4": "revision"}},
+    {"tool": "app_undo", "arguments": {"context": "$context", "undo_group": "$g2", "expected_revision": "$r4", "idempotency_key": "u2"}, "expect": "conflict"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n1"}, "mode": "apply", "expected_revision": "$r0", "idempotency_key": "k3"}, "expect": "invalid"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n2", "text": "q"}, "mode": "propose", "expected_revision": "", "idempotency_key": ""}, "expect": "proposed", "capture": {"p2": "proposal"}},
+    {"person": "set", "entity": "n3", "property": "text", "value": "w"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {}, "mode": "propose", "expected_revision": "", "idempotency_key": "", "proposal": "$p2"}, "expect": "invalid"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {}, "mode": "apply", "expected_revision": "$r4", "idempotency_key": "k4", "proposal": "$p2"}, "expect": "conflict"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {}, "mode": "apply", "expected_revision": "$r4", "idempotency_key": "k5", "proposal": "$p2"}, "expect": "not_found"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n2", "text": "q2"}, "mode": "propose", "expected_revision": "", "idempotency_key": ""}, "expect": "proposed", "capture": {"p3": "proposal", "r5": "revision"}},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {}, "mode": "apply", "expected_revision": "$r0", "idempotency_key": "k6", "proposal": "$p3"}, "expect": "conflict"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {}, "mode": "apply", "expected_revision": "$r5", "idempotency_key": "k7", "proposal": "$p3"}, "expect": "not_found"},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n2", "text": "e"}, "mode": "apply", "expected_revision": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr", "idempotency_key": "k8"}, "expect": "conflict"},
+    {"tool": "app_read", "arguments": {"context": {"instance": "", "context": "board", "epoch": "$epoch"}, "entities": [], "cursor": "", "limit": 1}, "expect": "stale"},
+    {"tool": "app_read", "arguments": {"context": {"instance": "i1", "context": "nowhere", "epoch": "$epoch"}, "entities": [], "cursor": "", "limit": 1}, "expect": "not_found"},
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": ["n2"], "cursor": "", "limit": 1}, "expect": "page", "capture": {"r6": "revision"}},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n2", "text": "x"}, "mode": "apply", "expected_revision": "$r6", "idempotency_key": "k9"}, "expect": "applied", "during": [{"person": "set", "entity": "n3", "property": "text", "value": "y"}], "capture": {"g3": "undo_group"}},
+    {"person": "set", "entity": "n3", "property": "text", "value": "z"},
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": ["n2"], "cursor": "", "limit": 1}, "expect": "page", "capture": {"r7": "revision"}},
+    {"tool": "app_undo", "arguments": {"context": "$context", "undo_group": "$g3", "expected_revision": "$r7", "idempotency_key": "u3"}, "expect": "applied"},
+    {"tool": "app_changes", "arguments": {"context": "$context", "after_revision": "$r6", "wait_ms": 0}, "expect": "page", "changes": 4},
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": ["n1"], "cursor": "", "limit": 1}, "expect": "page", "capture": {"r8": "revision"}},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n1", "text": "t"}, "mode": "apply", "expected_revision": "$r8", "idempotency_key": "k10"}, "expect": "applied", "during": [{"person": "set", "entity": "n1", "property": "color", "value": "green"}], "then": {"property": "color", "value": "black"}, "capture": {"g4": "undo_group"}},
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": ["n1"], "cursor": "", "limit": 1}, "expect": "page", "capture": {"r9": "revision"}},
+    {"tool": "app_undo", "arguments": {"context": "$context", "undo_group": "$g4", "expected_revision": "$r9", "idempotency_key": "u4"}, "expect": "conflict"},
+    {"person": "close"},
+    {"tool": "app_read", "arguments": {"context": {"instance": "i1", "context": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "epoch": "$epoch"}, "entities": [], "cursor": "", "limit": 1}, "expect": "invalid"},
+    {"tool": "app_read", "arguments": {"context": {"instance": "i2", "context": "board", "epoch": "$epoch"}, "entities": [], "cursor": "", "limit": 1}, "expect": "stale"},
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": [], "cursor": "", "limit": 1}, "expect": "unavailable"}
+  ],
+  "outcomes": ["page", "proposed", "invalid", "invalid", "applied", "page", "applied", "applied", "page", "conflict", "invalid", "proposed", "invalid", "conflict", "not_found", "proposed", "conflict", "not_found", "conflict", "stale", "not_found", "page", "applied", "page", "applied", "page", "page", "applied", "page", "conflict", "invalid", "stale", "unavailable"]
+}

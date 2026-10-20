@@ -1,490 +1,193 @@
-// Activation of an installed but stopped runtime from default discovery, in
-// isolation. The activation steps run against a fake OS environment on every
-// platform. On Windows, installed-runtime selection is a shim naming a copy of
-// this executable as act-<pid>\tools\openabstractions.exe; that copy stands in
-// for `openabstractions start` and for the runtime it starts. Nothing is
-// installed or registered, and no registry is written.
+// Real Facade/FrameTransport calls with inert native ABI receivers. Shared
+// native policy and owned-child fixtures live in identity's runtime selection test.
 #include <abstraction/ipc/client.h>
-#include <cstdint>
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
 #include <string>
-static oa_ipc_status selection_status = OA_IPC_OK;
-static std::string selected_principal, selected_program;
-static oa_ipc_server_expectation selected_expectation;
-static oa_ipc_status shim_select(uint32_t, oa_ipc_cancellation*, oa_ipc_runtime_selection** out) {
-    *out = nullptr;
-    if (selection_status != OA_IPC_OK) return selection_status;
-    *out = reinterpret_cast<oa_ipc_runtime_selection*>(&selected_expectation);
-    return OA_IPC_OK;
+#include <thread>
+#include <vector>
+static void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+struct Scenario {
+    bool ready=false,write_failure=false,read_failure=false,retry_failure=false,single_feature=true,open_feature=true;
+    oa_ipc_status selection=OA_IPC_OK,opening=OA_IPC_IO_ERROR,activation=OA_IPC_OK,session=OA_IPC_IO_ERROR;
+    int32_t outcome=OA_IPC_ACTIVATION_REQUEST_COMPLETED;
+    unsigned opens=0,activations=0,writes=0,selection_delay=0;
+    unsigned sessions=0;
+    size_t sent=0,read_at=0;
+    uint32_t activation_ms=0;
+    std::vector<uint32_t> open_budgets;
+    std::string request,response;
+} state;
+static std::string(*respond)(const std::string&)=nullptr;
+#ifdef _WIN32
+static const std::string principal="S-1-5-21-0-0-0-1001",program="C:\\fixture\\openabstractions.exe";
+static constexpr uint32_t principal_kind=OA_IPC_PRINCIPAL_WINDOWS_SID;
+#else
+static const std::string principal="1001",program="/fixture/openabstractions";
+static constexpr uint32_t principal_kind=OA_IPC_PRINCIPAL_POSIX_UID;
+#endif
+static oa_ipc_server_expectation expectation{sizeof(oa_ipc_server_expectation),1,principal_kind,0,
+    principal.data(),principal.size(),program.data(),program.size()};
+static oa_ipc_status select_native(uint32_t,oa_ipc_cancellation*,oa_ipc_runtime_selection** out){
+    if(state.selection_delay)std::this_thread::sleep_for(std::chrono::milliseconds(state.selection_delay));
+    *out=state.selection==OA_IPC_OK?reinterpret_cast<oa_ipc_runtime_selection*>(&expectation):nullptr;return state.selection;
 }
-static const oa_ipc_server_expectation* shim_selected_server(const oa_ipc_runtime_selection*) {
-    selected_expectation = {sizeof(oa_ipc_server_expectation), 1, OA_IPC_PRINCIPAL_WINDOWS_SID, 0,
-                            selected_principal.data(), selected_principal.size(), selected_program.data(), selected_program.size()};
-    return &selected_expectation;
+static const oa_ipc_server_expectation* selected_native(const oa_ipc_runtime_selection*){return &expectation;}
+static void release_selection(oa_ipc_runtime_selection*){}
+static uint32_t features_native(){
+#ifdef __APPLE__
+    return OA_IPC_FEATURE_XPC | OA_IPC_FEATURE_SINGLE_EXCHANGE |
+        (state.open_feature ? OA_IPC_FEATURE_OPEN_FAILURE : 0);
+#else
+    return OA_IPC_FEATURE_RUNTIME_ACTIVATION | (state.single_feature ? OA_IPC_FEATURE_SINGLE_EXCHANGE : 0) |
+        (state.open_feature ? OA_IPC_FEATURE_OPEN_FAILURE : 0);
+#endif
 }
-static void shim_release(oa_ipc_runtime_selection*) {}
-#define oa_ipc_select_runtime shim_select
-#define oa_ipc_selected_server shim_selected_server
-#define oa_ipc_runtime_selection_release shim_release
+static oa_ipc_status activate_native(const oa_ipc_server_expectation* expected,uint32_t timeout,oa_ipc_cancellation*,int32_t* outcome){
+    require(expected&&expected->principal_length==principal.size()&&expected->program_length==program.size()&&
+        std::string(expected->principal,expected->principal_length)==principal&&
+        std::string(expected->program,expected->program_length)==program,"activation preserved selected subject");
+    state.activations++;state.activation_ms=timeout;*outcome=state.outcome;
+    if(state.activation==OA_IPC_OK&&!state.retry_failure&&(state.outcome==1||state.outcome==2))state.ready=true;
+    return state.activation;
+}
+struct Reply { std::string bytes; };
+static oa_ipc_status session_native(const char*,size_t,uint32_t timeout,oa_ipc_cancellation*,const oa_ipc_server_expectation*,
+    const void* frame,size_t length,uint32_t,uint32_t flags,oa_ipc_reply** reply,size_t* sent){
+    ++state.sessions;*reply=nullptr;*sent=0;
+#ifdef __APPLE__
+    *sent=state.sent;return state.session;
+#else
+    if(!(flags & OA_IPC_CALL_SINGLE_EXCHANGE)){*sent=state.sent;return state.session;}
+    require((flags & ~uint32_t(OA_IPC_CALL_REPORT_OPEN_FAILURE))==OA_IPC_CALL_SINGLE_EXCHANGE,"ordinary resolver uses native single exchange");
+    ++state.opens;state.open_budgets.push_back(timeout);
+    if(!state.ready)return state.opening==OA_IPC_IO_ERROR && (flags & OA_IPC_CALL_REPORT_OPEN_FAILURE)
+        ? OA_IPC_OPEN_IO_ERROR : state.opening;
+    ++state.writes;if(state.write_failure)return OA_IPC_IO_ERROR;
+    *sent=length;if(state.read_failure)return OA_IPC_IO_ERROR;
+    require(respond!=nullptr,"fixture received a native resolver payload");
+    state.request.assign(static_cast<const char*>(frame),length);
+    *reply=reinterpret_cast<oa_ipc_reply*>(new Reply{respond(state.request)});return OA_IPC_OK;
+#endif
+}
+static const unsigned char* reply_data_native(const oa_ipc_reply* reply,size_t* size){
+    const auto& bytes=reinterpret_cast<const Reply*>(reply)->bytes;*size=bytes.size();
+    return reinterpret_cast<const unsigned char*>(bytes.data());
+}
+static void reply_release_native(oa_ipc_reply* reply){delete reinterpret_cast<Reply*>(reply);}
+#define oa_ipc_select_runtime select_native
+#define oa_ipc_selected_server selected_native
+#define oa_ipc_runtime_selection_release release_selection
+#define oa_ipc_features features_native
+#define oa_ipc_activate_runtime activate_native
+#define oa_ipc_session_call session_native
+#define oa_ipc_reply_data reply_data_native
+#define oa_ipc_reply_release reply_release_native
 #include <abstraction/facade/client.hpp>
 #undef oa_ipc_select_runtime
 #undef oa_ipc_selected_server
 #undef oa_ipc_runtime_selection_release
-#include <functional>
-#include <iostream>
-#include <stdexcept>
-#include <vector>
-
-namespace f = abstraction::facade;
-namespace ipc = abstraction::ipc;
-namespace detail = abstraction::facade::activation_detail;
-using Kind = f::ActivationError::Kind;
-static void require(bool value, const std::string& what) { if (!value) throw std::runtime_error(what); }
-
-static const auto fixed_now = ipc::Clock::now();
-static const std::string installed_program = R"(C:\oa\tools\openabstractions.exe)";
-
-struct FakeActivation {
-    bool elevated = false;
-    unsigned long code = 0;
-    detail::FileState state = detail::FileState::Regular;
-    std::vector<std::vector<std::string>> runs;
-    detail::Environment env() {
-        return {[this] { return elevated; },
-                [this](const std::string&) { return state; },
-                [this](const std::string& program, const std::vector<std::string>& args, ipc::Deadline) {
-                    std::vector<std::string> run{program};
-                    run.insert(run.end(), args.begin(), args.end());
-                    runs.push_back(run);
-                    return detail::Completed{"start refused: an upgrade of this installation\nis in progress\n", code};
-                },
-                [] { return fixed_now; }};
+#undef oa_ipc_features
+#undef oa_ipc_activate_runtime
+#undef oa_ipc_open
+#undef oa_ipc_open_cancelable
+#undef oa_ipc_open_verified
+#undef oa_ipc_close
+#undef oa_ipc_write
+#undef oa_ipc_read
+#undef oa_ipc_session_call
+#undef oa_ipc_reply_data
+#undef oa_ipc_reply_release
+namespace f=abstraction::facade;
+namespace ipc=abstraction::ipc;
+struct Catalogue:f::Resolver {
+    f::ResolveResult resolve_on_machine(const f::ResolveRequest&,const std::string&) override {
+        throw std::logic_error("named-machine resolution is outside this fixture");
     }
-};
-
-static f::ActivationError activation_error(const std::function<void()>& call) {
-    try { call(); } catch (const f::ActivationError& e) { return e; }
-    throw std::runtime_error("expected facade::ActivationError");
-}
-
-static ipc::ServerExpectation installed(std::string program = installed_program) {
-    return {OA_IPC_PRINCIPAL_WINDOWS_SID, "S-1-5-21-0-0-0-1000", std::move(program)};
-}
-
-static void runs_the_installed_start_within_the_callers_budget() {
-    FakeActivation fake;
-    detail::activate_with(installed(), fixed_now + std::chrono::milliseconds(7500), fake.env());
-    require(fake.runs == std::vector<std::vector<std::string>>{{installed_program, "start", "--timeout", "7500ms"}}, "run within 7.5 s");
-    FakeActivation defaulted;
-    detail::activate_with(installed(), fixed_now + f::kDefaultActivationBudget, defaulted.env());
-    require(defaulted.runs == std::vector<std::vector<std::string>>{{installed_program, "start", "--timeout", "20000ms"}}, "run within the default budget");
-    std::cout << "PASS activation runs the installed start once within the caller's budget\n";
-}
-
-static void reports_an_upgrade_in_progress() {
-    FakeActivation upgrading;
-    upgrading.code = 3;
-    auto e = activation_error([&] { detail::activate_with(installed(), fixed_now + std::chrono::seconds(1), upgrading.env()); });
-    require(e.kind == Kind::UpgradeInProgress, "exit 3 kind");
-    require(std::string(e.what()).find("upgrade of this installation is in progress") != std::string::npos, "exit 3 detail");
-    FakeActivation failing;
-    failing.code = 1;
-    e = activation_error([&] { detail::activate_with(installed(), fixed_now + std::chrono::seconds(1), failing.env()); });
-    require(e.kind == Kind::Failed, "exit 1 kind");
-    std::cout << "PASS exit 3 is upgrade_in_progress, exit 1 a failure\n";
-}
-
-static void reports_a_virtualized_caller_as_refused() {
-    FakeActivation contained;
-    contained.code = 4;
-    auto e = activation_error([&] { detail::activate_with(installed(), fixed_now + std::chrono::seconds(1), contained.env()); });
-    require(e.kind == Kind::Refused && contained.runs.size() == 1, "exit 4 kind");
-    std::cout << "PASS exit 4, a caller inside a packaged app, is refused\n";
-}
-
-static void refuses_without_launching() {
-    FakeActivation elevated;
-    elevated.elevated = true;
-    auto e = activation_error([&] { detail::activate_with(installed(), fixed_now + std::chrono::seconds(1), elevated.env()); });
-    require(e.kind == Kind::Refused && elevated.runs.empty(), "elevated caller");
-    FakeActivation unknown;
-    auto env = unknown.env();
-    env.elevated = []() -> bool { throw std::runtime_error("token query failed"); };
-    e = activation_error([&] { detail::activate_with(installed(), fixed_now + std::chrono::seconds(1), env); });
-    require(e.kind == Kind::Refused && unknown.runs.empty(), "unknown elevation");
-    const std::vector<std::pair<std::string, Kind>> programs{
-        {R"(tools\openabstractions.exe)", Kind::Refused},
-        {R"(C:\oa\tools\openabstractionsw.exe)", Kind::Refused},
-        {"", Kind::Refused},
-    };
-    for (const auto& entry : programs) {
-        const std::string& program = entry.first;
-        FakeActivation fake;
-        e = activation_error([&] { detail::activate_with(installed(program), fixed_now + std::chrono::seconds(1), fake.env()); });
-        require(e.kind == entry.second && fake.runs.empty(), "program " + program);
-    }
-    for (auto state : {detail::FileState::Missing, detail::FileState::Other}) {
-        FakeActivation fake;
-        fake.state = state;
-        e = activation_error([&] { detail::activate_with(installed(), fixed_now + std::chrono::seconds(1), fake.env()); });
-        require(e.kind == Kind::NoInstallation && fake.runs.empty(), "missing or irregular installation");
-    }
-    FakeActivation expired;
-    e = activation_error([&] { detail::activate_with(installed(), fixed_now, expired.env()); });
-    require(e.kind == Kind::Failed && expired.runs.empty(), "expired budget");
-    require(detail::installed_program_name(R"(C:/OA/Tools/OpenAbstractions.EXE)"), "case-insensitive installed name");
-    std::cout << "PASS activation refuses elevated callers, other programs and missing installations without launching\n";
-}
-
-#ifndef _WIN32
-int main() {
-    try {
-        runs_the_installed_start_within_the_callers_budget();
-        reports_an_upgrade_in_progress();
-        reports_a_virtualized_caller_as_refused();
-        refuses_without_launching();
-        require(!f::activation_supported(), "activation claimed on a platform whose service manager owns the runtime");
-        auto e = activation_error([] { f::activate_installed(installed()); });
-        require(e.kind == Kind::Unsupported, "unsupported kind");
-        std::cout << "PASS this platform does not activate the installed runtime\n";
-    } catch (const std::exception& e) {
-        std::cerr << "FAIL " << e.what() << "\n";
-        return 1;
-    }
-}
-#else
-#include <atomic>
-#include <cstdlib>
-#include <fstream>
-#include <sstream>
-#include <thread>
-
-static std::string narrow(const std::wstring& wide) {
-    const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), size, nullptr, nullptr);
-    return out;
-}
-
-static std::wstring own_image() {
-    std::vector<wchar_t> path(32768);
-    const DWORD size = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-    require(size > 0 && size < path.size(), "own image");
-    return std::wstring(path.data(), size);
-}
-
-static std::string environment(const char* name) {
-    const char* value = std::getenv(name);
-    return value ? value : "";
-}
-
-static void append_record(const std::string& line) {
-    std::ofstream(environment("OA_ACTIVATION_RECORD"), std::ios::app) << line << "\n";
-}
-
-struct Catalogue : f::Resolver {
     f::ResolveResult resolve(const f::ResolveRequest& request) override {
-        f::ResolveResult result;
-        result.status = f::ResolutionStatus::Resolved;
-        f::ServiceReference ref;
-        ref.provider = "fixture"; ref.capability = request.capability; ref.contract = request.contracts.front();
-        ref.scope = f::Scope::Local; ref.transport = "oa-framed-local@1"; ref.endpoint = R"(\\.\pipe\oa-activation-provider)";
-        result.reference = ref;
-        return result;
+        f::ResolveResult result;result.status=f::ResolutionStatus::Resolved;
+        f::ServiceReference ref;ref.provider="fixture";ref.capability=request.capability;ref.contract=request.contracts.front();
+        ref.scope=f::Scope::Local;ref.transport="oa-framed-local@1";ref.endpoint="fixture-provider";result.reference=ref;return result;
     }
 };
-
-static void pipe_io(HANDLE pipe, void* bytes, DWORD count, bool write) {
-    auto* next = static_cast<char*>(bytes);
-    while (count) {
-        DWORD moved = 0;
-        const BOOL ok = write ? WriteFile(pipe, next, count, &moved, nullptr) : ReadFile(pipe, next, count, &moved, nullptr);
-        if (!ok || !moved) throw std::runtime_error("fixture pipe I/O failed");
-        next += moved; count -= moved;
-    }
-}
-
-// The started runtime answers one resolver exchange and stays connected until
-// the verified client closes after its post-read identity check.
-static int serve_mode() {
-    std::thread([] { Sleep(20000); ExitProcess(2); }).detach();
-    const auto endpoint = environment("ABSTRACTION_RUNTIME_ENDPOINT");
-    HANDLE pipe = CreateNamedPipeA(endpoint.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 1 << 20, 1 << 20, 0, nullptr);
-    if (pipe == INVALID_HANDLE_VALUE) return 4;
-    if (!ConnectNamedPipe(pipe, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED) return 5;
-    Catalogue catalogue;
-    f::ResolverDispatcher dispatcher(catalogue);
-    unsigned char header[4];
-    pipe_io(pipe, header, 4, false);
-    const unsigned size = (unsigned(header[0]) << 24) | (unsigned(header[1]) << 16) | (unsigned(header[2]) << 8) | header[3];
-    std::string frame(size, '\0');
-    pipe_io(pipe, frame.data(), size, false);
-    auto reply = dispatcher.exchange_frame(frame);
-    const auto length = static_cast<unsigned>(reply.size());
-    unsigned char reply_header[4] = {static_cast<unsigned char>(length >> 24), static_cast<unsigned char>(length >> 16),
-                                     static_cast<unsigned char>(length >> 8), static_cast<unsigned char>(length)};
-    pipe_io(pipe, reply_header, 4, true);
-    pipe_io(pipe, reply.data(), length, true);
-    if (!FlushFileBuffers(pipe)) return 8;
-    unsigned char trailing = 0;
-    DWORD moved = 0;
-    const BOOL read = ReadFile(pipe, &trailing, 1, &moved, nullptr);
-    const DWORD read_error = read ? ERROR_SUCCESS : GetLastError();
-    if (read || read_error != ERROR_BROKEN_PIPE) return 9;
-    DisconnectNamedPipe(pipe);
-    CloseHandle(pipe);
-    return 0;
-}
-
-// The stand-in `openabstractions start`: records its arguments, prints a line,
-// starts the runtime when asked to, waits for its endpoint and exits with the
-// requested status.
-static int start_mode(int argc, char** argv) {
-    std::string line = "start";
-    for (int i = 1; i < argc; ++i) line += std::string(" ") + argv[i];
-    append_record(line);
-    std::cout << "activation helper output" << std::endl;
-    const int code = std::atoi(environment("OA_ACTIVATION_EXIT").c_str());
-    if (code != 0 || environment("OA_ACTIVATION_SERVE").empty()) return code;
-    const auto image = own_image();
-    std::wstring command = L"\"" + image + L"\" serve";
-    STARTUPINFOW startup{sizeof startup};
-    PROCESS_INFORMATION launched{};
-    if (!CreateProcessW(image.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &launched)) return 6;
-    CloseHandle(launched.hThread);
-    CloseHandle(launched.hProcess);
-    append_record("served " + std::to_string(launched.dwProcessId));
-    const auto endpoint = environment("ABSTRACTION_RUNTIME_ENDPOINT");
-    const std::wstring wide(endpoint.begin(), endpoint.end());
-    for (int attempt = 0; attempt < 1000; ++attempt) {
-        if (WaitNamedPipeW(wide.c_str(), 1)) return 0;
-        Sleep(10);
-    }
-    return 7;
-}
-
-struct Fixture {
-    std::wstring root, program;
-    std::string record;
-    unsigned serial = 0;
-    Fixture() {
-        std::vector<wchar_t> cwd(32768);
-        const DWORD size = GetCurrentDirectoryW(static_cast<DWORD>(cwd.size()), cwd.data());
-        require(size > 0 && size < cwd.size(), "working directory");
-        root = std::wstring(cwd.data(), size) + L"\\act-" + std::to_wstring(GetCurrentProcessId());
-        require(CreateDirectoryW(root.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS, "fixture directory");
-        require(CreateDirectoryW((root + L"\\tools").c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS, "tools directory");
-        std::vector<wchar_t> full(32768);
-        const DWORD length = GetLongPathNameW((root + L"\\tools").c_str(), full.data(), static_cast<DWORD>(full.size()));
-        require(length > 0 && length < full.size(), "long tools path");
-        program = std::wstring(full.data(), length) + L"\\openabstractions.exe";
-        require(CopyFileW(own_image().c_str(), program.c_str(), FALSE), "copy the stand-in openabstractions.exe");
-        record = narrow(root + L"\\record.txt");
-        _putenv_s("OA_ACTIVATION_RECORD", record.c_str());
-        selected_principal = ipc::process_user_sid();
-    }
-    // A fresh endpoint and record for one case; selection names the stand-in.
-    std::string begin(const char* exit_code, bool serve) {
-        DeleteFileA(record.c_str());
-        const auto endpoint = R"(\\.\pipe\oa-activation-)" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(++serial);
-        _putenv_s("ABSTRACTION_RUNTIME_ENDPOINT", endpoint.c_str());
-        _putenv_s("OA_ACTIVATION_EXIT", exit_code);
-        _putenv_s("OA_ACTIVATION_SERVE", serve ? "1" : "");
-        selection_status = OA_IPC_OK;
-        selected_program = narrow(program);
-        return endpoint;
-    }
-    std::vector<std::string> records(const char* prefix) const {
-        std::ifstream in(record);
-        std::vector<std::string> found;
-        for (std::string line; std::getline(in, line);)
-            if (line.rfind(prefix, 0) == 0) found.push_back(line);
-        return found;
-    }
-    void wait_served() const {
-        for (const auto& line : records("served ")) {
-            HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(std::strtoul(line.c_str() + 7, nullptr, 10)));
-            if (!process) continue;
-            WaitForSingleObject(process, 10000);
-            CloseHandle(process);
-        }
-    }
-    ~Fixture() {
-        wait_served();
-        DeleteFileW(program.c_str());
-        DeleteFileA(record.c_str());
-        RemoveDirectoryW((root + L"\\tools").c_str());
-        RemoveDirectoryW(root.c_str());
-    }
-};
-
-static f::ResolutionError resolution_error(const std::function<void()>& call) {
-    try { call(); } catch (const f::ResolutionError& e) { return e; }
-    throw std::runtime_error("expected facade::ResolutionError");
-}
-
-static f::ActivationError activation_cause(const f::ResolutionError& e) {
-    try { e.rethrow_cause(); } catch (const f::ActivationError& cause) { return cause; } catch (...) {}
-    throw std::runtime_error("resolution error cause is no ActivationError: " + std::string(e.what()));
-}
-
-static long long start_timeout_ms(const std::string& line) {
-    const std::string flag = "start start --timeout ";
-    require(line.rfind(flag, 0) == 0 && line.size() > flag.size() + 2 && line.compare(line.size() - 2, 2, "ms") == 0, "start arguments: " + line);
-    return std::stoll(line.substr(flag.size(), line.size() - flag.size() - 2));
-}
-
-static void activates_a_stopped_installation_once(Fixture& fixture) {
-    fixture.begin("0", true);
-    auto logger = f::Machine{}.resolve_log();
-    (void)logger;
-    auto starts = fixture.records("start");
-    require(starts.size() == 1, "one activation without a deadline");
-    const auto defaulted = start_timeout_ms(starts.front());
-    require(defaulted > 15000 && defaulted <= 20000, "default activation budget " + std::to_string(defaulted));
-    fixture.wait_served();
-
-    fixture.begin("0", true);
-    auto bounded = f::Machine{}.resolve_log({}, abstraction::facade::Scope::Any, ipc::Clock::now() + std::chrono::milliseconds(7500));
-    (void)bounded;
-    starts = fixture.records("start");
-    require(starts.size() == 1, "one activation within a deadline");
-    const auto remaining = start_timeout_ms(starts.front());
-    require(remaining > 0 && remaining <= 7500, "caller's activation budget " + std::to_string(remaining));
-    fixture.wait_served();
-    std::cout << "PASS default discovery starts the stopped installation once and resolves within the budget\n";
-}
-
-static void reports_an_upgrade_in_progress_as_its_own_status(Fixture& fixture) {
-    const auto endpoint = fixture.begin("3", false);
-    auto e = resolution_error([] { f::Machine{}.resolve_log(); });
-    require(e.status == f::kUpgradeInProgress && !e.refusal(), "upgrade_in_progress status: " + e.status);
-    require(e.looked_for == "the installed runtime at " + endpoint, "looked for");
-    const auto cause = activation_cause(e);
-    require(cause.kind == Kind::UpgradeInProgress, "cause kind");
-    require(std::string(cause.what()).find("activation helper output") != std::string::npos, "start output in the cause");
-    require(fixture.records("start").size() == 1, "one activation");
-    std::cout << "PASS exit 3 is upgrade_in_progress with the start output as its cause\n";
-}
-
-static void reports_another_failure_as_runtime_unavailable(Fixture& fixture) {
-    fixture.begin("1", false);
-    auto e = resolution_error([] { f::Machine{}.resolve_config(); });
-    require(e.status == f::kRuntimeUnavailable, "runtime_unavailable status");
-    require(activation_cause(e).kind == Kind::Failed, "failed cause");
-    require(fixture.records("start").size() == 1, "one activation");
-    std::cout << "PASS another start exit status stays runtime_unavailable\n";
-}
-
-static void starts_only_an_installed_openabstractions_exe(Fixture& fixture) {
-    fixture.begin("0", true);
-    selected_program = narrow(own_image());
-    auto e = resolution_error([] { f::Machine{}.resolve_log(); });
-    require(e.status == f::kRuntimeUnavailable && activation_cause(e).kind == Kind::Refused, "another program refused");
-    require(fixture.records("start").empty(), "another program launched");
-    std::cout << "PASS a selection naming another program is refused without launching\n";
-}
-
-static void activates_nothing_without_an_installation(Fixture& fixture) {
-    fixture.begin("0", true);
-    selection_status = OA_IPC_UNTRUSTED;
-    auto e = resolution_error([] { f::Machine{}.resolve_log(); });
-    require(e.status == f::kRuntimeUnavailable && e.looked_for == "the installed runtime", "no installation");
-    require(fixture.records("start").empty(), "launched with no installation");
-    std::cout << "PASS no installation: runtime_unavailable and nothing starts\n";
-}
-
-static void explicit_endpoints_are_never_activated(Fixture& fixture) {
-    const auto endpoint = fixture.begin("0", true);
-    auto e = resolution_error([&] { f::Machine(endpoint).resolve_log(); });
-    require(e.status == f::kRuntimeUnavailable && e.looked_for == "the explicit endpoint " + endpoint, "explicit endpoint");
-    const ipc::ServerExpectation expected{OA_IPC_PRINCIPAL_WINDOWS_SID, selected_principal, selected_program};
-    e = resolution_error([&] { f::Machine{}.with_server_expectation(expected).resolve_log(); });
-    require(e.status == f::kRuntimeUnavailable, "explicit server expectation");
-    require(fixture.records("start").empty(), "explicit endpoint launched");
-    std::cout << "PASS explicit endpoints and server expectations never activate\n";
-}
-
-static void a_present_untrusted_server_is_never_activated(Fixture& fixture) {
-    const auto endpoint = fixture.begin("0", true);
-    // This process listens; the selection expects the stand-in's image.
-    HANDLE pipe = CreateNamedPipeA(endpoint.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 4096, 4096, 0, nullptr);
-    require(pipe != INVALID_HANDLE_VALUE, "untrusted fixture pipe");
-    auto e = resolution_error([] { f::Machine{}.resolve_log(); });
-    CloseHandle(pipe);
-    require(e.status == f::kRuntimeUnavailable, "untrusted server status");
-    bool untrusted = false;
-    try { e.rethrow_cause(); } catch (const ipc::FrameError& cause) { untrusted = cause.status == ipc::Status::Untrusted; } catch (...) {}
-    require(untrusted, "untrusted server cause");
-    require(fixture.records("start").empty(), "untrusted server launched");
-    std::cout << "PASS a present untrusted server is reported as it is and nothing starts\n";
-}
-
-// A create that lands in root reads real; one redirected into a package's
-// LocalCache reads virtualized with that family; neither copy survives. The live
-// view is printed, and OA_EXPECT_PROFILE, when set, names it.
-static void probes_the_profile_view() {
-    const std::wstring root = own_image().substr(0, own_image().find_last_of(L"\\")) + L"\\profile-" + std::to_wstring(::GetCurrentProcessId());
-    const std::wstring local = root + L"\\Packages\\Claude_pzs8sxrjxfjjc\\LocalCache\\Local";
-    ::CreateDirectoryW(root.c_str(), nullptr);
-    ::CreateDirectoryW((root + L"\\Packages").c_str(), nullptr);
-    ::CreateDirectoryW((root + L"\\Packages\\Claude_pzs8sxrjxfjjc").c_str(), nullptr);
-    ::CreateDirectoryW((root + L"\\Packages\\Claude_pzs8sxrjxfjjc\\LocalCache").c_str(), nullptr);
-    ::CreateDirectoryW(local.c_str(), nullptr);
-    const auto make = [](const std::wstring& path) {
-        detail::Handle file(::CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-        return file.value != nullptr;
-    };
-    auto view = detail::probe_profile(root, make);
-    require(!view.virtualized && view.to_string() == "real", "real create");
-    std::wstring made;
-    view = detail::probe_profile(root, [&](const std::wstring& path) {
-        made = local + path.substr(path.find_last_of(L"\\"));
-        return make(made);
-    });
-    require(view.virtualized && view.family == "Claude_pzs8sxrjxfjjc" && view.to_string() == "virtualized(Claude_pzs8sxrjxfjjc)", "redirected create");
-    require(::GetFileAttributesW(made.c_str()) == INVALID_FILE_ATTRIBUTES, "the package copy survived the probe");
-    const auto live = f::profile_view();
-    std::cout << "profile view: " << live.to_string() << "\n";
-    const auto expected = environment("OA_EXPECT_PROFILE");
-    require(expected.empty() || expected == live.to_string(), "live profile view " + live.to_string() + ", want " + expected);
-    std::cout << "PASS the profile probe finds a package's copy and removes it\n";
-}
-
-static void observation_never_activates(Fixture& fixture) {
-    fixture.begin("0", true);
-    const auto observed = f::observe_runtime(f::ResolutionClient{}, f::default_status_requests(), f::unknown_bootstrap(),
-                                             ipc::Clock::now() + std::chrono::seconds(2));
-    require(observed.error != nullptr, "observation of an absent runtime succeeded");
-    require(fixture.records("start").empty(), "observation launched");
-    std::cout << "PASS observation never activates\n";
-}
-
-int main(int argc, char** argv) {
-    if (argc > 1 && std::string(argv[1]) == "start") return start_mode(argc, argv);
-    if (argc > 1 && std::string(argv[1]) == "serve") return serve_mode();
-    try {
-        runs_the_installed_start_within_the_callers_budget();
-        reports_an_upgrade_in_progress();
-        reports_a_virtualized_caller_as_refused();
-        refuses_without_launching();
-        require(f::activation_supported(), "Windows activation support");
-        probes_the_profile_view();
-        if (detail::token_elevated()) {
-            std::cout << "SKIP elevated: activation refuses this token before launching\n";
-            return 0;
-        }
-        Fixture fixture;
-        activates_a_stopped_installation_once(fixture);
-        reports_an_upgrade_in_progress_as_its_own_status(fixture);
-        reports_another_failure_as_runtime_unavailable(fixture);
-        starts_only_an_installed_openabstractions_exe(fixture);
-        activates_nothing_without_an_installation(fixture);
-        explicit_endpoints_are_never_activated(fixture);
-        a_present_untrusted_server_is_never_activated(fixture);
-        observation_never_activates(fixture);
-    } catch (const std::exception& e) {
-        std::cerr << "FAIL " << e.what() << "\n";
-        return 1;
-    }
-}
+static std::string response(const std::string& frame){Catalogue catalogue;f::ResolverDispatcher dispatcher(catalogue);return dispatcher.exchange_frame(frame);}
+static f::ResolutionError unavailable(const std::function<void()>& call){try{call();}catch(const f::ResolutionError& error){return error;}throw std::runtime_error("expected resolution failure");}
+static void reset(){state=Scenario{};respond=response;}
+static void endpoint_override(const char* value){
+#ifdef _WIN32
+    require(::SetEnvironmentVariableA("ABSTRACTION_RUNTIME_ENDPOINT",value)!=0,"fixture process endpoint environment");
+#else
+    require((value ? ::setenv("ABSTRACTION_RUNTIME_ENDPOINT",value,1) : ::unsetenv("ABSTRACTION_RUNTIME_ENDPOINT"))==0,"fixture endpoint environment");
 #endif
+}
+int main(){try{
+    struct RestoreEndpoint{
+        std::optional<std::string> original;
+        RestoreEndpoint(){auto value=ipc::detail::runtime_endpoint_override();if(!value.empty())original=std::move(value);endpoint_override(nullptr);}
+        ~RestoreEndpoint(){endpoint_override(original?original->c_str():nullptr);}
+    } restore;
+#ifdef __APPLE__
+    // The ordinary Mac path advertises XPC only. Its inert session receiver
+    // fails before any service call and never enters installed activation.
+    for(auto status:{OA_IPC_IO_ERROR,OA_IPC_UNTRUSTED,OA_IPC_PROOF_UNAVAILABLE,OA_IPC_CANCELLED,OA_IPC_TIMEOUT}){
+        reset();state.session=status;bool failed=false;
+        try{(void)f::Machine{}.resolve_log();}catch(const std::exception&){failed=true;}
+        require(failed&&state.sessions==1&&!state.activations&&!state.opens,"Mac XPC failure never activates or preopens a stream");
+    }
+    reset();bool unsupported=false;
+    try{f::activate_installed(ipc::ServerExpectation{principal_kind,principal,program});}
+    catch(const f::ActivationError& error){unsupported=error.kind==f::ActivationError::Kind::Unsupported;}
+    require(unsupported&&!state.activations&&!state.sessions&&!state.opens,"Mac explicit activation remains unsupported");
+#else
+    reset();state.single_feature=false;unavailable([]{(void)f::Machine{}.resolve_log();});
+    require(!state.opens&&!state.sessions&&!state.activations,"old native single-exchange feature refuses before I/O");
+    reset();state.open_feature=false;unavailable([]{(void)f::Machine{}.resolve_log();});
+    require(state.opens==1&&!state.activations,"old native open-phase feature supplies no activation proof");
+    reset();state.open_feature=false;state.ready=true;(void)f::Machine{}.resolve_log();
+    require(state.opens==1&&!state.activations,"old open-phase feature still permits ordinary calls");
+    for(auto outcome:{OA_IPC_ACTIVATION_REQUEST_COMPLETED,OA_IPC_ACTIVATION_ENDPOINT_PRESENT}){
+        reset();state.outcome=outcome;(void)f::Machine{}.resolve_log();
+        require(state.opens==2&&state.activations==1,"one native activation and one verified retry; no empty preopen");
+    }
+    reset();state.selection_delay=25;(void)f::Machine{}.resolve_log();
+    require(state.activation_ms>15000&&state.activation_ms<19990,"default20s budget began before selection");
+    reset();state.selection_delay=20;
+    (void)f::Machine{}.resolve_log({},f::Scope::Any,ipc::Clock::now()+std::chrono::milliseconds(750));
+    require(state.activation_ms>0&&state.activation_ms<740&&state.open_budgets.back()<=state.activation_ms,"retry keeps original caller budget");
+    for(auto status:{OA_IPC_UNTRUSTED,OA_IPC_PROOF_UNAVAILABLE,OA_IPC_CANCELLED,OA_IPC_TIMEOUT}){
+        reset();state.opening=status;try{(void)f::Machine{}.resolve_log();}catch(const std::exception&){}
+        require(!state.activations,"non-absence/proof/cancel/timeout never activates");
+    }
+    for(auto writing:{true,false}){
+        reset();state.ready=true;state.write_failure=writing;state.read_failure=!writing;
+        unavailable([]{(void)f::Machine{}.resolve_log();});require(!state.activations,"write/read failure never activates or replays");
+    }
+    reset();unavailable([]{(void)f::Machine("explicit").resolve_log();});require(!state.activations,"explicit endpoint never activates");
+    reset();unavailable([]{(void)f::Machine{}.with_server_expectation(ipc::ServerExpectation{principal_kind,principal,program}).resolve_log();});
+    require(!state.activations,"explicit subject never activates");
+    reset();endpoint_override("fixture-override");unavailable([]{(void)f::Machine{}.resolve_log();});
+    require(!state.activations,"environment endpoint override never activates");endpoint_override(nullptr);
+    reset();state.selection=OA_IPC_UNTRUSTED;unavailable([]{(void)f::Machine{}.resolve_log();});require(!state.activations&&!state.opens,"missing selection never opens or activates");
+    reset();state.retry_failure=true;unavailable([]{(void)f::Machine{}.resolve_log();});require(state.activations==1&&state.opens==2,"failed retry never activates twice");
+    for(auto outcome:{OA_IPC_ACTIVATION_UPGRADE_IN_PROGRESS,OA_IPC_ACTIVATION_REFUSED,OA_IPC_ACTIVATION_NONE}){
+        reset();state.outcome=outcome;auto error=unavailable([]{(void)f::Machine{}.resolve_log();});
+        require(state.activations==1&&state.opens==1,"refused activation has no retry");
+        require(error.status==(outcome==OA_IPC_ACTIVATION_UPGRADE_IN_PROGRESS?f::kUpgradeInProgress:f::kRuntimeUnavailable),"closed outcome mapping");
+    }
+#endif
+    for(auto status:{OA_IPC_IO_ERROR,OA_IPC_OPEN_IO_ERROR})for(auto sent:{size_t(0),size_t(1)}){
+        reset();state.session=status;state.sent=sent;bool marker=false;
+        try{ipc::FrameTransport("fixture",100).with_sessions().exchange_frame("fixed");}
+        catch(const ipc::FrameError& error){marker=dynamic_cast<const ipc::detail::PreSendFrameError*>(&error)!=nullptr;}
+        require(marker==(status==OA_IPC_OPEN_IO_ERROR),"only native open-phase status supplies pre-send classification");
+    }
+    reset();state.session=OA_IPC_IO_ERROR;
+    try{ipc::FrameTransport("fixture",100).with_sessions().exchange_frame("");require(false,"empty error succeeded");}
+    catch(const ipc::FrameError& error){require(!dynamic_cast<const ipc::detail::PreSendFrameError*>(&error),"empty error inferred pre-send from zero count");}
+    std::cout<<"PASS shared native activation boundary, original deadline, one retry, and zero-sent classification (inert ABI)\n";
+    return 0;
+}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

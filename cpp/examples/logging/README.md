@@ -4,7 +4,7 @@
 
 Install status: source checkout only — this example fetches pinned public commits and builds with CMake; no package registry ships this at 0.3.0 or after.
 
-This example uses `Machine::resolve_log()` to select a service, then submits a log
+This example uses [`Machine::resolve_log()`](https://openabstractions.github.io/reference.html#concept-facade.machine-client) to select a service, then submits a log
 frame. A missing resolver returns an error. The application owns no provider files.
 
 The exact six public GitHub revisions in [sources.lock](sources.lock) were fetched

@@ -3,6 +3,8 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"os"
+	"testing"
 	"time"
 )
 
@@ -27,17 +29,26 @@ const DefaultActivationBudget = 20 * time.Second
 // its platform supervisor. It performs no installation and selects nothing: the Selection
 // comes from SelectInstalled, so a machine with no installation never reaches
 // it. On Windows it refuses an elevated caller without launching anything and
-// reports an installer upgrade as ErrUpgradeInProgress. macOS revalidates the
+// reports an installer upgrade as ErrUpgradeInProgress. Linux revalidates the
+// current user's selected unit/executable and runs its own start command within
+// the same budget; it never enables a login unit. macOS revalidates the
 // selected LaunchAgent and asks launchd to kickstart it without replacing an
 // already-running process. Ordinary macOS discovery connects to the declared
 // Mach service and leaves on-demand activation to launchd; callers use this
 // function only when they explicitly want a kickstart. Other platforms return
 // ErrActivationUnsupported.
 func ActivateInstalled(ctx context.Context, selection Selection) error {
+	return activateInstalledForCaller(ctx, selection, testing.Testing(), os.Getenv(allowInstalledRuntimeInTests), activateInstalled)
+}
+
+func activateInstalledForCaller(ctx context.Context, selection Selection, testBinary bool, optIn string, activate func(context.Context, Selection) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return activateInstalled(ctx, selection)
+	if err := installedRuntimeTestPermission(testBinary, optIn); err != nil {
+		return err
+	}
+	return activate(ctx, selection)
 }
 
 // activationTimeout is the `start --timeout` for ctx: its remaining time, or

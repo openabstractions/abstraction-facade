@@ -14,6 +14,9 @@ import (
 type Candidate struct {
 	Reference wire.ServiceReference
 	Ready     bool
+	// Machine is set only by the runtime's paired-registration owner. These
+	// candidates participate exclusively in explicit named-machine resolution.
+	Machine string
 	// Activate, when set, is called when an authorized request is sufficient
 	// for this candidate and it is not ready: the runtime starts an on-demand
 	// provider, and a later request finds it ready. It must not block.
@@ -33,6 +36,9 @@ func New(candidates []Candidate) (*Catalog, error) {
 			r.Transport == "" || r.Endpoint == "" || strings.ContainsRune(r.Endpoint, 0) ||
 			(r.Scope != wire.ScopeLocal && r.Scope != wire.ScopeRemote) || !distinct(r.Guarantees) {
 			return nil, fmt.Errorf("resolution: invalid registration")
+		}
+		if candidate.Machine != "" && (!validMachine(candidate.Machine) || r.Scope != wire.ScopeRemote || r.Provider != candidate.Machine) {
+			return nil, fmt.Errorf("resolution: invalid paired registration")
 		}
 		// Each provider/capability/contract has one binding in this snapshot.
 		// A tuple avoids aliases when an identifier itself contains a separator.
@@ -62,6 +68,30 @@ type Resolver struct {
 }
 
 func (r *Resolver) Resolve(request wire.ResolveRequest) (wire.ResolveResult, error) {
+	return r.resolve(request, "")
+}
+
+func (r *Resolver) ResolveOnMachine(request wire.ResolveRequest, bindingName string) (wire.ResolveResult, error) {
+	if bindingName != "" && (request.Scope == wire.ScopeLocal || !validMachine(bindingName)) {
+		return wire.ResolveResult{Status: wire.ResolutionStatusInvalidRequest}, nil
+	}
+	return r.resolve(request, bindingName)
+}
+
+func validMachine(name string) bool {
+	if len(name) == 0 || len(name) > 64 {
+		return false
+	}
+	for i, b := range []byte(name) {
+		if b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || i > 0 && (b == '_' || b == '-') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (r *Resolver) resolve(request wire.ResolveRequest, bindingName string) (wire.ResolveResult, error) {
 	result := wire.ResolveResult{Status: wire.ResolutionStatusInvalidRequest}
 	if request.Capability == "" || len(request.Contracts) == 0 || !distinct(request.Contracts) ||
 		!distinct(request.Guarantees) ||
@@ -74,6 +104,9 @@ func (r *Resolver) Resolve(request wire.ResolveRequest) (wire.ResolveResult, err
 	}
 	var present, allowed, compatible, sufficient bool
 	for _, candidate := range r.catalog.candidates {
+		if candidate.Machine != bindingName {
+			continue
+		}
 		ref := candidate.Reference
 		if ref.Capability != request.Capability || (request.Scope != wire.ScopeAny && request.Scope != ref.Scope) {
 			continue

@@ -9,7 +9,7 @@ import (
 )
 
 func TestTrustedInstallationUnsupported(t *testing.T) {
-	if _, err := SelectInstalled(context.Background()); !errors.Is(err, ErrUnsupportedSelection) {
+	if _, err := selectInstalled(context.Background()); !errors.Is(err, ErrUnsupportedSelection) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

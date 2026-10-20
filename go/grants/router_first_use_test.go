@@ -25,7 +25,7 @@ func TestRouterInventoryReadIsAskedAtFirstUseByThePerson(t *testing.T) {
 	if FirstUseTier(RouterInventoryAction, "abstraction.router/inventory", TierFacts{}) != asks.TierSensitive {
 		t.Fatal("router inventory read is answerable by an assistant")
 	}
-	if verb, _, ok := FirstUseWords(RouterInventoryAction, "abstraction.router/inventory"); !ok || strings.Contains(verb, "abstraction.") {
+	if verb, _, ok := FirstUseWords(RouterInventoryAction, "abstraction.router/inventory"); !ok || verb != "see available models and servers" || strings.Contains(verb, "abstraction.") {
 		t.Fatal("router inventory read has no plain first-use words", verb)
 	}
 	if FirstUseMode("abstraction.router/route", "abstraction.router/routes") != wire.PermissionFirstUseNone {

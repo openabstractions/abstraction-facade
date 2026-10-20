@@ -1,14 +1,15 @@
 // Declarations for index.js, the pure service resolution and binding facade.
 import type { Description, RegistryClient, ResolveRequest, ResolveResult, ServiceReference } from './js/abstraction/facade/index.mjs';
+import type { MachineControlClient } from './js/abstraction/facade/machines/index.mjs';
 
 /** Waiting and frame bounds a machine or binding applies to each call. */
 export interface WaitingOptions {
-  /** Per-call budget in milliseconds when no deadline is fixed. Default 5000. */
+  /** Per-call budget in milliseconds when no deadline is fixed. Default: the transport's call budget, five seconds (IPC-D1). */
   timeout?: number;
   /** A fixed `performance.now()` deadline shared by every call. */
   deadline?: number | null;
   cancellation?: AbortSignal | null;
-  /** Largest frame in bytes, 1..2097152. Default 1048576. */
+  /** Largest frame in bytes, from 1 to 2 MiB. Default: the transport's default frame, 1 MiB (IPC-F1). */
   maxFrame?: number;
   /** The server identity a verifying connector requires. */
   server?: ServerExpectation | null;
@@ -38,6 +39,8 @@ export interface Connector {
    * inside `connect()` omits this method.
    */
   selectRuntime?(options: { timeout: number; deadline: number; cancellation: AbortSignal | null }): Promise<ServerExpectation>;
+  /** Optional bounded request after a selected default resolver's zero-sent I/O failure. */
+  activateRuntime?(expected: ServerExpectation, options: { timeout: number; deadline: number; cancellation: AbortSignal | null }): Promise<0 | 1 | 2 | 3 | 4>;
   /** The platform the installed runtime would run on, as `process.platform` names it. Defaults to `process.platform`. */
   readonly platform?: string;
 }
@@ -95,6 +98,8 @@ export declare class Binding implements FrameTransport {
   /** One budget frozen for several calls. */
   callScope(): Binding;
   withWaiting(options?: { deadline?: number | null; cancellation?: AbortSignal | null }): Binding;
+  /** One call keeps any earlier retained deadline, cancellation and binding. */
+  withCallDeadline(deadline: number): Binding;
   client<T>(Client: new (transport: FrameTransport) => T): T;
 }
 
@@ -116,6 +121,8 @@ export declare class Machine {
   ): Promise<Binding>;
   /** The runtime's provider declarations, abstraction.facade/registry@1; each call is decided as provider.manage. */
   resolveRegistry(options?: { guarantees?: string[]; scope?: Scope }): Promise<RegistryClient>;
+  /** Native local pairing control; invitation possession grants no rights. */
+  resolveMachineControl(options?: { guarantees?: string[]; scope?: Scope }): Promise<MachineControlClient>;
   /** abstraction.facade/endpoint@1 Describe on one local endpoint; its program is the provider's own claim. */
   describeEndpoint(endpoint: string): Promise<Description>;
   /** One explicit budget covering resolution and all calls derived from the scope. */

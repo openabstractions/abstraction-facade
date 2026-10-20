@@ -24,7 +24,7 @@ const (
 // (resource_actions, JOB-A14); the storage, config, logging, model and router
 // definitions do not yet, and their names are listed here.
 func ResourceRightsActions() []string {
-	actions := []string{ContentReadAction, ContentWriteAction, ContentObserveAction, ConfigEditAction,
+	actions := []string{ContentReadAction, ContentWriteAction, ContentObserveAction, ConfigEditAction, ConfigKeyReadAction,
 		LogHistoryAction, LogSourceAction, ModelLookupAction, routerservice.ActionInventory, routerservice.ActionRoute,
 		resourceservice.ActionTableRead}
 	actions = append(actions, jobapi.ResourceActions...)

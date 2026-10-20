@@ -1,0 +1,271 @@
+namespace * abstraction.facade.applications
+include "appmodel.thrift"
+include "facade.thrift"
+include "registration.thrift"
+include "../abstraction-download/request.thrift"
+include "../abstraction-router/router.thrift"
+include "../abstraction-asks/asks.thrift"
+
+// The signed native application profile. applications@2 stays byte-compatible.
+encoding json {
+ escape="minimal"
+ indent="2"
+ map_keys="utf8-bytes"
+ numbers="integer-decimal"
+ opaque="verbatim"
+ terminator="newline"
+ duplicate_keys="refuse"
+ depth_limit="1000"
+}
+refusal {
+ 1: malformed(stage="grammar")
+ 2: bad_string(stage="grammar")
+ 3: number_spelling(stage="grammar")
+ 4: wrong_type(stage="grammar")
+ 5: depth_exceeded(stage="grammar")
+ 6: duplicate_key(stage="grammar")
+ 7: duplicate_field(stage="structure")
+ 8: unknown_field(stage="structure")
+ 9: missing_field(stage="structure")
+ 10: bad_enum(stage="structure")
+ 11: bad_value(stage="structure")
+ 12: trailing_bytes(stage="document")
+}
+
+enum Outcome {
+ 1: applied
+ 2: page
+ 3: unknown
+ 4: stale
+ 5: conflict
+ 6: invalid
+ 7: forbidden
+ 8: unavailable
+}(unknown="refuse",reader="act")
+
+struct NamedApplicationTarget {
+  1: required string name(length="1..64")
+}(unknown_fields="refuse",doc="One registered application name. The receiving Facade owns lookup and native eligibility; a name supplies no identity or grant.")
+
+struct CapturedAgentApplication {
+  1: required string name(length="1..64")
+  2: required string program(length="1..4096")
+  3: required string file_key(length="1..1024")
+  4: required string enrollment_revision(length="1..256")
+}(unknown_fields="refuse",doc="Facade-owned current native agent image and person-Keep enrollment capture. Requesters cannot supply this evidence. Retained consent must revalidate it at effect application.")
+
+struct AgentMessageResource {
+  1: required CapturedAgentApplication sender
+  2: required CapturedAgentApplication receiver
+}(unknown_fields="refuse",doc="The exact named-agent-message@1 consent resource. Facade captures both native parties; it admits only One selection. Consent applies to the receiver's registered name slot through the existing exact message rule owner.")
+enum ActivationOutcome {
+ 1: ready
+ 2: unknown
+ 3: disabled
+ 4: forbidden
+ 5: invalid
+ 6: launch_refused
+ 7: identity_refused
+ 8: not_ready
+ 9: unavailable
+}(unknown="refuse",reader="act")
+enum HostActivationOutcome {
+ 1: applied
+ 2: refused
+ 3: unavailable
+}(unknown="refuse",reader="act")
+struct HostActivationResult {
+ 1: required HostActivationOutcome outcome
+ 2: required string reason(length="0..4096")
+}(document="true",unknown_fields="refuse",doc="Host-only standalone delivery document, read and written with its generated named codec on the existing owned private channel. applied requires an empty reason and means the owning UI activation handler finished delivery. refused/unavailable carry bounded untrusted detail. This record carries no context, revision, effects or job. The runtime independently owns every service ready/instance/started claim; RPC receipt or this host statement alone cannot establish readiness. Existing tools/call uses the declared application-local verb and its original schema-valid payload bytes. No transport or authority is introduced.")
+struct RegisterRequest {
+ 1: required string program(length="1..4096",pattern="no_control")
+ 2: required string expected_revision(length="0..256",pattern="no_control")
+}(unknown_fields="refuse",doc="Program locator for independently held signature-covered manifest extraction. Empty revision creates only; replacement requires the current revision. Actual source context chooses provenance. Own signed self-registration is limited to one unconfirmed entry and starts pending approval. Installation provenance alone grants no approval.")
+struct ConnectExpectation {
+ 1: required string application(length="1..64",pattern="no_control")
+ 2: required string program(length="1..4096",pattern="no_control")
+ 3: required string sha256(length="64..64",pattern="ascii_name")
+}(unknown_fields="refuse",doc="The Panel's Connect click for one app (architect ruling 2026-11-11): the app name, its program path and the lowercase SHA-256 of the exact image the Panel installed. The runtime keeps it ten minutes, for one use.")
+struct ChangeRequest {
+ 1: required string application(length="1..64",pattern="no_control")
+ 2: required string expected_revision(length="1..256",pattern="no_control")
+}(unknown_fields="refuse")
+enum AgentEnrollmentState {
+ 1: none
+ 2: pending
+ 3: enrolled
+}(unknown="refuse",reader="act",doc="Trusted directory state. Pending means a person-only question was admitted; it supplies no agent class. Enrollment grants no access, messaging or answering permission.")
+struct AgentEnrollmentRequest {
+ 1: required string application(length="1..64",pattern="no_control")
+ 2: required string expected_revision(length="0..256",pattern="no_control")
+ 3: required bool enabled
+ 4: optional bool bind_catalogue_host(omit="absent")
+}(unknown_fields="refuse",doc="Operator-only conditional enrollment intent for an existing native directory entry, including a legacy entry. The optional catalogue-host flag asks the runtime to verify and bind the official host from its own catalogue and installed image evidence. No program locator, manifest class or trusted identity is supplied by the caller. Empty revision creates only when no enrollment record exists. Enabling asks the person; disabling revokes without a new question.")
+struct AgentEnrollment {
+ 1: required string application(length="1..64",pattern="no_control")
+ 2: required string program(length="0..4096",pattern="no_control")
+ 3: required string revision(length="0..256",pattern="no_control")
+ 4: required AgentEnrollmentState state
+}(unknown_fields="refuse",doc="Authorized operator view of the current exact native program and enrollment revision. None with empty revision means no enrollment record. Pending is not approval. Legacy entries require no fabricated applications@3 Registration or signed server manifest.")
+struct AgentEnrollmentResult {
+ 1: required Outcome outcome
+ 2: optional AgentEnrollment enrollment(omit="absent")
+ 3: required string reason(length="0..4096")
+}(unknown_fields="refuse",doc="page reads current state; applied records conditional intent, whose state may remain pending until an authenticated person answer. Refusals disclose no enrollment. Stale revision conflicts. Generic Keep and answerer enrollment confer no agent class.")
+struct AgentUpdateMember {
+ 1: required string application(length="1..64",pattern="no_control")
+ 2: required string expected_revision(length="0..256",pattern="no_control")
+ 3: required string staged_program(length="0..4096",pattern="no_control")
+}(unknown_fields="refuse",doc="Operator nomination of an existing enrolled connection and a staged replacement. Native service captures all identities; names and revisions supply no approval.")
+struct AgentUpdateRequest {
+ 1: required list<AgentUpdateMember> members(length="0..8")
+ 2: required string source_program(length="0..4096",pattern="no_control")
+ 3: optional string undo_of(omit="absent",length="1..64",pattern="no_control")
+ 4: optional string review_of(omit="absent",length="1..64",pattern="no_control")
+}(unknown_fields="refuse",doc="Bounded exact batch. Installed source and staged identities are captured and verified by the service. Equal intent reuses its person-only occurrence; changed input conflicts. undo_of nominates a new child intent under an authenticated native notification action, bound to exactly the parent's member set and retained prior bytes. It never reopens or changes the parent's terminal commit and admits no synthetic person occurrence. review_of locates a committed Undo child suppressing this exact source generation or a declined same-source intent, under the same current account, bindings and enrollment revisions and a subset of its members. It is mutually exclusive with undo_of, grants nothing, and always requests a new actual person-only Update/Not now question; it never classifies as maintenance. An identical replay reuses that question. Background requests leave review_of empty and retain Not now.")
+struct AgentUpdateImage {
+ 1: required string application(length="1..64",pattern="no_control")
+ 2: required string program(length="1..4096",pattern="no_control")
+ 3: required string file_key(length="1..1024",pattern="no_control")
+}(unknown_fields="refuse",doc="Service-captured staged identity for exact retained-intent recovery. Matching bytes alone never establish custody of an existing staging file.")
+enum AgentUpdatePhase {
+ 1: staged
+ 2: committed
+ 3: ready
+}(unknown="refuse",reader="act",doc="staged holds the exact prepared intent; committed means exact helper publication passed native Commit; ready additionally requires the existing native companion readback. Repeated Commit calls alone never establish ready.")
+struct AgentUpdateResult {
+ 1: required Outcome outcome
+ 2: required string intent(length="0..64",pattern="no_control")
+ 3: required string question(length="0..1024",pattern="no_control")
+ 4: required list<AgentEnrollment> enrollments(length="0..8")
+ 5: required string reason(length="0..4096")
+ 6: required list<AgentUpdateImage> staged_images(length="0..8")
+ 7: optional AgentUpdatePhase phase(omit="absent")
+ 8: optional i64 ready_unix_ms(omit="absent",range="1..9223372036854775807")
+}(unknown_fields="refuse",doc="Prepare returns the retained exact intent and native person question, or retained Keep maintenance. Applied retained intents carry phase. ready_unix_ms is present exactly at ready and retains the service's immutable successful readback time in milliseconds since the Unix epoch. Completion notification follows only ready evidence. Commit consumes the actual person answer or retained Keep and exact published images; pending, changed or refused input grants nothing. An intent identifier is a locator, never an approval token.")
+struct SignInStart {
+ 1: required bool wanted
+ 2: required bool runtime
+ 3: required bool presenter
+}(unknown_fields="refuse",doc="This account's sign-in start, which the runtime's Applications-driven reconciler owns. wanted is true while the account has a confirmed application registration. runtime and presenter are true when that sign-in entry of this installation is in place for the account; presenter is false when the installation has no Panel. The record grants nothing and changes no entry.")
+struct SignInStartResult {
+ 1: required Outcome outcome
+ 2: optional SignInStart state(omit="absent")
+ 3: required string reason(length="0..4096")
+}(unknown_fields="refuse",doc="page carries state. Refusals carry no state. unavailable is a platform without sign-in integration, an isolated runtime, or an entry the runtime cannot read.")
+enum SetupOutcome {
+ 1: asked
+ 2: already_set_up
+ 3: cannot_run
+ 4: invalid
+ 5: forbidden
+ 6: unavailable
+}(unknown="refuse",reader="act")
+struct SetupResult {
+ 1: required SetupOutcome outcome
+ 2: required string reason(length="0..4096")
+}(unknown_fields="refuse",doc="asked: the person is asked in OpenAbstractions' own setup question, or already is; the answer is the person's and is never reported here. already_set_up: this computer serves the use's pick and the account's chat default selects it. cannot_run: no catalogue entry for the use fits or is served on this computer, and reason states the figures; or no presenter watches, and reason says OpenAbstractions' popup host is not running. No outcome reports a download decision.")
+struct SetupRequest {
+ 1: required string id(length="1..64",pattern="no_control")
+ 2: required string use(length="1..16",pattern="no_control",rust.name="setup_use")
+ 3: required string application(length="1..128",pattern="no_control")
+}(unknown_fields="refuse",doc="One pending setup request: an opaque id, the use and the requesting app's display name. It carries no program, account or grant.")
+struct SetupRequestRead {
+ 1: required Outcome outcome
+ 2: optional SetupRequest request(omit="absent")
+ 3: required string reason(length="0..4096")
+}(unknown_fields="refuse",doc="page carries a pending request newer than after, or none when the wait ended without one. Refusals carry no request. This result carries no question answer or presenter lifecycle.")
+enum SetupReceiptOutcome {
+ 2: started
+ 4: completed
+}(unknown="refuse",reader="act",doc="Presenter-only setup lifecycle. started admits the runtime's person-only Asks setup.models occurrence; completed follows a successfully finished step. A person's answer travels only through Asks operator@1, never a presenter receipt. No state grants permission, enrollment or installation authority.")
+struct SetupPresenterReceipt {
+ 1: required SetupReceiptOutcome outcome
+ 2: required string occurrence(length="0..64",pattern="no_control")
+ 3: required string request(length="0..64",pattern="no_control")
+ 4: required map<asks.CatalogueSlotName,asks.CatalogueSlotValue> facts(length="0..32")
+ 5: required string key(length="0..48",pattern="no_control")
+}(unknown_fields="refuse",doc="Authenticated native operator's presenter state, never a person's answer. started requires a presenter-minted 48-character lowercase hexadecimal key, empty occurrence and strict setup.models catalogue facts from the frozen native plan, and names the received app request or empty request for a fresh Settings start. Facts contain model/plan references and at most16 target rows; Asks owns title, instruction and disclosures. Existing directory targets require their exact current program/revision; an explicitly unregistered target allows only empty revision and stays unregistered until independent Confirm. Retain the key and identical facts/request for explicit reconciliation after a lost reply; the Book replays the same question. A changed request conflicts. completed names the current Asks question id and requires empty key/request/facts. Runtime derives cooldown solely from the Book's not_now answer and answer time. No display fact grants authority.")
+struct SetupStepReport {
+ 1: required Outcome outcome
+ 2: required string reason(length="0..4096")
+ 3: optional string question(length="1..64",pattern="no_control",omit="absent")
+}(unknown_fields="refuse",doc="page after started carries the runtime's person-only Asks setup.models question id. The native presenter reads and answers that exact occurrence through operator@1 AnswerQuestionIfPending. completed carries no question. Refusals carry no question. This locator grants nothing.")
+struct ActivateRequest {
+ 1: required string application(length="1..64",pattern="no_control")
+ 2: optional string verb(length="1..64",pattern="no_control",omit="absent")
+ 3: required json payload(length="2..65536")
+ 4: optional string context(length="1..128",pattern="no_control",omit="absent")
+ 5: optional bool default_verb(omit="absent")
+}(unknown_fields="refuse",doc="Payload is a JSON object of at most65536 encoded bytes conforming to the declared verb schema. Context is a local routing key, never a live epoch or authority. Unknown/ambiguous supplied context is invalid/context; unknown verb is invalid/verb. An omitted verb with default_verb true selects the sole currently eligible routine verb inside Activate. Empty or omitted verb without that opt-in, or zero or multiple eligible verbs, return invalid/missing_verb. A nonempty verb with default_verb true returns invalid/verb. Absent context may reuse an owned instance/share an authorized start. Unowned GUI remains visible and commands unavailable/owned_host; no implicit duplicate GUI or attach token.")
+struct Query {
+ 1: required string application(length="0..64",pattern="no_control")
+ 2: required string cursor(length="0..256",pattern="no_control")
+ 3: required i32 limit
+ 4: required i32 wait_ms
+}(unknown_fields="refuse",doc="Application filter or empty, limit1..64 and wait_ms0..30000. Caller-filtered epoch cursor; permissions, revision and lease expiry rechecked during wait and before return. Empty cursor answers immediately; stale restarts from empty. Hidden entries/changes remain undisclosed. No activation.")
+struct Change {
+ 1: required Outcome outcome
+ 2: required string revision(length="0..256",pattern="no_control")
+ 3: required string reason(length="0..4096")
+}(unknown_fields="refuse")
+struct Page {
+ 1: required Outcome outcome
+ 2: required string cursor(length="0..256",pattern="no_control")
+ 3: required list<registration.Registration> registrations(length="0..64")
+ 4: required string reason(length="0..4096")
+}(unknown_fields="refuse",doc="Dynamically pack complete caller-visible registrations into the actual canonical native reply of at most1MiB, up to the requested limit. Cursor resumes at the first omitted complete registration; no partial record or truncation. If one authorized complete registration cannot fit, return unavailable with reason bound:reply_bytes and no entries instead of an apparently empty successful page. reason is empty on page/stale; other refusals use the existing outcome/reason owner. A stale cursor carries no entries; caller-filtered cursors and bound refusals disclose no hidden names. @2 safe directory projection stays readable.")
+struct ActivationResult {
+ 1: required ActivationOutcome outcome
+ 2: required string instance(length="0..128",pattern="no_control")
+ 3: required bool started
+ 4: required string reason(length="0..4096")
+ 5: optional string title(length="1..256",omit="absent")
+}(unknown_fields="refuse",doc="title is the kept application's display name, present once the request named a kept application. Unknown signature/platform support refuses with typed identity_refused or unavailable. ready requires exact process/account/session/runtime epoch/revision and owned private channel. Lost ownership closes mediation/new dispatch. Remove/disconnect never kills user GUI or independently accepted work; uncertainty never replays it.")
+struct DescribeResult {
+ 1: required Outcome outcome
+ 2: optional appmodel.ApplicationListing answer(omit="absent")
+ 3: required string reason(length="0..4096")
+}(unknown_fields="refuse",doc="answer is present exactly for page. Enforce the final native wrapper at most1MiB: a listed entry the generated writer refuses is left out whole, a list that overflows is cut where it overflows, and each omission is logged with its field path. A fault outside every list is unavailable with reason field:<path>:<why> and no answer. Native forbidden/unknown/unavailable carry no answer. A nested application refusal preserves its canonical meaning; successful mediation asserts no domain effect.")
+struct CommandsResult {
+ 1: required Outcome outcome
+ 2: optional appmodel.CommandListing answer(omit="absent")
+ 3: required string reason(length="0..4096")
+}(unknown_fields="refuse",doc="answer is present exactly for page. Enforce the final native wrapper at most1MiB: a listed entry the generated writer refuses is left out whole, a list that overflows is cut where it overflows, and each omission is logged with its field path. A fault outside every list is unavailable with reason field:<path>:<why> and no answer. Native forbidden/unknown/unavailable carry no answer; nested canonical application refusals retain their meaning.")
+struct CallResult {
+ 1: required Outcome outcome
+ 2: optional appmodel.Envelope answer(omit="absent")
+ 3: required string reason(length="0..4096")
+}(unknown_fields="refuse",doc="answer is present exactly for applied mediation and holds exactly the tool's expected answer member. Enforce the final native wrapper at most1MiB; oversize is unavailable/bound:reply_bytes with no answer. Native forbidden/unknown/unavailable carry no answer. applied means a mediated reply was received, including an application refusal; it asserts no domain effect.")
+struct ActivationConfiguration {
+ 1: required facade.ApplicationDescriptor expected
+ 2: optional facade.ApplicationActivationRecipe activation(omit="absent")
+}(unknown_fields="refuse",doc="Conditional activation-only configuration for an operator-controlled legacy descriptor. The expected full descriptor supplies no authority. Absent activation disables startup. Native operator/manage authority and current exact-image enrollment are independently checked. Signed-manifest entries refuse. No launch, enrollment answer or permission is created.")
+service Applications {
+ AgentUpdateResult FindAgentUpdate(1:AgentUpdateRequest request)(remote="local",readonly="true",doc="Existing operator reads an identical retained batch, or discovers the retained intent referenced by named members when source_program, expected_revision and staged_program are empty. Discovery is read-only and discloses only service-captured identities. Unknown intent admits no question, creates no state and authorizes no file adoption. Prepare requires all three fields nonempty.")
+ AgentUpdateResult PrepareAgentUpdate(1:AgentUpdateRequest request)(remote="local",idempotent="true",doc="Existing application.manage operator prepares one exact native person-only Update/Not now batch Keep. Existing enrollment stays unchanged while pending. Captures old, staged and installed source identities and revisions in the existing CAS owner. No host trust or capability grant. A batch that meets ASK-R12 is captured as maintenance and admits no person occurrence; otherwise the existing Update/Not now batch Keep applies. review_of is an operator nomination from the person's explicit Update press, bound to a current committed Undo child suppressing exactly this source generation or a declined same-source intent and a subset of its unchanged members. It always asks a fresh actual person-only Update/Not now question, grants nothing, never classifies as maintenance and is mutually exclusive with undo_of. Exact retries reuse their question. Background requests omit review_of and stay silent after Not now.")
+ AgentUpdateResult CommitAgentUpdate(1:string intent(length="1..64",pattern="no_control"))(remote="local",idempotent="true",doc="Existing operator finalizes only the retained intent whose exact native occurrence the person answered Update, or whose retained Keep authorizes maintenance. Rechecks source, published images and unchanged registrations before atomic enrollment. Exact helper publication reaches committed; ready additionally requires existing native companion readback and retains ready_unix_ms. Repeated Commit calls alone supply no readback proof. Completion notification follows only ready evidence, with Undo while prior bytes are retained. Undo creates a separate child intent; the original terminal commit is never reopened. Changed or uncertain input refuses; caller supplies no synthetic answer or proof.")
+ facade.ApplicationChange SetActivation(1:ActivationConfiguration request)(remote="local",idempotent="true",doc="Compare the expected complete legacy descriptor and replace only activation. An already matching requested result reconciles without another change. Preserve the same kept native identity, enrollment revision, message grants and live presence; pending, removed, replaced or uncertain identity refuses. Partial-write recovery admits only the same conditional request and remains closed until completed. applications@2 Register remains create-only.")
+ facade.ApplicationChange ReconcileActivation(1:facade.ApplicationDescriptor expected)(remote="local",idempotent="true",doc="Resume only the existing durable activation Before/After transition for the exact currently observed full legacy descriptor under current native operator/manage authority, unchanged kept image and original person Keep. Reuse the stored canonical SetActivation request and its writer checks. A cleared or replaced marker cannot be recreated by reconciliation. No pending transition returns conflict with reason activation_not_pending and makes no edit; after successful clearing a repeated call can return that conflict, so effect idempotency does not promise identical results. Missing applications retain unknown and stale expected descriptors conflict. No launch, grant, registration or new approval occurs. applications@2 is unchanged.")
+ facade.ApplicationChange ConfirmReceiverStart(1:string recipe_digest(length="64..64",pattern="ascii_name"))(remote="local",idempotent="true",doc="Confirm only this actual native calling occurrence of a current runtime-admitted owned receiver child for the exact lowercase SHA256 recipe digest. The handler additionally requires exactly64 lowercase hexadecimal characters. The runtime rechecks its canonical question/attempt, current recipe/enrollment, person consent and pair reservation. applied always carries empty instance and reason; it grants no reusable token, starts nothing and makes no readiness or delivery claim. Repetition for the same live occurrence creates no start or budget charge. A different PID/birth or sealed generation, account/session, image, digest, revoked or uncertain admission refuses. The helper still requires the runtime-owned framed initialization and one start dispatch before vendor preflight. Unsupported ownership and older runtimes fail closed.")
+ AgentEnrollmentResult ReadAgentEnrollment(1:string application(length="1..64",pattern="no_control"))(remote="local",readonly="true",doc="Read current enrollment as the native caller. The application's own enrolled program and existing application.manage operator authority retain the program path. Another application requires application.read on app:<name> and receives an empty program. Native directory and person-answer owner supply state; request labels establish no class or authority. SetAgentEnrollment, PrepareAgentUpdate, CommitAgentUpdate and FindAgentUpdate remain operator-only.")
+ AgentEnrollmentResult SetAgentEnrollment(1:AgentEnrollmentRequest request)(remote="local",idempotent="true",doc="Existing application.manage operator authority conditionally requests explicit person-only agent Keep or revokes current enrollment. Equal pending intent reuses its actual question. Pending admission is separate from enrollment. Replacement, removal, disable and uncertainty revoke classification. No rights or answerer permissions are granted.")
+ Change Register(1:RegisterRequest request)(remote="local",idempotent="true",doc="CAS registration from actual held signed program. Equal current input does not create another registration; stale revision conflicts. Requires existing register_self or manage authority and preserves source precedence. No grants or provider removal cascade.")
+ facade.ApplicationChange AskConfirmation(1:string application(length="1..64",pattern="no_control"))(remote="local",idempotent="true",doc="Reuse existing application.self_registered Ask owner, actual native authority and Keep/Remove/expiry semantics. A pending question replays; this call creates no new approval authority.")
+ Change Remove(1:ChangeRequest request)(remote="local",idempotent="true",doc="Conditional removal fences future mediation and legacy conflicts. Requires existing application.manage authority. Does not terminate applications, cascade provider removal or cancel accepted work.")
+ facade.ApplicationChange Announce(1:string key(length="1..128",pattern="no_control"),2:facade.ApplicationPresence presence)(remote="local",idempotency_key="key",doc="Reuse existing application.announce and bound native program/account/kernel-session/epoch semantics. Key replays the original result and expiry; a fresh heartbeat uses a fresh key. Claims never authenticate private stdio. Persist native-subject/method/canonical-body binding before dispatch; recheck authority before protected replay.")
+ facade.ApplicationChange Withdraw(1:string application(length="1..64",pattern="no_control"),2:string instance(length="1..128",pattern="no_control"))(remote="local",idempotent="true",doc="Withdraw only bound program/session's current instance under existing announce authority. No process termination or descriptor removal.")
+ Page Observe(1:Query query)(remote="local",readonly="true",doc="Read/wait through the existing caller-filtered directory and permission/lease recheck owner with epoch cursors.")
+ ActivationResult Activate(1:string key(length="1..128",pattern="no_control"),2:ActivateRequest request)(remote="local",idempotency_key="key",doc="Persist key/canonical body under native subject and method before dispatch through the existing application atomic state owner. Equal key/body replays; changed body conflicts; expired/uncertain keys return unknown and cannot dispatch afresh. Recheck authority/manifest before protected replay. Authorize declared effect before start/delivery. Select only actual matching owned instance. New start holds private stdio and the same process GUI/backend association. Cancellation ends caller wait; independently accepted work retains its owner.")
+ DescribeResult Describe(1:appmodel.ApplicationsQuery query)(remote="local",readonly="true",doc="Existing FAC-M15/22/32 gateway listing with actual caller subject and permission filtering.")
+ CommandsResult Commands(1:appmodel.CommandsQuery query)(remote="local",readonly="true",doc="Existing kept-manifest/native-owner admission before app_describe; no authority from claimed metadata.")
+ CallResult Call(1:string key(length="1..128",pattern="no_control"),2:appmodel.GatewayCall call)(remote="local",idempotency_key="key",doc="Persist outer key/canonical body before dispatch under native subject and method, bound to inner key/instance/manifest generation. Preserve nested appmodel keys. Equal key/body replays only after current authority/manifest recheck; changed body conflicts; expired/uncertain work returns typed unknown/error and never dispatches anew. Existing FAC-M19/25/29/32 tool-specific decode, subject/effect checks and full live ContextRef. Exactly expected answer member; no request/audit member accepted.")
+ SignInStartResult ReadSignInStart()(remote="local",readonly="true",doc="Existing application.manage operator authority reads this account's sign-in start as the reconciler applied it. Reads only; registration confirmation remains the one way to turn it on.")
+ SetupResult RequestSetup(1:string use(length="1..16",pattern="no_control",rust.name="setup_use"))(remote="local",idempotent="true",doc="An app asks for OpenAbstractions' setup step for one use (code, image or video). Its confirmed registration must have a kept signature-covered Manifest or agent release document declaring ModelNeed modality chat for code, image for image or video for video. The runtime checks the declaration and requester title in one locked pass; pending, unconfirmed, unregistered or mismatched callers receive forbidden with reason manifest:use:<use> before rights are decided. The declaration grants nothing; existing abstraction.asks/question.ask on account still decides. The runtime answers already_set_up or cannot_run from its own catalogue and chat default; otherwise, while a presenter watches (a ReceiveSetupRequest waiting now or ended within 25 seconds), it keeps one pending request for at most a minute and answers asked, and a call while one is pending, awaiting its started report, or its setup.models question remains pending until the Book expiry answers asked; with no presenter watching it keeps nothing and answers cannot_run. After the person answers Not now to an app's request, the step asks no app's request again for 24 hours or until the person starts Setup from Settings; the app still hears asked and never the person's answer. A caller with no person reachable on this runtime is forbidden. The person answers the step's own question; nothing here downloads, selects or grants. Use video sets up the reviewed video model set LTX-2.5, video with sound (architect ruling 2026-11-11): the runtime answers already_set_up when its router serves video:ltx-2.5 on this computer, and cannot_run with one sentence when this platform has no reviewed engine for it or the memory free for models is below the set's need. The step's question names the requesting app, states the download and the free space it needs, and shows the licence, the Hugging Face sources, the memory need and the preset times behind Show details; Set up gets the pinned engine and every set file through the runtime's download jobs and declares the video provider.")
+ SetupRequestRead ReceiveSetupRequest(1:string after(length="0..64",pattern="no_control"))(remote="local",idempotent="true",doc="Existing native application.manage operator authority only. Wait up to20 seconds for a pending request; after acknowledges and clears the named request once the presenter launched the step. No presenter lifecycle or person's answer travels here.")
+ SetupStepReport ReportSetupStep(1:SetupPresenterReceipt receipt)(remote="local",idempotency_key="receipt.key",doc="Existing native application.manage operator authority, rechecked at runtime receipt CAS. started follows the native step's session claim and admits the runtime's person-only setup.models Asks occurrence, with no responder. A fresh Settings start supersedes the old cooldown. The Panel presents and answers through Asks operator@1; runtime cooldown reads the Book's option and answered time. completed reports a successfully finished step against its current answered setup occurrence. No runtime reader opens Panel-private journals; no receipt conveys approval, grant or installation authority.")
+}(wire_name="abstraction.facade/applications@3",doc="Signed owned native application mediation. Entire native request and reply each remain at most1MiB; never dispatch an oversized request. applications@2 remains served and its presence remains visible. @3 state persists separately and is revalidated after restart/program replacement; downgrade cannot strip or promote it. Source/state are provenance, never policy grants. Runtime owns private stdio for its exact activated app host using the existing OA length-framed MCP JSON-RPC carrier; no generic HTTP attach or reusable token.")
+service ApplicationsOperator {
+ facade.ApplicationChange ExpectConnect(1:ConnectExpectation expectation)(remote="local",idempotent="false",doc="The Panel records the person's Connect click for one app (architect ruling 2026-11-11). Records one expectation for ten minutes. An equal app, normalized path and pin preserve the current unused expectation and its expiry while it is live. A different path or pin replaces it. A call after consumption or expiry records a new expectation. The app's own applications@3 register-self from the same normalized program path whose held image SHA-256 equals the pin, inside the window, records its waiting entry as kept with decision source panel_connect and consumes the expectation. A mismatching own registration for that app uses up the expectation and waits for the person's Keep question (AskConfirmation). An older runtime returns unknown_method.")
+}(wire_name="abstraction.applications/operator@1",doc="Operator-only applications service. Admission is the receiving same-account Program proof and the runtime's trusted typed-peer operator check, narrowed to the OpenAbstractions Panel program; every other caller is forbidden. Applications and the MCP gateway use abstraction.facade/applications@3, which does not carry these methods.")

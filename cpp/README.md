@@ -4,7 +4,7 @@
 
 Install status: source checkout only — clone the sibling repositories and build with CMake; no package registry ships this at 0.3.0 or after.
 
-`abstraction::facade_client` supplies service resolution through every Machine
+`abstraction::facade_client` supplies service resolution through every [Machine](https://openabstractions.github.io/reference.html#concept-facade.machine-client)
 capability accessor. `abstraction::facade_protocol` remains
 independently installable with `ABSTRACTION_FACADE_BUILD_AGGREGATE=OFF` and has no
 capability or transport dependencies.
@@ -530,11 +530,12 @@ capability and typed Client alias. ConfigReader and other generated services use
 the same factory. The returned owning binding can move safely; the client reached
 through operator-> is borrowed for that binding's lifetime. Default bindings use
 fresh per-call timeouts. The overload accepting an absolute IPC deadline preserves
-that deadline through resolution and calls. Resolver cancellation is retained.
+that deadline through resolution and calls. The supplied cancellation signal
+remains attached to resolution and subsequent calls.
 
 `BoundService::reference()` names the provider that answered, read-only, so an
 application can say which provider served it (CONTRACT.md `FAC-B4`). It is the
-resolver's `ServiceReference`: `provider`, `capability`, `contract`,
+resolver's [`ServiceReference`](https://openabstractions.github.io/reference.html#concept-facade.service-reference): `provider`, `capability`, `contract`,
 `guarantees`, `scope`, `transport` and `endpoint`. It grants nothing, and a
 `BoundService` is constructed from a reference, so it always has one.
 

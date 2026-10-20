@@ -1,12 +1,31 @@
 """Typed service facade with shared native bootstrap; no provider fallback."""
 import dataclasses
+import os
 import sys
 import time
-from abstraction.ipc import FrameTransport, Library, FrameError, TIMEOUT, CANCELLED, ServerExpectation
+from abstraction.ipc import FrameTransport, Library, FrameError, TIMEOUT, CANCELLED, IO_ERROR, OPEN_IO_ERROR, ServerExpectation
+from abstraction.ipc.constants import IPC_CLIENT_MAX_FRAME, IPC_DEFAULT_CALL_BUDGET_MS, IPC_DEFAULT_MAX_FRAME
 import abstraction.facade as wire
 from abstraction.facade import Scope
 
 RUNTIME_UNAVAILABLE = "runtime_unavailable"
+RUNTIME_ENDPOINT_VARIABLE = "ABSTRACTION_RUNTIME_ENDPOINT"
+
+
+def select_development(program, endpoint="", *, library=None):
+    """Pair a development runtime's endpoint with its program [FAC-B5].
+
+    The endpoint is the explicit one, else RUNTIME_ENDPOINT_VARIABLE. The
+    returned ServerExpectation names the current account and the program.
+    Raises ValueError when no endpoint is named or the program is relative.
+    """
+    import os
+    endpoint = endpoint or os.environ.get(RUNTIME_ENDPOINT_VARIABLE, "")
+    if not endpoint:
+        raise ValueError("no development runtime named; pass an endpoint or set " + RUNTIME_ENDPOINT_VARIABLE)
+    if not os.path.isabs(program):
+        raise ValueError("development runtime program must be an absolute path")
+    return endpoint, ServerExpectation.current_account(program, library=library)
 
 
 def unsupported_platform():
@@ -98,8 +117,8 @@ def reference(binding):
 
 
 class Machine:
-    def __init__(self, endpoint=None, library=None, *, timeout=5.0, deadline=None, cancellation=None,
-                 server=None, provider_trust=None):
+    def __init__(self, endpoint=None, library=None, *, timeout=IPC_DEFAULT_CALL_BUDGET_MS / 1000, deadline=None,
+                 cancellation=None, server=None, provider_trust=None):
         """Default discovery verifies the selected installed runtime and providers.
 
         Explicit endpoints retain compatibility unless server is supplied.
@@ -164,6 +183,11 @@ class Machine:
         """Bind ordinary choices; retain each complete request reference for retry."""
         import abstraction.asks.api as asks
         return asks.ChoiceApplicationClient(self._bind("abstraction.asks", "abstraction.asks/application@2", guarantees, scope))
+
+    def resolve_asks_notifications(self, *, guarantees=(), scope: Scope = Scope.ANY):
+        """Bind this caller's notifications; the service holds their actions after the caller exits. Posting grants nothing."""
+        import abstraction.asks.api as asks
+        return asks.NotificationApplicationClient(self._bind("abstraction.asks", "abstraction.asks/notification@1", guarantees, scope))
 
     def resolve_credentials(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Register, rotate, revoke, list and audit credentials by name; no call returns secret bytes."""
@@ -303,6 +327,11 @@ class Machine:
             end = time.monotonic() + self._options["timeout"]
         options = dict(self._options, deadline=end)
         server, endpoint = self._server, self._endpoint
+        selected_default = False
+
+        def resolve(waiting):
+            return wire.ResolverClient(FrameTransport(self._library, endpoint, server=server,
+                                                       sessions=True, **waiting)).resolve(request)
 
         def refused(status):
             if self._endpoint is not None:
@@ -313,12 +342,26 @@ class Machine:
         try:
             if endpoint is None and server is None:
                 server = self._library.select_runtime(**options)
+                selected_default = True
             if endpoint is None:
                 endpoint = self._library.runtime_endpoint()
             # The resolver endpoint serves sessions (FRAMING.md "Sessions"); the
             # shared library keeps its connection for the next resolution.
-            result = wire.ResolverClient(FrameTransport(self._library, endpoint, server=server, sessions=True,
-                                                        **options)).resolve(request)
+            try:
+                result = resolve(options)
+            except FrameError as absent:
+                activate = getattr(self._library, "activate_runtime", None)
+                if (not selected_default or absent.status != OPEN_IO_ERROR
+                        or getattr(self._library, "_session_call", None) is None
+                        or os.environ.get(RUNTIME_ENDPOINT_VARIABLE) or sys.platform == "darwin"
+                        or endpoint.startswith("xpc:") or activate is None):
+                    raise
+                outcome = activate(server, **options)
+                if outcome not in (1, 2):
+                    diagnostic = ("runtime upgrade in progress" if outcome == 3 else
+                                  "runtime activation refused")
+                    raise FrameError(IO_ERROR, diagnostic) from absent
+                result = resolve(dict(options, deadline=min(end, time.monotonic() + 2)))
         except FrameError as error:
             # The caller's own cancellation stays a transport outcome.
             if error.status == CANCELLED:
@@ -345,7 +388,8 @@ class Machine:
         if time.monotonic() >= end:
             raise FrameError(TIMEOUT, "resolution deadline expired")
         return Binding(self._library, ref.endpoint, reference=ref, server=server,
-                       max_frame=2*1024*1024 if capability == "abstraction.job" else 1024*1024, **self._options)
+                       max_frame=IPC_CLIENT_MAX_FRAME if capability == "abstraction.job" else IPC_DEFAULT_MAX_FRAME,
+                       **self._options)
 
 
 _EVALUATED = ("permitted", "denied", "not_granted", "unknown_action")
@@ -366,12 +410,21 @@ def _rights_rule(rule):
             and type(rule.permit) is bool)
 
 
+def _generated_method(client, name):
+    if name.startswith("_") or not callable(vars(type(client).__bases__[0]).get(name)):
+        raise AttributeError(name)
+    return getattr(client, name)
+
+
 class Rights:
     """Point-in-time decisions. Evaluated outcomes carry the observed policy revision; refusals carry none."""
 
     def __init__(self, transport):
         import abstraction.rights.api as rights
         self._client = rights.AuthorizationClient(transport)
+
+    def __getattr__(self, name):
+        return _generated_method(object.__getattribute__(self, "_client"), name)
 
     @staticmethod
     def _checked(decision):
@@ -395,6 +448,9 @@ class RightsOperator:
         import abstraction.rights.api as rights
         self._codec = rights
         self._client = rights.AuthorizationOperatorClient(transport)
+
+    def __getattr__(self, name):
+        return _generated_method(object.__getattribute__(self, "_client"), name)
 
     def list_policy(self, cursor, limit):
         if (not isinstance(cursor, str) or len(cursor.encode("utf-8")) > 256
@@ -475,10 +531,10 @@ class ConfigObserver:
                                                cancellation=transport.cancellation)
         result = self._codec.ConfigObserverClient(transport).observe(overrides, cursor, wait_ms)
         if result.outcome == "snapshot":
-            if (result.snapshot is None or not result.cursor or result.cursor == cursor
+            if (not result.cursor or result.cursor == cursor
                     or len(result.cursor.encode("utf-8")) > 512):
                 raise ValueError("malformed observation snapshot")
-        elif (result.snapshot is not None or result.cursor != cursor
+        elif (result.cursor != cursor
                 or (result.outcome == "unchanged" and cursor == "")):
             raise ValueError("observation refusal changed cursor")
         return result
@@ -491,6 +547,19 @@ def _history_bounds(cursor, max_records, max_bytes):
         raise ValueError("invalid history cursor or limits")
 
 
+def _history_page(codec, page, cursor, max_records, max_bytes, refusals):
+    if page.outcome == "page":
+        if (len(page.records) > max_records or not page.next
+                or (page.records and page.next == cursor)
+                or (not page.records and not page.at_end)
+                or sum(len(codec.encode(r)) for r in page.records) > max_bytes):
+            raise ValueError("inconsistent history page")
+    elif (page.outcome not in refusals
+            or page.records or page.next != cursor or page.at_end):
+        raise ValueError("inconsistent history refusal")
+    return page
+
+
 class LogHistory:
     def __init__(self, transport):
         import abstraction.logging as logging
@@ -499,30 +568,29 @@ class LogHistory:
 
     def read(self, cursor, max_records, max_bytes):
         _history_bounds(cursor, max_records, max_bytes)
-        return self._check(self._client.read(cursor, max_records, max_bytes), cursor, max_records, max_bytes,
-                           ("gap", "unavailable", "invalid_request", "record_too_large", "corrupt"))
+        return _history_page(self._codec, self._client.read(cursor, max_records, max_bytes), cursor,
+                             max_records, max_bytes,
+                             ("gap", "unavailable", "invalid_request", "record_too_large", "corrupt"))
 
-    def _check(self, page, cursor, max_records, max_bytes, refusals):
-        if page.outcome == "page":
-            if (len(page.records) > max_records or not page.next
-                    or (page.records and page.next == cursor)
-                    or (not page.records and not page.at_end)
-                    or sum(len(self._codec.encode(r)) for r in page.records) > max_bytes):
-                raise ValueError("inconsistent history page")
-        elif (page.outcome not in refusals
-                or page.records or page.next != cursor or page.at_end):
-            raise ValueError("inconsistent history refusal")
-        return page
+    def usage(self):
+        """The provider's retained-history usage under the same authorization as
+        read; an earlier reader@1 refuses it as unknown_method."""
+        return self._client.usage()
 
 
-class LogObserver(LogHistory):
+def _observes_only(self, *args):
+    raise TypeError("LogObserver observes only; read history and usage through LogHistory")
+
+
+class LogObserver:
     """Long-poll observation with the reader's bounds; forbidden and policy_unavailable raise ServiceError."""
 
     def __init__(self, transport):
         import abstraction.logging as logging
         self._codec = logging
         self._transport = transport
-        self._client = None
+
+    read = usage = _observes_only
 
     def observe(self, cursor, max_records, max_bytes, wait_ms):
         _history_bounds(cursor, max_records, max_bytes)
@@ -533,5 +601,5 @@ class LogObserver(LogHistory):
             transport = transport.with_waiting(deadline=time.monotonic() + transport.timeout + wait_ms / 1000,
                                                cancellation=transport.cancellation)
         page = self._codec.HistoryObserverClient(transport).observe(cursor, max_records, max_bytes, wait_ms)
-        return self._check(page, cursor, max_records, max_bytes,
-                           ("gap", "unavailable", "invalid_request", "record_too_large", "corrupt", "unsupported"))
+        return _history_page(self._codec, page, cursor, max_records, max_bytes,
+                             ("gap", "unavailable", "invalid_request", "record_too_large", "corrupt", "unsupported"))

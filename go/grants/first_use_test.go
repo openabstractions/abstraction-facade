@@ -18,7 +18,7 @@ import (
 type answering struct{ record askclient.RecordMetadata }
 
 func (a *answering) ReadQuestionAskerContext(context.Context, string) (askclient.QuestionAsker, error) {
-	return askclient.QuestionAsker{}, &askclient.ServiceError{Code: "unknown_method"}
+	return askclient.QuestionAsker{}, &askclient.ServiceError{Code: askclient.ServiceErrorCodeUnknownMethod}
 }
 
 func (a *answering) AnswerQuestionContext(_ context.Context, id, option string) (askclient.OperatorDecision, error) {
@@ -57,7 +57,7 @@ type answeredBy struct {
 }
 
 func (a answeredBy) ReadQuestionAskerContext(context.Context, string) (askclient.QuestionAsker, error) {
-	return askclient.QuestionAsker{}, &askclient.ServiceError{Code: "unknown_method"}
+	return askclient.QuestionAsker{}, &askclient.ServiceError{Code: askclient.ServiceErrorCodeUnknownMethod}
 }
 
 func (a answeredBy) ReadAttributedQuestionContext(_ context.Context, id string) (askclient.AttributedQuestion, error) {

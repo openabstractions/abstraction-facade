@@ -4,7 +4,7 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-Resolves `abstraction.model/resolver@1` through a facade `Machine` and wraps the
+Resolves `abstraction.model/resolver@1` through a facade [`Machine`](https://openabstractions.github.io/reference.html#concept-facade.machine-client) and wraps the
 generated client. `resolve` returns the typed lookup result after checking its
 contract: only `resolved` carries a portable download request, with a SHA256
 digest and anonymous HTTP(S) sources. `forbidden` is an evaluated lookup

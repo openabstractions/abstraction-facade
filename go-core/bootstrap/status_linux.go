@@ -2,7 +2,6 @@ package bootstrap
 
 import (
 	"context"
-	"os/exec"
 	"strings"
 
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
@@ -41,4 +40,3 @@ func observeSystemd(out string) wire.BootstrapObservation {
 		return statusEvidence(wire.BootstrapStateUnknown, "unrecognized user runtime unit state")
 	}
 }
-func hideStatusCommand(*exec.Cmd) {}

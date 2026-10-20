@@ -80,6 +80,7 @@ func (a *Applications) Observe(ctx context.Context, cursor string, waitMs int64)
 	}
 	return c.Observe(cursor, waitMs)
 }
+
 // ListStarts reads one page of the runtime's start log, newest first. Only
 // the runtime's operator programs may read it; an earlier runtime returns
 // unknown_method.

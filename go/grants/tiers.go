@@ -18,7 +18,8 @@ const (
 	LendAction        = "abstraction.storage/lend"
 	// RouterInventoryAction is the router's inventory read, asked at first use
 	// (default-policy D5). No tier row names it, so it is sensitive.
-	RouterInventoryAction = "abstraction.router/inventory.read"
+	RouterInventoryAction    = "abstraction.router/inventory.read"
+	ApplicationMessageAction = "abstraction.facade/application.message"
 	// completeResourcePrefix is inference.ResourceHost's prefix: the resource
 	// of complete names one inference server.
 	completeResourcePrefix = "host:"
@@ -28,9 +29,11 @@ const (
 // name does not say. A nil function knows of nothing, so its rows fall to the
 // stricter tier.
 type TierFacts struct {
-	// LocalServer reports whether the named inference server runs on this
-	// machine. A hosted server, a remote runtime and a server the runtime
-	// does not list are not local.
+	// LocalServer reports whether the named inference server is one
+	// OpenAbstractions runs on this machine: a native provider over
+	// authenticated local IPC with product standing. A hosted server, a
+	// remote runtime, a server the runtime does not list and any HTTP
+	// endpoint, loopback included, are not.
 	LocalServer func(name string) bool
 	// ListedRegistry reports whether the runtime lists the named model
 	// registry.
@@ -65,11 +68,15 @@ func listedLookup(action, resource string, facts TierFacts) bool {
 // read by the runtime's answerer check and by the Panel. The first row that
 // matches decides; a permission no row names is sensitive.
 var FirstUseTierClasses = []TierClass{
+	{asks.TierSensitive, "ask another assistant to read any of your conversations with it and work in them with the tools and access they have, also while you are away", func(action, _ string, _ TierFacts) bool { return action == ApplicationMessageStartAction }},
+	{asks.TierSensitive, "send messages to another agent, which receives them as tasks in its own chat and can act on them, also while you are away", func(action, _ string, _ TierFacts) bool {
+		return action == ApplicationMessageAction
+	}},
 	{asks.TierAdministrative, "change what apps may do or who answers for you", func(action, _ string, _ TierFacts) bool {
 		return strings.HasPrefix(action, "abstraction.asks/") || strings.HasPrefix(action, "abstraction.rights/")
 	}},
 	{asks.TierRoutine, "use a model on this device", localComplete},
-	{asks.TierAdministrative, "use a model on a hosted server, which can cost money", func(action, _ string, _ TierFacts) bool {
+	{asks.TierAdministrative, "use a model on a server OpenAbstractions does not run, which can cost money", func(action, _ string, _ TierFacts) bool {
 		return action == CompleteAction
 	}},
 	{asks.TierRoutine, "look up a model in a registry OpenAbstractions lists", listedLookup},
@@ -77,6 +84,16 @@ var FirstUseTierClasses = []TierClass{
 		return action == JobSubmitAction && resource == "job:inference"
 	}},
 	{asks.TierRoutine, "save and show the pictures, speech or video it made", outputContent},
+	// Routine on a running instance only (coordinator, 2026-11-09): an
+	// agent's start of a stopped app is the person's own once-answer
+	// (ASK-O10, FAC-M32), which no answering program answers, so this row's
+	// permit, however written, starts nothing.
+	{asks.TierRoutine, "read what is open in another app and suggest changes there", func(action, resource string, _ TierFacts) bool {
+		class, ok := strings.CutPrefix(action, applicationCommandPrefix)
+		_, valid := ApplicationCommandAction(class, resource)
+		_, kind := applicationClasses(class)
+		return ok && valid && kind == "routine"
+	}},
 	{asks.TierSensitive, "download a model", func(action, resource string, _ TierFacts) bool {
 		return action == JobSubmitAction && resource == "job:download"
 	}},

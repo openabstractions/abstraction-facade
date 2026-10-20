@@ -33,7 +33,7 @@ func selectInstalled(ctx context.Context) (Selection, error) {
 	if err != nil {
 		return Selection{}, fmt.Errorf("%w: installed executable: %w", ErrNoTrustedInstallation, err)
 	}
-	endpoint := os.Getenv("ABSTRACTION_RUNTIME_ENDPOINT")
+	endpoint := os.Getenv(RuntimeEndpointVariable)
 	fromEnvironment := endpoint != ""
 	if !fromEnvironment {
 		endpoint, err = Endpoint("runtime-v1")

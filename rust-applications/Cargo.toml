@@ -1,0 +1,14 @@
+[package]
+name = "abstraction-facade-applications"
+version = "0.0.0"
+edition = "2021"
+description = "Generated OpenAbstractions signed native application protocol"
+
+[lib]
+path = "../rs/abstraction/facade/applications/rec.rs"
+
+[dependencies]
+abstraction-frame = { path = "../../abstraction-identity/rust-frame" }
+abstraction-facade-appmodel = { path = "../rust-appmodel" }
+abstraction-facade-service = { path = "../rust" }
+abstraction-facade-registration = { path = "../rust-registration" }

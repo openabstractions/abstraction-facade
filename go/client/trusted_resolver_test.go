@@ -35,12 +35,16 @@ func (c countedResolverConn) Read(p []byte) (int, error) {
 
 type selectionResolver struct{}
 
+func (r selectionResolver) ResolveOnMachine(request wire.ResolveRequest, _ string) (wire.ResolveResult, error) {
+	return r.Resolve(request)
+}
+
 func (selectionResolver) Resolve(request wire.ResolveRequest) (wire.ResolveResult, error) {
 	return wire.ResolveResult{Status: wire.ResolutionStatusResolved, Reference: &wire.ServiceReference{Provider: "catalogue-provider-is-not-server-identity", Capability: request.Capability, Contract: request.Contracts[0], Scope: wire.ScopeLocal, Transport: "oa-framed-local@1", Endpoint: "selected-provider"}}, nil
 }
 
 func TestDefaultResolverUsesInstallationExpectation(t *testing.T) {
-	for _, mode := range []string{"correct", "wrong-installation", "wrong-principal", "explicit", "compatibility"} {
+	for _, mode := range []string{"correct", "wrong-installation", "wrong-principal", "incomplete-expectation", "explicit", "compatibility"} {
 		t.Run(mode, func(t *testing.T) {
 			endpoint := fmt.Sprintf(`\\.\pipe\oa-trusted-resolver-%d-%d`, os.Getpid(), time.Now().UnixNano())
 			if runtime.GOOS == "linux" {
@@ -59,12 +63,12 @@ func TestDefaultResolverUsesInstallationExpectation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
 			var count atomic.Int64
 			done := make(chan error, 1)
+			released := make(chan struct{})
 			go func() {
+				defer close(released)
 				conn, err := listener.Accept()
 				if err != nil {
 					done <- err
@@ -83,6 +87,15 @@ func TestDefaultResolverUsesInstallationExpectation(t *testing.T) {
 				}
 				done <- err
 			}()
+			t.Cleanup(func() {
+				cancel()
+				listener.Close()
+				select {
+				case <-released:
+				case <-time.After(3 * time.Second):
+					t.Error("server did not release during cleanup")
+				}
+			})
 			exe, err := os.Executable()
 			if err != nil {
 				t.Fatal(err)
@@ -103,6 +116,8 @@ func TestDefaultResolverUsesInstallationExpectation(t *testing.T) {
 				if runtime.GOOS == "linux" {
 					selected.Server.Principal.UID++
 				}
+			case "incomplete-expectation":
+				selected.Server.Program = ""
 			}
 			machine := Discover()
 			selections := 0
@@ -114,7 +129,10 @@ func TestDefaultResolverUsesInstallationExpectation(t *testing.T) {
 				machine = NewUnverified(endpoint)
 			}
 			_, err = machine.ResolveLog(ctx, Requirements{})
-			refused := mode == "wrong-installation" || mode == "wrong-principal"
+			// A trust refusal may happen before dialing. Close the fixture's
+			// listener before joining its single Accept worker in that case.
+			listener.Close()
+			refused := mode == "wrong-installation" || mode == "wrong-principal" || mode == "incomplete-expectation"
 			if refused {
 				if !errors.Is(err, listen.ErrServerUntrusted) {
 					t.Fatalf("expected trust refusal: %v", err)

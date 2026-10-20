@@ -1,0 +1,13 @@
+[package]
+name = "abstraction-facade-messages"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Private development Messages profile; no published API baseline"
+
+[lib]
+path = "../rs/abstraction/facade/messages/rec.rs"
+
+[dependencies]
+abstraction-frame = { path = "../../abstraction-identity/rust-frame" }
+abstraction-rights-api = { path = "../../abstraction-rights/rust" }

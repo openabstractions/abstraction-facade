@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,38 @@ import (
 	wire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
 )
+
+type fixedOutcomeDecider struct{ err error }
+
+func (d fixedOutcomeDecider) Require(context.Context, *identity.Peer, string, string) error {
+	return d.err
+}
+
+func TestDecisionOutcomeEvaluatedClassification(t *testing.T) {
+	unavailable := errors.New("policy unavailable")
+	for _, outcome := range wire.DecisionOutcomeValues() {
+		t.Run(outcome.String(), func(t *testing.T) {
+			if outcome == wire.DecisionOutcomePermitted {
+				if err := requireDecision(context.Background(), fixedOutcomeDecider{}, nil, "fixture.action", "fixture", unavailable); err != nil {
+					t.Fatal("permit refused", err)
+				}
+				return
+			}
+			refusal := &rightsclient.DecisionError{Outcome: outcome.String()}
+			evaluated := outcome == wire.DecisionOutcomePermitted || outcome == wire.DecisionOutcomeDenied || outcome == wire.DecisionOutcomeNotGranted || outcome == wire.DecisionOutcomeUnknownAction
+			if evaluated {
+				refusal.PolicyRevision = "revision"
+			}
+			got := requireDecision(context.Background(), fixedOutcomeDecider{refusal}, nil, "fixture.action", "fixture", unavailable)
+			if errors.Is(got, unavailable) == evaluated {
+				t.Fatalf("outcome %s: evaluated=%v, error=%v", outcome, evaluated, got)
+			}
+			if !errors.Is(got, refusal) {
+				t.Fatal("lost decision cause", got)
+			}
+		})
+	}
+}
 
 // Both decision paths satisfy Decider.
 var (

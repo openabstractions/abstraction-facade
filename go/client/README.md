@@ -13,9 +13,9 @@ job acceptance, observation and result reads.
 ## Naming the provider that served you
 
 `ResolveService` binds one exact versioned contract identity and returns a
-`Binding`. `Binding.Reference()` names the provider that answered, read-only, so
+[`Binding`](https://openabstractions.github.io/reference.html#concept-facade.service-binding). `Binding.Reference()` names the provider that answered, read-only, so
 an application can say which provider served it (CONTRACT.md `FAC-B4`). It is the
-resolver's `ServiceReference`: `Provider`, `Capability`, `Contract`,
+resolver's [`ServiceReference`](https://openabstractions.github.io/reference.html#concept-facade.service-reference): `Provider`, `Capability`, `Contract`,
 `Guarantees` (a guarantee is a contract-specific promise; see the
 [reference vocabulary](https://openabstractions.org/reference.html#vocabulary)), `Scope`, `Transport` and `Endpoint`. Each call returns an
 independent copy, and the reference grants nothing.

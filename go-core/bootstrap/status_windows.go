@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"syscall"
 	"unsafe"
 
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
@@ -79,7 +78,4 @@ func observeWindows(ctx context.Context, name, sc string, run func(context.Conte
 		}
 	}
 	return statusEvidence(wire.BootstrapStateInstalled, "runtime and windowless host sibling payloads are present; active supervision is unverified")
-}
-func hideStatusCommand(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 }

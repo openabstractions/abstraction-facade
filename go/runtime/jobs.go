@@ -2,13 +2,10 @@ package runtime
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
@@ -17,7 +14,12 @@ import (
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
+	watch "github.com/openabstractions/abstraction-watch/go"
 )
+
+// JobDrainBound is how long a stopping runtime gives its accepted jobs to
+// reach a checkpoint and give their leases back (serve CONTRACT.md RUN-U3).
+const JobDrainBound = 3 * time.Second
 
 // jobHost composes admission and optional execution with the shared transport.
 // The semaphore bounds active connections, including incomplete frames. Accepted
@@ -38,11 +40,87 @@ type jobHost struct {
 	closed      bool
 	rootLease   io.Closer
 	releaseOnce sync.Once
-	workers     sync.WaitGroup
-	slots       chan struct{}
+	// workers holds the admission connection workers; executor holds the
+	// executor goroutine. Only the executor wait is bounded (RUN-U3).
+	workers  sync.WaitGroup
+	executor sync.WaitGroup
+	slots    listen.CallAdmission
+	// followSlots bounds validated follows before method policy can wait.
+	// The shared slots still bound all handlers through their return.
+	followSlots chan struct{}
 	onError     func(error)
 	onStopped   func()
 	execution   bool
+}
+
+// collectTmp retains the existing host/root lifetime through an explicit pass.
+// Close cannot release the root to a successor while removal is in progress.
+func (h *jobHost) collectTmp(ctx context.Context, now time.Time, maxRetention time.Duration) ([]acceptanceprovider.TmpRemoval, error) {
+	h.lifecycle.Lock()
+	defer h.lifecycle.Unlock()
+	if h.closed {
+		return nil, errors.New("runtime jobs: collection host is closed")
+	}
+	return h.provider.CollectTmp(ctx, now, maxRetention)
+}
+
+// jobRootWait is how long a starting runtime waits for a predecessor that
+// still drains the same store: the drain bound and the time its last leases
+// take to lapse and its root to close.
+const jobRootWait = JobDrainBound + 2*time.Second
+
+// jobConnectionBudget retains the ordinary framing/method budget. Only the
+// generated dispatcher's validated FollowWork call can release that guard.
+func jobConnectionBudget(parent context.Context, policy acceptanceprovider.MethodPolicy) (context.Context, acceptanceprovider.MethodPolicy, func()) {
+	call, cancel := context.WithTimeout(parent, 35*time.Second)
+	ordinary, finishOrdinary := context.WithTimeout(call, 5*time.Second)
+	stopOrdinary := context.AfterFunc(ordinary, cancel)
+	deadline, _ := ordinary.Deadline()
+	following := false
+	bounded := func(ctx context.Context, peer *identity.Peer, service, method string) error {
+		if service == "abstraction.job/operations@1" && method == "FollowWork" {
+			if !following {
+				if ordinary.Err() != nil || !time.Now().Before(deadline) || !stopOrdinary() {
+					cancel()
+					return context.DeadlineExceeded
+				}
+				following = true
+			}
+		} else {
+			// Keep the validated method context, including SubmitKind, while
+			// retaining the ordinary connection's fixed deadline.
+			bounded, finish := context.WithDeadline(ctx, deadline)
+			defer finish()
+			ctx = bounded
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if policy != nil {
+			return policy(ctx, peer, service, method)
+		}
+		// A budget adapter is not an operator policy. Preserve JOB-A13's
+		// refusal when no account-wide decision was configured by the host.
+		if service == acceptanceprovider.OperatorService {
+			return errors.New("runtime jobs: operator policy required")
+		}
+		return nil
+	}
+	return call, bounded, func() { stopOrdinary(); finishOrdinary(); cancel() }
+}
+
+// listenJobsAfterDrain is listenJobs for a runtime that may replace one still
+// draining its store (RUN-U3): another host's root is asked again until
+// jobRootWait passes. Any other failure returns at once.
+func listenJobsAfterDrain(endpoint, root, logicalOwner, osOwner string, policy func(*identity.Peer) bool, executor acceptanceprovider.Executor, managed bool) (*jobHost, error) {
+	deadline := time.Now().Add(jobRootWait)
+	for {
+		h, err := listenJobs(endpoint, root, logicalOwner, osOwner, policy, executor, managed)
+		if !errors.Is(err, acceptanceprovider.ErrHostActive) || !time.Now().Before(deadline) {
+			return h, err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func listenJobs(endpoint, root, logicalOwner, osOwner string, policy func(*identity.Peer) bool, executor acceptanceprovider.Executor, managed bool) (*jobHost, error) {
@@ -65,13 +143,16 @@ func listenJobs(endpoint, root, logicalOwner, osOwner string, policy func(*ident
 	if err != nil {
 		return nil, err
 	}
+	if err = p.EnableCanonicalSubjects(); err != nil {
+		return nil, err
+	}
 	l, err := listen.ListenFramed(endpoint, listen.Program)
 	if err != nil {
 		return nil, err
 	}
 	keep = true
 	ctx, cancel := context.WithCancel(context.Background())
-	return &jobHost{rootLease: lease, listener: listen.Sessions(l, listen.SessionOptions{MaxSessions: 64}), provider: p, owner: osOwner, policy: policy, ctx: ctx, cancel: cancel, slots: make(chan struct{}, 64), execution: executor != nil}, nil
+	return &jobHost{rootLease: lease, listener: listen.Sessions(l, listen.SessionOptions{MaxSessions: 64}), provider: p, owner: osOwner, policy: policy, ctx: ctx, cancel: cancel, slots: listen.NewCallAdmission(64), followSlots: make(chan struct{}, watch.DefaultWaiters), execution: executor != nil}, nil
 }
 
 // standing has the provider decide accepted work again while it runs, and
@@ -100,21 +181,12 @@ func (h *jobHost) authorize(peer *identity.Peer) (string, error) {
 	if peer == nil {
 		return "", errors.New("runtime jobs: caller evidence required")
 	}
-	user, err := peer.User.AtLeast(listen.Program.User)
-	if err != nil {
-		return "", err
-	}
-	principal := ""
-	switch user.Kind {
-	case "windows":
-		principal = user.SID
-	case "posix":
-		if user.UID >= 0 {
-			principal = strconv.Itoa(user.UID)
-		}
-	}
-	if principal == "" || principal != h.owner {
+	subject, verdict := identity.AdmitOwner(peer, identity.Need{User: listen.Program.User}, h.owner)
+	if verdict == identity.OwnerOtherAccount {
 		return "", errors.New("runtime jobs: caller belongs to another owner")
+	}
+	if verdict != identity.OwnerAdmitted {
+		return "", errors.New("runtime jobs: caller identity required")
 	}
 	path, err := peer.Path.AtLeast(listen.Program.Path)
 	if err != nil || path == "" || !filepath.IsAbs(path) {
@@ -123,7 +195,7 @@ func (h *jobHost) authorize(peer *identity.Peer) (string, error) {
 	if h.policy != nil && !h.policy(peer) {
 		return "", errors.New("runtime jobs: program refused by policy")
 	}
-	return OwnerProgramScope(user.Kind, principal, path)
+	return OwnerProgramScope(subject.AccountKind, subject.Account, path)
 }
 
 func (h *jobHost) authorizeBinding(peer *identity.Peer) (acceptanceprovider.Binding, error) {
@@ -131,24 +203,16 @@ func (h *jobHost) authorizeBinding(peer *identity.Peer) (acceptanceprovider.Bind
 	if err != nil {
 		return acceptanceprovider.Binding{}, err
 	}
-	user, err := peer.User.AtLeast(listen.Program.User)
-	if err != nil {
-		return acceptanceprovider.Binding{}, err
-	}
-	account := user.SID
-	if user.Kind == "posix" {
-		account = strconv.Itoa(user.UID)
+	subject, verdict := identity.AdmitOwner(peer, identity.Need{User: listen.Program.User, Path: listen.Program.Path}, h.owner)
+	if verdict != identity.OwnerAdmitted {
+		return acceptanceprovider.Binding{}, errors.New("runtime jobs: caller identity required")
 	}
 	path, err := peer.Path.AtLeast(listen.Program.Path)
 	if err != nil {
 		return acceptanceprovider.Binding{}, err
 	}
-	program, err := identity.SubjectProgram(peer, listen.Program.Path)
-	if err != nil {
-		return acceptanceprovider.Binding{}, err
-	}
 	return acceptanceprovider.Binding{Scope: scope, Origin: "local", Subject: &acceptanceprovider.AuthenticatedSubject{
-		AccountKind: user.Kind, Account: account, Executable: filepath.Clean(path), Program: program,
+		AccountKind: subject.AccountKind, Account: subject.Account, Executable: filepath.Clean(path), Program: subject.Program,
 	}}, nil
 }
 
@@ -159,18 +223,7 @@ func (h *jobHost) authorizeBinding(peer *identity.Peer) (acceptanceprovider.Bind
 // this namespace. This is observed executable-path identity, not code signing
 // identity. Moving the executable changes its scope; restarting it does not.
 func OwnerProgramScope(userKind, principal, programPath string) (string, error) {
-	if (userKind != "windows" && userKind != "posix") || principal == "" {
-		return "", errors.New("runtime jobs: account kind and principal required")
-	}
-	if programPath == "" || !filepath.IsAbs(programPath) {
-		return "", errors.New("runtime jobs: proven absolute program path required")
-	}
-	data, err := json.Marshal([]string{"owner-program@1", userKind, principal, filepath.Clean(programPath)})
-	if err != nil {
-		return "", err
-	}
-	digest := sha256.Sum256(data)
-	return "owner-program@1:" + hex.EncodeToString(digest[:]), nil
+	return acceptanceprovider.LocalSubjectScope(userKind, principal, programPath)
 }
 
 func (h *jobHost) Close() error {
@@ -197,6 +250,46 @@ func (h *jobHost) Close() error {
 		}
 	})
 	return err
+}
+
+// drain runs after Close: the listener is closed, the context is cancelled and
+// permit refuses new calls. An executing host asks for every lease back by
+// JobDrainBound and waits that long for its executor to reach a checkpoint and
+// let go. Whatever the executor still holds then lapses, and the successor
+// acquires it at the next epoch (RUN-U3, abstraction-job JOB-R9). An executor
+// step that ignores the stop keeps running until the process ends; the store
+// refuses each of its record writes at the old epoch. Admitted calls hold no
+// lease and no epoch fences them, so drain then waits for every connection
+// worker without a bound before the root goes to the successor. They end
+// promptly: dispatch is synchronous and the cancelled context ends each
+// connection after its current call.
+func (h *jobHost) drain() {
+	defer h.workers.Wait()
+	if !h.execution {
+		return
+	}
+	h.yield(JobDrainBound)
+	drained := make(chan struct{})
+	go func() {
+		h.executor.Wait()
+		close(drained)
+	}()
+	bound := time.NewTimer(JobDrainBound)
+	defer bound.Stop()
+	select {
+	case <-drained:
+	case <-bound.C:
+		if h.onError != nil {
+			h.onError(fmt.Errorf("runtime jobs: executor still running after the %s drain; its leases lapse now", JobDrainBound))
+		}
+	}
+	h.yield(0)
+}
+
+func (h *jobHost) yield(grace time.Duration) {
+	if err := h.provider.YieldHeld(grace); err != nil && h.onError != nil {
+		h.onError(fmt.Errorf("runtime jobs: drain: %w", err))
+	}
 }
 
 func (h *jobHost) releaseRoot() {
@@ -227,12 +320,12 @@ func (h *jobHost) Serve(ctx context.Context) error {
 	defer h.releaseRoot()
 	stop := context.AfterFunc(ctx, func() { h.Close() })
 	defer stop()
-	defer h.workers.Wait()
+	defer h.drain()
 	defer h.Close()
 	if h.execution {
-		h.workers.Add(1)
+		h.executor.Add(1)
 		go func() {
-			defer h.workers.Done()
+			defer h.executor.Done()
 			err := h.provider.Execute(h.ctx)
 			if h.ctx.Err() == nil {
 				if err == nil {
@@ -253,10 +346,8 @@ func (h *jobHost) Serve(ctx context.Context) error {
 			}
 			return err
 		}
-		select {
-		case h.slots <- struct{}{}:
-		default:
-			conn.Close()
+		release, admitted := h.slots.Take(conn)
+		if !admitted {
 			if h.onError != nil {
 				h.onError(errors.New("runtime jobs: concurrent connection limit reached"))
 			}
@@ -265,11 +356,28 @@ func (h *jobHost) Serve(ctx context.Context) error {
 		h.workers.Add(1)
 		go func() {
 			defer h.workers.Done()
-			defer func() { <-h.slots }()
+			following := false
+			defer func() {
+				if following {
+					<-h.followSlots
+				}
+			}()
+			defer release()
 			defer conn.Close()
-			request, cancel := context.WithTimeout(h.ctx, 5*time.Second)
+			request, policy, cancel := jobConnectionBudget(h.ctx, h.methodPolicy)
 			defer cancel()
-			err := acceptanceprovider.HandleConnectionWithBindingPolicy(request, conn, h.provider, h.authorizeBinding, h.methodPolicy)
+			boundedPolicy := func(ctx context.Context, peer *identity.Peer, service, method string) error {
+				if service == "abstraction.job/operations@1" && method == "FollowWork" && !following {
+					select {
+					case h.followSlots <- struct{}{}:
+						following = true
+					default:
+						return acceptanceprovider.ErrPolicyUnavailable
+					}
+				}
+				return policy(ctx, peer, service, method)
+			}
+			err := acceptanceprovider.HandleConnectionWithBindingPolicy(request, conn, h.provider, h.authorizeBinding, boundedPolicy)
 			if err != nil && h.onError != nil && h.ctx.Err() == nil {
 				h.onError(err)
 			}

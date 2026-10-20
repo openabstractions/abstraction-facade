@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +58,10 @@ type Options struct {
 	// ConfigEditPolicy narrows user-rung replacement to authorized callers, for
 	// example ConfigEditPolicyFromRights. Nil keeps same-account Program proof.
 	ConfigEditPolicy configservice.EditPolicy
+	// ConfigTyped binds typed reads to actual native registration evidence and
+	// supplies provider-owned dynamic defaults/restart snapshots. Nil ReadPolicy
+	// refuses every typed key; it confers no provider authority by name.
+	ConfigTyped configservice.TypedOptions
 	// LogHistoryPolicy narrows history reading and observation, for example
 	// HistoryPolicyFromRights. Nil keeps same-account Program proof.
 	LogHistoryPolicy logservice.HistoryPolicy
@@ -79,8 +82,14 @@ type Options struct {
 	// Router explicitly selects a router provider. Nil leaves routing absent.
 	Router         *router.Router
 	RouterEndpoint string
-	// RouterPolicy narrows inventory and routing, for example RouterPolicyFromRights.
-	RouterPolicy routerservice.Policy
+	// RouterPolicy narrows inventory and routing, for example
+	// RouterPolicyFromRights. Without it every router operation reads
+	// unavailable.
+	RouterPolicy      routerservice.Policy
+	RouterHostListing routerservice.HostListing
+	// RouterGuarantees are supplied by the native composition implementing
+	// those semantics. The default declares no additional guarantee.
+	RouterGuarantees []string
 	// ResourceTable explicitly selects the resource table provider, which says
 	// who holds a scarce resource on this machine. Nil leaves the table absent.
 	ResourceTable         *resourceservice.Table
@@ -89,9 +98,11 @@ type Options struct {
 	// the same endpoint: grants of a resource, asked back on demand. It
 	// requires ResourceTable, and nil leaves the endpoint read-only.
 	ResourceLeases *resourceservice.Book
+	// ResourceEnforcer designates native callers for delegated resource leases.
+	ResourceEnforcer func(context.Context, *identity.Peer, string, string) bool
 	// ResourceTablePolicy gates reading other programs' rows, for example
-	// ResourceTablePolicyFromRights. Without it every bound caller reads every
-	// row; with it a refused caller still reads its own (RES-T4).
+	// ResourceTablePolicyFromRights. Without it every read of the holders
+	// reads unavailable; with it a refused caller still reads its own (RES-T4).
 	ResourceTablePolicy resourceservice.Policy
 	// Storage exposes content only through the explicitly supplied digest policy.
 	Storage         storage.Store
@@ -122,13 +133,16 @@ type Options struct {
 	// designated sources the runtime accepted, and both are required together.
 	StorageInventoryPolicy  storageservice.Policy
 	StorageInventorySources storageservice.Sources
+	StorageRemoval          *storageservice.RemovalOptions
 	// QuestionBook is a separately owned application-profile question store.
 	QuestionBook     *asks.Book
 	QuestionEndpoint string
 	// QuestionOperator explicitly authorizes the human-answering integration.
 	// Nil keeps operator methods unavailable to application clients.
-	QuestionOperator  asksservice.AuthorizeOperator
-	QuestionResponder asksservice.AuthorizeResponder
+	QuestionOperator      asksservice.AuthorizeOperator
+	QuestionPresenter     asksservice.PresentationSession
+	QuestionResponder     asksservice.AuthorizeResponder
+	QuestionResponderWait asksservice.ResponderEnrollment
 	// QuestionChoiceResponder checks an enrolled assistant answering a
 	// shared ordinary choice (asks ASK-R9). Nil keeps those methods refused.
 	QuestionChoiceResponder asksservice.AuthorizeChoiceResponder
@@ -140,6 +154,7 @@ type Options struct {
 	QuestionAskPolicy asksservice.AskPolicy
 	// Prepared by trusted typed capability owners, independently of ordinary Ask.
 	QuestionPermissionPrepare asksservice.PreparePermission
+	QuestionPermissionObserve asksservice.ObservePermission
 	// QuestionNotificationPolicy and QuestionNotificationBlocked decide
 	// abstraction.asks/notification.post (ASK-N1, ASK-N6). Together they serve
 	// notification@1, and notification-operator@1 beside QuestionOperator.
@@ -221,6 +236,7 @@ type Host struct {
 	questionBook        *asks.Book
 	model               *modelservice.Host
 	modelIndex          int
+	modelCatalog        bool // catalog@1 shares the model endpoint
 	router              *routerservice.Host
 	routerIndex         int
 	resourceTable       *resourceservice.Host
@@ -244,11 +260,31 @@ type Host struct {
 	lendingIndex        int
 	applications        ApplicationsService
 	applicationsIndex   int
+	applicationsV3Index int
+	messagesIndex       int
 	mu                  sync.Mutex
 	candidates          []resolution.Candidate
 	onError             func(error)
 	startupErrors       []error
 	started             atomic.Bool
+}
+
+// JobLogicalOwner returns the identity of this host's already-open Job provider.
+// A host without Jobs has no such identity. It creates no provider or storage.
+func (h *Host) JobLogicalOwner() string {
+	if h == nil || h.jobs == nil || h.jobs.provider == nil {
+		return ""
+	}
+	return h.jobs.provider.LogicalOwner()
+}
+
+// CollectJobTmp delegates one explicit pass to the already-open Job provider.
+// It starts no provider and schedules no maintenance.
+func (h *Host) CollectJobTmp(ctx context.Context, now time.Time, maxRetention time.Duration) ([]acceptanceprovider.TmpRemoval, error) {
+	if h == nil || h.jobs == nil || h.jobs.provider == nil {
+		return nil, nil
+	}
+	return h.jobs.collectTmp(ctx, now, maxRetention)
 }
 
 // StartupErrors returns the provider startup failures Listen found, in order.
@@ -351,7 +387,13 @@ func Listen(options Options) (*Host, error) {
 	if options.RightsPolicy == nil && (options.RightsEndpoint != "" || options.RightsEnforcer != nil || options.RightsSelectorEnforcer != nil || options.RightsOperator != nil || options.RightsFirstUseAllow != nil || options.RightsPermissionAllow != nil || options.RightsPermissionUndo != nil || len(options.RightsActions) > 0) {
 		return nil, errors.New("runtime: authorization requires an explicit decision policy")
 	}
-	if options.QuestionBook != nil && !options.QuestionBook.ApplicationProfile() || options.QuestionBook == nil && (options.QuestionEndpoint != "" || options.QuestionOperator != nil || options.QuestionResponder != nil || options.QuestionChoiceResponder != nil || options.QuestionAnsweringRequest != nil || options.QuestionAskPolicy != nil || options.QuestionPermissionPrepare != nil || options.QuestionNotificationPolicy != nil || options.QuestionNotificationBlocked != nil) {
+	if options.QuestionPresenter != nil && (options.QuestionBook == nil || options.QuestionOperator == nil) {
+		return nil, errors.New("facade: question presenter requires question book and operator")
+	}
+	if options.QuestionResponderWait != nil && options.QuestionResponder == nil {
+		return nil, errors.New("runtime: responder wait requires responder authority")
+	}
+	if options.QuestionBook != nil && !options.QuestionBook.ApplicationProfile() || options.QuestionBook == nil && (options.QuestionEndpoint != "" || options.QuestionOperator != nil || options.QuestionResponder != nil || options.QuestionChoiceResponder != nil || options.QuestionAnsweringRequest != nil || options.QuestionAskPolicy != nil || options.QuestionPermissionPrepare != nil || options.QuestionPermissionObserve != nil || options.QuestionNotificationPolicy != nil || options.QuestionNotificationBlocked != nil) {
 		return nil, errors.New("runtime: questions require a separate application-profile book")
 	}
 	if (options.QuestionNotificationPolicy == nil) != (options.QuestionNotificationBlocked == nil) {
@@ -376,10 +418,10 @@ func Listen(options Options) (*Host, error) {
 	if options.ModelPolicy != nil && options.ModelRegistry == nil {
 		return nil, errors.New("runtime: model policy requires an explicit model registry")
 	}
-	if options.Router == nil && (options.RouterEndpoint != "" || options.RouterPolicy != nil) {
+	if options.Router == nil && (options.RouterEndpoint != "" || options.RouterPolicy != nil || options.RouterHostListing != nil) {
 		return nil, errors.New("runtime: router configuration requires an explicit router provider")
 	}
-	if options.ResourceTable == nil && (options.ResourceTableEndpoint != "" || options.ResourceTablePolicy != nil || options.ResourceLeases != nil) {
+	if options.ResourceTable == nil && (options.ResourceTableEndpoint != "" || options.ResourceTablePolicy != nil || options.ResourceLeases != nil || options.ResourceEnforcer != nil) {
 		return nil, errors.New("runtime: resource table configuration requires an explicit table provider")
 	}
 	jobsConfigured := options.JobRoot != "" || options.JobOwner != "" || options.JobEndpoint != "" || options.JobExecutor != nil || options.ManagedJobs
@@ -453,10 +495,13 @@ func Listen(options Options) (*Host, error) {
 				return nil, errors.Join(err, h.Close())
 			}
 		}
+		if err = c.EnableTypedConfig(options.ConfigTyped); err != nil {
+			return nil, errors.Join(err, h.Close())
+		}
 		c.OnError = options.OnError
 	}
 	if jobsConfigured {
-		h.jobs, err = listenJobs(options.JobEndpoint, options.JobRoot, options.JobOwner, owner.Uid, options.JobPolicy, options.JobExecutor, options.ManagedJobs)
+		h.jobs, err = listenJobsAfterDrain(options.JobEndpoint, options.JobRoot, options.JobOwner, owner.Uid, options.JobPolicy, options.JobExecutor, options.ManagedJobs)
 		if err == nil {
 			h.jobs.methodPolicy = options.JobMethodPolicy
 			h.jobs.standing(options.JobStanding, options.JobStandingChanges)
@@ -486,6 +531,14 @@ func Listen(options Options) (*Host, error) {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
+			// catalog@1 shares the model endpoint and reads this runtime's own
+			// resource table and router, gated like router@1 Offer.
+			if options.Router != nil && options.ResourceTable != nil && options.RouterPolicy != nil {
+				if err := h.model.EnableCatalog(modelCatalogSources(options.Router, options.ResourceTable, options.ResourceLeases), modelCatalogPolicy(options.RouterPolicy)); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+				h.modelCatalog = true
+			}
 		}
 	}
 	if options.Router != nil {
@@ -494,6 +547,11 @@ func Listen(options Options) (*Host, error) {
 			startupErrors = append(startupErrors, fmt.Errorf("runtime router startup: %w", err))
 		} else {
 			h.router.OnError = options.OnError
+			if options.RouterHostListing != nil {
+				if err := h.router.EnableHostListing(options.RouterHostListing); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
 			if options.RouterPolicy != nil {
 				if err := h.router.EnablePolicy(options.RouterPolicy); err != nil {
 					return nil, errors.Join(err, h.Close())
@@ -514,6 +572,11 @@ func Listen(options Options) (*Host, error) {
 			}
 			if options.ResourceLeases != nil {
 				if err := h.resourceTable.EnableLeases(options.ResourceLeases); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.ResourceEnforcer != nil {
+				if err := h.resourceTable.EnableEnforcer(options.ResourceEnforcer); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
@@ -546,6 +609,12 @@ func Listen(options Options) (*Host, error) {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
+			if options.StorageRemoval != nil {
+				if err := h.storage.EnableRemoval(*options.StorageRemoval); err != nil {
+					startupErrors = append(startupErrors, fmt.Errorf("runtime storage removal startup: %w", err))
+					options.StorageRemoval = nil
+				}
+			}
 			if options.StorageInventoryPolicy != nil {
 				if err := h.storage.EnableInventory(options.StorageInventoryPolicy, options.StorageInventorySources); err != nil {
 					return nil, errors.Join(err, h.Close())
@@ -564,13 +633,33 @@ func Listen(options Options) (*Host, error) {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
+			if options.QuestionPermissionObserve != nil {
+				if err := h.questions.EnablePermissionObservation(options.QuestionPermissionObserve); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
 			if options.QuestionOperator != nil {
 				if err := h.questions.EnableOperator(options.QuestionOperator); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
+			if options.QuestionPresenter != nil {
+				if err := h.questions.EnablePresenter(options.QuestionPresenter); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.RightsPolicy != nil && options.RightsPolicy.RefreshMetaHolder != nil && (options.QuestionResponder != nil || options.QuestionChoiceResponder != nil || options.QuestionAnsweringRequest != nil) {
+				if err := h.questions.EnableResponderPreparation(options.RightsPolicy.PrepareMetaHolderContext); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
 			if options.QuestionResponder != nil {
 				if err := h.questions.EnableResponder(options.QuestionResponder); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.QuestionResponderWait != nil {
+				if err := h.questions.EnableResponderWait(options.QuestionResponderWait); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
@@ -655,12 +744,19 @@ func Listen(options Options) (*Host, error) {
 	editor := h.candidates[1]
 	editor.Reference.Contract = "abstraction.config/editor@1"
 	h.candidates = append(h.candidates, editor)
+	for _, contract := range []string{"abstraction.config/reader@2", "abstraction.config/editor@2"} {
+		typed := h.candidates[1]
+		typed.Reference.Contract = contract
+		h.candidates = append(h.candidates, typed)
+	}
 	h.configObserverIndex = -1
 	if h.config != nil && h.config.ObservationAvailable() {
 		observer := h.candidates[1]
 		observer.Reference.Contract = "abstraction.config/observer@1"
 		observer.Ready = false
 		h.configObserverIndex = len(h.candidates)
+		h.candidates = append(h.candidates, observer)
+		observer.Reference.Contract = "abstraction.config/observer@2"
 		h.candidates = append(h.candidates, observer)
 	}
 	// Without a logging provider the history contracts stay registered not_ready,
@@ -706,11 +802,16 @@ func Listen(options Options) (*Host, error) {
 		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.model != nil, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.model", Contract: "abstraction.model/resolver@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ModelEndpoint, Guarantees: []string{},
 		}})
+		if h.modelCatalog {
+			h.candidates = append(h.candidates, resolution.Candidate{Ready: h.model != nil, Reference: wire.ServiceReference{
+				Provider: "openabstractions.user-runtime", Capability: "abstraction.model", Contract: "abstraction.model/catalog@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ModelEndpoint, Guarantees: []string{},
+			}})
+		}
 	}
 	if options.Router != nil {
 		h.routerIndex = len(h.candidates)
 		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.router != nil, Reference: wire.ServiceReference{
-			Provider: "openabstractions.user-runtime", Capability: "abstraction.router", Contract: "abstraction.router/router@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RouterEndpoint, Guarantees: []string{},
+			Provider: "openabstractions.user-runtime", Capability: "abstraction.router", Contract: "abstraction.router/router@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RouterEndpoint, Guarantees: append([]string{}, options.RouterGuarantees...),
 		}})
 	}
 	if options.ResourceTable != nil {
@@ -743,6 +844,18 @@ func Listen(options Options) (*Host, error) {
 		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.storage != nil && h.storage.InventoryAvailable(), Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: "abstraction.storage/inventory@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.StorageEndpoint, Guarantees: []string{},
 		}})
+	}
+	if options.StorageRemoval != nil {
+		for _, contract := range []string{"abstraction.storage/content-remover@1", "abstraction.storage/holds@1", "abstraction.storage/inventory-source@1"} {
+			var guarantees []string
+			if contract == "abstraction.storage/inventory-source@1" {
+				guarantees = []string{storageservice.RemovalInventoryGuarantee}
+			}
+			h.candidates = append(h.candidates, resolution.Candidate{Ready: h.storage != nil, Reference: wire.ServiceReference{
+				Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: contract, Scope: wire.ScopeLocal,
+				Transport: resolution.LocalTransport, Endpoint: options.StorageEndpoint, Guarantees: guarantees,
+			}})
+		}
 	}
 	if options.StorageWritePolicy != nil {
 		// The writer shares the storage endpoint and its readiness lifetime.
@@ -782,6 +895,12 @@ func Listen(options Options) (*Host, error) {
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/responder@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{},
 		}})
 	}
+	if options.QuestionResponderWait != nil {
+		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{
+			Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/responder-wait@1",
+			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{},
+		}})
+	}
 	// A decision point whose state cannot be read is not ready; Serve keeps
 	// following the state (watchRightsState).
 	rightsReady := h.rights != nil && options.RightsPolicy.CheckState(context.Background()) == nil
@@ -815,14 +934,8 @@ func Listen(options Options) (*Host, error) {
 			_, err := h.jobs.authorize(peer)
 			return err == nil
 		}
-		observed, err := peer.User.AtLeast(listen.Program.User)
-		if err != nil {
-			return false
-		}
-		if observed.Kind == "windows" {
-			return observed.SID == owner.Uid
-		}
-		return strconv.Itoa(observed.UID) == owner.Uid
+		_, verdict := identity.AdmitOwner(peer, identity.Need{User: listen.Program.User}, owner.Uid)
+		return verdict == identity.OwnerAdmitted
 	})
 	if err != nil {
 		h.Close()
@@ -864,6 +977,7 @@ func Listen(options Options) (*Host, error) {
 	if h.jobs != nil {
 		h.jobs.onStopped = func() { h.stopped(2, nil) }
 	}
+	startupErrors = append(startupErrors, h.startupErrors...)
 	h.startupErrors = startupErrors
 	if h.onError != nil {
 		for _, err := range startupErrors {
@@ -955,6 +1069,11 @@ func (h *Host) refreshConfigObservation() {
 	// Read live provider state while holding the catalog update lock. A failure
 	// racing startup can never be overwritten by an earlier readiness snapshot.
 	h.candidates[h.configObserverIndex].Ready = h.config.ObservationAvailable()
+	for i := range h.candidates {
+		if h.candidates[i].Reference.Contract == "abstraction.config/observer@2" {
+			h.candidates[i].Ready = h.config.ObservationAvailable()
+		}
+	}
 	catalog, err := h.catalogue()
 	if err == nil {
 		err = h.resolver.Update(catalog)
@@ -985,7 +1104,17 @@ func (h *Host) Serve(ctx context.Context) error {
 	}
 	if h.applications != nil {
 		workers.Add(1)
-		go func() { defer workers.Done(); h.stopped(h.applicationsIndex, h.applications.Serve(ctx)) }()
+		go func() {
+			defer workers.Done()
+			err := h.applications.Serve(ctx)
+			h.stopped(h.applicationsIndex, err)
+			if h.applicationsV3Index >= 0 {
+				h.stopped(h.applicationsV3Index, err)
+			}
+			if h.messagesIndex >= 0 {
+				h.stopped(h.messagesIndex, err)
+			}
+		}()
 	}
 	if h.registry != nil {
 		workers.Add(1)

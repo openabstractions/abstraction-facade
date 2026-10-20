@@ -1,0 +1,15 @@
+[package]
+name = "abstraction-facade-registration"
+version = "0.0.0"
+edition = "2021"
+description = "Generated OpenAbstractions Facade registration and endpoint draft bindings"
+
+[lib]
+path = "../rs/abstraction/facade/registration/rec.rs"
+
+[dependencies]
+abstraction-frame = { path = "../../abstraction-identity/rust-frame" }
+abstraction-facade-appmodel = { path = "../rust-appmodel" }
+abstraction-facade-service = { path = "../rust" }
+abstraction-download-request-api = { path = "../../abstraction-download/rust" }
+abstraction-rights-api = { path = "../../abstraction-rights/rust" }

@@ -1,10 +1,10 @@
-# Resolved resource table and leases
+# Resolved resource table and [leases](https://openabstractions.github.io/reference.html#concept-resource.leases)
 
 *For Rust applications.*
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-This optional crate adds `ResourceMachine` to the pure facade `Machine<C>`.
+This optional crate adds `ResourceMachine` to the pure facade [`Machine<C>`](https://openabstractions.github.io/reference.html#concept-facade.machine-client).
 `resolve_resource_table(vec![], abstraction_facade_native::Scope::Local)`
 returns `resource::TableClient<Binding<C>>` for `abstraction.resource/table@1`;
 `resolve_resource_leases(vec![], abstraction_facade_native::Scope::Local)`

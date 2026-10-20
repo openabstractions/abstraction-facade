@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
 	"reflect"
 	"runtime"
 	"testing"
@@ -9,9 +11,98 @@ import (
 
 	"github.com/openabstractions/abstraction-facade/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
+	"github.com/openabstractions/abstraction-identity/remote"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
+	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
 )
+
+type resourceDecisionFunc func(string) error
+type jobRightsFrames func([]byte) ([]byte, error)
+
+func (f jobRightsFrames) ExchangeFrame(frame []byte) ([]byte, error) { return f(frame) }
+
+func (f resourceDecisionFunc) Require(_ context.Context, _ *identity.Peer, _, resource string) error {
+	return f(resource)
+}
+
+func TestJobKindBoundaryRefusalCannotUseContractPermit(t *testing.T) {
+	for _, outcome := range []rightsclient.DecisionOutcome{rightsclient.DecisionOutcomeForbidden, rightsclient.DecisionOutcomeUnknownAction} {
+		t.Run(outcome.String(), func(t *testing.T) {
+			decision := &rightsclient.DecisionError{Outcome: outcome.String()}
+			if rightsclient.Evaluated(outcome) {
+				decision.PolicyRevision = "revision"
+			}
+			policy := JobPolicyFromRights(resourceDecisionFunc(func(resource string) error {
+				if resource == JobKindResource("download") {
+					return decision
+				}
+				return nil
+			}), JobRightsActions)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			var getWindow func() (api.HistoryWindow, error)
+			var submit func(api.Submission) (api.AcceptanceResult, error)
+			root := t.TempDir()
+			t.Run("pinned-provider", func(t *testing.T) {
+				// Use the existing provider's pinned remote dispatch in process
+				// for validated Submit arguments and their typed refusals.
+				// The native subtest below independently exercises the socket.
+				p, err := acceptanceprovider.Open(root, "job-rights-fixture")
+				if err != nil {
+					t.Fatal(err)
+				}
+				cert := &x509.Certificate{RawSubjectPublicKeyInfo: []byte("fixture job rights pinned key")}
+				peer := remote.Peer{Certificate: cert, Key: sha256.Sum256(cert.RawSubjectPublicKeyInfo)}
+				cfg := acceptanceprovider.RemoteConfig{AccountKind: "posix", Account: "1000", Admit: func(p remote.Peer) error {
+					if p.Key != peer.Key {
+						t.Fatal("unexpected fixture peer")
+					}
+					return nil
+				}}
+				handle := p.RemoteHandler(cfg, func(call context.Context, _ remote.Peer, service, method string) error {
+					return policy(call, nil, service, method)
+				})
+				jobs := api.NewRecoverableAcceptanceClient(jobRightsFrames(func(frame []byte) ([]byte, error) { return handle(ctx, peer, frame) }))
+				checkJobKindRefusal(t, root, outcome, jobs.GetHistoryWindow, jobs.Submit)
+			})
+			if runtime.GOOS != "darwin" {
+				o := jobOptions(t)
+				o.JobMethodPolicy = policy
+				_, stop := runJobRuntime(t, o)
+				defer stop()
+				root = o.JobRoot
+				jobs, err := client.New(o.Endpoint).ResolveJobs(ctx, client.Requirements{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				getWindow = func() (api.HistoryWindow, error) { return jobs.GetHistoryWindow(ctx) }
+				submit = func(s api.Submission) (api.AcceptanceResult, error) { return jobs.Submit(ctx, s) }
+				checkJobKindRefusal(t, root, outcome, getWindow, submit)
+			}
+		})
+	}
+}
+
+func checkJobKindRefusal(t *testing.T, root string, outcome rightsclient.DecisionOutcome, getWindow func() (api.HistoryWindow, error), submit func(api.Submission) (api.AcceptanceResult, error)) {
+	t.Helper()
+	window, err := getWindow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := policyFiles(t, root)
+	got, err := submit(api.Submission{Identity: api.RequestIdentity{Key: "boundary-probe", HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: []byte(`{}`)})
+	want := api.AcceptanceOutcomeUnavailable
+	if rightsclient.Evaluated(outcome) {
+		want = api.AcceptanceOutcomeForbidden
+	}
+	if err != nil || got.Outcome != want {
+		t.Fatalf("kind outcome %s: submission %+v, %v; want %s", outcome, got, err, want)
+	}
+	if !reflect.DeepEqual(before, policyFiles(t, root)) {
+		t.Fatal("a kind refusal changed durable work")
+	}
+}
 
 // JOB-A13: submission is decided per kind. A program holding the inference
 // bundle's submit rule (job:inference) cannot queue a download; a rule on the

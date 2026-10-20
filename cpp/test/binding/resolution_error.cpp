@@ -71,6 +71,9 @@ public:
 };
 
 struct Catalogue : f::Resolver {
+    f::ResolveResult resolve_on_machine(const f::ResolveRequest&,const std::string&) override {
+        throw std::logic_error("named-machine resolution is outside this fixture");
+    }
     bool registered = false;
     std::string provider_endpoint = R"(\\.\pipe\oa-resolution-error-provider)";
     f::ResolveResult resolve(const f::ResolveRequest& request) override {
@@ -138,7 +141,7 @@ static void caller_cancellation_stays_a_transport_outcome() {
 }
 
 int main() {
-    _putenv_s("ABSTRACTION_RUNTIME_ENDPOINT", R"(\\.\pipe\oa-resolution-error-installed)");
+    if(!::SetEnvironmentVariableW(L"ABSTRACTION_RUNTIME_ENDPOINT", LR"(\\.\pipe\oa-resolution-error-installed)"))return 1;
     try {
         no_runtime_installed();
         explicit_endpoint_nobody_listens_on();

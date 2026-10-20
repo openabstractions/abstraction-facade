@@ -49,10 +49,6 @@ impl<T: wire::FrameTransport + Clone> Client<T> {
         let r = wire::ContentReaderClient::new(self.transport.clone())
             .open(d.into())
             .map_err(Error::Call)?;
-        require(
-            (r.outcome == "opened") == r.resource.is_some(),
-            "open outcome",
-        )?;
         if let Some(v) = &r.resource {
             require(resource(v) && v.digest == d, "resource")?;
         }
@@ -127,7 +123,7 @@ impl<T: wire::FrameTransport + Clone + abstraction_facade_service::ScopedTranspo
     }
 }
 /// Maximum bytes accepted by one Append.
-pub const MAX_APPEND_BYTES: usize = 65536;
+pub const MAX_APPEND_BYTES: usize = wire::MAX_APPEND_BYTES as usize;
 fn request_id(s: &str) -> bool {
     (16..=128).contains(&s.len())
         && s
@@ -435,9 +431,7 @@ impl<C: Connector> StorageMachine<C> for Machine<C> {
 fn validate_begin<E>(r: &wire::BeginResult, d: &str, size: i64) -> Result<(), Error<E>> {
     let stored_outcome = r.outcome == "committed" || r.outcome == "present";
     require(
-        (r.outcome == "started") == r.upload.is_some()
-            && stored_outcome == r.stored.is_some()
-            && r.limit >= 0,
+        stored_outcome == r.stored.is_some() && r.limit >= 0,
         "begin outcome",
     )?;
     if let Some(u) = &r.upload {
@@ -468,10 +462,9 @@ fn validate_append<E>(
 }
 fn validate_commit<E>(r: &wire::CommitResult, u: &wire::Upload) -> Result<(), Error<E>> {
     require(
-        (r.outcome == "committed") == r.stored.is_some()
-            && r.stored.as_ref().is_none_or(|s| {
-                s.digest == u.digest && s.size == u.size && s.evidence == "hashed"
-            })
+        r.stored.as_ref().is_none_or(|s| {
+            s.digest == u.digest && s.size == u.size && s.evidence == "hashed"
+        })
             && (r.outcome == "incomplete" || r.received == 0)
             && r.received >= 0
             && r.received <= u.size,
@@ -512,7 +505,6 @@ fn validate_read<E>(
     offset: i64,
     max_bytes: i64,
 ) -> Result<(), Error<E>> {
-    require((r.outcome == "data") == r.chunk.is_some(), "read outcome")?;
     if let Some(c) = &r.chunk {
         let n = c.data.len() as i64;
         require(
@@ -614,18 +606,18 @@ mod tests {
     }
     #[test]
     fn writer_rejects_inconsistent_results() {
+        // Presence contradictions are received by the shared generated RPC corpus.
         let u = up();
         assert!(validate_begin::<()>(&begin("started", Some(up()), None, 16), DIGEST, 4).is_ok());
         assert!(validate_begin::<()>(&begin("committed", None, st("hashed", 4), 16), DIGEST, 4).is_ok());
         assert!(validate_begin::<()>(&begin("present", None, st("named", 0), 16), DIGEST, 4).is_ok());
         let bad = [
-            begin("started", None, None, 16),
             begin("started", Some(up()), None, -1),
             begin("started", Some(up()), st("hashed", 4), 16),
+            begin("committed", None, None, 16),
             begin("committed", None, st("named", 4), 16),
             begin("committed", None, st("hashed", 3), 16),
             begin("present", None, st("hashed", 0), 16),
-            begin("forbidden", Some(up()), None, 0),
         ];
         for (i, r) in bad.iter().enumerate() {
             assert!(validate_begin::<()>(r, DIGEST, 4).is_err(), "begin case {i}");
@@ -639,7 +631,6 @@ mod tests {
         assert!(validate_commit::<()>(&commit("committed", st("hashed", 4), 0), &u).is_ok());
         assert!(validate_commit::<()>(&commit("incomplete", None, 2), &u).is_ok());
         for r in [
-            commit("committed", None, 0),
             commit("committed", st("named", 4), 0),
             commit("committed", st("hashed", 4), 1),
             commit("incomplete", None, 5),
@@ -670,11 +661,10 @@ mod tests {
             }),
         };
         assert!(validate_read::<()>(&good(), &v, 0, 1).is_ok());
-        for which in 0..7 {
+        // Presence contradictions run through the shared generated RPC corpus.
+        for which in 2..7 {
             let mut r = good();
             match which {
-                0 => r.outcome = wire::ReadOutcome::Gap,
-                1 => r.chunk = None,
                 2 => r.chunk.as_mut().unwrap().offset = 1,
                 3 => r.chunk.as_mut().unwrap().total = 3,
                 4 => r.chunk.as_mut().unwrap().data.clear(),

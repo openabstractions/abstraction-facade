@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -265,13 +266,62 @@ var methodStart = regexp.MustCompile(`^\s*[\w.<>, ]+\s+(\w+)\s*\(`)
 var actionStart = regexp.MustCompile(`^\s*const\s+list<string>\s+(resource_actions|registry_actions)\b`)
 var actionArray = regexp.MustCompile(`^\s*const\s+list<string>\s+(resource_actions|registry_actions)\s*=\s*\[([^]]*)\]`)
 var quoted = regexp.MustCompile(`"([^"\\]*)"`)
+var commandActionsStart = regexp.MustCompile(`^\s*const\s+list<string>\s+command_actions\s*=\s*\[\s*$`)
+var commandActionsDeclaration = regexp.MustCompile(`^\s*const\s+list<string>\s+command_actions\b`)
+var commandActionLine = regexp.MustCompile(`^\s*"([^"\\]+)"\s*,?\s*$`)
+var commandActionsEnd = regexp.MustCompile(`^\s*\]\s*\(catalogue\s*=\s*"closed",\s*closed_by\s*=\s*"FAC-M19"\)\s*$`)
+var namespaceDeclaration = regexp.MustCompile(`^\s*namespace\s+\*\s+(\S+)\s*$`)
+var versionsDeclaration = regexp.MustCompile(`^\s*const\s+list<string>\s+versions\b`)
+var appmodelVersion = regexp.MustCompile(`^\s*const\s+list<string>\s+versions\s*=\s*\[\s*"appmodel@1"\s*\]\s*$`)
 
-func declarations(path string, data []byte, actions, services, methods map[string]bool) error {
+func declarations(path string, data []byte, actions, services, methods map[string]bool, records map[string]map[string]bool) error {
 	var pending []string
+	var commandActions []string
+	var ownedCommands []string
+	namespace, namespaces, versions, commandLists := "", 0, 0, 0
+	version := false
 	service := ""
 	for index, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
 		trim := strings.TrimSpace(line)
+		if commandActions != nil {
+			if commandActionsEnd.MatchString(line) {
+				if len(commandActions) == 0 {
+					return fmt.Errorf("%s:%d: empty command_actions declaration", path, index+1)
+				}
+				for _, action := range commandActions {
+					actions[action] = true
+				}
+				ownedCommands = slices.Clone(commandActions)
+				commandActions = nil
+				continue
+			}
+			member := commandActionLine.FindStringSubmatch(line)
+			if member == nil || len(commandActions) >= 64 || slices.Contains(commandActions, member[1]) {
+				return fmt.Errorf("%s:%d: unsupported command_actions member or closed-list layout", path, index+1)
+			}
+			commandActions = append(commandActions, member[1])
+			continue
+		}
 		if service == "" {
+			if n := namespaceDeclaration.FindStringSubmatch(line); n != nil {
+				namespace = n[1]
+				namespaces++
+			}
+			if versionsDeclaration.MatchString(line) {
+				versions++
+				version = appmodelVersion.MatchString(line)
+			}
+			if commandActionsStart.MatchString(line) {
+				if commandLists != 0 {
+					return fmt.Errorf("%s:%d: repeated command_actions declaration", path, index+1)
+				}
+				commandLists++
+				commandActions = []string{}
+				continue
+			}
+			if commandActionsDeclaration.MatchString(line) {
+				return fmt.Errorf("%s:%d: unsupported command_actions declaration layout", path, index+1)
+			}
 			if a := actionArray.FindStringSubmatch(line); a != nil {
 				for _, word := range quoted.FindAllStringSubmatch(a[2], -1) {
 					actions[word[1]] = true
@@ -310,11 +360,24 @@ func declarations(path string, data []byte, actions, services, methods map[strin
 	if service != "" {
 		return fmt.Errorf("%s: unfinished service %s in coverage scan", path, service)
 	}
+	if commandActions != nil {
+		return fmt.Errorf("%s: unfinished command_actions declaration", path)
+	}
+	// FAC-M19's owner is a records-only family. Its actual namespace, version
+	// and closed action list prove ownership, never a service or operation.
+	if records != nil && strings.HasSuffix(filepath.ToSlash(path), "openabstractions-flat/abstraction-facade/appmodel.thrift") && namespace == "abstraction.facade.appmodel" && namespaces == 1 && versions == 1 && version && commandLists == 1 {
+		owned := map[string]bool{}
+		for _, action := range ownedCommands {
+			owned[action] = true
+		}
+		records["abstraction.facade/appmodel@1"] = owned
+	}
 	return nil
 }
 
 func validateSources(root string, definitions []wire.SelectorPermissionDefinition, bundles []wire.PermissionBundleDefinition) error {
 	actions, services, methods := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	records := map[string]map[string]bool{}
 	paths, err := filepath.Glob(filepath.Join(root, "openabstractions-flat", "*", "*.thrift"))
 	if err != nil || len(paths) == 0 {
 		return fmt.Errorf("no owning Thrift definitions under %s", root)
@@ -324,7 +387,7 @@ func validateSources(root string, definitions []wire.SelectorPermissionDefinitio
 		if err != nil {
 			return err
 		}
-		if err = declarations(path, data, actions, services, methods); err != nil {
+		if err = declarations(path, data, actions, services, methods, records); err != nil {
 			return err
 		}
 	}
@@ -370,7 +433,7 @@ func validateSources(root string, definitions []wire.SelectorPermissionDefinitio
 			return err
 		}
 	}
-	return validateReferences(definitions, bundles, actions, services, methods)
+	return validateReferences(definitions, bundles, actions, services, methods, records)
 }
 
 func ownerGoPaths() []string {
@@ -385,50 +448,56 @@ func ownerGoPaths() []string {
 	return paths
 }
 
-func validateReferences(definitions []wire.SelectorPermissionDefinition, bundles []wire.PermissionBundleDefinition, actions, services, methods map[string]bool) error {
+func validateReferences(definitions []wire.SelectorPermissionDefinition, bundles []wire.PermissionBundleDefinition, actions, services, methods map[string]bool, records map[string]map[string]bool) error {
 	covered, keys := map[string]bool{}, map[wire.PermissionKey]bool{}
+	var findings []error
 	for _, d := range definitions {
 		key := wire.PermissionKey{Action: d.Definition.Action, ResourceProfile: d.Definition.ResourceProfile}
 		namespace, _, _ := strings.Cut(key.Action, "/")
 		owner := strings.TrimPrefix(namespace, "abstraction.")
 		if !slices.Contains(owners, owner) {
-			return fmt.Errorf("catalogue action %s has no selected layer projection", key.Action)
+			findings = append(findings, fmt.Errorf("catalogue action %s has no selected layer projection", key.Action))
 		}
 		if keys[key] {
-			return fmt.Errorf("duplicate action/profile definition %v", key)
+			findings = append(findings, fmt.Errorf("duplicate action/profile definition %v", key))
 		}
 		keys[key], covered[key.Action] = true, true
 		if !actions[key.Action] {
-			return fmt.Errorf("catalogue action %s lacks a current owning declaration", key.Action)
+			findings = append(findings, fmt.Errorf("catalogue action %s lacks a current owning declaration", key.Action))
 		}
-		if !services[d.Definition.OwnerContract] {
-			return fmt.Errorf("definition %s has undeclared owning service %s", key.Action, d.Definition.OwnerContract)
+		if !services[d.Definition.OwnerContract] && !records[d.Definition.OwnerContract][key.Action] {
+			findings = append(findings, fmt.Errorf("definition %s has undeclared owning contract %s", key.Action, d.Definition.OwnerContract))
 		}
 		for _, op := range d.Definition.Operations {
 			if !methods[op] {
-				return fmt.Errorf("definition %s references undeclared operation %s", key.Action, op)
+				findings = append(findings, fmt.Errorf("definition %s references undeclared operation %s", key.Action, op))
 			}
 		}
 		for _, enforcer := range d.Definition.EnforcedBy {
 			if !services[enforcer] {
-				return fmt.Errorf("definition %s references undeclared enforcer %s", key.Action, enforcer)
+				findings = append(findings, fmt.Errorf("definition %s references undeclared enforcer %s", key.Action, enforcer))
 			}
 		}
 	}
+	declared := make([]string, 0, len(actions))
 	for action := range actions {
+		declared = append(declared, action)
+	}
+	slices.Sort(declared)
+	for _, action := range declared {
 		if !covered[action] {
-			return fmt.Errorf("declared action %s lacks a compiled definition", action)
+			findings = append(findings, fmt.Errorf("declared action %s lacks a compiled definition", action))
 		}
 	}
 	for _, bundle := range bundles {
 		if !services[bundle.OwnerContract] {
-			return fmt.Errorf("bundle %s references undeclared owner", bundle.BundleRef)
+			findings = append(findings, fmt.Errorf("bundle %s references undeclared owner", bundle.BundleRef))
 		}
 		for _, member := range bundle.Members {
 			if !keys[member] {
-				return fmt.Errorf("bundle %s references absent action/profile %v", bundle.BundleRef, member)
+				findings = append(findings, fmt.Errorf("bundle %s references absent action/profile %v", bundle.BundleRef, member))
 			}
 		}
 	}
-	return nil
+	return errors.Join(findings...)
 }

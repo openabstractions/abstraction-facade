@@ -4,7 +4,7 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-Resolves `abstraction.router/router@1` through a facade `Machine` and wraps the
+Resolves `abstraction.router/router@1` through a facade [`Machine`](https://openabstractions.github.io/reference.html#concept-facade.machine-client) and wraps the
 generated client. `models` and `hosts` read inventory; `pick` chooses a
 permitted host and refuses an empty model before any call. The router's policy
 decides every call. `Error::service_code` returns `forbidden` for an evaluated

@@ -16,6 +16,24 @@ inline void validate_snapshot(const job_api::OperationSnapshot& s) {
         (s.failure && s.failure->classification == "permanent" && s.state != "failed"))
         throw job_api::ServiceError("invalid_observation", "invalid snapshot state or progress");
 }
+
+inline void validate_work_observation(const job_api::WorkObservation& result, const std::string& after) {
+    bool consistent;
+    switch (result.outcome) {
+    case job_api::WorkObservationOutcome::Changed:
+        consistent = result.snapshot && !result.next.empty() && result.next != after;
+        break;
+    case job_api::WorkObservationOutcome::Unchanged:
+    case job_api::WorkObservationOutcome::Gap:
+        consistent = !result.snapshot && !after.empty() && result.next == after;
+        break;
+    default:
+        consistent = !result.snapshot && result.next.empty();
+        break;
+    }
+    if (!consistent || wire_name(result.outcome).empty() || wire_name(result.mechanism).empty())
+        throw job_api::ServiceError("invalid_observation", "inconsistent work observation");
+}
 }
 
 
@@ -30,7 +48,7 @@ public:
     // expected_owner is the persisted acceptance logical owner after restart;
     // it is not the facade registration's provider identifier. Without it,
     // get_history_window or the first valid accepted receipt establishes the pin.
-    explicit JobsClient(std::string endpoint, std::uint32_t timeout_ms = 5000,
+    explicit JobsClient(std::string endpoint, std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs,
                         std::vector<std::string> required_guarantees = {}, std::string expected_owner = {})
         : endpoint_(std::move(endpoint)), transport_(endpoint_, timeout_ms, kMaxFrameBytes),
           required_(std::move(required_guarantees)), owner_(std::make_shared<OwnerState>(std::move(expected_owner))) {
@@ -40,7 +58,7 @@ public:
 
     JobsClient(std::string endpoint, ipc::Deadline deadline,
                std::vector<std::string> required_guarantees = {}, std::string expected_owner = {})
-        : JobsClient(std::move(endpoint), 5000, std::move(required_guarantees), std::move(expected_owner)) {
+        : JobsClient(std::move(endpoint), ipc::kDefaultCallBudgetMs, std::move(required_guarantees), std::move(expected_owner)) {
         transport_ = ipc::FrameTransport(endpoint_, deadline, kMaxFrameBytes);
     }
 
@@ -110,10 +128,24 @@ public:
             return result;
         }
         if (!result.snapshot) throw job_api::ServiceError("invalid_observation", "missing snapshot");
-        const auto& s = *result.snapshot;
-        job_detail::validate_snapshot(s);
-        job_api::AcceptanceResult accepted; accepted.outcome = job_api::AcceptanceOutcome::Accepted; accepted.receipt = s.receipt;
-        validate_result(accepted, identity, required_);
+        validate_observed_snapshot(*result.snapshot, identity);
+        return result;
+    }
+    job_api::WorkObservation follow_work(const job_api::RequestIdentity& identity, const std::string& after,
+                                         const std::int64_t& wait_ms) override {
+        validate_identity(identity);
+        job_api::OperationControlClient<ipc::FrameTransport> client(transport_);
+        job_api::WorkObservation result;
+        try {
+            result = client.follow_work(identity, after, wait_ms);
+        } catch (const job_api::ServiceError& error) {
+            if (error.code != "unknown_method") throw;
+            result.outcome = job_api::WorkObservationOutcome::Unsupported;
+            result.mechanism = job_api::WorkObservationMechanism::Polled;
+            return result;
+        }
+        job_detail::validate_work_observation(result, after);
+        if (result.snapshot) validate_observed_snapshot(*result.snapshot, identity);
         return result;
     }
     // Caller retains original operation ID and total when assembling successive
@@ -192,6 +224,13 @@ public:
         return copy;
     }
 private:
+    void validate_observed_snapshot(const job_api::OperationSnapshot& snapshot, const job_api::RequestIdentity& identity) {
+        job_detail::validate_snapshot(snapshot);
+        job_api::AcceptanceResult accepted;
+        accepted.outcome = job_api::AcceptanceOutcome::Accepted;
+        accepted.receipt = snapshot.receipt;
+        validate_result(accepted, identity, required_);
+    }
     static void validate_identity(const job_api::RequestIdentity& id) {
         if (id.key.empty() || id.history_epoch.empty() || id.attempt < 0)
             throw job_api::ServiceError("invalid_submission", "explicit key, history epoch and nonnegative attempt required");
@@ -243,7 +282,7 @@ inline JobsClient resolve_jobs(const ResolutionClient& resolver,
     request.guarantees = std::move(guarantees);
     request.scope = scope;
     auto binding = resolver.bind_local(request);
-    return JobsClient(binding.endpoint, 5000, request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return JobsClient(binding.endpoint, ipc::kDefaultCallBudgetMs, request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
 }
 inline JobsClient resolve_jobs(const ResolutionClient& resolver,
                               std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
@@ -265,7 +304,7 @@ inline JobsClient resolve_job_operations(const ResolutionClient& resolver,
     request.guarantees = std::move(guarantees);
     request.scope = scope;
     auto binding = resolver.bind_local(request);
-    return JobsClient(binding.endpoint, 5000, request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return JobsClient(binding.endpoint, ipc::kDefaultCallBudgetMs, request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
 }
 inline JobsClient resolve_job_operations(const ResolutionClient& resolver,
                               std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {

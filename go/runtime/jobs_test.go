@@ -45,6 +45,48 @@ func jobOptions(t *testing.T) Options {
 	return Options{Endpoint: endpoint("runtime"), LogEndpoint: endpoint("log"), ConfigEndpoint: endpoint("config"), JobEndpoint: endpoint("job"), JobRoot: filepath.Join(dir, "private"), JobOwner: "test-runtime-owner", Sink: sink{records: make(chan logging.Record, 8)}}
 }
 
+func TestJobConstructorEnablesCanonicalSubjectsUnderRetainedHost(t *testing.T) {
+	o := jobOptions(t)
+	h, err := listenJobs(o.JobEndpoint, o.JobRoot, o.JobOwner, "test-account", nil, nil, false)
+	if runtime.GOOS == "darwin" {
+		if h != nil {
+			h.Close()
+		}
+		if h != nil || !errors.Is(err, identity.ErrNotProven) {
+			t.Fatal(h, err)
+		}
+		lease, err := acceptanceprovider.AcquireHost(o.JobRoot)
+		if err != nil {
+			t.Fatal("refused listener leaked its host lease", err)
+		}
+		defer lease.Close()
+	} else {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other, err := acceptanceprovider.AcquireHost(o.JobRoot); err == nil {
+			other.Close()
+			h.Close()
+			t.Fatal("constructor lost retained host lease")
+		}
+		if err = h.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := acceptanceprovider.Open(o.JobRoot, o.JobOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window, err := p.Bind("legacy").GetHistoryWindow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Bind("legacy").Submit(api.Submission{Identity: api.RequestIdentity{Key: "unconfigured-default", HistoryEpoch: window.HistoryEpoch}, Kind: "fixture", Spec: []byte(`{}`)})
+	if err != nil || got.Outcome != api.AcceptanceOutcomeUnknown {
+		t.Fatal("constructor did not activate default admission fence", got, err)
+	}
+}
+
 func runJobRuntime(t *testing.T, o Options) (*Host, func()) {
 	t.Helper()
 	h, err := Listen(o)
@@ -270,6 +312,29 @@ func TestRuntimeJobConfigurationPair(t *testing.T) {
 	if h, err := Listen(o); err == nil {
 		h.Close()
 		t.Fatal("accepted partial job configuration")
+	}
+}
+
+func TestRuntimeJobLogicalOwnerReadsAlreadyOpenManagedProvider(t *testing.T) {
+	if new(Host).JobLogicalOwner() != "" {
+		t.Fatal("host without Jobs invented an owner")
+	}
+	root := t.TempDir()
+	p, err := acceptanceprovider.OpenManaged(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{jobs: &jobHost{provider: p}}
+	owner := h.JobLogicalOwner()
+	if owner == "" || owner != p.LogicalOwner() {
+		t.Fatal("host exposed a different provider owner")
+	}
+	restarted, err := acceptanceprovider.OpenManaged(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := (&Host{jobs: &jobHost{provider: restarted}}).JobLogicalOwner(); got != owner {
+		t.Fatal("managed restart changed logical-owner scope")
 	}
 }
 

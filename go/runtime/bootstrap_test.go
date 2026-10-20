@@ -1,35 +1,26 @@
 package runtime
 
 import (
+	"errors"
 	"testing"
 
-	"github.com/openabstractions/abstraction-facade/go/bootstrap"
+	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
 	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 func TestRuntimeAndResolvingCallerShareBootstrap(t *testing.T) {
 	t.Setenv("ABSTRACTION_RUNTIME_ENDPOINT", "")
-	o, err := configureEndpoints(Options{JobRoot: "configured", JobOwner: "owner"})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := configureEndpoints(Options{JobRoot: "configured", JobOwner: "owner"}); !errors.Is(err, bootstrap.ErrNoTrustedInstallation) {
+		t.Fatalf("host default lookup: %v", err)
 	}
-	caller, err := resolution.CheckedDefaultEndpoint()
-	if err != nil {
-		t.Fatal(err)
+	if endpoint, err := resolution.CheckedDefaultEndpoint(); endpoint != "" || !errors.Is(err, bootstrap.ErrNoTrustedInstallation) {
+		t.Fatalf("caller default lookup: %q %v", endpoint, err)
 	}
-	if o.Endpoint != caller || caller != resolution.DefaultEndpoint() {
-		t.Fatal("host and caller bootstrap differ")
-	}
-	for _, test := range []struct{ actual, service string }{{o.Endpoint, "runtime-v1"}, {o.LogEndpoint, "logging-v1"}, {o.ConfigEndpoint, "config-v1"}, {o.JobEndpoint, "job-acceptance-v1"}} {
-		want, err := bootstrap.Endpoint(test.service)
-		if err != nil || test.actual != want {
-			t.Fatalf("%s: %q != %q (%v)", test.service, test.actual, want, err)
-		}
-	}
-	absent, err := configureEndpoints(Options{})
+	absent, err := configureEndpoints(Options{Endpoint: "fixture-runtime", LogEndpoint: "fixture-log", ConfigEndpoint: "fixture-config"})
 	if err != nil || absent.JobEndpoint != "" {
-		t.Fatal("unconfigured jobs received endpoint")
+		t.Fatalf("unconfigured jobs: %+v %v", absent, err)
 	}
+
 }
 
 func TestExplicitRuntimeEndpointsRemainVerbatim(t *testing.T) {
@@ -42,7 +33,7 @@ func TestExplicitRuntimeEndpointsRemainVerbatim(t *testing.T) {
 	if actual.Endpoint != o.Endpoint || actual.LogEndpoint != o.LogEndpoint || actual.ConfigEndpoint != o.ConfigEndpoint || actual.JobEndpoint != o.JobEndpoint {
 		t.Fatal("explicit endpoint changed")
 	}
-	actual, err = configureEndpoints(Options{})
+	actual, err = configureEndpoints(Options{LogEndpoint: "fixture-log", ConfigEndpoint: "fixture-config"})
 	if err != nil || actual.Endpoint != "environment-override" {
 		t.Fatalf("environment override: %+v %v", actual, err)
 	}

@@ -131,3 +131,21 @@ func TestApplicationLogFinalBatchRefusesInvalidPartialAndMissingAdmission(t *tes
 		}
 	}
 }
+
+func TestApplicationLogEmitterDecisionRequiresKnownAction(t *testing.T) {
+	permit := rwire.DecisionOutcomePermitted
+	q := logservice.ApplicationHistoryQuery{Selection: logwire.ApplicationLogSelectionAllApps, Emitters: []logwire.ApplicationLogResource{{Program: filepath.Join(t.TempDir(), "emitter")}}}
+	for _, outcome := range rwire.DecisionOutcomeValues() {
+		t.Run(outcome.String(), func(t *testing.T) {
+			got, err := checkedApplicationLogBatch(rwire.BatchDecision{Outcome: rwire.BatchCheckOutcomeChecked, Revision: "revision", CollectionOutcome: &permit, Outcomes: []rwire.DecisionOutcome{outcome}}, q)
+			knownDecision := outcome == rwire.DecisionOutcomePermitted || outcome == rwire.DecisionOutcomeDenied || outcome == rwire.DecisionOutcomeNotGranted
+			if knownDecision {
+				if err != nil || len(got) != 1 || got[0] != (outcome == rwire.DecisionOutcomePermitted) {
+					t.Fatal("evaluated emitter mapping", got, err)
+				}
+			} else if !errors.Is(err, logservice.ErrHistoryPolicyUnavailable) || len(got) != 0 {
+				t.Fatal("unevaluated emitter mapping", got, err)
+			}
+		})
+	}
+}

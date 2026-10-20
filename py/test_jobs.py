@@ -45,6 +45,23 @@ class ClientControls(unittest.TestCase):
                                  accepted_guarantees=["promise"], history_retention_ms=1)
         self.jobs = Jobs(None, expected_owner="owner", required_guarantees=["promise"])
 
+    def test_link_result_uses_existing_generated_client(self):
+        calls, replies = [], [w.ResultLink(outcome="linked", receipt=self.receipt, size=3),
+                              w.ResultLink(outcome="remote")]
+        class Transport:
+            def exchange_frame(self, frame):
+                request = w._service_decode(w._read_oa_service_frame, frame)
+                args = w._service_decode(w._read_oa_operation_control_link_result_arguments, request.arguments, 1)
+                calls.append((request.service, request.method, args.identity, args.destination))
+                result = w._OperationControlLinkResultResult(value=replies[len(calls)-1])
+                payload = w._service_encode(w._write_oa_operation_control_link_result_result, result, 1)
+                return w._service_encode(w._write_oa_service_reply, w._ServiceReply(version=1, service=request.service, method=request.method, ok=True, payload=payload), 0)
+        jobs = Jobs(Transport(), expected_owner="owner")
+        for reply in replies:
+            self.assertEqual(jobs.link_result(self.id, "C:/output/result"), reply)
+        self.assertEqual(calls, [("abstraction.job/operations@1", "LinkResult", self.id, "C:/output/result")] * 2)
+        self.assertIs(Jobs.link_result, w.OperationControlClient.link_result)
+
     def test_acceptance_identity_owner_guarantees_and_unknown(self):
         for field, value in [("logical_owner","other"),("operation_id",""),
                              ("accepted_guarantees",[]),("accepted_guarantees",["promise","promise"]),("history_retention_ms",0),

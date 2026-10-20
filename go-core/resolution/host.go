@@ -30,8 +30,10 @@ func DefaultEndpoint() string {
 // unverified clients. Installed clients use bootstrap.SelectInstalled, whose
 // endpoint and independent server expectation must stay together. Endpoint
 // naming supplies no server trust by itself.
+// A test binary without the live-test opt-in refuses default name derivation;
+// an explicit environment endpoint remains a caller-owned choice.
 func CheckedDefaultEndpoint() (string, error) {
-	if endpoint := os.Getenv("ABSTRACTION_RUNTIME_ENDPOINT"); endpoint != "" {
+	if endpoint := os.Getenv(bootstrap.RuntimeEndpointVariable); endpoint != "" {
 		return endpoint, nil
 	}
 	return bootstrap.Endpoint("runtime-v1")
@@ -91,7 +93,7 @@ func (h *Host) Serve(ctx context.Context) error {
 	defer h.workers.Wait()
 	defer h.Close()
 	// Bound active connections, including clients which never send a frame.
-	slots := make(chan struct{}, 64)
+	slots := listen.NewCallAdmission(64)
 	for {
 		conn, err := h.listener.Accept()
 		if err != nil {
@@ -100,19 +102,18 @@ func (h *Host) Serve(ctx context.Context) error {
 			}
 			return err
 		}
-		select {
-		case slots <- struct{}{}:
-		case <-h.ctx.Done():
+		if h.ctx.Err() != nil {
 			_ = conn.Close()
 			return nil
-		default:
-			_ = conn.Close()
+		}
+		release, admitted := slots.Take(conn)
+		if !admitted {
 			continue
 		}
 		h.workers.Add(1)
 		go func() {
 			defer h.workers.Done()
-			defer func() { <-slots }()
+			defer release()
 			defer conn.Close()
 			callCtx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
 			defer cancel()

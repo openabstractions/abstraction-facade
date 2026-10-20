@@ -4,10 +4,10 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-This optional crate adds `CredentialsMachine` to the pure facade `Machine<C>`.
+This optional crate adds `CredentialsMachine` to the pure facade [`Machine<C>`](https://openabstractions.github.io/reference.html#concept-facade.machine-client).
 `resolve_credentials(vec![], abstraction_facade_native::Scope::Local)` returns `Credentials<Binding<C>>` for
 `abstraction.credentials/holder@1`; `resolve_credentials_applier(vec![], abstraction_facade_native::Scope::Local)`
-returns `CredentialApplier<Binding<C>>` for `abstraction.credentials/applier@1`.
+returns `CredentialApplier<Binding<C>>` for [`abstraction.credentials/applier@1`](https://openabstractions.github.io/reference.html#concept-credentials.applier-service).
 Select installed native IPC through the separate facade-native crate.
 
 `Credentials::store`, `rotate`, `revoke`, `list` and `audit` are each a rights

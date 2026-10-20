@@ -96,7 +96,9 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 		composed.Current.RegisteredBy != me || composed.Current.RegisteredAt != at {
 		t.Fatal("composed registration provenance", composed, err)
 	}
-	if opened, err := content.Open(ctx, digest); err != nil || opened.Outcome.String() != "unavailable" {
+	// Rights unknown_action is evaluated (CONV C1, RIGHTS-E1); the
+	// published content adapter folds that refusal to forbidden.
+	if opened, err := content.Open(ctx, digest); err != nil || opened.Outcome.String() != "forbidden" {
 		t.Fatal("unregistered action decided", opened, err)
 	}
 	stale, err := operator.RegisterActionContext(ctx, "unobserved", registered)
@@ -155,7 +157,7 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 	if absent, err := operator.RetireActionContext(ctx, retired.Revision, registered); err != nil || absent.Outcome.String() != "unknown" {
 		t.Fatal(absent, err)
 	}
-	if opened, err := content.Open(ctx, digest); err != nil || opened.Outcome.String() != "unavailable" {
+	if opened, err := content.Open(ctx, digest); err != nil || opened.Outcome.String() != "forbidden" {
 		t.Fatal("retired action decided", opened, err)
 	}
 }

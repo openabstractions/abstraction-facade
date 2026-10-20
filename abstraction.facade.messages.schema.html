@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenAbstractions — schema</title>
+<link rel="stylesheet" href="style.css">
+
+<main>
+<nav class="site" aria-label="Primary navigation"><a class="name" href="index.html">OpenAbstractions</a>
+<a href="adopt.html">Adopt</a><a href="cases.html">Cases</a><span class="nav-devs-label">for developers</span><a href="reference.html">Reference</a><a href="coverage.html">Coverage</a><a href="catalogue.html">Catalogue</a><a href="https://github.com/openabstractions">GitHub</a></nav>
+
+
+<h1>Schema</h1>
+<p class="lead">Use this reference to inspect fields, methods, accepted values and failure outcomes. For setup and working examples, start with the <a href="reference.html">API guide</a>.</p>
+<p>Definition: <code>abstraction.facade.messages</code></p>
+<nav aria-label="Schema sections" class="meta"><a href="#service-Messages">Messages</a> · <a href="#types">Types</a> · <a href="#structs">Fields</a> · <a href="#enums">Enumerations</a> · <a href="#encoding">Encoding</a> · <a href="#refusals">Refusals</a></nav>
+<h2 id="service-Messages">Service <code>Messages</code> <span class="tag">[DEF-S1]</span></h2>
+<p>PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host. Codex sender and Claude receiver use separate explicitly kept native launchers. OA derives actors from current account/program/process evidence and never impersonates the person. Durable CAS acceptance, native inbox ownership and person-only pair consent remain receiving authority. Active Wait is the first milestone; reliable idle delivery/rearm and public API freeze remain held.</p>
+<p>Wire identity: <code>abstraction.facade/messages@1</code></p>
+<p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Observe body-free delivery evidence for the authenticated original source peer&#39;s accepted reference under the actual current pairing epoch. Source runtimes derive the reference from their original native actor&#39;s accepted forwarding record before polling. A locator supplies no authority. The receiver checks authenticated source peer, intended local owner and current epoch before and after disclosure. Native direct callers and unrelated peers are forbidden. Revocation or unavailable proof cannot invent a receipt. This method sends no body, grants no resource permission, acknowledges nothing and performs no Send replay.</p>
+<h3><code>ObserveDelivery</code></h3><p><code>request-response</code> <code>ObserveDeliveryResult</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
+<li>Argument 1: <code>MessageRef</code> <code>reference</code> (required, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>pairing_epoch</code> (required; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Metadata-only inventory for the actual native Panel operator, under the same personOperator fence as ReadForPerson and StopForPerson. Bound live chat names and runtime last-seen times only; no body, native handle or unbound helper inventory. Cursor binds caller, native ownership, rights, membership, semantic row fields and runtime epoch; foreign or stale semantic cursor is gap. last_seen_unix_ms is observation telemetry excluded from snapshot identity; returned rows carry fresh observed last_seen_unix_ms. Authorization is rechecked before disclosure. Ordinary enrolled helpers and remote callers are forbidden.</p>
+<h3><code>InboxesForPerson</code></h3><p><code>request-response</code> <code>InboxPage</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Open a send-only source or bind an independently supplied host chat under the retained native owner. source_context identifies the exact actual source row on source_instance, in the caller&#39;s native process; it never supplies the receiving address. The runtime allocates and returns that store-scoped address. Until the receiving instance declares the returned context, page preserves existing custody and advertises nothing. A successful newer instance takes over the one inbox and the old source/receiver return ended. A source-only helper is absent from receiving discovery. chat_title is bounded sanitized untrusted display text; absent title is unnamed and last_seen_unix_ms is runtime observation time. Late renewal, invalidation and EOF cannot withdraw a newer owner.</p>
+<h3><code>InboxOpenChat</code></h3><p><code>request-response</code> <code>ChatInboxChange</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>string</code> <code>status</code> (required; length ..800 UTF-8 bytes; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 4: <code>ChatBinding</code> <code>binding</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Send under the actual retained source owner while sealing a separate current declared canonical chat return route. Ordinary Send remains unchanged. The immutable acceptance retains the source occurrence and return route separately. Header.from_context and replies use that sealed route. No body ownership, permission or automatic retry is added. A new occurrence cannot reconcile or impersonate the original source occurrence. Remote callers cannot invoke this operation.</p>
+<h3><code>SendChat</code></h3><p><code>request-response</code> <code>SendResult</code> · idempotency key request.request.idempotency_key</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>ChatSendRequest</code> <code>request</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. Without context or context_title, select the newest opened live inbox of the authorized local program, breaking equal open times by context. With no live inbox, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection.</p>
+<h3><code>Prepare</code></h3><p><code>request-response</code> <code>PrepareResult</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>PrepareRequest</code> <code>request</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Reply through the existing native recipient/context/Send authority to one canonical incoming question. This makes no prior-body-read claim. The service derives route, sanitized subject, original expiry and paired return correlation from stored question/actor facts. Pin the first simplified request fingerprint in the existing question state before dispatch; changed body conflicts and identical calls reconcile existing custody before terminal/deadline rejection. A new occurrence cannot impersonate the original publisher; unreconcilable custody remains unknown. No second store, outbox, permission or automatic retry. Paired return delegates existing permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward this local operation.</p>
+<h3><code>Reply</code></h3><p><code>request-response</code> <code>SendResult</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>string</code> <code>message_id</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 4: <code>string</code> <code>body</code> (required; length ..8192 UTF-8 bytes; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Open the native caller&#39;s live presence context. Current trusted kept-agent class and independent process pin are required. Status has at most200 Unicode scalar values. No launch or activation.</p>
+<h3><code>InboxOpen</code></h3><p><code>request-response</code> <code>InboxChange</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>string</code> <code>status</code> (required; length ..800 UTF-8 bytes; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Read permission-filtered open inbox metadata with stable bounded pagination. Native local callers may select one paired key. A remote leaf requires empty query.peer_key and filters for its authenticated peer; no presence or message is created.</p>
+<h3><code>InboxesList</code></h3><p><code>request-response</code> <code>InboxPage</code> · readonly</p><ul>
+<li>Argument 1: <code>InboxQuery</code> <code>query</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Local admission requires a nonempty retained native owning instance and forbids caller-supplied origin/pairing_epoch. An exact peer_key forwards once after separate source permission; the runtime derives origin claims. Remote admission requires empty instance, intended local peer_key and origin, authorizes only authenticated remote:&lt;SPKI&gt;, and never forwards. Inbox/body/person operations remain local. Exact receiver consent is person-only. Canonical key lookup precedes limits, including remote namespace partitioning. Remote quotas aggregate by peer and receiver. References grant no authority. A remote reply is a new authorized peer Send carrying foreign correlation only; it never mutates a destination-local question. Remote withdrawal is explicitly unsupported before permission or budget effects. Possibly dispatched reply loss is unknown and requires explicit same-peer/key/body reconciliation; no outbox or automatic retry. Current local reply/cancellation rules remain unchanged.</p>
+<h3><code>Send</code></h3><p><code>request-response</code> <code>SendResult</code> · idempotency key request.idempotency_key</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>SendRequest</code> <code>request</code> (required, including zero/false/empty)</li>
+</ul>
+<p>body view requires a nonempty actual owning instance, its retained native process and empty revision; after acknowledges only its received page. headers view requires empty instance and after, authenticates the current enrolled native account/program/session for the explicit context, and works without presence or an open inbox. It opens/renews/takes over no inbox and uses revision to wait. An admitted positive-duration headers RPC may establish watching only while its actual native occurrence remains live. Recheck enrollment, exact pair permission and expiry before disclosure. Cancellation ends this wait. Runtime close cancels all waits. No activation, execution or idle-wake claim.</p>
+<h3><code>Wait</code></h3><p><code>request-response</code> <code>Page</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>View</code> <code>view</code> (required, including zero/false/empty)</li>
+<li>Argument 4: <code>string</code> <code>after</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 5: <code>string</code> <code>revision</code> (required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 6: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Administrative exception for the actual native Panel operator in the runtime account. Returns at most one canonical retained Message, empty cursor and revision; missing or expired returns an empty page. Recheck native operator authority and expiry before disclosure. No acknowledgment, presence, inbox, agent enrollment or gateway tool. Remote receiving never exposes this method. InboxesForPerson and StopForPerson share this operator check. ObserveDelivery serves authenticated source peers. The other methods remain kept-agent operations.</p>
+<h3><code>ReadForPerson</code></h3><p><code>request-response</code> <code>Page</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>message_id</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Administrative exception for the actual native Panel operator in the runtime account, under the same operator check as ReadForPerson. Stops the receiver start one question woke: the start attempt is durably marked stopped and a running turn is cancelled. It withdraws no permit, acknowledges and changes no message, and starts nothing. Remote receiving never exposes this method.</p>
+<h3><code>StopForPerson</code></h3><p><code>request-response</code> <code>StopResult</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>message_id</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>The actual retained native owner of this inbox states which wake started its current turn: a key this runtime projected on this inbox&#39;s own headers, or empty when the turn ended or a person&#39;s turn began. While set, every message this inbox sends carries the chain of the message that key was projected for. It grants, acknowledges and wakes nothing. Remote callers cannot invoke it.</p>
+<h3><code>TurnWake</code></h3><p><code>request-response</code> <code>TurnWakeResult</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>string</code> <code>wake</code> (required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<h2 id="encoding">Encoding <span class="tag">[DEF-E1]</span></h2>
+<div class="wrap"><table>
+<thead><tr><th>setting</th><th>value</th><th>rule</th></tr></thead>
+<tbody>
+<tr><td><code>escape</code></td><td><code>minimal</code></td><td><span class="tag">[DEF-E2]</span></td></tr>
+<tr><td><code>indent</code></td><td><code>2</code></td><td><span class="tag">[DEF-E3]</span></td></tr>
+<tr><td><code>map_keys</code></td><td><code>utf8-bytes</code></td><td><span class="tag">[DEF-E4]</span></td></tr>
+<tr><td><code>numbers</code></td><td><code>integer-decimal</code></td><td><span class="tag">[DEF-E5]</span></td></tr>
+<tr><td><code>opaque</code></td><td><code>verbatim</code></td><td><span class="tag">[DEF-E6]</span></td></tr>
+<tr><td><code>terminator</code></td><td><code>newline</code></td><td><span class="tag">[DEF-E7]</span></td></tr>
+<tr><td><code>duplicate_keys</code></td><td><code>refuse</code></td><td><span class="tag">[DEF-E8]</span></td></tr>
+<tr><td><code>depth_limit</code></td><td><code>64</code></td><td><span class="tag">[DEF-E9]</span></td></tr>
+</tbody></table></div>
+<h2 id="types">Types</h2>
+<div class="wrap"><table>
+<thead><tr><th>kind</th><th>types</th></tr></thead>
+<tbody>
+<tr><td>built in</td><td><code>ChatMode</code> <code>ChatOrigin</code> <code>Delivery</code> <code>DeliveryObservationOutcome</code> <code>InboxReach</code> <code>Kind</code> <code>Outcome</code> <code>TaskState</code> <code>UndeliveredReason</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
+<tr><td>declared below</td><td><code>ChatLaunch</code> <code>Header</code> <code>MessageRef</code> <code>OriginClaim</code> <code>RemoteOrigin</code> <code>SendRequest</code> <code>rights.RefusalDetail</code></td></tr>
+<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AgentApplication&gt;</code> <code>list&lt;Header&gt;</code> <code>list&lt;Inbox&gt;</code> <code>list&lt;Message&gt;</code> <code>list&lt;ProgramChats&gt;</code></td></tr>
+</tbody></table></div>
+<h2 id="structs">Structs <span class="tag">[DEF-T1]</span></h2>
+<p class="meta">A field is required, or says when it is omitted <span class="tag">[DEF-A4]</span>. Each struct says on its own what it does with a field name it has never heard of <span class="tag">[DEF-A7]</span>. A wire name never moves; where a language must spell it differently the field says so <span class="tag">[DEF-A2]</span>.</p>
+<h3 id="struct-ObserveDeliveryResult"><code>ObserveDeliveryResult</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>DeliveryObservationOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>delivery</code></td><td><code>Delivery</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>3</td><td><code>undelivered</code></td><td><code>UndeliveredReason</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-OriginClaim"><code>OriginClaim</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>namespace</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>application</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>program_label</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>return_context</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-RemoteOrigin"><code>RemoteOrigin</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>peer_key</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>claim</code></td><td><code>OriginClaim</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MessageRef"><code>MessageRef</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>owner_peer_key</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>message_id</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-InboxQuery"><code>InboxQuery</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>cursor</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>peer_key</code></td><td><code>string</code></td><td>optional · omitted when zero; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>pairing_epoch</code></td><td><code>string</code></td><td>optional · omitted when zero; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>receiver</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-SendRequest"><code>SendRequest</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>to</code></td><td><code>string</code></td><td>required; length 1..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>context</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>kind</code></td><td><code>Kind</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>subject</code></td><td><code>string</code></td><td>required; length ..320 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>body</code></td><td><code>string</code></td><td>required; length ..8192 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>idempotency_key</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>expires_unix_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>8</td><td><code>reply_to</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>9</td><td><code>withdraw</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>10</td><td><code>answer_by_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero</td><td>—</td></tr>
+<tr><td>11</td><td><code>peer_key</code></td><td><code>string</code></td><td>optional · omitted when zero; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>12</td><td><code>origin</code></td><td><code>OriginClaim</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>13</td><td><code>reply_reference</code></td><td><code>MessageRef</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>14</td><td><code>withdraw_reference</code></td><td><code>MessageRef</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>16</td><td><code>pairing_epoch</code></td><td><code>string</code></td><td>optional · omitted when zero; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>17</td><td><code>notify_delivered</code></td><td><code>bool</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ChatSendRequest"><code>ChatSendRequest</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>request</code></td><td><code>SendRequest</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>return_context</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-SendResult"><code>SendResult</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>message_id</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>context_id</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>receiver_watching</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>5</td><td><code>awaiting_permission</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>6</td><td><code>retry_after_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>7</td><td><code>reference</code></td><td><code>MessageRef</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>8</td><td><code>reason</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>9</td><td><code>refused</code></td><td><code>bool</code></td><td>optional · omitted when zero</td><td>—</td></tr>
+<tr><td>10</td><td><code>refusal</code></td><td><code>rights.RefusalDetail</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>11</td><td><code>context</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>12</td><td><code>chat_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-PrepareRequest"><code>PrepareRequest</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>receiver</code></td><td><code>string</code></td><td>required; length 1..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>body</code></td><td><code>string</code></td><td>required; length 1..8192 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>context</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>kind</code></td><td><code>Kind</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>5</td><td><code>subject</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..320 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>ttl_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero; range 0..604800000; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>answer_within_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero; range 0..604800000; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>8</td><td><code>context_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-PrepareResult"><code>PrepareResult</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>send_request</code></td><td><code>SendRequest</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>3</td><td><code>reason</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>choices</code></td><td><code>list&lt;Inbox&gt;</code></td><td>optional · omitted when zero; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>chat_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-StopResult"><code>StopResult</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>reason</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-TurnWakeResult"><code>TurnWakeResult</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>reason</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ChatLaunch"><code>ChatLaunch</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>session</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>origin</code></td><td><code>ChatOrigin</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>cwd</code></td><td><code>string</code></td><td>required; length 1..4096 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>mode</code></td><td><code>ChatMode</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ChatBinding"><code>ChatBinding</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>chat_id</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>chat_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>source_instance</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>launch</code></td><td><code>ChatLaunch</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-InboxChange"><code>InboxChange</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>revision</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>holder</code></td><td><code>string</code></td><td>required; length ..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>opened_unix_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ChatInboxChange"><code>ChatInboxChange</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>context</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>revision</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>holder</code></td><td><code>string</code></td><td>required; length ..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>opened_unix_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Inbox"><code>Inbox</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>program</code></td><td><code>string</code></td><td>required; length 1..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>context</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>status</code></td><td><code>string</code></td><td>required; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>revision</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>watching</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>6</td><td><code>last_seen_unix_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>7</td><td><code>reach</code></td><td><code>InboxReach</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>8</td><td><code>chat_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>9</td><td><code>mine</code></td><td><code>bool</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-AgentApplication"><code>AgentApplication</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>program</code></td><td><code>string</code></td><td>required; length 1..68 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>title</code></td><td><code>string</code></td><td>required; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ProgramChats"><code>ProgramChats</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>program</code></td><td><code>string</code></td><td>required; length 1..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>chats</code></td><td><code>i32</code></td><td>required; range 1..4096; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-InboxPage"><code>InboxPage</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>cursor</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>inboxes</code></td><td><code>list&lt;Inbox&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>reason</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>needs_permission</code></td><td><code>list&lt;AgentApplication&gt;</code></td><td>optional · omitted when zero; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>other_chats</code></td><td><code>list&lt;ProgramChats&gt;</code></td><td>optional · omitted when zero; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Header"><code>Header</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>message_id</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>from</code></td><td><code>string</code></td><td>required; length 1..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>from_context</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>to</code></td><td><code>string</code></td><td>required; length 1..68 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>context</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>kind</code></td><td><code>Kind</code></td><td>required</td><td>—</td></tr>
+<tr><td>7</td><td><code>subject</code></td><td><code>string</code></td><td>required; length ..320 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>8</td><td><code>context_id</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>9</td><td><code>expires_unix_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>10</td><td><code>reply_to</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>11</td><td><code>answer_by_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero</td><td>—</td></tr>
+<tr><td>12</td><td><code>task_state</code></td><td><code>TaskState</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>13</td><td><code>refused</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>14</td><td><code>reference</code></td><td><code>MessageRef</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>15</td><td><code>remote_origin</code></td><td><code>RemoteOrigin</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>16</td><td><code>reply_reference</code></td><td><code>MessageRef</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>17</td><td><code>delivery</code></td><td><code>Delivery</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>18</td><td><code>undelivered</code></td><td><code>UndeliveredReason</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>19</td><td><code>count</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 1..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Message"><code>Message</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>header</code></td><td><code>Header</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>idempotency_key</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>body</code></td><td><code>string</code></td><td>required; length ..8192 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Page"><code>Page</code></h3>
+<p class="meta">the document <span class="tag">[DEF-A1]</span> · unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>cursor</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>revision</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>messages</code></td><td><code>list&lt;Message&gt;</code></td><td>required; length ..10 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>headers</code></td><td><code>list&lt;Header&gt;</code></td><td>required; length ..50 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>pending_until_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>reply_until_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>8</td><td><code>wake</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>9</td><td><code>unread</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>10</td><td><code>pending_questions</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>11</td><td><code>oldest_unread_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>12</td><td><code>newest_unread_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>13</td><td><code>awaited_replies</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..50; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>14</td><td><code>oldest_wake</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h2 id="enums">Enumerations <span class="tag">[DEF-T5]</span></h2>
+<p>Enum fields carry JSON strings containing exact member wire spellings, never numeric IDs. Unknown names are preserved with grant and refused as bad_enum with refuse on read and write. Optional absent fields preserve presence separately from an empty string.</p>
+<p class="meta">An enumeration is a closed vocabulary of wire names, and each one says on its own what a reader does with a member it has never heard of <span class="tag">[DEF-A5]</span>.</p>
+<h3 id="enum-Kind"><code>Kind</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>note</code></td><td><code>note</code></td></tr>
+<tr><td>2</td><td><code>question</code></td><td><code>question</code></td></tr>
+<tr><td>3</td><td><code>reply</code></td><td><code>reply</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-TaskState"><code>TaskState</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>submitted</code></td><td><code>submitted</code></td></tr>
+<tr><td>2</td><td><code>completed</code></td><td><code>completed</code></td></tr>
+<tr><td>3</td><td><code>canceled</code></td><td><code>canceled</code></td></tr>
+<tr><td>4</td><td><code>failed</code></td><td><code>failed</code></td></tr>
+<tr><td>5</td><td><code>auth_required</code></td><td><code>auth_required</code></td></tr>
+<tr><td>6</td><td><code>rejected</code></td><td><code>rejected</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-Delivery"><code>Delivery</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>queued</code></td><td><code>queued</code></td></tr>
+<tr><td>2</td><td><code>delivered</code></td><td><code>delivered</code></td></tr>
+<tr><td>3</td><td><code>undelivered</code></td><td><code>undelivered</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-UndeliveredReason"><code>UndeliveredReason</code></h3>
+<p class="meta">a member this reader does not know is <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>expired</code></td><td><code>expired</code></td></tr>
+<tr><td>2</td><td><code>refused</code></td><td><code>refused</code></td></tr>
+<tr><td>3</td><td><code>context_closed</code></td><td><code>context_closed</code></td></tr>
+<tr><td>4</td><td><code>receiver_removed</code></td><td><code>receiver_removed</code></td></tr>
+<tr><td>5</td><td><code>peer_removed</code></td><td><code>peer_removed</code></td></tr>
+<tr><td>6</td><td><code>lost</code></td><td><code>lost</code></td></tr>
+<tr><td>7</td><td><code>unconfirmed</code></td><td><code>unconfirmed</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-DeliveryObservationOutcome"><code>DeliveryObservationOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>observed</code></td><td><code>observed</code></td></tr>
+<tr><td>2</td><td><code>unknown</code></td><td><code>unknown</code></td></tr>
+<tr><td>3</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+<tr><td>4</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>5</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-Outcome"><code>Outcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>sent</code></td><td><code>sent</code></td></tr>
+<tr><td>2</td><td><code>opened</code></td><td><code>opened</code></td></tr>
+<tr><td>3</td><td><code>held</code></td><td><code>held</code></td></tr>
+<tr><td>4</td><td><code>page</code></td><td><code>page</code></td></tr>
+<tr><td>5</td><td><code>gap</code></td><td><code>gap</code></td></tr>
+<tr><td>6</td><td><code>conflict</code></td><td><code>conflict</code></td></tr>
+<tr><td>7</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>8</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+<tr><td>9</td><td><code>exhausted</code></td><td><code>exhausted</code></td></tr>
+<tr><td>10</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>11</td><td><code>unknown</code></td><td><code>unknown</code></td></tr>
+<tr><td>12</td><td><code>ended</code></td><td><code>ended</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-View"><code>View</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>body</code></td><td><code>body</code></td></tr>
+<tr><td>2</td><td><code>headers</code></td><td><code>headers</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-InboxReach"><code>InboxReach</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>open</code></td><td><code>open</code></td></tr>
+<tr><td>2</td><td><code>queued</code></td><td><code>queued</code></td></tr>
+<tr><td>3</td><td><code>starts_on_question</code></td><td><code>starts_on_question</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-ChatOrigin"><code>ChatOrigin</code></h3>
+<p class="meta">a member this reader does not know is <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>desktop</code></td><td><code>desktop</code></td></tr>
+<tr><td>2</td><td><code>cli</code></td><td><code>cli</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-ChatMode"><code>ChatMode</code></h3>
+<p class="meta">a member this reader does not know is <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>plan</code></td><td><code>plan</code></td></tr>
+<tr><td>2</td><td><code>read_only</code></td><td><code>read_only</code></td></tr>
+<tr><td>3</td><td><code>default</code></td><td><code>default</code></td></tr>
+<tr><td>4</td><td><code>accept_edits</code></td><td><code>accept_edits</code></td></tr>
+</tbody></table></div>
+<h2 id="refusals">Refusal words <span class="tag">[DEF-R1]</span></h2>
+<div class="wrap"><table>
+<thead><tr><th>order</th><th>word</th><th>stage</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>malformed</code></td><td><code>grammar</code></td></tr>
+<tr><td>2</td><td><code>bad_string</code></td><td><code>grammar</code></td></tr>
+<tr><td>3</td><td><code>number_spelling</code></td><td><code>grammar</code></td></tr>
+<tr><td>4</td><td><code>wrong_type</code></td><td><code>grammar</code></td></tr>
+<tr><td>5</td><td><code>depth_exceeded</code></td><td><code>grammar</code></td></tr>
+<tr><td>6</td><td><code>duplicate_key</code></td><td><code>grammar</code></td></tr>
+<tr><td>7</td><td><code>duplicate_field</code></td><td><code>structure</code></td></tr>
+<tr><td>8</td><td><code>unknown_field</code></td><td><code>structure</code></td></tr>
+<tr><td>9</td><td><code>missing_field</code></td><td><code>structure</code></td></tr>
+<tr><td>10</td><td><code>bad_enum</code></td><td><code>structure</code></td></tr>
+<tr><td>11</td><td><code>bad_value</code></td><td><code>structure</code></td></tr>
+<tr><td>12</td><td><code>trailing_bytes</code></td><td><code>document</code></td></tr>
+</tbody></table></div>
+
+<footer>
+<p><a href="index.html">Overview</a> · <a href="cases.html">Cases</a> · <a href="reference.html">Reference</a> · <a href="evidence.html">Evidence</a> · <a href="coverage.html">Coverage</a> · <a href="adopt.html">Adopt</a> ·
+<a href="https://github.com/openabstractions">github.com/openabstractions</a></p>
+</footer>
+</main>
+</html>

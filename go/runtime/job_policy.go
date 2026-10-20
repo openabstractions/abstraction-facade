@@ -24,9 +24,9 @@ const (
 // on JobResource itself covers every kind; operator programs hold that one.
 func JobKindResource(kind string) string { return "job:" + kind }
 
-// jobKindName accepts the kind names a rule can name: a lower-case letter,
+// JobKindName accepts the kind names a rule can name: a lower-case letter,
 // then up to 63 lower-case letters, digits, dots, hyphens or underscores.
-func jobKindName(kind string) bool {
+func JobKindName(kind string) bool {
 	if kind == "" || len(kind) > 64 || kind[0] < 'a' || kind[0] > 'z' {
 		return false
 	}
@@ -56,7 +56,11 @@ var JobRightsActions = map[string]string{
 // read without asking the person when JobResource already permits. A kind
 // no rule can name is decided on JobResource alone. Methods without an
 // action keep the host's same-owner Program authorization. No positive decision is cached. An evaluated refusal yields
-// the job contract's forbidden outcome. A decision that cannot be obtained,
+// the job contract's forbidden outcome. When a not_granted Submit decision
+// raised or joined its first-use question, the decider's refusal reason names
+// it, and the job service then adds the questions the executor's
+// questions-only admission raises (acceptanceprovider.QuestionAdmissionChecker,
+// JOB-A16). A decision that cannot be obtained,
 // including an absent decider, yields unavailable [JOB-A9]. Neither changes
 // state.
 func JobPolicyFromRights(decisions Decider, actions map[string]string) acceptanceprovider.MethodPolicy {
@@ -68,11 +72,11 @@ func JobPolicyFromRights(decisions Decider, actions map[string]string) acceptanc
 		unavailable := acceptanceprovider.ErrPolicyUnavailable
 		err := requireDecision(ctx, decisions, peer, action, JobResource, unavailable)
 		kind, kinded := acceptanceprovider.SubmitKind(ctx)
-		if action != JobSubmitAction || !kinded || !jobKindName(kind) || refused(err, "denied") {
+		if action != JobSubmitAction || !kinded || !JobKindName(kind) || refused(err, "denied") {
 			return err
 		}
 		resource := JobKindResource(kind)
-		if refused(err, "not_granted") {
+		if refused(err, rights.DecisionOutcomeNotGranted.String()) {
 			// No contract-wide rule: the kind's rule decides, and its
 			// not_granted asks the person (JOB-A13).
 			return requireDecision(ctx, decisions, peer, action, resource, unavailable)
@@ -86,7 +90,7 @@ func JobPolicyFromRights(decisions Decider, actions map[string]string) acceptanc
 			// the contract-wide decision could not be obtained, so the
 			// refusal is forbidden, never unavailable.
 			return kindErr
-		case err == nil && kindErr != nil && !refused(kindErr, "not_granted") && !refused(kindErr, "forbidden"):
+		case err == nil && kindErr != nil && !refused(kindErr, rights.DecisionOutcomeNotGranted.String()):
 			// Whether the kind is denied is unknown, so the permit cannot
 			// be relied on.
 			return kindErr
@@ -103,8 +107,8 @@ func refused(err error, outcome string) bool {
 
 // A SubjectDecider decides one action on one resource for the account and
 // program a job journal recorded, asking nobody, and answers the decision's
-// outcome word: permitted, denied, not_granted, forbidden, or another word
-// for a decision that could not be obtained.
+// outcome word. Rights' client.Evaluated owns which outcomes represent a
+// policy decision; boundary errors represent a decision not obtained.
 type SubjectDecider func(ctx context.Context, account, program, action, resource string) (string, error)
 
 // errJobStandingUnavailable is a standing decision that could not be obtained.
@@ -122,7 +126,8 @@ var errJobStandingUnavailable = errors.New("runtime jobs: the submitter's rule c
 // be ruled out, is an error.
 func JobStandingFromRights(decide SubjectDecider) acceptanceprovider.StandingDecider {
 	evaluated := func(word string) bool {
-		return word == "permitted" || word == "denied" || word == "not_granted" || word == "forbidden"
+		outcome, _ := rights.ParseDecisionOutcome(word)
+		return rights.Evaluated(outcome)
 	}
 	return func(ctx context.Context, subject acceptanceprovider.AuthenticatedSubject, kind string) (string, error) {
 		if decide == nil {
@@ -136,7 +141,7 @@ func JobStandingFromRights(decide SubjectDecider) acceptanceprovider.StandingDec
 			return "rights:denied", nil
 		}
 		word := ""
-		if jobKindName(kind) {
+		if JobKindName(kind) {
 			if word, err = decide(ctx, subject.Account, subject.Program, JobSubmitAction, JobKindResource(kind)); err != nil {
 				return "", errors.Join(errJobStandingUnavailable, err)
 			}
@@ -148,10 +153,10 @@ func JobStandingFromRights(decide SubjectDecider) acceptanceprovider.StandingDec
 			}
 		}
 		switch {
-		case contract == "permitted" || word == "permitted":
-			return "", nil
 		case !evaluated(contract):
 			return "", errJobStandingUnavailable
+		case contract == "permitted" || word == "permitted":
+			return "", nil
 		case word != "":
 			return "rights:" + word, nil
 		}

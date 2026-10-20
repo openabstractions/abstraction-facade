@@ -1,6 +1,6 @@
 # Application directory experiment
 
-`abstraction.facade/applications@2` is an experimental facade service defined
+[`abstraction.facade/applications@2`](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc) is an experimental facade service defined
 in `facade.thrift`. OA owns persistent application manifests and short-lived
 instance leases. This service reuses the directory, native identity and rights
 boundaries needed for application discovery. Evidence for a separate capability remains pending.
@@ -24,10 +24,21 @@ and resolution of that exact older profile reports `incompatible`.
   `application.manage` never covers the caller's own descriptor, and
   `register_self` never covers another program's. A title that reads as
   OpenAbstractions (`client.ReservedApplicationTitle`) is invalid, reason
-  `title`, on both paths; an entry stored earlier keeps loading. A
-  self-registered entry carries `self_registered` until the person answers
-  Keep to the runtime's own native question, asked once at registration and
-  again on `AskConfirmation` (asks ASK-R11); readers show it as
+  `title`, on both paths; an entry stored earlier keeps loading.
+  Registration raises no person question; rights decide it and Apps lists the
+  result. `Register` is create-only: the same program registering its name
+  again updates the entry and keeps its confirmation when it carries the
+  entry's recorded signer or image pin, and any other program, the same path
+  holding another image included, meets `conflict` with the entry unchanged.
+  A Keep question is raised only when the person acts on that entry in Apps,
+  or presses Connect for it in the Panel's Catalog (VISION 2026-10-06, amended
+  2026-11-10). A raised question that expires or leaves the Book unanswered is
+  asked again at the next runtime start while the entry waits. The person's Set up answer keeps
+  the self-registered apps Setup's question named, with provenance `setup`
+  (VISION 2026-10-31). Undo of a Setup Keep returns the entry to unconfirmed
+  through AskConfirmation. A self-registered entry carries `self_registered`
+  until the person answers Keep to the runtime's own native question, asked
+  on `AskConfirmation` (asks ASK-R11); readers show it as
   "<title> (added itself)". The question names the program the platform
   proved for the registering connection, by that path rather than the
   descriptor's spelling, and shows the publisher bound from the same
@@ -37,7 +48,8 @@ and resolution of that exact older profile reports `incompatible`.
   at a time: another one while it awaits the person is `conflict`, reason
   `unconfirmed`. The mark lives in `self-registered.json` beside
   `descriptors.json`, with the id of the question asked for that
-  registration and the bound program and publisher; only the answer to that question
+  registration, once the person asked it, and the bound program and
+  publisher; only the answer to that question
   acts on the entry, after a restart included. After a self-registration
   the runtime writes `application.read` and `application.activate` on
   `app:<name>` for each operator program that has no rule there, why
@@ -45,11 +57,13 @@ and resolution of that exact older profile reports `incompatible`.
   there stays. Registration grants the registered program no invocation,
   read, announce or activation permission. An application's installer hands
   its manifest to a holder of that permission, the OA Panel, which registers
-  it after the person confirms. That confirmation also has the Panel write
+  it with no question. A registration refused with `conflict` waits in Apps
+  as Not connected; its Connect click replaces the named entry through
+  `Remove` and `Register`. A registration also has the Panel write
   `application.read` and `application.activate` on `app:<name>` for its own
-  program in one conditional edit, with the person's click as its authority,
-  so the person's control surface lists and opens what they registered; a
-  confirmed `Remove` clears both rules. Installation names no app. The manifest file is the descriptor's wire
+  program in one conditional edit, so the person's control surface lists and
+  opens it; the uninstaller's `Remove` of its own program's entry clears both
+  rules. Installation names no app. The manifest file is the descriptor's wire
   form; `client.ParseApplicationDescriptor` reads it and
   `client.ValidApplicationDescriptor` is the one bounds check the service
   applies at `Register`.
@@ -80,7 +94,117 @@ Interfaces and contexts are attributed application metadata. They contain no
 callable endpoint, launch command or independent grant. Placement `local`
 (`scope=local` on the wire) records this directory's provenance. Remote
 announcements are unsupported by this service and cannot be relabelled as local. Native identity uses the shared IPC
-listener's Program proof; the current macOS limitation refuses access.
+listener's [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need) proof; the current macOS limitation refuses access.
+
+## Connect is the Keep (architect ruling 2026-11-11)
+
+The ruling. The adopter connector README records the exact example wording under "Catalog connection and update".
+
+Yes, the person's Connect click in the Panel is the Keep, with no second question; the delivery fix and re-ask at start are accepted. Bind the click to the exact bytes and a short window:
+
+1. Expectation record: the Panel's Connect handler writes one record through the operator interface: {app name, program path, SHA-256 pin, expires_at = now + 10 min, single use}. Only a person's click in the Panel window creates it. No public, MCP or agent route can create it; an agent asking to connect an app goes through Asks.
+2. Match: when register-self arrives with the same name, the same normalized path and file SHA-256 equal to the pin, inside the window, applications records the entry as kept with decision source panel_connect and consumes the record. Any mismatch (hash, path, name, expired, already used) leaves the entry waiting and raises the AskConfirmation question as your delivery fix does.
+3. Tell and Undo (CONV-U1) writes one Activity line saying the application connected to OpenAbstractions. Undo removes only the registration.
+4. Every case without a matching expectation uses the plain fallback question asking whether the application may work with OpenAbstractions. It offers Allow and Don't allow, with the unsigned note behind Show details.
+5. Existing continuity re-pin for a kept connector stays as is.
+
+Security review: this is a rights change, so it rides the R31 single pass. Checklist: the expectation is creatable only from the Panel's person-driven UI path; the match covers name, path and hash; the record is single-use and expires; a mismatch falls back to the question.
+
+How it is built:
+
+- `ExpectConnect` records the expectation on the operator-only
+  `abstraction.applications/operator@1` (architect ruling 2026-11-11, second
+  ruling); `applications@3` does not carry it. Admission is the caller's
+  same-account Program proof and the operator check narrowed to the Panel
+  program, one of the operator programs that is neither a runtime image nor
+  the presenter, holding `application.manage`. The runtime holds the record
+  in memory for ten minutes; a restart drops it and the person is asked
+  instead.
+- The Panel calls it only from its Catalog Connect handler, the POST its
+  window's Connect button makes, with the connector path and the SHA-256 the
+  build's extension pin names for the connector. A connector on disk that
+  differs from that pin gets the pinned integration installed again first.
+- Every applied own registration through applications@3 runs the match after
+  its hold on the image is released, the unchanged re-registration of an
+  entry already waiting included. A match takes the record and keeps the entry
+  through the same conditional edit a Keep answer makes; a Keep question open
+  about it is retired. `connect-kept.json` beside the directory records the
+  Keep with decision `panel_connect`, the program and the pin.
+- The Panel then reads the entry. Kept: one Activity line with Undo, which
+  removes the registration. Waiting: AskConfirmation raises the Keep question.
+
+## An OA upgrade updates a kept integration (architect, 2026-11-12)
+
+The ruling, as the coordinator relayed it: automatic integration update on an
+OA upgrade is decided by the owner's decisions of 2026-11-03 (agent
+connections update under their first Keep: same source, non-widening, six
+bounds) and 2026-11-11 point 4 (a same-source, non-widening connector update
+raises no question); the architect confirmed it. An expectation is written for
+each integration that is already connected and that OA replaces: {app name,
+path, new pinned SHA-256}. It lives until that integration next registers or
+until the next OA upgrade, and it is single use. The six bounds: the same app,
+account and binding; the same authenticated OA source, refusing a downgrade or
+another publisher; no rights wider than kept, a widening update being the
+person-only question; a person's disconnect wins; act, tell, Undo, with one
+Activity line naming the integration and the OpenAbstractions version that
+updated it. Undo restores the previous pinned connector while it is kept. An
+app never connected is never connected by an upgrade. The
+Catalog's Update button stays for the case the upgrade did not cover.
+
+The adopter connector README names the original Setup owner under "Catalog connection and update".
+
+- The Setup step writes and applies the expectation: the step the installer's
+  Finish runs after a core upgrade (`--finish --update`) and the one each
+  sign-in runs. It holds the build's integration pin and extension MSI, and it
+  runs as the person. An upgrade is a connector pin other than the one the
+  Panel's record last saw.
+- The expectation is the Panel's per-integration record in Setup's config
+  folder. It records the app, connector path, pinned SHA-256 and OA version.
+  A later build's pin replaces it; applying it uses it.
+- It is written only for the entry kept and turned on at the
+  connector's own path (applications@3 state enabled), and only when the
+  connector differs from the pin, the pin is no earlier one OA installed, and
+  the person did not undo this pin.
+- While the application's programs run, its folder is left alone and the expectation
+  waits for a later step.
+- Applying it installs the pinned MSI (checked by its SHA-256), holds the
+  connector against the pinned size and SHA-256, and re-pins the kept entry
+  to it as the installing operator (ruling 2026-11-10). The re-pin keeps the
+  entry's state, title and grants. A connector that differs from the pin
+  after the install is never pinned: the entry stays on its earlier image and
+  the Catalog row reads "changed since you connected it".
+- The Activity line's Undo installs the integration MSI the update replaced
+  and re-pins the kept entry to the connector image it had, by size and
+  SHA-256. That build's pin is then left to the Catalog's Update. The update
+  records the kept MSI's SHA-256, and Undo installs the MSI only while it
+  still hashes to it.
+
+## A kept integration shares the card (architect R35, 2026-11-12)
+
+The owner approved the hold right; the architect ruled how an OA integration
+is known. It is known by its image: the entry the person kept, by any route,
+whose current image is OA's release pin for it, the connector SHA-256 the
+release's integration manifest carries (`adopter_assets.json`
+`connector_sha256`). The runtime holds no release manifest. The Panel names
+the pin through ExpectConnect, and the runtime records it in
+`connect-kept.json` only when the image registering next hashes to it: the
+person's Connect click (`panel_connect`), or the installing operator's
+re-pin of a kept entry (`installer_update`). Setup's step writes the
+`installer_update` record on each integration update and, once, for a kept
+integration whose connector already is the pin (the R35 migration: the same
+image re-pinned, with the application closed). A never-connected integration gets
+nothing. Such an entry's program gets `abstraction.resource/hold` on `card:0`
+and `memory`, why "integration keep"; an existing rule, a deny included,
+stays. The app's page in the Panel then says "Shares the graphics card with
+OpenAbstractions."
+
+The holds last as long as the Keep (review R35). The runtime writes them
+once per `connect-kept.json` record and marks the record `holds_written`, so
+the person's Remove of a hold row lasts; a new pin record writes them again.
+At start, and after a Keep, a Connect, a Remove and a turn on or off, the
+runtime retires the "integration keep" permits it wrote for a program that is
+no longer a kept integration: the app was removed or turned off, or its
+image is no longer the pin. A rule the person set stays, a block included.
 
 ## Start log
 
@@ -167,3 +291,115 @@ Executable inspection, platform launch and readiness share the recipe's one
 waiting budget. A stalled inspection or launcher retains one uncertain attempt;
 at most 64 active or retained attempts exist. Manifest removal without an
 attempt releases its generation bookkeeping, bounding churn of unique names.
+
+### Open answers for agents
+
+A stored deny on `application.activate` or on the open verb's class is the
+person's Block for that caller. Every `Activate` path answers it with
+`forbidden` and reason `blocked`. Reason `rights` remains for a caller without
+an activation right and for an agent naming a verb only the person may
+answer. `ActivationResult.title` carries the kept application's display name
+on every answer about a kept application. The agent gateway's
+`oa_applications_open` sentence names the app by that title and tells the
+agent what happened and what it can do in its own chat. No sentence sends the
+person to a manual step in the Panel.
+
+## Person-kept native agent enrollment (unpublished applications@3)
+
+`ReadAgentEnrollment` and `SetAgentEnrollment` use the existing
+`application.manage` operator authority. They accept an existing legacy entry
+without promoting it to a signed-manifest registration. An enable request
+captures the actual registered native image and admits a separate person-only
+agent-Keep question. `pending` reports admission, while `enrolled` requires the
+authenticated answer for that exact durable generation. Generic Keep, manifest
+content and answerer enrollment supply no agent class. Enrollment grants no
+command, messaging or answering permission.
+
+One pending or enrolled record owns a proven account/program's agent class.
+A second logical name for that same Rights subject conflicts and names the
+existing enrollment for operator navigation. Revocation is conditional on its
+current revision and asks no new question. Removal, replacement, disable and
+uncertainty fence classification; a stored class never substitutes for current
+native proof or the gateway's quiet authority check. Existing native program
+identity follows RIGHTS-A3/A5, including same-file-object updates; it introduces
+no content-version subject or executable digest policy. Target application
+host signed-generation checks remain independently required by FAC-M18.
+
+Observing a replacement file object is read-only and classifies it as having no
+agent enrollment. Restoring the original kept object may match the same approval
+while its registration and enrollment generations remain current. Explicit
+revocation, disable, removal or registration replacement invalidates that
+generation; restoring the old object does not restore its approval.
+
+Caller classification uses the existing RIGHTS-A3/A5 proven native Program
+subject. On Windows this is the kernel-bound normalized program path with the
+identity owner's documented mapped-image/path race ceiling. The current file
+key binds the registered image and its approval; it does not prove the bytes or
+FileID mapped by the connected process. An older still-running image of that
+same proven program path may match when the current registered image matches
+the kept approval. FAC-M18 separately retains strict owned target-host
+generation checks.
+
+The metadata stays in the existing bounded self-registration owner under the
+descriptors CAS. Its finite agent kind remains separate from generic pending
+registration. Older writers dropping unfamiliar fields revoke classification;
+old generic Keep supplies no new agent evidence. The shared installed gateway
+is excluded by the actual MSI runtime/component identity, and installation
+ambiguity refuses classification. Other platforms retain explicit unsupported
+native ownership. The Apps control and native question copy remain reserved for
+the owner's C-59 acceptance. Installed adopter plugin-image equivalence and
+per-program launcher artifacts remain separate P-J15 qualification work.
+
+## Owned receiver-start confirmation (unpublished applications@3)
+
+`ConfirmReceiverStart(recipe_digest)` confirms the actual native calling
+occurrence of a runtime-admitted headless child for one exact registered
+recipe. The digest is exactly64 lowercase hexadecimal SHA256 characters.
+It is an equality input, never a transferable invocation token. Applied returns
+empty `instance` and `reason`; it starts nothing and proves no receiver readiness.
+The runtime separately retains the native child handle, birth or sealed
+generation, account/session and owned private channel. The same occurrence may
+confirm again while its canonical question/attempt, recipe, enrollment,
+person consent and pair reservation remain current. Repetition creates no
+start or charge. Missing, expired, revoked, different or uncertain custody
+refuses; no new Right is introduced.
+
+The helper requires both this confirmation through its authenticated native
+runtime connection and exactly one initialization/start dispatch through the
+runtime-owned framed carrier before vendor preflight. A kept executable,
+discoverable recipe arguments, parent name or environment value proves no
+invocation authority. Public Activate and an ordinary application cannot
+manufacture the service's admitted child. Unsupported native ownership or an
+older runtime refuses before vendor execution. Darwin retains its sealed
+bundle-generation requirement; a standalone image supplies no substitute.
+
+Receiver availability independently requires a genuine current native InboxOpen
+for the approved receiver identity, account, session, context and enrollment.
+Another eligible occurrence may accept the question. Availability does not
+attest a vendor, model or causal process relationship to the launcher child.
+Runtime start and program-reported execution remain separate Activity facts.
+
+## Declared model choices (unpublished applications@3)
+
+`Manifest.profiles` optionally carries `SelectionProfiles.entries`: at most16
+unique selection-policy names and their known router modalities. Names use the
+existing selection grammar `[a-z0-9][a-z0-9_-]{0,63}`. All seven current router
+profiles can filter the existing Models chooser. A declaration creates no saved
+policy, invocation capability or permission. SelectionPolicyV2 and its existing
+operator retain state, actual account/program scope and conditional revisions.
+
+Absence preserves legacy chooser conventions. A present empty entries list
+means no chooser. Present entries replace generic conventions for that native
+program. Across caller-visible effective registrations of one program, identical
+name/profile pairs deduplicate; contradictory modalities for one name make that
+key unavailable and disable edits. Distinct names remain separate choices even
+for one modality. Directory visibility and precedence remain service-owned.
+
+The Panel receives this metadata through authorized native applications@3
+Observe, joins the exact account/program/application identity and current
+registration revision, and uses program/name keys for reads, edits and fallback
+order. Failed or stale receiving clears declaration controls and never invents
+legacy fallback for an uncertain registration. The closed applications@1/@2
+records remain unchanged. Older unpublished@3 readers refuse a newly present
+profiles member; absent manifests retain their prior bytes. Publication of the
+new train includes its matching generated clients and runtime.

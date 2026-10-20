@@ -1,0 +1,192 @@
+#include <node_api.h>
+#include <abstraction/facade/appmodel.h>
+#include <abstraction/facade/appmodel_mcp.h>
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr napi_type_tag tag{0x8c4c8a6b4f784074ULL, 0xb09dc0b7b7742512ULL};
+constexpr napi_type_tag session_tag{0x037e95048d6943ecULL, 0xb73384f90f2aa825ULL};
+struct Model { oa_appmodel* value = nullptr; ~Model(){if(value)oa_appmodel_destroy(value);} };
+struct Session { oa_appmodel_session* value = nullptr; napi_ref model = nullptr; napi_env env = nullptr;
+    ~Session(){if(value)oa_appmodel_session_destroy(value);if(model)napi_delete_reference(env,model);} };
+void check(napi_status s) { if (s != napi_ok) throw "invalid native binding argument"; }
+oa_appmodel_bytes span(const std::string& s) { return {s.data(), s.size()}; }
+struct NativeFailure {std::string word,message;};
+void status(oa_appmodel_status s, const oa_appmodel_error& error = {}) {
+    if (s != OA_APPMODEL_OK) {std::string word=error.word?error.word:"AppModel native operation refused";throw NativeFailure{word,word+" at byte "+std::to_string(error.offset)};}
+}
+napi_value undefined(napi_env env) { napi_value v; check(napi_get_undefined(env, &v)); return v; }
+napi_value integer(napi_env env, uint64_t n) { napi_value v; check(napi_create_bigint_uint64(env, n, &v)); return v; }
+napi_value number(napi_env env, int n) { napi_value v; check(napi_create_int32(env, n, &v)); return v; }
+napi_value bytes(napi_env env, const char* p, size_t n) { napi_value v; check(napi_create_buffer_copy(env, n, p, nullptr, &v)); return v; }
+void property(napi_env env, napi_value object, const char* key, napi_value value) { check(napi_set_named_property(env, object, key, value)); }
+struct Args {
+    napi_env env; napi_value values[12]{}; size_t count = 12;
+    Args(napi_env env, napi_callback_info info) : env(env) { check(napi_get_cb_info(env, info, &count, values, nullptr, nullptr)); }
+    napi_value at(size_t n) { if (n >= count) throw "missing native binding argument"; return values[n]; }
+    std::string text(size_t n, bool frame = true) {
+        auto value = at(n); bool buffer = false; check(napi_is_buffer(env, value, &buffer));
+        if (buffer) { void* p; size_t length; check(napi_get_buffer_info(env, value, &p, &length)); if (frame && length > 1048576) throw "native span exceeds bound"; return std::string(static_cast<char*>(p), length); }
+        napi_valuetype type; check(napi_typeof(env, value, &type));
+        if (type != napi_string) throw "native span requires a string or Buffer";
+        size_t length; check(napi_get_value_string_utf8(env, value, nullptr, 0, &length));
+        if (frame && length > 1048576) throw "native span exceeds bound";
+        std::vector<char> out(length + 1); check(napi_get_value_string_utf8(env, value, out.data(), out.size(), &length));
+        return std::string(out.data(), length);
+    }
+    uint64_t id(size_t n) { uint64_t value; bool lossless; check(napi_get_value_bigint_uint64(env, at(n), &value, &lossless)); if (!lossless) throw "native handle outside uint64"; return value; }
+    Model* model() {
+        bool valid; check(napi_check_object_type_tag(env, at(0), &tag, &valid)); if (!valid) throw "foreign native handle";
+        void* p; check(napi_unwrap(env, at(0), &p)); auto model = static_cast<Model*>(p);
+        if (!model || !model->value) throw "AppModel instance disposed"; return model;
+    }
+    Session* session() {
+        bool valid; check(napi_check_object_type_tag(env, at(0), &session_tag, &valid)); if (!valid) throw "foreign native session";
+        void* p; check(napi_unwrap(env, at(0), &p)); auto session = static_cast<Session*>(p);
+        if (!session || !session->value) throw "AppModel session disposed"; return session;
+    }
+};
+template<class F> napi_value call(napi_env env, napi_callback_info info, F body) {
+    try { Args args(env, info); return body(args); }
+    catch (const NativeFailure& e) {napi_value message,error,word;
+        if(napi_create_string_utf8(env,e.message.data(),e.message.size(),&message)==napi_ok && napi_create_error(env,nullptr,message,&error)==napi_ok && napi_create_string_utf8(env,e.word.data(),e.word.size(),&word)==napi_ok && napi_set_named_property(env,error,"word",word)==napi_ok)napi_throw(env,error);
+        else napi_throw_error(env,nullptr,"AppModel native operation refused");}
+    catch (const std::string& e) { napi_throw_error(env, nullptr, e.c_str()); }
+    catch (const char* e) { napi_throw_type_error(env, nullptr, e); }
+    catch (...) { napi_throw_error(env, nullptr, "AppModel binding failure"); }
+    return nullptr;
+}
+template<class F> napi_value output(napi_env env, F operation) {
+    std::vector<char> storage(1048576); oa_appmodel_buffer out{storage.data(), storage.size(), 0}; oa_appmodel_error error{};
+    auto result = operation(&out, &error);
+    if (result == OA_APPMODEL_BUFFER) { storage.resize(out.size); out.data = storage.data(); out.capacity = storage.size(); result = operation(&out, &error); }
+    status(result, error); return bytes(env, storage.data(), out.size);
+}
+napi_value create(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) {
+        auto instance = a.text(0), bounds = a.text(1), extensions = a.text(2); auto model = std::make_unique<Model>(); oa_appmodel_error error{};
+        status(oa_appmodel_create(span(instance), span(bounds), span(extensions), &model->value, &error), error);
+        napi_value value; check(napi_create_object(env, &value)); check(napi_type_tag_object(env, value, &tag));
+        check(napi_wrap(env, value, model.get(), [](napi_env, void* p, void*) {
+            auto m = static_cast<Model*>(p);
+            // The JS scheduler keeps this object rooted until requests and
+            // callbacks retire. BUSY preserves storage rather than freeing a
+            // handle a malformed caller left outstanding.
+            delete m;
+        }, nullptr, nullptr));
+        model.release(); return value;
+    });
+}
+napi_value dispose(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto m = a.model(); status(oa_appmodel_destroy(m->value)); m->value = nullptr; return undefined(env); }); }
+napi_value request_id(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { return integer(env, oa_appmodel_request_id(a.model()->value)); }); }
+napi_value kind(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(1); oa_appmodel_error e{}; status(oa_appmodel_kind(a.model()->value, span(raw), &e), e); return undefined(env); }); }
+napi_value command(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(1); oa_appmodel_error e{}; status(oa_appmodel_command(a.model()->value, span(raw), a.id(2), &e), e); return undefined(env); }); }
+napi_value declaration_prefix(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) {auto name=a.text(1),cls=a.text(2);oa_appmodel_error e{};status(oa_appmodel_declaration_prefix(a.model()->value,span(name),span(cls),&e),e);return undefined(env);}); }
+napi_value context(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) { auto name = a.text(1), title = a.text(2), entities = a.text(3), collections = a.text(4); uint64_t h; oa_appmodel_error e{};
+        status(oa_appmodel_context_open(a.model()->value, span(name), span(title), {span(entities), span(collections)}, &h, &e), e); return integer(env, h); });
+}
+napi_value context_ref(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { return output(env, [&](auto out, auto e) { return oa_appmodel_context_ref(a.model()->value, a.id(1), out, e); }); }); }
+napi_value context_entry(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { return output(env, [&](auto out, auto e) { return oa_appmodel_context_entry(a.model()->value, a.id(1), out, e); }); }); }
+napi_value default_bounds(napi_env env, napi_callback_info info) { return call(env, info, [&](Args&) { return output(env, [&](auto out, auto) { return oa_appmodel_default_bounds(out); }); }); }
+napi_value withdraw_kind(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto name = a.text(1); oa_appmodel_error e{}; status(oa_appmodel_withdraw_kind(a.model()->value, span(name), &e), e); return undefined(env); }); }
+napi_value withdraw_command(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto name = a.text(1); oa_appmodel_error e{}; status(oa_appmodel_withdraw_command(a.model()->value, span(name), &e), e); return undefined(env); }); }
+napi_value proposals(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) { std::vector<char> command(128), invocation(1048576), result(4096);
+        oa_appmodel_buffer c{command.data(), command.size(), 0}, i{invocation.data(), invocation.size(), 0}, r{result.data(), result.size(), 0}; oa_appmodel_error e{};
+        auto s = oa_appmodel_proposal_at(a.model()->value, a.id(1), static_cast<size_t>(a.id(2)), &c, &i, &r, &e);
+        if (s == OA_APPMODEL_EMPTY) { napi_value v; check(napi_get_null(env, &v)); return v; } status(s, e);
+        napi_value v; check(napi_create_object(env, &v)); property(env, v, "command", bytes(env, command.data(), c.size));
+        property(env, v, "invocation", bytes(env, invocation.data(), i.size)); property(env, v, "result", bytes(env, result.data(), r.size)); return v; });
+}
+napi_value apply_proposal(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto id = a.text(3); oa_appmodel_error e{}; auto s = oa_appmodel_apply_proposal(a.model()->value, a.id(1), a.id(2), span(id), &e); napi_value v;
+    if (s == OA_APPMODEL_NOT_FOUND) { check(napi_get_boolean(env, false, &v)); return v; } status(s, e); check(napi_get_boolean(env, true, &v)); return v; }); }
+napi_value session_activation(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto app = a.text(1), raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_session_activation(a.session()->value, span(app), span(raw), a.id(3), &e), e); return undefined(env); }); }
+napi_value callback_fault(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { oa_appmodel_error e{};status(oa_appmodel_callback_fault(a.model()->value,a.id(1),&e),e);return undefined(env); }); }
+napi_value complete_activation(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_complete_activation(a.model()->value, a.id(1), span(raw), &e), e); return undefined(env); }); }
+napi_value job_start(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { char storage[128]; oa_appmodel_buffer out{storage, sizeof(storage), 0}; uint64_t h; oa_appmodel_error e{};
+    status(oa_appmodel_job_start(a.model()->value, a.id(1), &h, &out, &e), e); napi_value v; check(napi_create_object(env, &v)); property(env, v, "handle", integer(env, h)); property(env, v, "id", bytes(env, storage, out.size)); return v; }); }
+napi_value job_finish(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto effects = a.text(2), reason = a.text(3); oa_appmodel_error e{}; status(oa_appmodel_job_finish(a.model()->value, a.id(1), span(effects), span(reason), &e), e); return undefined(env); }); }
+napi_value commit(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) { auto entities = a.text(3), collections = a.text(4); oa_appmodel_error e{};
+        status(oa_appmodel_commit(a.model()->value, a.id(1), a.id(2), {span(entities), span(collections)}, &e), e); return undefined(env); });
+}
+napi_value replace(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) { auto entities = a.text(2), collections = a.text(3); oa_appmodel_error e{};
+        status(oa_appmodel_replace(a.model()->value, a.id(1), {span(entities), span(collections)}, &e), e); return undefined(env); });
+}
+napi_value select(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_select(a.model()->value, a.id(1), span(raw), &e), e); return undefined(env); }); }
+napi_value set_selections(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw=a.text(3);oa_appmodel_error e{};status(oa_appmodel_set_selections(a.model()->value,a.id(1),a.id(2),span(raw),&e),e);return undefined(env); }); }
+napi_value context_close(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { oa_appmodel_error e{}; status(oa_appmodel_context_close(a.model()->value, a.id(1), &e), e); return undefined(env); }); }
+napi_value submit(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) { auto method = a.text(2), raw = a.text(3); oa_appmodel_error e{};
+        auto s = a.count > 4 && a.id(4) ? oa_appmodel_submit_from_call(a.model()->value, a.id(4), a.id(1), span(method), span(raw), &e)
+                                      : oa_appmodel_submit(a.model()->value, a.id(1), span(method), span(raw), &e);
+        status(s, e); return undefined(env); });
+}
+napi_value next(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) { std::vector<char> storage(1048576); oa_appmodel_buffer out{storage.data(), storage.size(), 0}; oa_appmodel_event event{}; oa_appmodel_error e{};
+        auto s = oa_appmodel_next(a.model()->value, &event, &out, &e); if (s == OA_APPMODEL_EMPTY) { napi_value value; check(napi_get_null(env, &value)); return value; }
+        if (s == OA_APPMODEL_BUFFER) { storage.resize(out.size); out.data=storage.data(); out.capacity=storage.size(); s=oa_appmodel_next(a.model()->value,&event,&out,&e); } status(s, e);
+        napi_value value; check(napi_create_object(env, &value)); property(env, value, "kind", number(env, event.kind));
+        property(env, value, "context", integer(env, event.context)); property(env, value, "call", integer(env, event.call));
+        property(env, value, "request", integer(env, event.request)); property(env, value, "callback", integer(env, event.callback));
+        property(env, value, "bytes", bytes(env, storage.data(), out.size)); return value; });
+}
+napi_value complete(napi_env env, napi_callback_info info) {
+    return call(env, info, [&](Args& a) { auto outcome = a.text(2), reason = a.text(3), summary = a.text(4), effects = a.text(5), entities = a.text(8), collections = a.text(9);
+        oa_appmodel_completion c{span(outcome), span(reason), span(summary), span(effects), a.id(6), a.id(7), {span(entities), span(collections)}}; oa_appmodel_error e{};
+        status(oa_appmodel_complete(a.model()->value, a.id(1), &c, &e), e); return undefined(env); });
+}
+napi_value end_proposal(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_end_proposal(a.model()->value, a.id(1), span(raw), &e), e); return undefined(env); }); }
+napi_value end_group(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw = a.text(2); oa_appmodel_error e{}; status(oa_appmodel_end_undo_group(a.model()->value, a.id(1), span(raw), &e), e); return undefined(env); }); }
+napi_value close(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { oa_appmodel_error e{}; status(oa_appmodel_close(a.model()->value, &e), e); return undefined(env); }); }
+napi_value complete_read(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto entities=a.text(2),collections=a.text(3); oa_appmodel_error e{}; status(oa_appmodel_complete_read(a.model()->value,a.id(1),{span(entities),span(collections)},&e),e);return undefined(env); }); }
+napi_value refuse_read(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw=a.text(2);oa_appmodel_error e{};status(oa_appmodel_refuse_read(a.model()->value,a.id(1),span(raw),&e),e);return undefined(env); }); }
+napi_value context_release(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { oa_appmodel_error e{};status(oa_appmodel_context_release(a.model()->value,a.id(1),&e),e);return undefined(env); }); }
+napi_value job_release(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { oa_appmodel_error e{};status(oa_appmodel_job_release(a.model()->value,a.id(1),&e),e);return undefined(env); }); }
+napi_value pending(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { return integer(env,oa_appmodel_pending(a.model()->value)); }); }
+napi_value session_create(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) {
+    auto name=a.text(1),version=a.text(2);auto session=std::make_unique<Session>();session->env=env;status(oa_appmodel_session_create(a.model()->value,span(name),span(version),&session->value));
+    napi_value value;check(napi_create_object(env,&value));check(napi_type_tag_object(env,value,&session_tag));check(napi_create_reference(env,a.at(0),1,&session->model));
+    check(napi_wrap(env,value,session.get(),[](napi_env,void* p,void*) { delete static_cast<Session*>(p); },nullptr,nullptr));session.release();return value;
+}); }
+napi_value session_receive(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw=a.text(2);int responding=0;status(oa_appmodel_session_receive(a.session()->value,a.id(1),span(raw),&responding));napi_value value;check(napi_get_boolean(env,responding!=0,&value));return value; }); }
+napi_value session_accept(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto raw=a.text(6,false);oa_appmodel_event e{static_cast<oa_appmodel_event_kind>(a.id(1)),a.id(2),a.id(3),a.id(4),a.id(5)};int consumed=0;uint64_t ticket=0;status(oa_appmodel_session_accept(a.session()->value,&e,span(raw),&consumed,&ticket));napi_value value;check(napi_create_object(env,&value));property(env,value,"consumed",number(env,consumed));property(env,value,"ticket",integer(env,ticket));return value; }); }
+napi_value session_next(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { std::vector<char> storage(1048576);oa_appmodel_buffer out{storage.data(),storage.size(),0};uint64_t ticket=0;auto s=oa_appmodel_session_next(a.session()->value,&ticket,&out);if(s==OA_APPMODEL_EMPTY){napi_value v;check(napi_get_null(env,&v));return v;}if(s==OA_APPMODEL_BUFFER){storage.resize(out.size);out.data=storage.data();out.capacity=storage.size();s=oa_appmodel_session_next(a.session()->value,&ticket,&out);}status(s);napi_value v;check(napi_create_object(env,&v));property(env,v,"ticket",integer(env,ticket));property(env,v,"bytes",bytes(env,storage.data(),out.size));return v; }); }
+napi_value session_retire(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { status(oa_appmodel_session_retire(a.session()->value));return undefined(env); }); }
+napi_value session_destroy(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto s=a.session();status(oa_appmodel_session_destroy(s->value));s->value=nullptr;if(s->model){check(napi_delete_reference(env,s->model));s->model=nullptr;}return undefined(env); }); }
+napi_value annotations(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto name=a.text(0);return output(env,[&](auto out,auto){return oa_appmodel_annotations(span(name),a.id(1)!=0,out);}); }); }
+napi_value protocols(napi_env env, napi_callback_info info) { return call(env, info, [&](Args&) { return output(env,[&](auto out,auto){return oa_appmodel_protocol_versions(out);}); }); }
+napi_value tool_result(napi_env env, napi_callback_info info) { return call(env, info, [&](Args& a) { auto kind=a.text(0),raw=a.text(1);return output(env,[&](auto out,auto){return oa_appmodel_tool_result(span(kind),span(raw),out);}); }); }
+napi_value tool_classes(napi_env env, napi_callback_info info) { return call(env, info, [&](Args&) { return output(env,[&](auto out,auto){return oa_appmodel_tool_classes(out);}); }); }
+napi_value abi_version(napi_env env, napi_callback_info info) { return call(env, info, [&](Args&) { return number(env, oa_appmodel_abi_version()); }); }
+napi_value initialize(napi_env env, napi_value exports) {
+    const napi_property_descriptor methods[] = {
+        {"abiVersion", nullptr, abi_version}, {"create", nullptr, create}, {"dispose", nullptr, dispose}, {"requestId", nullptr, request_id},
+        {"pending",nullptr,pending}, {"completeRead",nullptr,complete_read}, {"refuseRead",nullptr,refuse_read},
+        {"contextRelease",nullptr,context_release}, {"jobRelease",nullptr,job_release},
+        {"sessionCreate",nullptr,session_create}, {"sessionReceive",nullptr,session_receive}, {"sessionAccept",nullptr,session_accept},
+        {"sessionNext",nullptr,session_next}, {"sessionRetire",nullptr,session_retire}, {"sessionDestroy",nullptr,session_destroy},
+        {"annotations",nullptr,annotations}, {"protocolVersions",nullptr,protocols},
+        {"toolResult",nullptr,tool_result},
+        {"toolClasses",nullptr,tool_classes},
+        {"defaultBounds", nullptr, default_bounds}, {"contextEntry", nullptr, context_entry},
+        {"withdrawKind", nullptr, withdraw_kind}, {"withdrawCommand", nullptr, withdraw_command},
+        {"proposalAt", nullptr, proposals}, {"applyProposal", nullptr, apply_proposal},
+        {"sessionActivation", nullptr, session_activation}, {"callbackFault",nullptr,callback_fault}, {"completeActivation", nullptr, complete_activation},
+        {"jobStart", nullptr, job_start}, {"jobFinish", nullptr, job_finish},
+        {"kind", nullptr, kind}, {"command", nullptr, command}, {"context", nullptr, context}, {"contextRef", nullptr, context_ref},
+        {"declarationPrefix",nullptr,declaration_prefix},
+        {"commit", nullptr, commit}, {"replace", nullptr, replace}, {"select", nullptr, select}, {"contextClose", nullptr, context_close},
+        {"setSelections",nullptr,set_selections},
+        {"submit", nullptr, submit}, {"next", nullptr, next}, {"complete", nullptr, complete},
+        {"endProposal", nullptr, end_proposal}, {"endUndoGroup", nullptr, end_group}, {"close", nullptr, close},
+    };
+    check(napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods)); return exports;
+}
+}
+NAPI_MODULE(oa_appmodel_node, initialize)

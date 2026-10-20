@@ -2,10 +2,13 @@ package client
 
 import (
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/openabstractions/abstraction-facade/go-core/resolution"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
@@ -267,6 +270,76 @@ func (c *JobsClient) ObserveWork(ctx context.Context, id api.RequestIdentity) (a
 	}
 	return result, nil
 }
+
+// FollowWork receives one bounded change observation. Cancellation ends this
+// read only; accepted work and explicit CancelWork retain their ownership.
+func (c *JobsClient) FollowWork(ctx context.Context, id api.RequestIdentity, after string, waitMS int64) (api.WorkObservation, error) {
+	var result api.WorkObservation
+	var err error
+	c.FollowWorkPages(ctx, id, after, waitMS)(func(page api.WorkObservation, e error) bool { result, err = page, e; return false })
+	return result, err
+}
+
+// FollowWorkPages validates the generated sequence against the fixed binding.
+// Refusals and errors end it; watch.Follow owns fresh-snapshot restart on gap.
+func (c *JobsClient) FollowWorkPages(ctx context.Context, id api.RequestIdentity, after string, waitMS int64) func(func(api.WorkObservation, error) bool) {
+	return func(yield func(api.WorkObservation, error) bool) {
+		if err := jobIdentity(id); err != nil {
+			yield(api.WorkObservation{}, err)
+			return
+		}
+		if waitMS < 0 || waitMS > 30000 || !workCursor(after) {
+			yield(api.WorkObservation{}, jobError("invalid_observation", "invalid work observation bounds"))
+			return
+		}
+		api.NewOperationControlClient(jobCall{ctx, c.transport}).FollowWorkPages(id, after, waitMS)(func(page api.WorkObservation, err error) bool {
+			if err != nil {
+				var service *api.ServiceError
+				if errors.As(err, &service) && service.Code == "unknown_method" {
+					yield(api.WorkObservation{Outcome: api.WorkObservationOutcomeUnsupported, Mechanism: api.WorkObservationMechanismPolled}, nil)
+				} else {
+					yield(api.WorkObservation{}, err)
+				}
+				return false
+			}
+			valid := page.Mechanism.Known() && page.Outcome.Known() && workCursor(page.Next)
+			switch page.Outcome {
+			case api.WorkObservationOutcomeChanged:
+				valid = valid && page.Next != "" && page.Next != after && page.Snapshot != nil
+				if valid {
+					valid = c.validateObservation(api.ObservationResult{Outcome: api.ObservationOutcomeObserved, Snapshot: page.Snapshot}, id) == nil
+				}
+			case api.WorkObservationOutcomeUnchanged:
+				valid = valid && after != "" && page.Next == after && page.Snapshot == nil
+			case api.WorkObservationOutcomeGap:
+				valid = valid && after != "" && page.Next == after && page.Snapshot == nil
+			default:
+				valid = valid && page.Next == "" && page.Snapshot == nil
+			}
+			if !valid {
+				yield(api.WorkObservation{}, jobError("invalid_observation", "inconsistent work observation"))
+				return false
+			}
+			live := page.Outcome == api.WorkObservationOutcomeChanged || page.Outcome == api.WorkObservationOutcomeUnchanged
+			if live {
+				after = page.Next
+			}
+			return yield(page, nil) && live
+		})
+	}
+}
+
+func workCursor(cursor string) bool {
+	if len(cursor) > 256 || !utf8.ValidString(cursor) {
+		return false
+	}
+	for _, r := range cursor {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
 func (c *JobsClient) validateObservation(result api.ObservationResult, id api.RequestIdentity) error {
 	invalid := func() error { return jobError("invalid_observation", "inconsistent operation observation") }
 	if result.Outcome != api.ObservationOutcomeObserved {
@@ -295,13 +368,17 @@ func (c *JobsClient) validateObservation(result api.ObservationResult, id api.Re
 // chunks and reject any change across calls; this endpoint client keeps no
 // per-operation cache. Waiting cancellation never cancels the work.
 func (c *JobsClient) ReadResult(ctx context.Context, id api.RequestIdentity, offset, maxBytes int64) (api.ResultRead, error) {
+	return c.readResult(ctx, c.transport, id, offset, maxBytes)
+}
+
+func (c *JobsClient) readResult(ctx context.Context, transport jobExchanger, id api.RequestIdentity, offset, maxBytes int64) (api.ResultRead, error) {
 	if err := jobIdentity(id); err != nil {
 		return api.ResultRead{}, err
 	}
-	if offset < 0 || maxBytes < 1 || maxBytes > 65536 {
+	if offset < 0 || maxBytes < 1 || maxBytes > resultChunk {
 		return api.ResultRead{}, jobError("invalid_request", "offset and result chunk limit out of range")
 	}
-	result, err := api.NewOperationControlClient(jobCall{ctx, c.transport}).ReadResult(id, offset, maxBytes)
+	result, err := api.NewOperationControlClient(jobCall{ctx, transport}).ReadResult(id, offset, maxBytes)
 	if err != nil {
 		return api.ResultRead{}, err
 	}
@@ -323,7 +400,7 @@ func (c *JobsClient) validateRead(result api.ResultRead, id api.RequestIdentity,
 		return invalid()
 	}
 	n := int64(len(chunk.Data))
-	if n > maxBytes || n > 65536 || n > chunk.Total-offset || chunk.EOF != (n == chunk.Total-offset) || n == 0 && !chunk.EOF {
+	if n > maxBytes || n > resultChunk || n > chunk.Total-offset || chunk.EOF != (n == chunk.Total-offset) || n == 0 && !chunk.EOF {
 		return invalid()
 	}
 	return c.validateResult(api.AcceptanceResult{Outcome: api.AcceptanceOutcomeAccepted, Receipt: &chunk.Receipt}, id, c.required)
@@ -368,48 +445,131 @@ func (m *Machine) ResolveJobOperations(ctx context.Context, need Requirements) (
 	return m.resolveJobs(ctx, JobOperationsContract, need)
 }
 
-// CopyResult copies a complete result with one bounded chunk in memory. It pins
-// operation ID and total for this call. Errors return bytes actually written;
-// partial output belongs to the caller. Cancellation never cancels accepted work.
+// resultChunk is ReadResult's largest chunk (job CONTRACT.md, operations@1).
+const resultChunk = 65536
+
+// resultWindow is how many ReadResult calls CopyResult keeps in flight after
+// the first chunk. The service spends about 10 ms on each chunk: one call at
+// a time copied a 144 MB result in 23 s, and 16 in flight in 5 s
+// (2026-11-11). Sixteen use a quarter of the job service's call slots.
+const resultWindow = 16
+
+type resultReply struct {
+	read api.ResultRead
+	err  error
+}
+
+type resultCall struct {
+	offset int64
+	reply  chan resultReply
+}
+
+// resultTransport is the transport CopyResult reads chunks over: a resolved
+// or restored binding keeps verified connections for its many calls
+// (FRAMING.md "Sessions"), since the runtime that resolved it serves them.
+func (c *JobsClient) resultTransport() jobExchanger {
+	c.mu.Lock()
+	resolved := c.contract != ""
+	c.mu.Unlock()
+	if frames, ok := c.transport.(listen.FrameClient); ok && resolved && frames.Dialer == nil {
+		frames.Sessions = true
+		return frames
+	}
+	return c.transport
+}
+
+// CopyResult copies a complete result in order, holding at most resultWindow
+// bounded chunks in memory. The first chunk is read alone and pins operation
+// ID and total for this call; later chunks are read up to resultWindow at a
+// time. Errors return bytes actually written; partial output belongs to the
+// caller. Cancellation never cancels accepted work.
 func (c *JobsClient) CopyResult(ctx context.Context, id api.RequestIdentity, dst io.Writer) (written int64, err error) {
 	if dst == nil {
 		return 0, jobError("invalid_request", "result writer required")
 	}
+	transport := c.resultTransport()
 	var operation string
 	var total int64
-	for {
-		result, err := c.ReadResult(ctx, id, written, 65536)
+	// accept validates one reply against the pinned identity and writes it.
+	accept := func(result api.ResultRead, err error) (bool, error) {
 		if err != nil {
-			return written, err
+			return false, err
 		}
 		if result.Outcome != api.ResultOutcomeData {
-			return written, jobError(api.ServiceErrorCode(result.Outcome.String()), "result copy unavailable")
+			return false, jobError(api.ServiceErrorCode(result.Outcome.String()), "result copy unavailable")
 		}
 		chunk := result.Chunk
 		if operation == "" {
 			operation = chunk.Receipt.OperationID
 			total = chunk.Total
 		} else if operation != chunk.Receipt.OperationID || total != chunk.Total {
-			return written, jobError("invalid_result", "result identity or total changed during copy")
+			return false, jobError("invalid_result", "result identity or total changed during copy")
 		}
 		if err := ctx.Err(); err != nil {
-			return written, err
+			return false, err
 		}
 		if len(chunk.Data) > 0 {
 			n, err := dst.Write(chunk.Data)
 			if n < 0 || n > len(chunk.Data) {
-				return written, jobError("invalid_writer", "writer returned impossible byte count")
+				return false, jobError("invalid_writer", "writer returned impossible byte count")
 			}
 			written += int64(n)
 			if err != nil {
-				return written, err
+				return false, err
 			}
 			if n != len(chunk.Data) {
-				return written, io.ErrShortWrite
+				return false, io.ErrShortWrite
 			}
 		}
-		if chunk.EOF {
-			return written, nil
+		return chunk.EOF, nil
+	}
+	if eof, err := accept(c.readResult(ctx, transport, id, 0, resultChunk)); err != nil || eof {
+		return written, err
+	}
+	reads, stop := context.WithCancel(ctx)
+	var flight []resultCall
+	next := written
+	defer func() {
+		stop()
+		for _, call := range flight {
+			<-call.reply
+		}
+	}()
+	for {
+		if err := ctx.Err(); err != nil {
+			return written, err
+		}
+		for len(flight) < resultWindow && next < total {
+			call := resultCall{offset: next, reply: make(chan resultReply, 1)}
+			go func() {
+				read, err := c.readResult(reads, transport, id, call.offset, resultChunk)
+				call.reply <- resultReply{read, err}
+			}()
+			flight = append(flight, call)
+			next += resultChunk
+		}
+		if len(flight) == 0 {
+			// The pinned total is reached without an EOF chunk.
+			return written, jobError("invalid_result", "result ended before its total")
+		}
+		call := flight[0]
+		flight = flight[1:]
+		reply := <-call.reply
+		if call.offset != written {
+			return written, jobError("invalid_result", "result chunk out of order")
+		}
+		eof, err := accept(reply.read, reply.err)
+		if err != nil || eof {
+			return written, err
+		}
+		if written != call.offset+resultChunk {
+			// A short chunk moves every later offset: the reads in flight
+			// are dropped and the copy continues from what was written.
+			for _, dropped := range flight {
+				<-dropped.reply
+			}
+			flight = nil
+			next = written
 		}
 	}
 }

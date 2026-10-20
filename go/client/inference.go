@@ -28,6 +28,16 @@ func (m *Machine) ResolveInferenceChatV2(ctx context.Context, need Requirements)
 	return inference.NewChatV2WithTransport(endpoint), nil
 }
 
+// ResolveInferenceChatV3 selects the explicit final-form chat contract before
+// dispatch. Resolution never submits or retries an inference request.
+func (m *Machine) ResolveInferenceChatV3(ctx context.Context, need Requirements) (*inference.ChatV3, error) {
+	endpoint, err := m.resolve(ctx, "abstraction.inference", InferenceChatV3Contract, need)
+	if err != nil {
+		return nil, err
+	}
+	return inference.NewChatV3WithTransport(endpoint), nil
+}
+
 // ResolveInferenceSelectionOperatorV2 binds the scoped policy editor with
 // optional logical provider pins.
 func (m *Machine) ResolveInferenceSelectionOperatorV2(ctx context.Context, need Requirements) (*inference.SelectionOperatorV2, error) {

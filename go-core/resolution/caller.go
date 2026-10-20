@@ -3,7 +3,6 @@ package resolution
 import (
 	"context"
 	"runtime"
-	"strconv"
 
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	identity "github.com/openabstractions/abstraction-identity"
@@ -23,7 +22,7 @@ func ObserveCaller(peer *identity.Peer) wire.CallerObservation {
 	if peer == nil {
 		return refused
 	}
-	user, err := peer.User.AtLeast(listen.Program.User)
+	subject, err := identity.SubjectOf(peer, identity.Need{User: listen.Program.User})
 	if err != nil {
 		return refused
 	}
@@ -35,10 +34,7 @@ func ObserveCaller(peer *identity.Peer) wire.CallerObservation {
 	if err != nil {
 		return refused
 	}
-	account := user.SID
-	if user.Kind != "windows" {
-		account = strconv.Itoa(user.UID)
-	}
+	account := subject.Account
 	limits, err := identity.CeilingFor(identity.Transport(peer.Transport))
 	if err != nil {
 		return refused

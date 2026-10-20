@@ -24,7 +24,7 @@ func HandleConnection(ctx context.Context, conn listen.Conn, catalog *Catalog, p
 	defer call.Close()
 	// The caller echo and the endpoint description need no peer policy. The
 	// description's resolver refuses every reference and is never called.
-	if name, err := wire.ServiceName(call.Frame); err == nil && (name == CallerService || name == wire.EndpointContract) {
+	if name, err := wire.ServiceName(call.Frame); err == nil && (name == CallerService || name == wire.EndpointContract || name == wire.EndpointV2Contract) {
 		reply, err := wire.ServeEndpoint(call.Frame, "openabstractions", "",
 			&wire.ResolverDispatcher{Handler: catalog.ForCaller(func(wire.ServiceReference) bool { return false })},
 			&wire.CallerDispatcher{Handler: callerEcho{call}})
@@ -95,6 +95,20 @@ func (c *Client) Resolve(ctx context.Context, request wire.ResolveRequest) (wire
 	return result, nil
 }
 
+func (c *Client) ResolveOnMachine(ctx context.Context, request wire.ResolveRequest, bindingName string) (wire.ResolveResult, error) {
+	result, err := wire.NewResolverClient(contextTransport{ctx, c.transport}).ResolveOnMachine(request, bindingName)
+	if err != nil {
+		return result, err
+	}
+	if err := ValidateResult(request, result); err != nil {
+		return wire.ResolveResult{}, err
+	}
+	if bindingName != "" && result.Reference != nil && (result.Reference.Scope != wire.ScopeRemote || result.Reference.Provider != bindingName) {
+		return wire.ResolveResult{}, invalidResult("named machine reference does not match selection")
+	}
+	return result, nil
+}
+
 // ValidateResult checks cross-field meaning as well as generated wire shape.
 // A resolver cannot send a weaker reference disguised as a successful selection.
 func ValidateResult(request wire.ResolveRequest, result wire.ResolveResult) error {
@@ -122,5 +136,5 @@ func ValidateResult(request wire.ResolveRequest, result wire.ResolveResult) erro
 }
 
 func invalidResult(message string) error {
-	return &wire.ServiceError{Code: "invalid_resolution", Message: message}
+	return &wire.ServiceError{Code: wire.ServiceErrorCode("invalid_resolution"), Message: message}
 }

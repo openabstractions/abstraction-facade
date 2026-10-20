@@ -140,7 +140,9 @@ type Result struct {
 // starting at revision and continuing at the revision each applied edit
 // returns. It stops at the first rule that is not applied and never retries. A
 // transport error leaves that rule's outcome uncertain; the error is returned
-// with the rules that landed before it.
+// with the rules that landed before it. Each edit is exact: it replaces any
+// rule on the same target, so Write is for the person's own edit (rights
+// grant --for, the Panel's Allow); a product's grant uses WriteProduct.
 func Write(ctx context.Context, operator Operator, revision string, subject rights.Subject, rules []Rule, ttl time.Duration, why string) (Result, error) {
 	result := Result{Outcome: "applied", Revision: revision, Landed: []Rule{}}
 	for _, rule := range rules {

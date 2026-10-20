@@ -520,6 +520,10 @@ func checkInherit(inherit []uintptr) error {
 }
 
 func Start(ctx context.Context, o Options) (_ *Process, err error) {
+	return startProcess(ctx, o, false)
+}
+
+func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, err error) {
 	if !filepath.IsAbs(o.Executable) || strings.IndexByte(o.Executable, 0) >= 0 {
 		return nil, errors.New("supervision: executable must be an absolute path without NUL")
 	}
@@ -529,8 +533,11 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 	if strings.IndexByte(o.WindowsCmdLine, 0) >= 0 {
 		return nil, errors.New("supervision: NUL in Windows command line")
 	}
-	if o.ForceTimeout <= 0 {
+	if !retained && o.ForceTimeout <= 0 {
 		return nil, errors.New("supervision: positive force timeout required")
+	}
+	if retained && (o.Container != "" || o.AllowBreakaway || o.InheritConsole) {
+		return nil, errors.New("supervision: retained start needs an independent hidden job")
 	}
 	if strings.IndexByte(o.Dir, 0) >= 0 {
 		return nil, errors.New("supervision: invalid working directory")
@@ -552,6 +559,9 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 		return nil, err
 	}
 	var container *windows.SID
+	if o.Container != "" && o.AllowBreakaway {
+		return nil, fmt.Errorf("%w: a contained start never allows breakaway", ErrContainer)
+	}
 	if o.Container != "" {
 		var err error
 		if container, err = containerSID(o.Container, o.Env); err != nil {
@@ -597,7 +607,13 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 		}
 	}()
 	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if !retained {
+		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	}
+	if o.AllowBreakaway {
+		// A member leaves only when it asks (FAC-P5); never silently.
+		limits.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+	}
 	if o.ProcessMemoryLimit > 0 {
 		limits.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_PROCESS_MEMORY
 		limits.ProcessMemoryLimit = uintptr(o.ProcessMemoryLimit)
@@ -609,15 +625,17 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 	// joins it, so none is missed: a refused allocation and an abnormal
 	// member exit among them (FAC-P2). A port that cannot be associated
 	// leaves the limit inferred from the peak.
-	port, portErr := windows.CreateIoCompletionPort(windows.InvalidHandle, 0, 0, 1)
-	if portErr == nil {
-		association := jobPortInformation{CompletionPort: port}
-		if setJob(job, windows.JobObjectAssociateCompletionPortInformation, unsafe.Pointer(&association), uint32(unsafe.Sizeof(association))) != nil {
-			windows.CloseHandle(port)
-			port = 0
+	var port windows.Handle
+	if !retained {
+		candidate, portErr := windows.CreateIoCompletionPort(windows.InvalidHandle, 0, 0, 1)
+		if portErr == nil {
+			association := jobPortInformation{CompletionPort: candidate}
+			if setJob(job, windows.JobObjectAssociateCompletionPortInformation, unsafe.Pointer(&association), uint32(unsafe.Sizeof(association))) == nil {
+				port = candidate
+			} else {
+				windows.CloseHandle(candidate)
+			}
 		}
-	} else {
-		port = 0
 	}
 	defer func() {
 		if !success && port != 0 {
@@ -695,18 +713,16 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 	}
 	var envPtr *uint16
 	flags := creationFlags(o)
+	if retained {
+		// The independent job must own the server from its first instruction.
+		// If our parent job forbids a breakaway, CreateProcess refuses the start.
+		flags |= windows.CREATE_BREAKAWAY_FROM_JOB | windows.CREATE_NEW_PROCESS_GROUP
+	}
 	var envBlock []uint16
 	if o.Env != nil {
-		for _, item := range o.Env {
-			part, encodeErr := windows.UTF16FromString(item)
-			if encodeErr != nil {
-				return nil, encodeErr
-			}
-			envBlock = append(envBlock, part...)
-		}
-		envBlock = append(envBlock, 0)
-		if len(envBlock) == 1 {
-			envBlock = append(envBlock, 0)
+		envBlock, err = windowsEnvironmentBlock(o.Env)
+		if err != nil {
+			return nil, err
 		}
 		envPtr = &envBlock[0]
 		flags |= windows.CREATE_UNICODE_ENVIRONMENT
@@ -743,6 +759,23 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 	}
 	return &Process{handle: pi.Process, job: job, container: containerName, id: int(pi.ProcessId), started: time.Unix(0, creation.Nanoseconds()), budget: o.ForceTimeout,
 		waitDone: make(chan struct{}), port: port, memoryLimit: o.ProcessMemoryLimit}, nil
+}
+
+func windowsEnvironmentBlock(env []string) ([]uint16, error) {
+	entries := slices.Clone(env)
+	sortEnvironment(entries)
+	if len(entries) == 0 {
+		return []uint16{0, 0}, nil
+	}
+	var block []uint16
+	for _, item := range entries {
+		part, err := windows.UTF16FromString(item)
+		if err != nil {
+			return nil, err
+		}
+		block = append(block, part...)
+	}
+	return append(block, 0), nil
 }
 
 func creationFlags(o Options) uint32 {

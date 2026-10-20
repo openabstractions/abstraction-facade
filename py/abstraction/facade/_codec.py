@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 
+
 _HEX = b"0123456789abcdef"
 _WS = (0x20, 0x09, 0x0A, 0x0D)
 _SHORT = {0x22: b'\\"', 0x5C: b"\\\\", 0x08: b"\\b", 0x0C: b"\\f",
@@ -45,53 +46,9 @@ def _strs(out, v, depth):
 
 
 def _raw(out, s, depth):
-    b = s.encode("utf-8") if isinstance(s, str) else s
-    i, n = 0, len(b)
-    while i < n:
-        c = b[i]
-        if c in _WS:
-            i += 1
-        elif c == 0x22:
-            j = i + 1
-            while j < n:
-                if b[j] == 0x5C:
-                    j += 2
-                    continue
-                if b[j] == 0x22:
-                    j += 1
-                    break
-                j += 1
-            out += b[i:j]
-            i = j
-        elif c in (0x7B, 0x5B):
-            out.append(c)
-            i += 1
-            j = i
-            while j < n and b[j] in _WS:
-                j += 1
-            if j < n and b[j] in (0x7D, 0x5D):
-                out.append(b[j])
-                i = j + 1
-            else:
-                depth += 1
-                out += b"\n"
-                _pad(out, depth)
-        elif c in (0x7D, 0x5D):
-            depth -= 1
-            out += b"\n"
-            _pad(out, depth)
-            out.append(c)
-            i += 1
-        elif c == 0x2C:
-            out += b",\n"
-            _pad(out, depth)
-            i += 1
-        elif c == 0x3A:
-            out += b": "
-            i += 1
-        else:
-            out.append(c)
-            i += 1
+    # An opaque value's bytes as they are ([DEF-A3]).
+    # Whitespace around the value is not part of it.
+    out += (s.encode("utf-8") if isinstance(s, str) else bytes(s)).strip(bytes(_WS))
 
 
 def _rawmap(out, m, depth):
@@ -319,7 +276,8 @@ class ResolveRequest:
 
 @dataclasses.dataclass(kw_only=True)
 class ServiceReference:
-    """A candidate service binding, not acceptance or authority. Provider
+    """[ServiceReference](https://openabstractions.github.io/reference.html#concept-facade.service-reference):
+    A candidate service binding, not acceptance or authority. Provider
     identifies a logical provider, not a PID. Scope is the concrete execution
     placement, local or remote; transport and endpoint describe the application
     connection. Both placements can bind a local OA endpoint whose service
@@ -424,7 +382,8 @@ class CallerObservation:
 
 @dataclasses.dataclass(kw_only=True)
 class ServiceState:
-    """One service an endpoint hosts. contract is its wire name. readiness is ready
+    """[ServiceState](https://openabstractions.github.io/reference.html#concept-facade.endpoint-service-state):
+    one service an endpoint hosts. contract is its wire name. readiness is ready
     unless the handler's readiness hook reports otherwise; why names the reason
     when it is not ready and is empty when ready. guarantees are those the
     provider states for the service. capabilities is an open map of display
@@ -439,7 +398,8 @@ class ServiceState:
 
 @dataclasses.dataclass(kw_only=True)
 class Description:
-    """described lists every service the endpoint hosts, in the endpoint's order.
+    """[Description](https://openabstractions.github.io/reference.html#concept-facade.endpoint-description):
+    described lists every service the endpoint hosts, in the endpoint's order.
     program and version are the display name and version the provider gives
     itself, possibly empty, and never authority: the caller binds the server by
     its own connection proof. forbidden is reserved for a boundary policy that
@@ -455,7 +415,8 @@ class Description:
 
 @dataclasses.dataclass(kw_only=True)
 class RemoteTrust:
-    """The explicit mutual-TLS trust of a remote runtime. server_name is the name
+    """[RemoteTrust](https://openabstractions.github.io/reference.html#concept-facade.registry-remote-trust):
+    The explicit mutual-TLS trust of a remote runtime. server_name is the name
     its certificate must carry. roots, certificate and key are absolute paths of
     PEM files on this machine: the roots trusted for that server, and this
     runtime's client certificate and private key, which the remote maps to its
@@ -675,11 +636,59 @@ class DeclarationListV2:
 @dataclasses.dataclass(kw_only=True)
 class DeclarationObservationV2:
     """The registry@2 declarations and readings from one snapshot. The cursor
-    includes extension inventory changes."""
+    includes extension inventory. Remote server pins are omitted from this
+    published projection."""
 
     outcome: DeclarationListOutcome | None = None
     cursor: str = ""
     declarations: list[DeclarationStateV2] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class PinnedDeclaration:
+    """One atomic registry@2 edit: base declaration, extension inventory and
+    explicit remote server leaf SPKI SHA-256 pin. A remote edit requires
+    remote_server_key_sha256 as 64 lowercase hexadecimal digits; native and HTTP
+    edits must omit it. The inventory is validated against served inference
+    profiles. All fields are stored in the same declaration generation; the pin
+    is configuration, not authentication evidence."""
+
+    declaration: Declaration = dataclasses.field(default_factory=Declaration)
+    supported_extensions: list[DeclarationExtension] = dataclasses.field(default_factory=list)
+    remote_server_key_sha256: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class PinnedDeclarationState:
+    """The registry@1 state, extension inventory and remote server leaf SPKI pin
+    from the same declaration snapshot. Old CA-only records have no pin and
+    remain inert; native and HTTP records omit it."""
+
+    state: DeclarationState = dataclasses.field(default_factory=DeclarationState)
+    supported_extensions: list[DeclarationExtension] = dataclasses.field(default_factory=list)
+    remote_server_key_sha256: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class PinnedDeclarationList:
+    """Complete registry@2 configuration and readings at one edit revision. Pins
+    configure remote servers; they are not caller or process authentication
+    evidence. Refusals carry empty revision and declarations."""
+
+    outcome: DeclarationListOutcome | None = None
+    revision: str = ""
+    declarations: list[PinnedDeclarationState] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class PinnedDeclarationObservation:
+    """Complete registry@2 configuration and readings from one snapshot, including
+    extension inventory and remote pin changes. Refusals carry empty cursor and
+    declarations."""
+
+    outcome: DeclarationListOutcome | None = None
+    cursor: str = ""
+    declarations: list[PinnedDeclarationState] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -865,6 +874,12 @@ class _ResolverResolveArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ResolverResolveOnMachineArguments:
+    request: ResolveRequest = dataclasses.field(default_factory=ResolveRequest)
+    binding_name: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class _CallerObserveArguments:
     pass
 
@@ -916,6 +931,29 @@ class _RegistryV2WithdrawArguments:
 
 @dataclasses.dataclass(kw_only=True)
 class _RegistryV2ObserveArguments:
+    cursor: str = ""
+    wait_ms: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2DeclarationsPinnedArguments:
+    pass
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2DeclarePinnedArguments:
+    expected_revision: str = ""
+    declaration: PinnedDeclaration = dataclasses.field(default_factory=PinnedDeclaration)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2ReplacePinnedArguments:
+    expected_revision: str = ""
+    declaration: PinnedDeclaration = dataclasses.field(default_factory=PinnedDeclaration)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2ObservePinnedArguments:
     cursor: str = ""
     wait_ms: int = 0
 
@@ -992,6 +1030,11 @@ class _ResolverResolveResult:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ResolverResolveOnMachineResult:
+    value: ResolveResult = dataclasses.field(default_factory=ResolveResult)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _CallerObserveResult:
     value: CallerObservation = dataclasses.field(default_factory=CallerObservation)
 
@@ -1039,6 +1082,26 @@ class _RegistryV2WithdrawResult:
 @dataclasses.dataclass(kw_only=True)
 class _RegistryV2ObserveResult:
     value: DeclarationObservationV2 = dataclasses.field(default_factory=DeclarationObservationV2)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2DeclarationsPinnedResult:
+    value: PinnedDeclarationList = dataclasses.field(default_factory=PinnedDeclarationList)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2DeclarePinnedResult:
+    value: DeclarationChange = dataclasses.field(default_factory=DeclarationChange)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2ReplacePinnedResult:
+    value: DeclarationChange = dataclasses.field(default_factory=DeclarationChange)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _RegistryV2ObservePinnedResult:
+    value: PinnedDeclarationObservation = dataclasses.field(default_factory=PinnedDeclarationObservation)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1898,6 +1961,134 @@ def _write_declaration_observation_v2(out, v, depth):
     out += b"}"
 
 
+def _write_pinned_declaration(out, v, depth):
+    if isinstance(v.supported_extensions, list):
+        _size = len(v.supported_extensions)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.remote_server_key_sha256, str):
+        _size = len(v.remote_server_key_sha256.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 64 or _size > 64): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "declaration")
+    out += b": "
+    _write_declaration(out, v.declaration, depth + 1)
+    if v.supported_extensions:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "supported_extensions")
+        out += b": "
+        _write_list(out, v.supported_extensions, depth + 1, _write_declaration_extension)
+    if v.remote_server_key_sha256:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "remote_server_key_sha256")
+        out += b": "
+        _esc(out, v.remote_server_key_sha256)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_pinned_declaration_state(out, v, depth):
+    if isinstance(v.supported_extensions, list):
+        _size = len(v.supported_extensions)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.remote_server_key_sha256, str):
+        _size = len(v.remote_server_key_sha256.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 64 or _size > 64): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "state")
+    out += b": "
+    _write_declaration_state(out, v.state, depth + 1)
+    if v.supported_extensions:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "supported_extensions")
+        out += b": "
+        _write_list(out, v.supported_extensions, depth + 1, _write_declaration_extension)
+    if v.remote_server_key_sha256:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "remote_server_key_sha256")
+        out += b": "
+        _esc(out, v.remote_server_key_sha256)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_pinned_declaration_list(out, v, depth):
+    if isinstance(v.revision, str):
+        _size = len(v.revision.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise Refusal("bad_value", 0)
+    if isinstance(v.declarations, list):
+        _size = len(v.declarations)
+        if _size > 64: raise Refusal("bad_value", 0)
+    _closed_enum(DeclarationListOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "revision")
+    out += b": "
+    _esc(out, v.revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "declarations")
+    out += b": "
+    _write_list(out, v.declarations, depth + 1, _write_pinned_declaration_state)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_pinned_declaration_observation(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    if isinstance(v.declarations, list):
+        _size = len(v.declarations)
+        if _size > 64: raise Refusal("bad_value", 0)
+    _closed_enum(DeclarationListOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "declarations")
+    out += b": "
+    _write_list(out, v.declarations, depth + 1, _write_pinned_declaration_state)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_application_interface(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -2271,6 +2462,28 @@ def _write_oa_resolver_resolve_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_resolver_resolve_on_machine_arguments(out, v, depth):
+    if isinstance(v.binding_name, str):
+        _size = len(v.binding_name.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.binding_name, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.binding_name): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "request")
+    out += b": "
+    _write_resolve_request(out, v.request, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "binding_name")
+    out += b": "
+    _esc(out, v.binding_name)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_caller_observe_arguments(out, v, depth):
     out += b"{"
     out += b"}"
@@ -2382,6 +2595,77 @@ def _write_oa_registry_v2_withdraw_arguments(out, v, depth):
 
 
 def _write_oa_registry_v2_observe_arguments(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "wait_ms")
+    out += b": "
+    _num(out, v.wait_ms)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v2_declarations_pinned_arguments(out, v, depth):
+    out += b"{"
+    out += b"}"
+
+
+def _write_oa_registry_v2_declare_pinned_arguments(out, v, depth):
+    if isinstance(v.expected_revision, str):
+        _size = len(v.expected_revision.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.expected_revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.expected_revision): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "expected_revision")
+    out += b": "
+    _esc(out, v.expected_revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "declaration")
+    out += b": "
+    _write_pinned_declaration(out, v.declaration, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v2_replace_pinned_arguments(out, v, depth):
+    if isinstance(v.expected_revision, str):
+        _size = len(v.expected_revision.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.expected_revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.expected_revision): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "expected_revision")
+    out += b": "
+    _esc(out, v.expected_revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "declaration")
+    out += b": "
+    _write_pinned_declaration(out, v.declaration, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v2_observe_pinned_arguments(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2609,6 +2893,18 @@ def _write_oa_resolver_resolve_result(out, v, depth):
     out += b"}"
 
 
+def _write_oa_resolver_resolve_on_machine_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_resolve_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_caller_observe_result(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -2724,6 +3020,54 @@ def _write_oa_registry_v2_observe_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_declaration_observation_v2(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v2_declarations_pinned_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_pinned_declaration_list(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v2_declare_pinned_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_declaration_change(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v2_replace_pinned_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_declaration_change(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_registry_v2_observe_pinned_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_pinned_declaration_observation(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2851,12 +3195,13 @@ class Refusal(ValueError):
 
 
 class _Reader:
-    __slots__ = ("buf", "pos", "depth")
+    __slots__ = ("buf", "pos", "depth", "limit")
 
     def __init__(self, buf):
         self.buf = buf
         self.pos = 0
         self.depth = 0
+        self.limit = _DEPTH_LIMIT
 
     def refuse(self, word):
         return Refusal(word, self.pos)
@@ -2870,7 +3215,7 @@ class _Reader:
 
     def enter(self):
         self.depth += 1
-        if self.depth > _DEPTH_LIMIT:
+        if self.depth > self.limit:
             raise self.refuse("depth_exceeded")
 
     def digit(self):
@@ -4591,6 +4936,228 @@ def _read_declaration_observation_v2(r):
     return v
 
 
+def _read_pinned_declaration(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PinnedDeclaration()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "declaration":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.declaration = _read_declaration(r)
+            elif key == "supported_extensions":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.supported_extensions = _read_list(r, _read_declaration_extension)
+            elif key == "remote_server_key_sha256":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.remote_server_key_sha256 = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.supported_extensions)
+    if _size > 64: raise r.refuse("bad_value")
+    _size = len(v.remote_server_key_sha256.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 64 or _size > 64): raise r.refuse("bad_value")
+    return v
+
+
+def _read_pinned_declaration_state(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PinnedDeclarationState()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "state":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.state = _read_declaration_state(r)
+            elif key == "supported_extensions":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.supported_extensions = _read_list(r, _read_declaration_extension)
+            elif key == "remote_server_key_sha256":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.remote_server_key_sha256 = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.supported_extensions)
+    if _size > 64: raise r.refuse("bad_value")
+    _size = len(v.remote_server_key_sha256.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 64 or _size > 64): raise r.refuse("bad_value")
+    return v
+
+
+def _read_pinned_declaration_list(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PinnedDeclarationList()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "revision":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.revision = r.string()
+            elif key == "declarations":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.declarations = _read_list(r, _read_pinned_declaration_state)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.revision.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
+    _size = len(v.declarations)
+    if _size > 64: raise r.refuse("bad_value")
+    try:
+        v.outcome = DeclarationListOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_pinned_declaration_observation(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = PinnedDeclarationObservation()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "cursor":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.cursor = r.string()
+            elif key == "declarations":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.declarations = _read_list(r, _read_pinned_declaration_state)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    _size = len(v.declarations)
+    if _size > 64: raise r.refuse("bad_value")
+    try:
+        v.outcome = DeclarationListOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
 def _read_application_interface(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5293,6 +5860,53 @@ def _read_oa_resolver_resolve_arguments(r):
     return v
 
 
+def _read_oa_resolver_resolve_on_machine_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ResolverResolveOnMachineArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "request":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.request = _read_resolve_request(r)
+            elif key == "binding_name":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.binding_name = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.binding_name.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.binding_name): raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_caller_observe_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5690,6 +6304,181 @@ def _read_oa_registry_v2_observe_arguments(r):
     r.depth -= 1
     if seen & 3 != 3:
         raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_registry_v2_declarations_pinned_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2DeclarationsPinnedArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if False:
+                pass
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    return v
+
+
+def _read_oa_registry_v2_declare_pinned_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2DeclarePinnedArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "expected_revision":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.expected_revision = r.string()
+            elif key == "declaration":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.declaration = _read_pinned_declaration(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.expected_revision.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.expected_revision): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_registry_v2_replace_pinned_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2ReplacePinnedArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "expected_revision":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.expected_revision = r.string()
+            elif key == "declaration":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.declaration = _read_pinned_declaration(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.expected_revision.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.expected_revision): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_registry_v2_observe_pinned_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2ObservePinnedArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            elif key == "wait_ms":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.wait_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
     return v
 
 
@@ -6216,6 +7005,45 @@ def _read_oa_resolver_resolve_result(r):
     return v
 
 
+def _read_oa_resolver_resolve_on_machine_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ResolverResolveOnMachineResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_resolve_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_caller_observe_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -6606,6 +7434,162 @@ def _read_oa_registry_v2_observe_result(r):
     return v
 
 
+def _read_oa_registry_v2_declarations_pinned_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2DeclarationsPinnedResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_pinned_declaration_list(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_registry_v2_declare_pinned_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2DeclarePinnedResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_declaration_change(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_registry_v2_replace_pinned_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2ReplacePinnedResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_declaration_change(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_registry_v2_observe_pinned_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _RegistryV2ObservePinnedResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_pinned_declaration_observation(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_applications_register_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -6928,9 +7912,78 @@ def decode(data):
     return v
 
 
+_JSON_RECORDS = {
+    ResolveRequest: (_write_resolve_request, _read_resolve_request),
+    ServiceReference: (_write_service_reference, _read_service_reference),
+    ResolveResult: (_write_resolve_result, _read_resolve_result),
+    BootstrapObservation: (_write_bootstrap_observation, _read_bootstrap_observation),
+    CapabilityObservation: (_write_capability_observation, _read_capability_observation),
+    RuntimeObservation: (_write_runtime_observation, _read_runtime_observation),
+    CallerAttribute: (_write_caller_attribute, _read_caller_attribute),
+    CallerObservation: (_write_caller_observation, _read_caller_observation),
+    ServiceState: (_write_service_state, _read_service_state),
+    Description: (_write_description, _read_description),
+    RemoteTrust: (_write_remote_trust, _read_remote_trust),
+    DeclarationCeiling: (_write_declaration_ceiling, _read_declaration_ceiling),
+    DeclarationHost: (_write_declaration_host, _read_declaration_host),
+    DeclarationExtension: (_write_declaration_extension, _read_declaration_extension),
+    Declaration: (_write_declaration, _read_declaration),
+    DeclarationWithExtensions: (_write_declaration_with_extensions, _read_declaration_with_extensions),
+    HostReading: (_write_host_reading, _read_host_reading),
+    DeclarationState: (_write_declaration_state, _read_declaration_state),
+    DeclarationList: (_write_declaration_list, _read_declaration_list),
+    DeclarationChange: (_write_declaration_change, _read_declaration_change),
+    DeclarationObservation: (_write_declaration_observation, _read_declaration_observation),
+    DeclarationStateV2: (_write_declaration_state_v2, _read_declaration_state_v2),
+    DeclarationListV2: (_write_declaration_list_v2, _read_declaration_list_v2),
+    DeclarationObservationV2: (_write_declaration_observation_v2, _read_declaration_observation_v2),
+    PinnedDeclaration: (_write_pinned_declaration, _read_pinned_declaration),
+    PinnedDeclarationState: (_write_pinned_declaration_state, _read_pinned_declaration_state),
+    PinnedDeclarationList: (_write_pinned_declaration_list, _read_pinned_declaration_list),
+    PinnedDeclarationObservation: (_write_pinned_declaration_observation, _read_pinned_declaration_observation),
+    ApplicationInterface: (_write_application_interface, _read_application_interface),
+    ApplicationActivationRecipe: (_write_application_activation_recipe, _read_application_activation_recipe),
+    ApplicationDescriptor: (_write_application_descriptor, _read_application_descriptor),
+    ApplicationContext: (_write_application_context, _read_application_context),
+    ApplicationPresence: (_write_application_presence, _read_application_presence),
+    ApplicationInstance: (_write_application_instance, _read_application_instance),
+    ApplicationEntry: (_write_application_entry, _read_application_entry),
+    ApplicationChange: (_write_application_change, _read_application_change),
+    ApplicationPage: (_write_application_page, _read_application_page),
+    ApplicationActivationResult: (_write_application_activation_result, _read_application_activation_result),
+    ApplicationStart: (_write_application_start, _read_application_start),
+    ApplicationStartPage: (_write_application_start_page, _read_application_start_page),
+}
+
+
+def to_json(value):
+    """One record as JSON bytes, laid out as this module's documents are and
+    without the document terminator."""
+    codec = _JSON_RECORDS.get(type(value))
+    if codec is None:
+        raise TypeError("to_json takes a record of this module, not %s" % type(value).__name__)
+    out = bytearray()
+    codec[0](out, value, 0)
+    return bytes(out)
+
+
+def from_json(kind, data):
+    """Read one record of class kind from data; a refused input raises Refusal."""
+    codec = _JSON_RECORDS.get(kind)
+    if codec is None:
+        raise TypeError("from_json takes a record class of this module, not %r" % (kind,))
+    r = _Reader(bytes(data))
+    r.ws()
+    v = codec[1](r)
+    r.ws()
+    if r.pos < len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 # _REFUSALS is in the order two of them are chosen between.
 
-_REFUSALS = ["malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "trailing_bytes"]
+_REFUSALS = ["malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "trailing_bytes"]
 
 
 def _refusal_rank(word):
@@ -7073,6 +8126,10 @@ _SERVICE_RECORDS = {
     "DeclarationStateV2": (DeclarationStateV2, [("state", "DeclarationState", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ]),
     "DeclarationListV2": (DeclarationListV2, [("outcome", "enum", "never"), ("revision", "string", "never"), ("declarations", "list<DeclarationStateV2>", "never"), ]),
     "DeclarationObservationV2": (DeclarationObservationV2, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("declarations", "list<DeclarationStateV2>", "never"), ]),
+    "PinnedDeclaration": (PinnedDeclaration, [("declaration", "Declaration", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ("remote_server_key_sha256", "string", "zero"), ]),
+    "PinnedDeclarationState": (PinnedDeclarationState, [("state", "DeclarationState", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ("remote_server_key_sha256", "string", "zero"), ]),
+    "PinnedDeclarationList": (PinnedDeclarationList, [("outcome", "enum", "never"), ("revision", "string", "never"), ("declarations", "list<PinnedDeclarationState>", "never"), ]),
+    "PinnedDeclarationObservation": (PinnedDeclarationObservation, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("declarations", "list<PinnedDeclarationState>", "never"), ]),
     "ApplicationInterface": (ApplicationInterface, [("name", "string", "never"), ("protocol", "string", "never"), ("contract", "string", "never"), ]),
     "ApplicationActivationRecipe": (ApplicationActivationRecipe, [("arguments", "list<string>", "never"), ("readiness", "ApplicationInterface", "never"), ("readiness_timeout_ms", "i64", "never"), ]),
     "ApplicationDescriptor": (ApplicationDescriptor, [("name", "string", "never"), ("program", "string", "never"), ("title", "string", "never"), ("start_guidance", "string", "never"), ("activation", "ApplicationActivationRecipe", "absent"), ]),
@@ -7086,6 +8143,7 @@ _SERVICE_RECORDS = {
     "ApplicationStart": (ApplicationStart, [("application", "string", "never"), ("program", "string", "never"), ("title", "string", "never"), ("started_unix_ms", "i64", "never"), ("launched", "bool", "never"), ]),
     "ApplicationStartPage": (ApplicationStartPage, [("outcome", "enum", "never"), ("starts", "list<ApplicationStart>", "never"), ("cursor", "string", "never"), ("complete", "bool", "never"), ("complete_since_unix_ms", "i64", "never"), ]),
     "OAResolverResolveArguments": (_ResolverResolveArguments, [("request", "ResolveRequest", "never"), ]),
+    "OAResolverResolveOnMachineArguments": (_ResolverResolveOnMachineArguments, [("request", "ResolveRequest", "never"), ("binding_name", "string", "never"), ]),
     "OACallerObserveArguments": (_CallerObserveArguments, []),
     "OAEndpointDescribeArguments": (_EndpointDescribeArguments, []),
     "OARegistryDeclarationsArguments": (_RegistryDeclarationsArguments, []),
@@ -7096,6 +8154,10 @@ _SERVICE_RECORDS = {
     "OARegistryV2DeclareArguments": (_RegistryV2DeclareArguments, [("expected_revision", "string", "never"), ("declaration", "DeclarationWithExtensions", "never"), ]),
     "OARegistryV2WithdrawArguments": (_RegistryV2WithdrawArguments, [("expected_revision", "string", "never"), ("name", "string", "never"), ]),
     "OARegistryV2ObserveArguments": (_RegistryV2ObserveArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
+    "OARegistryV2DeclarationsPinnedArguments": (_RegistryV2DeclarationsPinnedArguments, []),
+    "OARegistryV2DeclarePinnedArguments": (_RegistryV2DeclarePinnedArguments, [("expected_revision", "string", "never"), ("declaration", "PinnedDeclaration", "never"), ]),
+    "OARegistryV2ReplacePinnedArguments": (_RegistryV2ReplacePinnedArguments, [("expected_revision", "string", "never"), ("declaration", "PinnedDeclaration", "never"), ]),
+    "OARegistryV2ObservePinnedArguments": (_RegistryV2ObservePinnedArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OAApplicationsRegisterArguments": (_ApplicationsRegisterArguments, [("descriptor", "ApplicationDescriptor", "never"), ]),
     "OAApplicationsAskConfirmationArguments": (_ApplicationsAskConfirmationArguments, [("application", "string", "never"), ]),
     "OAApplicationsRemoveArguments": (_ApplicationsRemoveArguments, [("application", "string", "never"), ]),
@@ -7108,6 +8170,7 @@ _SERVICE_RECORDS = {
     "OAServiceReply": (_ServiceReply, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("ok", "bool", "never"), ("payload", "json", "never"), ]),
     "OAServiceError": (_ServiceError, [("code", "string", "never"), ("message", "string", "never"), ]),
     "OAResolverResolveResult": (_ResolverResolveResult, [("value", "ResolveResult", "never"), ]),
+    "OAResolverResolveOnMachineResult": (_ResolverResolveOnMachineResult, [("value", "ResolveResult", "never"), ]),
     "OACallerObserveResult": (_CallerObserveResult, [("value", "CallerObservation", "never"), ]),
     "OAEndpointDescribeResult": (_EndpointDescribeResult, [("value", "Description", "never"), ]),
     "OARegistryDeclarationsResult": (_RegistryDeclarationsResult, [("value", "DeclarationList", "never"), ]),
@@ -7118,6 +8181,10 @@ _SERVICE_RECORDS = {
     "OARegistryV2DeclareResult": (_RegistryV2DeclareResult, [("value", "DeclarationChange", "never"), ]),
     "OARegistryV2WithdrawResult": (_RegistryV2WithdrawResult, [("value", "DeclarationChange", "never"), ]),
     "OARegistryV2ObserveResult": (_RegistryV2ObserveResult, [("value", "DeclarationObservationV2", "never"), ]),
+    "OARegistryV2DeclarationsPinnedResult": (_RegistryV2DeclarationsPinnedResult, [("value", "PinnedDeclarationList", "never"), ]),
+    "OARegistryV2DeclarePinnedResult": (_RegistryV2DeclarePinnedResult, [("value", "DeclarationChange", "never"), ]),
+    "OARegistryV2ReplacePinnedResult": (_RegistryV2ReplacePinnedResult, [("value", "DeclarationChange", "never"), ]),
+    "OARegistryV2ObservePinnedResult": (_RegistryV2ObservePinnedResult, [("value", "PinnedDeclarationObservation", "never"), ]),
     "OAApplicationsRegisterResult": (_ApplicationsRegisterResult, [("value", "ApplicationChange", "never"), ]),
     "OAApplicationsAskConfirmationResult": (_ApplicationsAskConfirmationResult, [("value", "ApplicationChange", "never"), ]),
     "OAApplicationsRemoveResult": (_ApplicationsRemoveResult, [("value", "ApplicationChange", "never"), ]),
@@ -7140,6 +8207,14 @@ class Resolver:
         embedded provider, or transfer ownership."""
         raise NotImplementedError
 
+    def resolve_on_machine(self, request: ResolveRequest, binding_name: str) -> ResolveResult:
+        """Resolve on the exact current paired machine binding. Empty binding_name
+        follows Resolve. A named binding with local scope is invalid. Named
+        resolution never falls back to another machine or the local runtime; the
+        returned local mediator retains the exact pairing generation and
+        contract authority through calls."""
+        raise NotImplementedError
+
 
 class ResolverClient(Resolver):
     """Calls abstraction.facade/resolver@1 through a transport that exchanges frames."""
@@ -7158,6 +8233,19 @@ class ResolverClient(Resolver):
         _result = _service_decode(_read_oa_resolver_resolve_result, _payload, 1)
         return _result.value
 
+    def resolve_on_machine(self, request: ResolveRequest, binding_name: str) -> ResolveResult:
+        _service_check("ResolveRequest", request)
+        _service_check("string", binding_name)
+        _args = _ResolverResolveOnMachineArguments()
+        _args.request = request
+        _args.binding_name = binding_name
+        _arguments = _service_encode(_write_oa_resolver_resolve_on_machine_arguments, _args, 1)
+        _service_decode(_read_oa_resolver_resolve_on_machine_arguments, _arguments, 1)
+        _request = _service_request("abstraction.facade/resolver@1", "ResolveOnMachine", _arguments)
+        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/resolver@1", "ResolveOnMachine")
+        _result = _service_decode(_read_oa_resolver_resolve_on_machine_result, _payload, 1)
+        return _result.value
+
 
 class Caller:
     """The runtime resolver endpoint's echo of its bound caller, for diagnostics
@@ -7166,11 +8254,12 @@ class Caller:
 
     def observe(self) -> CallerObservation:
         """Return what the receiving boundary bound for this connection's caller.
-        It is the same Program evidence every runtime-hosted local service
-        requires. unavailable means the binding could not be rechecked;
-        forbidden is reserved for a boundary policy that withholds the echo;
-        invalid for a request this provider cannot interpret. Observe grants,
-        checks and changes nothing."""
+        It is the same
+        [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need)
+        evidence every runtime-hosted local service requires. unavailable means
+        the binding could not be rechecked; forbidden is reserved for a boundary
+        policy that withholds the echo; invalid for a request this provider
+        cannot interpret. Observe grants, checks and changes nothing."""
         raise NotImplementedError
 
 
@@ -7234,13 +8323,14 @@ class Registry:
         raise NotImplementedError
 
     def declare(self, expected_revision: str, declaration: Declaration) -> DeclarationChange:
-        """Conditionally add one declaration, kept as providers/<name>.json in the
-        runtime state. Gated by provider.manage. A program cannot declare itself
-        (invalid, program:self). A store:<name> resource writes the permit rule
-        abstraction.storage/inventory.provide on store:<name> for program, and a
-        remote declaration writes abstraction.inference/complete on host:<name>
-        for the runtime's operator programs and the caller; an existing rule on
-        a target is left as it is. A declaration grants nothing else."""
+        """Conditionally add one native or HTTP declaration, kept as
+        providers/<name>.json in the runtime state. Gated by provider.manage. A
+        remote declaration refuses as invalid, remote:registry@2, before writes,
+        grants or TLS; use registry@2 with an explicit pin. A program cannot
+        declare itself (invalid, program:self). A store:<name> resource writes
+        the permit rule abstraction.storage/inventory.provide on store:<name>
+        for program; an existing rule on a target is left as it is. A
+        declaration grants nothing else."""
         raise NotImplementedError
 
     def withdraw(self, expected_revision: str, name: str) -> DeclarationChange:
@@ -7315,10 +8405,12 @@ class RegistryClient(Registry):
 
 
 class RegistryV2:
-    """The local operator registry with per-profile required extension inventory.
-    It shares the authenticated endpoint, rights decision, revisions and
-    withdrawal authority with registry@1. A registry@1 reading omits extension
-    metadata; a registry@1 Declare creates an empty extension inventory."""
+    """The local operator registry with extension inventory and explicit remote
+    server pins. It shares the authenticated endpoint, rights decision,
+    revisions and withdrawal authority with registry@1. A registry@1 reading
+    omits successor metadata and remains readable by published decoders. A
+    registry@1 Declare refuses remote declarations; native and HTTP Declare
+    create an empty inventory."""
 
     def declarations(self) -> DeclarationListV2:
         """Read all declarations, readings and extension inventories under
@@ -7326,9 +8418,9 @@ class RegistryV2:
         raise NotImplementedError
 
     def declare(self, expected_revision: str, declaration: DeclarationWithExtensions) -> DeclarationChange:
-        """Conditionally add the declaration and its extension inventory as one
-        generation, under provider.manage. The registry@1 Declare semantics for
-        rules and ownership apply."""
+        """Conditionally add native or HTTP declarations and extension inventory
+        under provider.manage. Pinless remote edits refuse before writes, rules
+        or TLS; use DeclarePinned with explicit server configuration."""
         raise NotImplementedError
 
     def withdraw(self, expected_revision: str, name: str) -> DeclarationChange:
@@ -7339,6 +8431,30 @@ class RegistryV2:
     def observe(self, cursor: str, wait_ms: int) -> DeclarationObservationV2:
         """Wait for declarations, readings or extension inventories to change,
         under provider.manage."""
+        raise NotImplementedError
+
+    def declarations_pinned(self) -> PinnedDeclarationList:
+        """Read complete configuration, extension inventories, remote server pins
+        and readings under provider.manage."""
+        raise NotImplementedError
+
+    def declare_pinned(self, expected_revision: str, declaration: PinnedDeclaration) -> DeclarationChange:
+        """Conditionally add complete configuration as one generation under
+        provider.manage. Remote edits require the explicit server SPKI pin;
+        native and HTTP edits omit it. No fallback to pinless methods."""
+        raise NotImplementedError
+
+    def replace_pinned(self, expected_revision: str, declaration: PinnedDeclaration) -> DeclarationChange:
+        """Conditionally replace an enabled operator record of the same name under
+        provider.manage. Installed/product and disabled records refuse; stale
+        revisions and precommit rejection retain the prior declaration. One new
+        generation invalidates old readiness. Postcommit rule errors remain
+        Applied; write uncertainty requires reread, never blind rollback."""
+        raise NotImplementedError
+
+    def observe_pinned(self, cursor: str, wait_ms: int) -> PinnedDeclarationObservation:
+        """Wait for complete configuration and readings, including remote server
+        pin changes, under provider.manage."""
         raise NotImplementedError
 
 
@@ -7396,9 +8512,58 @@ class RegistryV2Client(RegistryV2):
         _result = _service_decode(_read_oa_registry_v2_observe_result, _payload, 1)
         return _result.value
 
+    def declarations_pinned(self) -> PinnedDeclarationList:
+        _args = _RegistryV2DeclarationsPinnedArguments()
+        _arguments = _service_encode(_write_oa_registry_v2_declarations_pinned_arguments, _args, 1)
+        _service_decode(_read_oa_registry_v2_declarations_pinned_arguments, _arguments, 1)
+        _request = _service_request("abstraction.facade/registry@2", "DeclarationsPinned", _arguments)
+        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "DeclarationsPinned")
+        _result = _service_decode(_read_oa_registry_v2_declarations_pinned_result, _payload, 1)
+        return _result.value
+
+    def declare_pinned(self, expected_revision: str, declaration: PinnedDeclaration) -> DeclarationChange:
+        _service_check("string", expected_revision)
+        _service_check("PinnedDeclaration", declaration)
+        _args = _RegistryV2DeclarePinnedArguments()
+        _args.expected_revision = expected_revision
+        _args.declaration = declaration
+        _arguments = _service_encode(_write_oa_registry_v2_declare_pinned_arguments, _args, 1)
+        _service_decode(_read_oa_registry_v2_declare_pinned_arguments, _arguments, 1)
+        _request = _service_request("abstraction.facade/registry@2", "DeclarePinned", _arguments)
+        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "DeclarePinned")
+        _result = _service_decode(_read_oa_registry_v2_declare_pinned_result, _payload, 1)
+        return _result.value
+
+    def replace_pinned(self, expected_revision: str, declaration: PinnedDeclaration) -> DeclarationChange:
+        _service_check("string", expected_revision)
+        _service_check("PinnedDeclaration", declaration)
+        _args = _RegistryV2ReplacePinnedArguments()
+        _args.expected_revision = expected_revision
+        _args.declaration = declaration
+        _arguments = _service_encode(_write_oa_registry_v2_replace_pinned_arguments, _args, 1)
+        _service_decode(_read_oa_registry_v2_replace_pinned_arguments, _arguments, 1)
+        _request = _service_request("abstraction.facade/registry@2", "ReplacePinned", _arguments)
+        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "ReplacePinned")
+        _result = _service_decode(_read_oa_registry_v2_replace_pinned_result, _payload, 1)
+        return _result.value
+
+    def observe_pinned(self, cursor: str, wait_ms: int) -> PinnedDeclarationObservation:
+        _service_check("string", cursor)
+        _service_check("i64", wait_ms)
+        _args = _RegistryV2ObservePinnedArguments()
+        _args.cursor = cursor
+        _args.wait_ms = wait_ms
+        _arguments = _service_encode(_write_oa_registry_v2_observe_pinned_arguments, _args, 1)
+        _service_decode(_read_oa_registry_v2_observe_pinned_arguments, _arguments, 1)
+        _request = _service_request("abstraction.facade/registry@2", "ObservePinned", _arguments)
+        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/registry@2", "ObservePinned")
+        _result = _service_decode(_read_oa_registry_v2_observe_pinned_result, _payload, 1)
+        return _result.value
+
 
 class Applications:
-    """Experimental application-presence profile owned by the OA service.
+    """[Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc):
+    Experimental application-presence profile owned by the OA service.
     Persistent operator descriptors and transient app announcements have
     distinct authority and lifetime. This is a local directory; MCP/UI metadata
     are claims, and invocation remains behind OA capability mediation. Native
@@ -7570,3 +8735,1660 @@ class ApplicationsClient(Applications):
         _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.facade/applications@2", "ListStarts")
         _result = _service_decode(_read_oa_applications_list_starts_result, _payload, 1)
         return _result.value
+
+
+_NAMED_IMPORTED = {}
+
+_NAMED_RECORDS = {
+    "ResolveRequest": (ResolveRequest, [("capability", "string", "never"), ("contracts", "list<string>", "never"), ("guarantees", "list<string>", "never"), ("scope", "enum", "never"), ]),
+    "ServiceReference": (ServiceReference, [("provider", "string", "never"), ("capability", "string", "never"), ("contract", "string", "never"), ("guarantees", "list<string>", "never"), ("scope", "enum", "never"), ("transport", "string", "never"), ("endpoint", "string", "never"), ]),
+    "ResolveResult": (ResolveResult, [("status", "enum", "never"), ("reference", "ServiceReference", "absent"), ]),
+    "BootstrapObservation": (BootstrapObservation, [("state", "enum", "never"), ("detail", "string", "absent"), ]),
+    "CapabilityObservation": (CapabilityObservation, [("request", "ResolveRequest", "never"), ("result", "ResolveResult", "absent"), ]),
+    "RuntimeObservation": (RuntimeObservation, [("bootstrap", "BootstrapObservation", "never"), ("capabilities", "list<CapabilityObservation>", "never"), ]),
+    "CallerAttribute": (CallerAttribute, [("attribute", "string", "never"), ("proof", "string", "never"), ("ceiling", "string", "never"), ]),
+    "CallerObservation": (CallerObservation, [("outcome", "enum", "never"), ("mechanism", "string", "never"), ("account", "string", "never"), ("program", "string", "never"), ("pid", "i64", "never"), ("attributes", "list<CallerAttribute>", "never"), ("platform", "string", "never"), ("transport", "string", "never"), ("bindable", "bool", "never"), ("stronger", "string", "never"), ]),
+    "ServiceState": (ServiceState, [("contract", "string", "never"), ("readiness", "enum", "never"), ("why", "string", "never"), ("guarantees", "list<string>", "never"), ("capabilities", "map<string,string>", "never"), ]),
+    "Description": (Description, [("outcome", "enum", "never"), ("program", "string", "never"), ("version", "string", "never"), ("services", "list<ServiceState>", "never"), ]),
+    "RemoteTrust": (RemoteTrust, [("server_name", "string", "never"), ("roots", "string", "never"), ("certificate", "string", "never"), ("key", "string", "never"), ("credential", "string", "zero"), ]),
+    "DeclarationCeiling": (DeclarationCeiling, [("tokens_per_day", "i64", "zero"), ("micros_per_day", "i64", "zero"), ("requests_per_day", "i64", "zero"), ("images_per_day", "i64", "zero"), ("audio_seconds_per_day", "i64", "zero"), ("characters_per_day", "i64", "zero"), ]),
+    "DeclarationHost": (DeclarationHost, [("base", "string", "never"), ("kind", "string", "never"), ("hosted", "bool", "never"), ("credential", "string", "zero"), ("ceiling", "DeclarationCeiling", "absent"), ]),
+    "DeclarationExtension": (DeclarationExtension, [("profile", "string", "never"), ("key", "string", "never"), ]),
+    "Declaration": (Declaration, [("name", "string", "never"), ("program", "string", "never"), ("arguments", "list<string>", "never"), ("endpoint", "string", "never"), ("transport", "enum", "never"), ("contracts", "list<string>", "never"), ("guarantees", "list<string>", "zero"), ("resources", "list<string>", "zero"), ("activation", "enum", "never"), ("remote", "RemoteTrust", "absent"), ("models", "list<string>", "zero"), ("role", "enum", "zero"), ("host", "DeclarationHost", "absent"), ]),
+    "DeclarationWithExtensions": (DeclarationWithExtensions, [("declaration", "Declaration", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ]),
+    "HostReading": (HostReading, [("up", "bool", "never"), ("why", "string", "never"), ]),
+    "DeclarationState": (DeclarationState, [("declaration", "Declaration", "never"), ("declared_by", "string", "never"), ("declared_unix_ms", "i64", "never"), ("readiness", "enum", "never"), ("why", "string", "never"), ("restarts", "i64", "never"), ("described", "list<ServiceState>", "never"), ("accepted", "list<string>", "zero"), ("role", "enum", "zero"), ("host", "HostReading", "absent"), ]),
+    "DeclarationList": (DeclarationList, [("outcome", "enum", "never"), ("revision", "string", "never"), ("declarations", "list<DeclarationState>", "never"), ]),
+    "DeclarationChange": (DeclarationChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ]),
+    "DeclarationObservation": (DeclarationObservation, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("declarations", "list<DeclarationState>", "never"), ]),
+    "DeclarationStateV2": (DeclarationStateV2, [("state", "DeclarationState", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ]),
+    "DeclarationListV2": (DeclarationListV2, [("outcome", "enum", "never"), ("revision", "string", "never"), ("declarations", "list<DeclarationStateV2>", "never"), ]),
+    "DeclarationObservationV2": (DeclarationObservationV2, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("declarations", "list<DeclarationStateV2>", "never"), ]),
+    "PinnedDeclaration": (PinnedDeclaration, [("declaration", "Declaration", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ("remote_server_key_sha256", "string", "zero"), ]),
+    "PinnedDeclarationState": (PinnedDeclarationState, [("state", "DeclarationState", "never"), ("supported_extensions", "list<DeclarationExtension>", "zero"), ("remote_server_key_sha256", "string", "zero"), ]),
+    "PinnedDeclarationList": (PinnedDeclarationList, [("outcome", "enum", "never"), ("revision", "string", "never"), ("declarations", "list<PinnedDeclarationState>", "never"), ]),
+    "PinnedDeclarationObservation": (PinnedDeclarationObservation, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("declarations", "list<PinnedDeclarationState>", "never"), ]),
+    "ApplicationInterface": (ApplicationInterface, [("name", "string", "never"), ("protocol", "string", "never"), ("contract", "string", "never"), ]),
+    "ApplicationActivationRecipe": (ApplicationActivationRecipe, [("arguments", "list<string>", "never"), ("readiness", "ApplicationInterface", "never"), ("readiness_timeout_ms", "i64", "never"), ]),
+    "ApplicationDescriptor": (ApplicationDescriptor, [("name", "string", "never"), ("program", "string", "never"), ("title", "string", "never"), ("start_guidance", "string", "never"), ("activation", "ApplicationActivationRecipe", "absent"), ]),
+    "ApplicationContext": (ApplicationContext, [("name", "string", "never"), ("title", "string", "never"), ("revision", "string", "never"), ]),
+    "ApplicationPresence": (ApplicationPresence, [("application", "string", "never"), ("instance", "string", "never"), ("interfaces", "list<ApplicationInterface>", "never"), ("contexts", "list<ApplicationContext>", "never"), ("lease_ms", "i64", "never"), ]),
+    "ApplicationInstance": (ApplicationInstance, [("instance", "string", "never"), ("interfaces", "list<ApplicationInterface>", "never"), ("contexts", "list<ApplicationContext>", "never"), ("expires_unix_ms", "i64", "never"), ]),
+    "ApplicationEntry": (ApplicationEntry, [("descriptor", "ApplicationDescriptor", "never"), ("instances", "list<ApplicationInstance>", "never"), ("scope", "enum", "never"), ("self_registered", "bool", "zero"), ]),
+    "ApplicationChange": (ApplicationChange, [("outcome", "enum", "never"), ("instance", "string", "never"), ("reason", "string", "never"), ]),
+    "ApplicationPage": (ApplicationPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("applications", "list<ApplicationEntry>", "never"), ]),
+    "ApplicationActivationResult": (ApplicationActivationResult, [("outcome", "enum", "never"), ("instance", "string", "never"), ("started", "bool", "never"), ("reason", "string", "never"), ]),
+    "ApplicationStart": (ApplicationStart, [("application", "string", "never"), ("program", "string", "never"), ("title", "string", "never"), ("started_unix_ms", "i64", "never"), ("launched", "bool", "never"), ]),
+    "ApplicationStartPage": (ApplicationStartPage, [("outcome", "enum", "never"), ("starts", "list<ApplicationStart>", "never"), ("cursor", "string", "never"), ("complete", "bool", "never"), ("complete_since_unix_ms", "i64", "never"), ]),
+}
+
+
+def _named_check(kind, value, depth=0, limit=_DEPTH_LIMIT):
+    # Python coercions must not silently change typed service arguments.
+    if depth >= limit and (kind.startswith(("list<", "map<")) or kind in _NAMED_RECORDS):
+        raise Refusal("depth_exceeded", 0)
+    if kind == "binary":
+        valid = type(value) is bytes
+    elif kind == "string":
+        valid = type(value) is str
+    elif kind == "enum":
+        valid = value is None or isinstance(value, str)
+    elif kind in ("i32", "i64"):
+        valid = type(value) is int
+        if valid:
+            limit = 1 << (31 if kind == "i32" else 63)
+            if not -limit <= value < limit:
+                raise Refusal("number_spelling", 0)
+    elif kind == "bool":
+        valid = type(value) is bool
+    elif kind == "json":
+        valid = isinstance(value, (str, bytes, bytearray, memoryview))
+    elif kind.startswith("list<"):
+        valid = type(value) is list
+        if valid:
+            for item in value:
+                _named_check(kind[5:-1], item, depth + 1, limit)
+    elif kind.startswith("map<string,"):
+        valid = type(value) is dict
+        if valid:
+            for key, item in value.items():
+                _named_check("string", key, depth + 1, limit)
+                _named_check(kind[11:-1], item, depth + 1, limit)
+    elif kind in _NAMED_IMPORTED:
+        cls, check = _NAMED_IMPORTED[kind]
+        valid = isinstance(value, cls)
+        if valid:
+            check(value, depth, limit)
+    else:
+        cls, fields = _NAMED_RECORDS[kind]
+        valid = isinstance(value, cls)
+        if valid:
+            for name, field_kind, omit in fields:
+                if not hasattr(value, name):
+                    raise Refusal("missing_field", 0)
+                item = getattr(value, name)
+                if omit == "absent" and item is None:
+                    continue
+                _named_check(field_kind, item, depth + 1, limit)
+    if not valid:
+        raise Refusal("wrong_type", 0)
+
+
+def _check_resolve_request(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ResolveRequest", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_service_reference(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ServiceReference", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_resolve_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ResolveResult", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_bootstrap_observation(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BootstrapObservation", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_capability_observation(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("CapabilityObservation", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_runtime_observation(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("RuntimeObservation", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_caller_attribute(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("CallerAttribute", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_caller_observation(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("CallerObservation", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_service_state(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ServiceState", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_description(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("Description", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_remote_trust(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("RemoteTrust", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_ceiling(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationCeiling", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_host(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationHost", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_extension(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationExtension", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("Declaration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_with_extensions(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationWithExtensions", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_host_reading(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("HostReading", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_state(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationState", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_list(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationList", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_change(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationChange", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_observation(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationObservation", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_state_v2(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationStateV2", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_list_v2(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationListV2", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_declaration_observation_v2(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("DeclarationObservationV2", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_pinned_declaration(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PinnedDeclaration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_pinned_declaration_state(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PinnedDeclarationState", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_pinned_declaration_list(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PinnedDeclarationList", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_pinned_declaration_observation(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("PinnedDeclarationObservation", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_interface(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationInterface", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_activation_recipe(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationActivationRecipe", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_descriptor(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationDescriptor", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_context(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationContext", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_presence(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationPresence", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_instance(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationInstance", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_entry(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationEntry", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_change(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationChange", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationPage", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_activation_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationActivationResult", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_start(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationStart", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_application_start_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ApplicationStartPage", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _decode_resolve_request_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_resolve_request(r)
+    return v, r.pos
+
+
+def _encode_resolve_request_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_resolve_request(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_resolve_request(out, v, depth)
+    _decode_resolve_request_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_resolve_request(v):
+    return _encode_resolve_request_at(v, 0) + "\n".encode()
+
+
+def decode_resolve_request(data):
+    v, n = _decode_resolve_request_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_service_reference_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_service_reference(r)
+    return v, r.pos
+
+
+def _encode_service_reference_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_service_reference(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_service_reference(out, v, depth)
+    _decode_service_reference_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_service_reference(v):
+    return _encode_service_reference_at(v, 0) + "\n".encode()
+
+
+def decode_service_reference(data):
+    v, n = _decode_service_reference_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_resolve_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_resolve_result(r)
+    return v, r.pos
+
+
+def _encode_resolve_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_resolve_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_resolve_result(out, v, depth)
+    _decode_resolve_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_resolve_result(v):
+    return _encode_resolve_result_at(v, 0) + "\n".encode()
+
+
+def decode_resolve_result(data):
+    v, n = _decode_resolve_result_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_bootstrap_observation_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_bootstrap_observation(r)
+    return v, r.pos
+
+
+def _encode_bootstrap_observation_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_bootstrap_observation(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_bootstrap_observation(out, v, depth)
+    _decode_bootstrap_observation_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_bootstrap_observation(v):
+    return _encode_bootstrap_observation_at(v, 0) + "\n".encode()
+
+
+def decode_bootstrap_observation(data):
+    v, n = _decode_bootstrap_observation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_capability_observation_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_capability_observation(r)
+    return v, r.pos
+
+
+def _encode_capability_observation_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_capability_observation(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_capability_observation(out, v, depth)
+    _decode_capability_observation_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_capability_observation(v):
+    return _encode_capability_observation_at(v, 0) + "\n".encode()
+
+
+def decode_capability_observation(data):
+    v, n = _decode_capability_observation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_runtime_observation_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_runtime_observation(r)
+    return v, r.pos
+
+
+def _encode_runtime_observation_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_runtime_observation(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_runtime_observation(out, v, depth)
+    _decode_runtime_observation_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_runtime_observation(v):
+    return _encode_runtime_observation_at(v, 0) + "\n".encode()
+
+
+def decode_runtime_observation(data):
+    v, n = _decode_runtime_observation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_caller_attribute_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_caller_attribute(r)
+    return v, r.pos
+
+
+def _encode_caller_attribute_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_caller_attribute(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_caller_attribute(out, v, depth)
+    _decode_caller_attribute_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_caller_attribute(v):
+    return _encode_caller_attribute_at(v, 0) + "\n".encode()
+
+
+def decode_caller_attribute(data):
+    v, n = _decode_caller_attribute_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_caller_observation_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_caller_observation(r)
+    return v, r.pos
+
+
+def _encode_caller_observation_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_caller_observation(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_caller_observation(out, v, depth)
+    _decode_caller_observation_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_caller_observation(v):
+    return _encode_caller_observation_at(v, 0) + "\n".encode()
+
+
+def decode_caller_observation(data):
+    v, n = _decode_caller_observation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_service_state_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_service_state(r)
+    return v, r.pos
+
+
+def _encode_service_state_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_service_state(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_service_state(out, v, depth)
+    _decode_service_state_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_service_state(v):
+    return _encode_service_state_at(v, 0) + "\n".encode()
+
+
+def decode_service_state(data):
+    v, n = _decode_service_state_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_description_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_description(r)
+    return v, r.pos
+
+
+def _encode_description_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_description(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_description(out, v, depth)
+    _decode_description_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_description(v):
+    return _encode_description_at(v, 0) + "\n".encode()
+
+
+def decode_description(data):
+    v, n = _decode_description_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_remote_trust_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_remote_trust(r)
+    return v, r.pos
+
+
+def _encode_remote_trust_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_remote_trust(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_remote_trust(out, v, depth)
+    _decode_remote_trust_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_remote_trust(v):
+    return _encode_remote_trust_at(v, 0) + "\n".encode()
+
+
+def decode_remote_trust(data):
+    v, n = _decode_remote_trust_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_ceiling_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_ceiling(r)
+    return v, r.pos
+
+
+def _encode_declaration_ceiling_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_ceiling(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_ceiling(out, v, depth)
+    _decode_declaration_ceiling_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_ceiling(v):
+    return _encode_declaration_ceiling_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_ceiling(data):
+    v, n = _decode_declaration_ceiling_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_host_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_host(r)
+    return v, r.pos
+
+
+def _encode_declaration_host_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_host(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_host(out, v, depth)
+    _decode_declaration_host_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_host(v):
+    return _encode_declaration_host_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_host(data):
+    v, n = _decode_declaration_host_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_extension_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_extension(r)
+    return v, r.pos
+
+
+def _encode_declaration_extension_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_extension(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_extension(out, v, depth)
+    _decode_declaration_extension_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_extension(v):
+    return _encode_declaration_extension_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_extension(data):
+    v, n = _decode_declaration_extension_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration(r)
+    return v, r.pos
+
+
+def _encode_declaration_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration(out, v, depth)
+    _decode_declaration_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration(v):
+    return _encode_declaration_at(v, 0) + "\n".encode()
+
+
+def decode_declaration(data):
+    v, n = _decode_declaration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_with_extensions_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_with_extensions(r)
+    return v, r.pos
+
+
+def _encode_declaration_with_extensions_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_with_extensions(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_with_extensions(out, v, depth)
+    _decode_declaration_with_extensions_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_with_extensions(v):
+    return _encode_declaration_with_extensions_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_with_extensions(data):
+    v, n = _decode_declaration_with_extensions_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_host_reading_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_host_reading(r)
+    return v, r.pos
+
+
+def _encode_host_reading_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_host_reading(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_host_reading(out, v, depth)
+    _decode_host_reading_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_host_reading(v):
+    return _encode_host_reading_at(v, 0) + "\n".encode()
+
+
+def decode_host_reading(data):
+    v, n = _decode_host_reading_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_state_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_state(r)
+    return v, r.pos
+
+
+def _encode_declaration_state_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_state(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_state(out, v, depth)
+    _decode_declaration_state_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_state(v):
+    return _encode_declaration_state_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_state(data):
+    v, n = _decode_declaration_state_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_list_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_list(r)
+    return v, r.pos
+
+
+def _encode_declaration_list_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_list(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_list(out, v, depth)
+    _decode_declaration_list_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_list(v):
+    return _encode_declaration_list_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_list(data):
+    v, n = _decode_declaration_list_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_change_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_change(r)
+    return v, r.pos
+
+
+def _encode_declaration_change_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_change(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_change(out, v, depth)
+    _decode_declaration_change_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_change(v):
+    return _encode_declaration_change_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_change(data):
+    v, n = _decode_declaration_change_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_observation_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_observation(r)
+    return v, r.pos
+
+
+def _encode_declaration_observation_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_observation(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_observation(out, v, depth)
+    _decode_declaration_observation_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_observation(v):
+    return _encode_declaration_observation_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_observation(data):
+    v, n = _decode_declaration_observation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_state_v2_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_state_v2(r)
+    return v, r.pos
+
+
+def _encode_declaration_state_v2_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_state_v2(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_state_v2(out, v, depth)
+    _decode_declaration_state_v2_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_state_v2(v):
+    return _encode_declaration_state_v2_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_state_v2(data):
+    v, n = _decode_declaration_state_v2_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_list_v2_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_list_v2(r)
+    return v, r.pos
+
+
+def _encode_declaration_list_v2_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_list_v2(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_list_v2(out, v, depth)
+    _decode_declaration_list_v2_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_list_v2(v):
+    return _encode_declaration_list_v2_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_list_v2(data):
+    v, n = _decode_declaration_list_v2_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_declaration_observation_v2_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_declaration_observation_v2(r)
+    return v, r.pos
+
+
+def _encode_declaration_observation_v2_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_declaration_observation_v2(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_declaration_observation_v2(out, v, depth)
+    _decode_declaration_observation_v2_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_declaration_observation_v2(v):
+    return _encode_declaration_observation_v2_at(v, 0) + "\n".encode()
+
+
+def decode_declaration_observation_v2(data):
+    v, n = _decode_declaration_observation_v2_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_pinned_declaration_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_pinned_declaration(r)
+    return v, r.pos
+
+
+def _encode_pinned_declaration_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_pinned_declaration(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_pinned_declaration(out, v, depth)
+    _decode_pinned_declaration_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_pinned_declaration(v):
+    return _encode_pinned_declaration_at(v, 0) + "\n".encode()
+
+
+def decode_pinned_declaration(data):
+    v, n = _decode_pinned_declaration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_pinned_declaration_state_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_pinned_declaration_state(r)
+    return v, r.pos
+
+
+def _encode_pinned_declaration_state_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_pinned_declaration_state(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_pinned_declaration_state(out, v, depth)
+    _decode_pinned_declaration_state_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_pinned_declaration_state(v):
+    return _encode_pinned_declaration_state_at(v, 0) + "\n".encode()
+
+
+def decode_pinned_declaration_state(data):
+    v, n = _decode_pinned_declaration_state_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_pinned_declaration_list_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_pinned_declaration_list(r)
+    return v, r.pos
+
+
+def _encode_pinned_declaration_list_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_pinned_declaration_list(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_pinned_declaration_list(out, v, depth)
+    _decode_pinned_declaration_list_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_pinned_declaration_list(v):
+    return _encode_pinned_declaration_list_at(v, 0) + "\n".encode()
+
+
+def decode_pinned_declaration_list(data):
+    v, n = _decode_pinned_declaration_list_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_pinned_declaration_observation_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_pinned_declaration_observation(r)
+    return v, r.pos
+
+
+def _encode_pinned_declaration_observation_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_pinned_declaration_observation(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_pinned_declaration_observation(out, v, depth)
+    _decode_pinned_declaration_observation_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_pinned_declaration_observation(v):
+    return _encode_pinned_declaration_observation_at(v, 0) + "\n".encode()
+
+
+def decode_pinned_declaration_observation(data):
+    v, n = _decode_pinned_declaration_observation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_interface_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_interface(r)
+    return v, r.pos
+
+
+def _encode_application_interface_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_interface(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_interface(out, v, depth)
+    _decode_application_interface_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_interface(v):
+    return _encode_application_interface_at(v, 0) + "\n".encode()
+
+
+def decode_application_interface(data):
+    v, n = _decode_application_interface_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_activation_recipe_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_activation_recipe(r)
+    return v, r.pos
+
+
+def _encode_application_activation_recipe_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_activation_recipe(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_activation_recipe(out, v, depth)
+    _decode_application_activation_recipe_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_activation_recipe(v):
+    return _encode_application_activation_recipe_at(v, 0) + "\n".encode()
+
+
+def decode_application_activation_recipe(data):
+    v, n = _decode_application_activation_recipe_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_descriptor_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_descriptor(r)
+    return v, r.pos
+
+
+def _encode_application_descriptor_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_descriptor(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_descriptor(out, v, depth)
+    _decode_application_descriptor_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_descriptor(v):
+    return _encode_application_descriptor_at(v, 0) + "\n".encode()
+
+
+def decode_application_descriptor(data):
+    v, n = _decode_application_descriptor_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_context_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_context(r)
+    return v, r.pos
+
+
+def _encode_application_context_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_context(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_context(out, v, depth)
+    _decode_application_context_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_context(v):
+    return _encode_application_context_at(v, 0) + "\n".encode()
+
+
+def decode_application_context(data):
+    v, n = _decode_application_context_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_presence_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_presence(r)
+    return v, r.pos
+
+
+def _encode_application_presence_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_presence(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_presence(out, v, depth)
+    _decode_application_presence_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_presence(v):
+    return _encode_application_presence_at(v, 0) + "\n".encode()
+
+
+def decode_application_presence(data):
+    v, n = _decode_application_presence_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_instance_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_instance(r)
+    return v, r.pos
+
+
+def _encode_application_instance_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_instance(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_instance(out, v, depth)
+    _decode_application_instance_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_instance(v):
+    return _encode_application_instance_at(v, 0) + "\n".encode()
+
+
+def decode_application_instance(data):
+    v, n = _decode_application_instance_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_entry_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_entry(r)
+    return v, r.pos
+
+
+def _encode_application_entry_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_entry(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_entry(out, v, depth)
+    _decode_application_entry_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_entry(v):
+    return _encode_application_entry_at(v, 0) + "\n".encode()
+
+
+def decode_application_entry(data):
+    v, n = _decode_application_entry_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_change_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_change(r)
+    return v, r.pos
+
+
+def _encode_application_change_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_change(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_change(out, v, depth)
+    _decode_application_change_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_change(v):
+    return _encode_application_change_at(v, 0) + "\n".encode()
+
+
+def decode_application_change(data):
+    v, n = _decode_application_change_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_page(r)
+    return v, r.pos
+
+
+def _encode_application_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_page(out, v, depth)
+    _decode_application_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_page(v):
+    return _encode_application_page_at(v, 0) + "\n".encode()
+
+
+def decode_application_page(data):
+    v, n = _decode_application_page_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_activation_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_activation_result(r)
+    return v, r.pos
+
+
+def _encode_application_activation_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_activation_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_activation_result(out, v, depth)
+    _decode_application_activation_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_activation_result(v):
+    return _encode_application_activation_result_at(v, 0) + "\n".encode()
+
+
+def decode_application_activation_result(data):
+    v, n = _decode_application_activation_result_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_start_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_start(r)
+    return v, r.pos
+
+
+def _encode_application_start_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_start(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_start(out, v, depth)
+    _decode_application_start_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_start(v):
+    return _encode_application_start_at(v, 0) + "\n".encode()
+
+
+def decode_application_start(data):
+    v, n = _decode_application_start_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_application_start_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_application_start_page(r)
+    return v, r.pos
+
+
+def _encode_application_start_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_application_start_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_application_start_page(out, v, depth)
+    _decode_application_start_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_application_start_page(v):
+    return _encode_application_start_page_at(v, 0) + "\n".encode()
+
+
+def decode_application_start_page(data):
+    v, n = _decode_application_start_page_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "abstraction-facade-native"
+version = "0.0.0"
+description = "Packaged native application-local Facade component"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["abstraction_facade_native*"]
+
+[tool.setuptools.package-data]
+abstraction_facade_native = ["_native/*"]

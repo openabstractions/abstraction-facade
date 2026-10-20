@@ -1,5 +1,67 @@
 use super::*;
 use std::{cell::RefCell, rc::Rc};
+
+#[test]
+fn machines_last_call_optional_codec() {
+    use super::machines::{JsonRecord, MachineRecord};
+    let old = format!("{{\"peer_key\":\"{}\",\"state\":\"active\",\"service_address\":\"\"}}", "a".repeat(64));
+    let mut record = MachineRecord::from_json(old.as_bytes()).unwrap();
+    assert_eq!(record.last_call_unix_ms, 0);
+    assert!(!String::from_utf8(record.to_json()).unwrap().contains("last_call_unix_ms"));
+    record.last_call_unix_ms = 1767268800123;
+    record.binding_name = "office-computer".into();
+    let roundtrip = MachineRecord::from_json(&record.to_json()).unwrap();
+    assert_eq!(roundtrip.last_call_unix_ms, 1767268800123);
+    assert_eq!(roundtrip.binding_name, "office-computer");
+    use super::machines::MachinePage;
+    let page = MachinePage::from_json(br#"{"outcome":"page","epoch":"e","request_expires_ms":1,"revision":"r","next_cursor":"","machines":[],"local_service_address":"192.168.10.20:54321"}"#).unwrap();
+    assert_eq!(MachinePage::from_json(&page.to_json()).unwrap().local_service_address,"192.168.10.20:54321");
+}
+
+#[derive(Clone)]
+struct Activating {
+    attempts: Rc<RefCell<Vec<Instant>>>,
+    activations: Rc<RefCell<Vec<Instant>>>,
+    allow: bool,
+}
+impl FrameTransport for Activating {
+    type Error = ();
+    fn write_frame(&self, _: &[u8]) -> Result<(), ()> { Ok(()) }
+    fn exchange_frame(&self, _: &[u8]) -> Result<Vec<u8>, ()> {
+        if self.attempts.borrow().len() == 1 { Err(()) }
+        else { Ok(reply_frame(Some(reference()), "resolved")) }
+    }
+}
+impl Connector for Activating {
+    type Transport = Self;
+    type Cancellation = ();
+    fn supports(&self, _: wire::Scope, _: &str) -> bool { true }
+    fn connect(&self, _: &str, deadline: Instant, _: Option<()>, _: usize) -> Result<Self, ()> {
+        self.attempts.borrow_mut().push(deadline); Ok(self.clone())
+    }
+    fn runtime_endpoint(&self) -> Result<String, ()> { Ok("resolver".into()) }
+    fn platform(&self) -> &str { "linux" }
+    fn activate_runtime(&self, _: &str, _: &(), deadline: Instant, _: Option<()>) -> Result<bool, ()> {
+        self.activations.borrow_mut().push(deadline); Ok(self.allow)
+    }
+}
+#[test]
+fn installed_activation_retries_once_under_the_original_budget() {
+    let connector = Activating { attempts: Default::default(), activations: Default::default(), allow: true };
+    let end = Instant::now() + Duration::from_millis(500);
+    Machine::installed_with_connector(connector.clone()).with_deadline(end)
+        .resolve_service("abstraction.job/acceptance@1", vec!["required".into()], wire::Scope::Remote).unwrap();
+    assert_eq!(*connector.activations.borrow(), vec![end]);
+    let calls = connector.attempts.borrow();
+    assert_eq!(calls[0], end); assert_eq!(calls[1], end);
+}
+#[test]
+fn explicit_connector_never_requests_activation() {
+    let connector = Activating { attempts: Default::default(), activations: Default::default(), allow: true };
+    assert!(Machine::with_connector("explicit", connector.clone())
+        .resolve_service("abstraction.job/acceptance@1", vec![], wire::Scope::Remote).is_err());
+    assert!(connector.activations.borrow().is_empty());
+}
 /// Each exchange the fixture saw: endpoint, deadline, cancellation byte, frame size.
 type Calls = Rc<RefCell<Vec<(String, Instant, Option<u8>, usize)>>>;
 #[derive(Clone)]
@@ -229,6 +291,26 @@ fn reusable_defaults_and_scoped_composite_waiting() {
         .exchange_frame(b"expired")
         .unwrap();
     assert_eq!(c.calls.borrow().last().unwrap().1, explicit);
+    assert_eq!(c.calls.borrow().last().unwrap().2, Some(9));
+}
+
+#[test]
+fn bounded_call_keeps_waiting_and_selected_binding() {
+    let c = connector(Some(reference()), "resolved");
+    let retained = Instant::now() + Duration::from_secs(2);
+    let binding = Machine::with_connector("resolver", c.clone()).with_deadline(retained)
+        .with_cancellation(7).resolve_service("abstraction.job/acceptance@1", vec![], wire::Scope::Remote)
+        .unwrap().with_limit(2097152).unwrap();
+    for candidate in [retained - Duration::from_secs(1), retained + Duration::from_secs(20)] {
+        let call = binding.with_call_deadline(candidate).unwrap();
+        assert_eq!(call.endpoint(), binding.endpoint());
+        assert_eq!(call.reference().unwrap().provider, binding.reference().unwrap().provider);
+        assert_eq!(c.calls.borrow().last().unwrap(), &("selected".into(), retained.min(candidate), Some(7), 2097152));
+    }
+    let replaced = binding.with_waiting(None, Some(9)).unwrap();
+    let candidate = Instant::now() + Duration::from_secs(30);
+    replaced.with_call_deadline(candidate).unwrap();
+    assert_eq!(c.calls.borrow().last().unwrap().1, candidate);
     assert_eq!(c.calls.borrow().last().unwrap().2, Some(9));
 }
 
@@ -619,4 +701,16 @@ fn resolve_registry_binds_the_resolved_registry_endpoint() {
         .resolve_registry(vec![], wire::Scope::Remote)
         .unwrap();
     assert_eq!(registry.transport().endpoint(), "selected");
+}
+
+#[test]
+fn registry_pinned_preserves_complete_metadata_and_old_closed_shape() {
+    use wire::JsonRecord;
+    let raw=br#"{"declaration":{"name":"fixture","program":"","arguments":[],"endpoint":"tls://fixture.invalid:443","transport":"oa-remote@1","contracts":["abstraction.inference/chat@1"],"activation":"remote","remote":{"server_name":"fixture.invalid","roots":"roots","certificate":"client","key":"key"}},"supported_extensions":[{"profile":"chat","key":"vendor/steps"}],"remote_server_key_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#;
+    let value=wire::PinnedDeclaration::from_json(raw).unwrap();
+    let again=wire::PinnedDeclaration::from_json(&value.to_json()).unwrap();
+    assert_eq!(again.remote_server_key_sha256,"a".repeat(64));
+    assert_eq!(again.supported_extensions.len(),1);
+    assert_eq!(again.supported_extensions[0].key,"vendor/steps");
+    assert_eq!(wire::DeclarationWithExtensions::from_json(raw).unwrap_err().word,"unknown_field");
 }

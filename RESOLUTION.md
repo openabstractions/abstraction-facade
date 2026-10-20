@@ -1,8 +1,8 @@
 # Service resolution
 
 The additive `abstraction.facade/resolver@1` interface is defined in
-[facade.thrift](facade.thrift). It selects a candidate binding; it does not
-submit work, establish server trust or transfer ownership. The primary Go facade and C++ Machine accessors resolve registered services.
+[facade.thrift](facade.thrift). It selects a candidate [binding](https://openabstractions.github.io/reference.html#concept-facade.service-binding); it does not
+submit work, establish server trust or transfer ownership. The primary Go facade and C++ [Machine](https://openabstractions.github.io/reference.html#concept-facade.machine-client) accessors resolve registered services.
 Explicit capability constructors accept a deliberately supplied endpoint.
 
 An application requests a capability, one or more exact acceptable versioned
@@ -14,8 +14,18 @@ invalid. Lists contain distinct nonempty names. The Go facade's
 `Requirements.Scope`, left unset, resolves as `any`; set `local` or `remote`
 explicitly to restrict placement.
 
+`ResolveOnMachine(request, binding_name)` selects one current paired machine.
+An empty name follows `Resolve`; a named request with `local` scope is invalid.
+Named `any` and `remote` requests use only that registration and never fall back.
+Go applications use `Machine.ResolveServiceOnMachine(ctx, contract, need, name)`.
+The local OA endpoint retains the exact peer, consent transcript and supported
+contracts through calls. The initial paired set contains chat, embeddings,
+Router views and Messages Send/list. Native sender Rights and receiver remote
+Rights still decide each operation. Removing or replacing a pairing invalidates
+retained references. Remote capabilities are admitted explicitly by the runtime.
+
 The wire keeps the older words until `resolver@2`: `ResolveRequest.contracts`
-and `ServiceReference.contract` name services, and their `scope` fields name
+and [`ServiceReference.contract`](https://openabstractions.github.io/reference.html#concept-facade.service-reference) name services, and their `scope` fields name
 the placement. At `resolver@2` Go's `Requirements.Scope` becomes
 `Requirements.Placement` and `ScopeLocal` becomes `PlacementLocal`.
 
@@ -39,7 +49,7 @@ authorization denies access. Selection applies these stages in order:
 
 A registration may come from a provider declaration the person placed in the
 runtime state; it follows the runtime's own registrations in policy order. A
-sufficient registration that is not ready may be activated: the runtime starts
+sufficient registration that is not ready may be [activated](https://openabstractions.github.io/reference.html#concept-facade.declaration-activation): the runtime starts
 its on-demand provider, the request still reads `not_ready`, and a later
 request finds it ready. Activation never waits inside a resolution.
 
@@ -60,13 +70,13 @@ reconciled against its owner, never sent back through fresh selection by this AP
 
 ## Naming the provider that answered
 
-A resolved binding carries the reference the runtime returned, read-only, so an
+A resolved [binding](https://openabstractions.github.io/reference.html#concept-facade.service-binding) carries the reference the runtime returned, read-only, so an
 application can say which provider served it (CONTRACT.md FAC-B4). The fields are
 the `ServiceReference` fields of [facade.thrift](facade.thrift): `provider`,
 `capability`, `contract`, `guarantees`, `scope`, `transport` and `endpoint`;
 `contract` names the service and `scope` the placement.
 
-| Language | Binding | Reference | Binds one service |
+| Language | [Binding](https://openabstractions.github.io/reference.html#concept-facade.service-binding) | [Reference](https://openabstractions.github.io/reference.html#concept-facade.service-reference) | Binds one service |
 |---|---|---|---|
 | Go | `client.Binding` | `Binding.Reference() wire.ServiceReference` | `Machine.ResolveService(ctx, contract, need)` |
 | C++ | `facade::BoundService<Service, Transport>` | `reference()` | `facade::resolve_service<Service>(resolver, guarantees, scope)` |
@@ -109,6 +119,27 @@ error from a resolver that did answer keeps its own type. An installed endpoint
 that `ABSTRACTION_RUNTIME_ENDPOINT` named, not the installation's own
 registration, is explicit: Go's SDK activation never starts that installation
 to wait on it, and reports its absence at once.
+
+### Starting the selected installed runtime
+
+The native-backed Python, Node/Bun and Rust defaults can request the selected
+runtime after the resolver's first exchange reports an I/O failure with zero
+confirmed request bytes. The shared native activation primitive independently
+checks installation identity and endpoint absence. Explicit endpoints,
+independently supplied expectations, endpoint overrides and macOS XPC keep their
+existing paths. A possibly accepted exchange is terminal.
+
+Activation and resolution share the original absolute deadline. A completed
+start request or an already-present endpoint permits one verified resolver retry,
+bounded to two seconds and the remaining original budget. Readiness comes from
+that verified exchange. Upgrade and policy refusals retain `runtime_unavailable`
+with the transport cause. Provider calls and accepted work reconciliation do not
+activate through this path.
+
+Python and Bun report a typed proof-unavailable error when the native activation
+extension is missing. Node and Rust direct links require a paired native artifact
+exporting that extension. Rust custom connectors retain default no-activation
+behavior through the optional connector method.
 
 ### Unsupported platforms
 
@@ -324,7 +355,7 @@ consumers. A protocol target is not yet the installed runtime's resolver client.
 
 The resolver endpoint also serves `Caller.Observe`. It returns what the
 receiving boundary bound for the connection's caller: the account (Windows SID
-or decimal POSIX uid), the executable path and the pid, each at the Program
+or decimal POSIX uid), the executable path and the pid, each at the [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need)
 proof every runtime-hosted local service requires. Beside them it lists the
 proof actually established for user, process, path, package and code, the
 receiving platform's ceiling for each, and the transport, binding and stronger

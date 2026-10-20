@@ -21,7 +21,7 @@ log.write(Record { schema: 1, time: "2026-09-13T00:00:00Z".into(),
     msg: "service client".into(), ..Default::default() }).expect("submission");
 ```
 
-Sink completion confirms local submission. A direct `SinkClient` write never
+[Sink](https://openabstractions.github.io/reference.html#concept-log.sink) completion confirms local submission. A direct `SinkClient` write never
 retries, and its waiting errors preserve uncertain outcomes.
 
 `AsyncWriter` over `ResolvedSink` is the handler an application keeps

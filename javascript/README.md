@@ -20,9 +20,9 @@ const binding = await machine.resolveService('abstraction.logging/sink@1');
 const log = binding.client(SinkClient);
 ```
 
-`binding.reference` names the provider that answered, read-only, so an
+The [binding](https://openabstractions.github.io/reference.html#concept-facade.service-binding)'s `reference` names the provider that answered, read-only, so an
 application can say which provider served it (CONTRACT.md `FAC-B4`). It is the
-resolver's frozen `ServiceReference`: `provider`, `capability`, `contract`,
+resolver's frozen [`ServiceReference`](https://openabstractions.github.io/reference.html#concept-facade.service-reference): `provider`, `capability`, `contract`,
 `guarantees` (a guarantee is a contract-specific promise; see the
 [reference vocabulary](https://openabstractions.org/reference.html#vocabulary)), `scope`, `transport` and `endpoint`. It grants nothing, and a
 `Binding` constructed from a caller-retained endpoint has `null`.
@@ -45,7 +45,7 @@ const events = await ResolvedSink.resolve(machine, SinkClient, {program: 'app'})
 events.log(0, 'service client');
 ```
 
-`new Machine(null, {connector})` selects the installed runtime at each
+[`new Machine(null, {connector})`](https://openabstractions.github.io/reference.html#concept-facade.machine-client) selects the installed runtime at each
 resolution. It first calls `connector.selectRuntime()`, which for
 `NativeConnector` is the shared C ABI selector the Go, C++ and Python defaults
 use, then reads `connector.runtimeEndpoint()`. The resolver connection and the
@@ -76,6 +76,9 @@ An explicit `deadline` remains fixed across resolution and calls. Obtain
 `withWaiting()` explicitly replaces a binding's waiting policy without changing
 its selection. Reusable objects are immutable. Generated protocols alone make
 no claim that a provider implements every method or that one-way writes persist.
+
+`binding.withCallDeadline(limit)` bounds one call by any earlier retained
+deadline while keeping cancellation, server expectation, frame limit and reference.
 
 ## Build from source
 

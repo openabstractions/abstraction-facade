@@ -1,6 +1,9 @@
 package bootstrap
 
-import "testing"
+import (
+	"crypto/sha256"
+	"testing"
+)
 
 func TestInstalledDarwinEndpointsAreFixed(t *testing.T) {
 	for _, service := range []string{"resource-table-v1", "lend-v1"} {
@@ -9,18 +12,18 @@ func TestInstalledDarwinEndpointsAreFixed(t *testing.T) {
 		}
 	}
 	for service := range installedXPCServices {
-		got, err := InstalledEndpoint(service)
-		if err != nil || got != "xpc:"+installedXPCPrefix+service {
+		got, err := EndpointNameFingerprintForTest(service, true)
+		if err != nil || got != sha256.Sum256([]byte("xpc:"+installedXPCPrefix+service)) {
 			t.Fatalf("InstalledEndpoint(%q) = %q, %v", service, got, err)
 		}
 	}
 	for _, service := range []string{"", "future-v1", "../runtime"} {
-		if _, err := InstalledEndpoint(service); err == nil {
+		if _, err := EndpointNameFingerprintForTest(service, true); err == nil {
 			t.Fatalf("unpublished service accepted: %q", service)
 		}
 	}
-	ordinary, err := Endpoint("runtime-v1")
-	if err != nil || ordinary == "xpc:"+installedXPCPrefix+"runtime-v1" {
+	ordinary, err := EndpointNameFingerprintForTest("runtime-v1", false)
+	if err != nil || ordinary == sha256.Sum256([]byte("xpc:"+installedXPCPrefix+"runtime-v1")) {
 		t.Fatalf("generic endpoint changed: %q, %v", ordinary, err)
 	}
 }

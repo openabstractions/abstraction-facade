@@ -4,8 +4,8 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-`abstraction-facade-service` provides transport-independent `Machine<C>`, validated
-resolution and `Binding<C>`. Its only package dependency is the pure shared
+`abstraction-facade-service` provides transport-independent [`Machine<C>`](https://openabstractions.github.io/reference.html#concept-facade.machine-client), validated
+resolution and [`Binding<C>`](https://openabstractions.github.io/reference.html#concept-facade.service-binding). Its only package dependency is the pure shared
 `abstraction-frame` trait at `../../abstraction-identity/rust-frame`. Generated
 resolver types remain in `../rs`.
 
@@ -19,7 +19,7 @@ link.
 
 `Binding::reference()` names the provider that answered, read-only, so an
 application can say which provider served it (CONTRACT.md `FAC-B4`). It borrows
-the resolver's `wire::ServiceReference`: `provider`, `capability`, `contract`,
+the resolver's [`wire::ServiceReference`](https://openabstractions.github.io/reference.html#concept-facade.service-reference): `provider`, `capability`, `contract`,
 `guarantees`, `scope`, `transport` and `endpoint`. It grants nothing, and a
 binding from `Binding::restore` reads `None`.
 
@@ -35,6 +35,10 @@ as a multi-chunk copy. `with_waiting` explicitly supplies a waiting policy on
 the same binding; `with_limit` retains that policy and cancellation. `Binding::restore` uses a caller-retained endpoint
 and supplied connector without discovery. Capability clients retain their own
 logical ownership and receipt semantics.
+
+`with_call_deadline(limit)` prepares one call with the earlier of that limit
+and the retained caller deadline. It keeps cancellation, frame limits and the
+selected reference. Capability clients use it for their per-call wait budget.
 
 Optional packages are independently selected:
 

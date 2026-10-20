@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/openabstractions/abstraction-identity/go/privatedir/privatetest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,7 +83,7 @@ func TestObserveAuthorizedStatuses(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Skip("Program-bound identity remains unproven on Darwin")
 	}
-	endpoint := filepath.Join(t.TempDir(), "status.sock")
+	endpoint := filepath.Join(privatetest.Dir(t), "status.sock")
 	if runtime.GOOS == "windows" {
 		endpoint = fmt.Sprintf(`\\.\pipe\oa-status-%d`, time.Now().UnixNano())
 	}

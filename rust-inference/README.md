@@ -4,7 +4,7 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-This optional crate adds `InferenceMachine` to the pure facade `Machine<C>`.
+This optional crate adds `InferenceMachine` to the pure facade [`Machine<C>`](https://openabstractions.github.io/reference.html#concept-facade.machine-client).
 `resolve_inference(vec![], abstraction_facade_native::Scope::Local)` returns `Chat<C>` for
 `abstraction.inference/chat@1`. Select installed native IPC through the separate
 facade-native crate.
@@ -13,7 +13,9 @@ facade-native crate.
 into the reply. `Chat::stream` returns an `Iterator` of
 `Result<Delta, Error>`; dropping it before the end delta cancels the operation.
 A start refusal is a reply, or one end delta, carrying that outcome. Each
-observe gets a fresh budget of five seconds plus its wait. Pages are checked
+observe gets a fresh budget of five seconds plus its wait, bounded by any
+retained caller deadline. Start, observe and cancel preserve caller cancellation.
+Pages are checked
 against their outcome shapes, and start is never retried.
 
 ```rust

@@ -4,9 +4,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Machine} from '../index.js';
-import {RegistryClient} from '../js/abstraction/facade/index.mjs';
+import {RegistryV2Client, decodePinnedDeclaration, encodePinnedDeclaration, decodeDeclarationWithExtensions, RegistryClient} from '../js/abstraction/facade/index.mjs';
+import {MachineControlClient} from '../js/abstraction/facade/machines/index.mjs';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
+
+test('machine List retains optional epoch-local last-call metadata', async () => {
+  for (const last of [null, 1767268800123]) {
+    const record = {peer_key:'a'.repeat(64),state:'active',service_address:''};
+    if (last !== null) {record.last_call_unix_ms = last;record.binding_name='office-computer';}
+    const value={outcome:'page',epoch:'e',request_expires_ms:1,revision:'r',next_cursor:'',machines:[record]};
+    if(last!==null)value.local_service_address='192.168.10.20:54321';
+    const control = new MachineControlClient({exchangeFrame:async () => encoder.encode(JSON.stringify({version:1,service:'abstraction.facade/machines@1',method:'List',ok:true,payload:{value}}))});
+    const page = await control.list('', 64n);
+    assert.equal(page.machines[0].lastCallUnixMs, last === null ? 0n : BigInt(last));
+    assert.equal(page.machines[0].bindingName,last===null?'':'office-computer');
+    assert.equal(page.localServiceAddress,last===null?'':'192.168.10.20:54321');
+  }
+});
 
 class Scripted {
   constructor(replies) { this.replies = replies; this.connected = []; this.platform = 'linux'; }
@@ -38,4 +53,32 @@ test('resolveRegistry and describeEndpoint', async () => {
   assert.equal(description.services[0].contract, 'abstraction.logging/sink@1');
   assert.equal(description.services[0].why, 'journal:unreadable');
   assert.deepEqual(connector.connected, ['resolver', 'provider-endpoint']);
+});
+
+test('machine control resolves only its enrolled local contract', async () => {
+  const connector = new Scripted({
+    'abstraction.facade/resolver@1': {version: 1, service: 'abstraction.facade/resolver@1', method: 'Resolve', ok: true, payload: {value: {status: 'resolved',
+      reference: {provider: 'openabstractions.user-runtime', capability: 'abstraction.facade', contract: 'abstraction.facade/machines@1', guarantees: [],
+        scope: 'local', transport: 'oa-framed-local@1', endpoint: 'machine-control'}}}},
+  });
+  const machine = new Machine('resolver', {connector});
+  assert.ok(await machine.resolveMachineControl() instanceof MachineControlClient);
+  assert.deepEqual(connector.connected, ['resolver']);
+});
+
+test('pinned registry methods preserve metadata and never fall back', async () => {
+  const data = {"declaration":{"name":"fixture","program":"","arguments":[],"endpoint":"tls://fixture.invalid:443","transport":"oa-remote@1","contracts":["abstraction.inference/chat@1"],"activation":"remote","remote":{"server_name":"fixture.invalid","roots":"roots","certificate":"client","key":"key"}},"supported_extensions":[{"profile":"chat","key":"vendor/steps"}],"remote_server_key_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
+  const value = decodePinnedDeclaration(encoder.encode(JSON.stringify(data)));
+  assert.deepEqual(JSON.parse(decoder.decode(encodePinnedDeclaration(value))), data);
+  assert.throws(() => decodeDeclarationWithExtensions(encoder.encode(JSON.stringify(data))), /unknown_field/);
+  const calls=[];
+  const registry = new RegistryV2Client({exchangeFrame:async frame => {
+    const request=JSON.parse(decoder.decode(frame));calls.push(request);
+    return encoder.encode(JSON.stringify({version:1,service:request.service,method:request.method,ok:false,payload:{code:'unknown_method',message:''}}));
+  }});
+  for (const name of ['declarePinned','replacePinned']) {
+    await assert.rejects(registry[name]('rev',value), /unknown_method/);
+  }
+  assert.deepEqual(calls.map(x=>x.method),['DeclarePinned','ReplacePinned']);
+  for (const call of calls) assert.equal(call.arguments.declaration.remote_server_key_sha256,data.remote_server_key_sha256);
 });

@@ -43,7 +43,9 @@ impl<T: wire::FrameTransport + Clone> Router<T> {
     pub fn new(transport: T) -> Self {
         Self { transport }
     }
-    fn client(&self) -> wire::RouterClient<T> {
+    /// Access every generated router RPC through this same bound transport.
+    /// The generated client owns wire validation and forwards service refusals.
+    pub fn client(&self) -> wire::RouterClient<T> {
         wire::RouterClient::new(self.transport.clone())
     }
     pub fn models(&self, fresh: bool) -> Result<wire::ModelsSnapshot, Error<T::Error>> {

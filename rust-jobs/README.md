@@ -4,7 +4,7 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-Add the separate `abstraction-facade-jobs` Cargo package and import `JobsMachine` to call `Machine::resolve_jobs`, `resolve_job_operations` or `resolve_job_inventory`. Resolution uses the pure base facade's validated `Binding<C>`. The package depends only on that core and generated job API; logging and native IPC sources are optional separate selections.
+Add the separate `abstraction-facade-jobs` Cargo package and import `JobsMachine` to call [`Machine::resolve_jobs`](https://openabstractions.github.io/reference.html#concept-facade.machine-client), `resolve_job_operations` or `resolve_job_inventory`. Resolution uses the pure base facade's validated [`Binding<C>`](https://openabstractions.github.io/reference.html#concept-facade.service-binding). The package depends only on that core and generated job API; logging and native IPC sources are optional separate selections.
 
 ```rust
 use abstraction_facade_jobs::{JobsMachine, jobs::wire};

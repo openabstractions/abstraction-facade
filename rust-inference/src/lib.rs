@@ -15,7 +15,8 @@ use wire::Chat as _;
 pub const PAGE_DELTAS: i64 = 256;
 pub const PAGE_BYTES: i64 = 65536;
 pub const PAGE_WAIT_MS: i64 = 25000;
-const CALL_MARGIN: Duration = Duration::from_secs(5);
+/// A call that waits gets the transport's call budget on top of its wait (IPC-D1).
+const CALL_MARGIN: Duration = abstraction_facade_service::DEFAULT_CALL_BUDGET;
 
 #[derive(Debug)]
 pub enum Error<E> {
@@ -119,7 +120,7 @@ impl<C: Connector> Chat<C> {
     }
     fn client(&self, wait_ms: i64) -> Result<wire::ChatClient<Binding<C>>, Failure<C>> {
         let deadline = Instant::now() + CALL_MARGIN + Duration::from_millis(wait_ms.max(0) as u64);
-        let binding = self.binding.with_waiting(Some(deadline), None).map_err(|e| Error::Call(wire::CallError::Transport(e)))?;
+        let binding = self.binding.with_call_deadline(deadline).map_err(|e| Error::Call(wire::CallError::Transport(e)))?;
         Ok(wire::ChatClient::new(binding))
     }
     pub fn start(&self, request: wire::Request) -> Result<wire::Admission, Failure<C>> {
@@ -127,7 +128,7 @@ impl<C: Connector> Chat<C> {
         require((a.outcome == wire::StartOutcome::Accepted) == !a.operation.is_empty(), "admission")?;
         Ok(a)
     }
-    /// The call's budget is the transport margin plus `wait_ms`.
+    /// The call uses wait plus transport margin, bounded by the caller's deadline.
     pub fn observe(&self, operation: &str, cursor: i64, max_deltas: i64, max_bytes: i64, wait_ms: i64) -> Result<wire::DeltaPage, Failure<C>> {
         require((1..=256).contains(&max_deltas) && (1..=65536).contains(&max_bytes) && (0..=30000).contains(&wait_ms), "page bounds")?;
         let page = self.client(wait_ms)?.observe(operation.into(), cursor, max_deltas, max_bytes, wait_ms).map_err(Error::Call)?;
@@ -245,6 +246,110 @@ impl<C: Connector> InferenceMachine<C> for Machine<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use abstraction_facade_service::FrameTransport;
+    use std::{cell::{Cell, RefCell}, rc::Rc};
+
+    type WaitingCalls = Rc<RefCell<Vec<(Instant, Option<Rc<Cell<bool>>>, usize)>>>;
+    #[derive(Clone, Default)]
+    struct RecordingConnector {
+        calls: WaitingCalls,
+        frames: Rc<RefCell<Vec<String>>>,
+        enforce: Rc<Cell<bool>>,
+    }
+    impl Connector for RecordingConnector {
+        type Transport = Self;
+        type Cancellation = Rc<Cell<bool>>;
+        fn supports(&self, _: abstraction_facade_service::wire::Scope, _: &str) -> bool { true }
+        fn connect(&self, endpoint: &str, deadline: Instant, cancellation: Option<Self::Cancellation>, limit: usize) -> Result<Self, &'static str> {
+            assert_eq!(endpoint, "retained");
+            self.calls.borrow_mut().push((deadline, cancellation.clone(), limit));
+            if self.enforce.get() {
+                if deadline <= Instant::now() { return Err("expired"); }
+                if cancellation.as_ref().is_some_and(|token| token.get()) { return Err("cancelled"); }
+            }
+            Ok(self.clone())
+        }
+        fn runtime_endpoint(&self) -> Result<String, &'static str> { panic!("a retained call must not resolve") }
+        fn platform(&self) -> &str { "linux" }
+    }
+    impl FrameTransport for RecordingConnector {
+        type Error = &'static str;
+        fn write_frame(&self, _: &[u8]) -> Result<(), Self::Error> { panic!("chat uses exchanges") }
+        fn exchange_frame(&self, frame: &[u8]) -> Result<Vec<u8>, Self::Error> {
+            use wire::JsonRecord;
+            let frame = String::from_utf8(frame.to_vec()).unwrap();
+            let (method, value) = if frame.contains("\"method\": \"Start\"") {
+                ("Start", wire::Admission { outcome: wire::StartOutcome::NotPermitted, reason: String::new(), operation: String::new(), host: String::new(), model: String::new(), retention_ms: 0, idle_ms: 0, retained_deltas: 0 }.to_json())
+            } else if frame.contains("\"method\": \"Observe\"") {
+                ("Observe", wire::DeltaPage { outcome: wire::PageOutcome::Unknown, deltas: vec![], next: 0, at_end: false }.to_json())
+            } else {
+                assert!(frame.contains("\"method\": \"Cancel\""));
+                ("Cancel", wire::Cancellation { outcome: wire::CancelOutcome::Unknown, reply_outcome: None }.to_json())
+            };
+            self.frames.borrow_mut().push(method.into());
+            Ok(format!("{{\"version\":1,\"service\":\"abstraction.inference/chat@1\",\"method\":\"{method}\",\"ok\":true,\"payload\":{{\"value\":{}}}}}", String::from_utf8(value).unwrap()).into_bytes())
+        }
+    }
+    fn recorded_chat(deadline: Option<Instant>, token: Rc<Cell<bool>>) -> (Chat<RecordingConnector>, RecordingConnector) {
+        let connector = RecordingConnector::default();
+        let binding = Binding::restore(connector.clone(), "retained", deadline, Some(token), 32768).unwrap();
+        connector.calls.borrow_mut().clear();
+        connector.enforce.set(true);
+        (Chat::new(binding), connector)
+    }
+    fn call(chat: &Chat<RecordingConnector>, operation: usize) -> Result<(), Failure<RecordingConnector>> {
+        match operation {
+            0 => chat.start(wire::Request::default()).map(|_| ()),
+            1 => chat.observe("operation", 0, 1, 1024, PAGE_WAIT_MS).map(|_| ()),
+            _ => chat.cancel("operation").map(|_| ()),
+        }
+    }
+    #[test]
+    fn inference_calls_inherit_absolute_limits_and_default_wait_margin() {
+        for operation in 0..3 {
+            for deadline in [Some(Instant::now() - Duration::from_secs(1)), Some(Instant::now() + Duration::from_secs(2)), Some(Instant::now() + Duration::from_secs(120)), None] {
+                let token = Rc::new(Cell::new(false));
+                let (chat, connector) = recorded_chat(deadline, token.clone());
+                let before = Instant::now();
+                let result = call(&chat, operation);
+                let after = Instant::now();
+                let calls = connector.calls.borrow();
+                assert_eq!(calls.len(), 1, "one native call, no retry");
+                let (actual, cancellation, limit) = &calls[0];
+                assert_eq!(*limit, 32768);
+                let budget = CALL_MARGIN + if operation == 1 { Duration::from_millis(PAGE_WAIT_MS as u64) } else { Duration::ZERO };
+                if let Some(end) = deadline.filter(|end| *end <= before + budget) {
+                    assert_eq!(*actual, end, "caller absolute deadline cannot be renewed");
+                    assert_eq!(result.is_err(), end <= before);
+                } else {
+                    assert!(before + budget <= *actual && *actual <= after + budget);
+                    assert!(result.is_ok());
+                }
+                assert!(Rc::ptr_eq(cancellation.as_ref().expect("retained cancellation"), &token));
+            }
+        }
+    }
+    #[test]
+    fn inference_calls_keep_cancellation_after_binding_creation() {
+        for operation in 0..3 {
+            let token = Rc::new(Cell::new(false));
+            let (chat, connector) = recorded_chat(None, token.clone());
+            token.set(true);
+            assert!(matches!(call(&chat, operation), Err(Error::Call(wire::CallError::Transport("cancelled")))));
+            assert!(connector.frames.borrow().is_empty(), "cancelled call sends no frame");
+            assert_eq!(connector.calls.borrow().len(), 1);
+        }
+    }
+    #[test]
+    fn default_observe_calls_each_receive_wait_plus_margin() {
+        let (chat, connector) = recorded_chat(None, Rc::new(Cell::new(false)));
+        call(&chat, 1).unwrap();
+        call(&chat, 1).unwrap();
+        let calls = connector.calls.borrow();
+        assert_eq!(calls.len(), 2);
+        assert!(calls[1].0 > calls[0].0);
+        assert_eq!(*connector.frames.borrow(), vec!["Observe", "Observe"]);
+    }
 
     fn part(index: i64, kind: wire::PartKind, text: &str, call_id: &str, arguments: &str) -> wire::Delta {
         wire::Delta {

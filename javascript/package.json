@@ -14,7 +14,9 @@
   },
   "type": "module",
   "types": "./index.d.ts",
-  "exports": {".": {"types": "./index.d.ts", "default": "./index.js"}, "./logging": {"types": "./logging.d.ts", "default": "./logging.js"}, "./protocol": {"types": "./js/abstraction/facade/index.d.mts", "default": "./js/abstraction/facade/index.mjs"}},
-  "files": ["index.js", "index.d.ts", "logging.js", "logging.d.ts", "js", "README.md"],
+  "exports": {".": {"types": "./index.d.ts", "default": "./index.js"}, "./logging": {"types": "./logging.d.ts", "default": "./logging.js"}, "./protocol": {"types": "./js/abstraction/facade/index.d.mts", "default": "./js/abstraction/facade/index.mjs"}, "./appmodel": {"types": "./js/abstraction/facade/appmodel/index.d.mts", "default": "./js/abstraction/facade/appmodel/index.mjs"}, "./appmodel-core": {"types": "./appmodel/index.d.mts", "default": "./appmodel/index.mjs"}, "./machines": {"types": "./js/abstraction/facade/machines/index.d.mts", "default": "./js/abstraction/facade/machines/index.mjs"}, "./messages": {"types": "./js/abstraction/facade/messages/index.d.mts", "default": "./js/abstraction/facade/messages/index.mjs"}, "./registration": {"types": "./js/abstraction/facade/registration/index.d.mts", "default": "./js/abstraction/facade/registration/index.mjs"}, "./applications": {"types": "./js/abstraction/facade/applications/index.d.mts", "default": "./js/abstraction/facade/applications/index.mjs"}},
+  "files": ["index.js", "index.d.ts", "logging.js", "logging.d.ts", "js", "appmodel/*.mjs", "appmodel/*.d.mts", "README.md"],
+  "dependencies": {"@openabstractions/rights": "0.0.0", "@openabstractions/download-request": "0.0.0"},
+  "optionalDependencies": {"@openabstractions/facade-native-win32-x64": "0.0.0", "@openabstractions/facade-native-linux-x64": "0.0.0", "@openabstractions/facade-native-darwin-x64": "0.0.0", "@openabstractions/facade-native-darwin-arm64": "0.0.0"},
   "engines": {"node": ">=18"}
 }

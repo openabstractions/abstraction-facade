@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/openabstractions/abstraction-facade/go-core/internal/personfolders"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -339,3 +341,6 @@ func TestHelperArgumentGrammar(t *testing.T) {
 		t.Fatalf("a spliced operation: %v", err)
 	}
 }
+
+// TestMain confines per-user folders to the canonical owned test fixture.
+func TestMain(m *testing.M) { os.Exit(personfolders.Main(m)) }

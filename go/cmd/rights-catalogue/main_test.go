@@ -49,6 +49,7 @@ func fixtureRepository(t *testing.T) string {
 		}
 	}
 	actions, services := map[string]bool{}, map[string]map[string]bool{}
+	var recordActions []string
 	service := func(name string) {
 		if services[name] == nil {
 			services[name] = map[string]bool{}
@@ -56,7 +57,11 @@ func fixtureRepository(t *testing.T) string {
 	}
 	for _, d := range definitions {
 		actions[d.Definition.Action] = true
-		service(d.Definition.OwnerContract)
+		if d.Definition.OwnerContract == "abstraction.facade/appmodel@1" {
+			recordActions = append(recordActions, d.Definition.Action)
+		} else {
+			service(d.Definition.OwnerContract)
+		}
 		for _, name := range d.Definition.EnforcedBy {
 			service(name)
 		}
@@ -99,6 +104,19 @@ func fixtureRepository(t *testing.T) string {
 	path := filepath.Join(root, "openabstractions-flat", "abstraction-facade", "fixture.thrift")
 	if err := os.WriteFile(path, []byte(declaration.String()), 0644); err != nil {
 		t.Fatal(err)
+	}
+	if len(recordActions) > 0 {
+		slices.Sort(recordActions)
+		var record strings.Builder
+		record.WriteString("namespace * abstraction.facade.appmodel\nconst list<string> versions = [\"appmodel@1\"]\nconst list<string> command_actions = [\n")
+		// The closed IDL lists actions once even when the catalogue has multiple profiles.
+		for _, action := range slices.Compact(recordActions) {
+			fmt.Fprintf(&record, " %q,\n", action)
+		}
+		record.WriteString("] (catalogue = \"closed\", closed_by = \"FAC-M19\")\n")
+		if err := os.WriteFile(filepath.Join(root, "openabstractions-flat", "abstraction-facade", "appmodel.thrift"), []byte(record.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return root
 }
@@ -231,7 +249,7 @@ func TestCoverageScanRefusesUnsupportedLayouts(t *testing.T) {
 		"service Example {\nstring Read(\n1:string x)\n}(wire_name=\"abstraction.test/reader@1\")\n",
 		"service Example {\nstring Read()\n}\n",
 	} {
-		if err := declarations("test.thrift", []byte(text), map[string]bool{}, map[string]bool{}, map[string]bool{}); err == nil {
+		if err := declarations("test.thrift", []byte(text), map[string]bool{}, map[string]bool{}, map[string]bool{}, nil); err == nil {
 			t.Fatal("unsupported declaration layout escaped the bounded source-reference scan")
 		}
 	}
@@ -246,6 +264,146 @@ func TestCoverageScanRefusesUnsupportedLayouts(t *testing.T) {
 	}
 	if _, err := replaceSection(text+end, section); err == nil {
 		t.Fatal("duplicate README marker accepted")
+	}
+}
+
+func TestCoverageScanReadsClosedCommandActionsAndPreservesExistingLists(t *testing.T) {
+	text := `const list<string> resource_actions = ["example/resource"]
+const list<string> registry_actions = ["example/registry"]
+const list<string> command_actions = [
+ "abstraction.facade/command.read",
+ "abstraction.facade/command.propose"
+] (catalogue = "closed", closed_by = "FAC-M19")
+service Applications {
+ string Call()
+}(wire_name="abstraction.facade/applications@3")
+`
+	for _, raw := range []string{text, strings.ReplaceAll(text, "\n", "\r\n")} {
+		actions, services, methods := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		if err := declarations("test.thrift", []byte(raw), actions, services, methods, nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(actions) != 4 || !actions["example/resource"] || !actions["example/registry"] || !actions["abstraction.facade/command.read"] || !actions["abstraction.facade/command.propose"] || !services["abstraction.facade/applications@3"] || !methods["abstraction.facade/applications@3#Call"] {
+			t.Fatal(actions, services, methods)
+		}
+	}
+}
+
+func TestCoverageScanRejectsMalformedCommandActions(t *testing.T) {
+	valid := `const list<string> command_actions = [
+ "abstraction.facade/command.read"
+] (catalogue = "closed", closed_by = "FAC-M19")
+`
+	for name, text := range map[string]string{
+		"unfinished":  strings.Split(valid, "]")[0],
+		"not closed":  strings.Replace(valid, `catalogue = "closed"`, `catalogue = "open"`, 1),
+		"wrong owner": strings.Replace(valid, "FAC-M19", "OTHER", 1),
+		"duplicate":   strings.Replace(valid, ` "abstraction.facade/command.read"`, ` "abstraction.facade/command.read",`+"\n"+` "abstraction.facade/command.read"`, 1),
+		"injected":    strings.Replace(valid, ` "abstraction.facade/command.read"`, ` "abstraction.facade/command.read" + untrusted`, 1),
+		"escaped":     strings.Replace(valid, "command.read", `command.\u0072ead`, 1),
+		"empty":       "const list<string> command_actions = [\n] (catalogue = \"closed\", closed_by = \"FAC-M19\")\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := declarations("test.thrift", []byte(text), map[string]bool{}, map[string]bool{}, map[string]bool{}, nil); err == nil {
+				t.Fatal("malformed closed list admitted")
+			}
+		})
+	}
+	var large strings.Builder
+	large.WriteString("const list<string> command_actions = [\n")
+	for i := range 65 {
+		fmt.Fprintf(&large, " \"example/action%d\",\n", i)
+	}
+	large.WriteString("] (catalogue = \"closed\", closed_by = \"FAC-M19\")\n")
+	if err := declarations("test.thrift", []byte(large.String()), map[string]bool{}, map[string]bool{}, map[string]bool{}, nil); err == nil {
+		t.Fatal("unbounded command action list admitted")
+	}
+}
+
+func TestRecordOwnerRequiresActualAppmodelFamilyVersionAndAction(t *testing.T) {
+	const path = "openabstractions-flat/abstraction-facade/appmodel.thrift"
+	const text = `namespace * abstraction.facade.appmodel
+const list<string> versions = ["appmodel@1"]
+const list<string> command_actions = [
+ "abstraction.facade/command.read"
+] (catalogue = "closed", closed_by = "FAC-M19")
+`
+	read := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: "abstraction.facade/command.read", OwnerContract: "abstraction.facade/appmodel@1", ResourceProfile: "exact@1", Operations: []string{"abstraction.facade/applications@3#Call"}, EnforcedBy: []string{"abstraction.facade/applications@3"}}}
+	for _, tc := range []struct {
+		name, path, text string
+		valid            bool
+	}{
+		{"actual", path, text, true},
+		{"unrelated namespace", path, strings.Replace(text, "namespace * abstraction.facade.appmodel", "namespace * unrelated.records", 1), false},
+		{"unrelated version", path, strings.Replace(text, "appmodel@1", "appmodel@2", 1), false},
+		{"unrelated record file", "openabstractions-flat/abstraction-facade/applications.thrift", text, false},
+		{"duplicate namespace", path, text + "namespace * unrelated.records\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actions, services, methods := map[string]bool{}, map[string]bool{"abstraction.facade/applications@3": true}, map[string]bool{"abstraction.facade/applications@3#Call": true}
+			records := map[string]map[string]bool{}
+			if err := declarations(tc.path, []byte(tc.text), actions, services, methods, records); err != nil {
+				t.Fatal(err)
+			}
+			if services["abstraction.facade/appmodel@1"] {
+				t.Fatal("record family became a service")
+			}
+			err := validateReferences([]wire.SelectorPermissionDefinition{read}, nil, actions, services, methods, records)
+			if (err == nil) != tc.valid {
+				t.Fatal(records, err)
+			}
+			if !tc.valid {
+				return
+			}
+			for _, mutate := range []func(*wire.SelectorPermissionDefinition){
+				func(d *wire.SelectorPermissionDefinition) { d.Definition.OwnerContract = "unrelated/records@1" },
+				func(d *wire.SelectorPermissionDefinition) {
+					d.Definition.Action = "abstraction.facade/command.send"
+				},
+				func(d *wire.SelectorPermissionDefinition) {
+					d.Definition.EnforcedBy = []string{"abstraction.facade/appmodel@1"}
+				},
+				func(d *wire.SelectorPermissionDefinition) {
+					d.Definition.Operations = []string{"abstraction.facade/appmodel@1#Call"}
+				},
+			} {
+				changed := read
+				mutate(&changed)
+				candidateActions := map[string]bool{changed.Definition.Action: true}
+				if err := validateReferences([]wire.SelectorPermissionDefinition{changed}, nil, candidateActions, services, methods, records); err == nil || !strings.Contains(err.Error(), "undeclared") {
+					t.Fatal("record owner bypassed exact owner/action/service boundary", changed)
+				}
+			}
+		})
+	}
+}
+
+func TestReferenceFailuresAreBatchedDeterministicallyBeforeWrite(t *testing.T) {
+	root := fixtureRepository(t)
+	path := filepath.Join(root, "openabstractions-flat", "abstraction-facade", "fixture.thrift")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = bytes.ReplaceAll(raw, []byte("string Call()"), []byte("string MissingCall()"))
+	raw = bytes.ReplaceAll(raw, []byte("string Activate()"), []byte("string MissingActivate()"))
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var previous string
+	for range 2 {
+		var out, diagnostics bytes.Buffer
+		if code := run([]string{"--root", root, "--write"}, &out, &diagnostics); code != 1 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "applications@3#Call") || !strings.Contains(diagnostics.String(), "applications@3#Activate") {
+			t.Fatal(code, out.String(), diagnostics.String())
+		}
+		if previous != "" && previous != diagnostics.String() {
+			t.Fatal("reference diagnostics changed order")
+		}
+		previous = diagnostics.String()
+		files, err := filepath.Glob(filepath.Join(root, "openabstractions-flat", "*", "RIGHTS.json"))
+		if err != nil || len(files) != 0 {
+			t.Fatal("invalid references wrote output", files, err)
+		}
 	}
 }
 

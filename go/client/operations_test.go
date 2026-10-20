@@ -104,8 +104,17 @@ func TestResultChunkValidation(t *testing.T) {
 }
 
 type operationHandler struct {
-	calls int
-	link  *api.ResultLink
+	calls  int
+	link   *api.ResultLink
+	follow func(api.RequestIdentity, string, int64) (api.WorkObservation, error)
+}
+
+func (h *operationHandler) FollowWork(id api.RequestIdentity, after string, waitMS int64) (api.WorkObservation, error) {
+	h.calls++
+	if h.follow != nil {
+		return h.follow(id, after, waitMS)
+	}
+	return api.WorkObservation{Outcome: api.WorkObservationOutcomeChanged, Next: "next", Snapshot: observation(id).Snapshot, Mechanism: api.WorkObservationMechanismPolled}, nil
 }
 
 func (h *operationHandler) ObserveWork(id api.RequestIdentity) (api.ObservationResult, error) {

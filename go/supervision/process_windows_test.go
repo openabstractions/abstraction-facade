@@ -9,10 +9,24 @@ import (
 	"reflect"
 	"testing"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+func TestWindowsEnvironmentBlockOrdersNamesWithoutMutatingInput(t *testing.T) {
+	input := []string{"Z_PARENT=one", "Path=folder", "a_DESKTOP=override", "PROCESS=value"}
+	before := append([]string(nil), input...)
+	block, err := windowsEnvironmentBlock(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := utf16.Encode([]rune("a_DESKTOP=override\x00Path=folder\x00PROCESS=value\x00Z_PARENT=one\x00\x00"))
+	if !reflect.DeepEqual(block, want) || !reflect.DeepEqual(input, before) {
+		t.Fatal("environment block order or caller entries changed")
+	}
+}
 
 func TestInteractiveConsoleIsExplicitAndRetainsAtomicAttributes(t *testing.T) {
 	if flags := creationFlags(Options{}); flags&windows.CREATE_NO_WINDOW == 0 || flags&windows.EXTENDED_STARTUPINFO_PRESENT == 0 {

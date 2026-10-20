@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenAbstractions — schema</title>
+<link rel="stylesheet" href="style.css">
+
+<main>
+<nav class="site" aria-label="Primary navigation"><a class="name" href="index.html">OpenAbstractions</a>
+<a href="adopt.html">Adopt</a><a href="cases.html">Cases</a><span class="nav-devs-label">for developers</span><a href="reference.html">Reference</a><a href="coverage.html">Coverage</a><a href="catalogue.html">Catalogue</a><a href="https://github.com/openabstractions">GitHub</a></nav>
+
+
+<h1>Schema</h1>
+<p class="lead">Use this reference to inspect fields, methods, accepted values and failure outcomes. For setup and working examples, start with the <a href="reference.html">API guide</a>.</p>
+<p>Definition: <code>abstraction.facade.machines</code></p>
+<nav aria-label="Schema sections" class="meta"><a href="#service-MachineControl">MachineControl</a> · <a href="#types">Types</a> · <a href="#structs">Fields</a> · <a href="#enums">Enumerations</a> · <a href="#encoding">Encoding</a> · <a href="#refusals">Refusals</a></nav>
+<h2 id="service-MachineControl">Service <code>MachineControl</code> <span class="tag">[DEF-S1]</span></h2>
+<p>Native operator-only machine control on the normal local Facade registry endpoint. Every method requires live local Program proof and operator Recheck. This service is never served through normal remote dispatch or the pairing-only transport. Native questions exclusively own Yes; no confirmation boolean is exposed.</p>
+<p>Wire identity: <code>abstraction.facade/machines@1</code></p>
+<p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Reserve one operation before effects; create one numeric invitation listener and return its code. The first accepted connection consumes the offer, including failed handshake.</p>
+<h3><code>StartOffer</code></h3><p><code>request-response</code> <code>MachineStart</code> · idempotent <span class="tag">[DEF-S3]</span></p><ul>
+<li>Argument 1: <code>MachineRequestIdentity</code> <code>request</code> (required, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>invitation_address</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>MachinePreparation</code> <code>preparation</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Reserve and dial exactly one code. CLI supplies code through stdin/terminal, never argv. No retry or inferred normal-service address.</p>
+<h3><code>Enter</code></h3><p><code>request-response</code> <code>MachineStart</code> · idempotent</p><ul>
+<li>Argument 1: <code>MachineRequestIdentity</code> <code>request</code> (required, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>code</code> (required; length 1..74 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>MachinePreparation</code> <code>preparation</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Read or wait for one current operation using O1. Cancelled reply does not cancel operation.</p>
+<h3><code>Observe</code></h3><p><code>request-response</code> <code>MachineObservation</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>operation_id</code> (required; length 1..80 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>after</code> (required; length ..160 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>i64</code> <code>wait_ms</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Explicitly abandon an operation while preserving post-Yes uncertainty and actual reconciled completion.</p>
+<h3><code>Cancel</code></h3><p><code>request-response</code> <code>MachineCancellation</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>operation_id</code> (required; length 1..80 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>List the operator-visible current pair book through L1. Returns the epoch/expiry admission inputs for a new operation.</p>
+<h3><code>List</code></h3><p><code>request-response</code> <code>MachinePage</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..160 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>i64</code> <code>limit</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Conditional local removal. Disable first, clean exact subject through Rights, then remove. Recheck native operator before each effect.</p>
+<h3><code>Remove</code></h3><p><code>request-response</code> <code>MachineRemoval</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>expected_revision</code> (required; length 1..32 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>peer_key</code> (required; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<h2 id="encoding">Encoding <span class="tag">[DEF-E1]</span></h2>
+<div class="wrap"><table>
+<thead><tr><th>setting</th><th>value</th><th>rule</th></tr></thead>
+<tbody>
+<tr><td><code>escape</code></td><td><code>minimal</code></td><td><span class="tag">[DEF-E2]</span></td></tr>
+<tr><td><code>indent</code></td><td><code>2</code></td><td><span class="tag">[DEF-E3]</span></td></tr>
+<tr><td><code>map_keys</code></td><td><code>utf8-bytes</code></td><td><span class="tag">[DEF-E4]</span></td></tr>
+<tr><td><code>numbers</code></td><td><code>integer-decimal</code></td><td><span class="tag">[DEF-E5]</span></td></tr>
+<tr><td><code>opaque</code></td><td><code>verbatim</code></td><td><span class="tag">[DEF-E6]</span></td></tr>
+<tr><td><code>terminator</code></td><td><code>newline</code></td><td><span class="tag">[DEF-E7]</span></td></tr>
+<tr><td><code>duplicate_keys</code></td><td><code>refuse</code></td><td><span class="tag">[DEF-E8]</span></td></tr>
+<tr><td><code>depth_limit</code></td><td><code>64</code></td><td><span class="tag">[DEF-E9]</span></td></tr>
+</tbody></table></div>
+<h2 id="types">Types</h2>
+<div class="wrap"><table>
+<thead><tr><th>kind</th><th>types</th></tr></thead>
+<tbody>
+<tr><td>built in</td><td><code>MachineCancelOutcome</code> <code>MachineListOutcome</code> <code>MachineObserveOutcome</code> <code>MachinePhase</code> <code>MachineRemoveOutcome</code> <code>MachineScopeKind</code> <code>MachineStartOutcome</code> <code>i64</code> <code>string</code></td></tr>
+<tr><td>declared below</td><td><code>MachineAgreement</code> <code>MachineDirection</code> <code>MachineOperation</code></td></tr>
+<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;MachineRecord&gt;</code></td></tr>
+</tbody></table></div>
+<h2 id="structs">Structs <span class="tag">[DEF-T1]</span></h2>
+<p class="meta">A field is required, or says when it is omitted <span class="tag">[DEF-A4]</span>. Each struct says on its own what it does with a field name it has never heard of <span class="tag">[DEF-A7]</span>. A wire name never moves; where a language must spell it differently the field says so <span class="tag">[DEF-A2]</span>.</p>
+<h3 id="struct-MachinePreparation"><code>MachinePreparation</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>request</code></td><td><code>MachineScopeKind</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>offer</code></td><td><code>MachineScopeKind</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>offer_host</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>normal_service_address</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>binding_name</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineRequestIdentity"><code>MachineRequestIdentity</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>epoch</code></td><td><code>string</code></td><td>required; length 32..32 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>expires_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>nonce</code></td><td><code>string</code></td><td>required; length 32..32 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineDirection"><code>MachineDirection</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>kind</code></td><td><code>MachineScopeKind</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>host</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>service_address</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineAgreement"><code>MachineAgreement</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>peer_key</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>check</code></td><td><code>string</code></td><td>required; length 6..6 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>transcript</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>semantics</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>given</code></td><td><code>MachineDirection</code></td><td>required</td><td>—</td></tr>
+<tr><td>6</td><td><code>received</code></td><td><code>MachineDirection</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineOperation"><code>MachineOperation</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>id</code></td><td><code>string</code></td><td>required; length 1..80 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>phase</code></td><td><code>MachinePhase</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>expires_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>agreement</code></td><td><code>MachineAgreement</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>6</td><td><code>question_id</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..128 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>revision</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..32 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineStart"><code>MachineStart</code></h3>
+<p class="meta">the document <span class="tag">[DEF-A1]</span> · unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>MachineStartOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>operation</code></td><td><code>MachineOperation</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>3</td><td><code>code</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..74 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineObservation"><code>MachineObservation</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>MachineObserveOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>cursor</code></td><td><code>string</code></td><td>required; length ..160 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>operation</code></td><td><code>MachineOperation</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineCancellation"><code>MachineCancellation</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>MachineCancelOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>operation</code></td><td><code>MachineOperation</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineRecord"><code>MachineRecord</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>peer_key</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>state</code></td><td><code>string</code></td><td>required; length 1..16 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>service_address</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>last_call_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero</td><td>—</td></tr>
+<tr><td>5</td><td><code>binding_name</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachinePage"><code>MachinePage</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>MachineListOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>epoch</code></td><td><code>string</code></td><td>required; length ..32 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>request_expires_ms</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>revision</code></td><td><code>string</code></td><td>required; length ..32 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>next_cursor</code></td><td><code>string</code></td><td>required; length ..160 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>machines</code></td><td><code>list&lt;MachineRecord&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>local_service_address</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-MachineRemoval"><code>MachineRemoval</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>MachineRemoveOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>revision</code></td><td><code>string</code></td><td>required; length ..32 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h2 id="enums">Enumerations <span class="tag">[DEF-T5]</span></h2>
+<p>Enum fields carry JSON strings containing exact member wire spellings, never numeric IDs. Unknown names are preserved with grant and refused as bad_enum with refuse on read and write. Optional absent fields preserve presence separately from an empty string.</p>
+<p class="meta">An enumeration is a closed vocabulary of wire names, and each one says on its own what a reader does with a member it has never heard of <span class="tag">[DEF-A5]</span>.</p>
+<h3 id="enum-MachineScopeKind"><code>MachineScopeKind</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>none</code></td><td><code>none</code></td></tr>
+<tr><td>2</td><td><code>one_host_inference</code></td><td><code>one_host_inference</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-MachinePhase"><code>MachinePhase</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>offering</code></td><td><code>offering</code></td></tr>
+<tr><td>2</td><td><code>connecting</code></td><td><code>connecting</code></td></tr>
+<tr><td>3</td><td><code>checking</code></td><td><code>checking</code></td></tr>
+<tr><td>4</td><td><code>awaiting_person</code></td><td><code>awaiting_person</code></td></tr>
+<tr><td>5</td><td><code>consent_sent</code></td><td><code>consent_sent</code></td></tr>
+<tr><td>6</td><td><code>reconciling</code></td><td><code>reconciling</code></td></tr>
+<tr><td>7</td><td><code>paired</code></td><td><code>paired</code></td></tr>
+<tr><td>8</td><td><code>refused</code></td><td><code>refused</code></td></tr>
+<tr><td>9</td><td><code>cancelled</code></td><td><code>cancelled</code></td></tr>
+<tr><td>10</td><td><code>expired</code></td><td><code>expired</code></td></tr>
+<tr><td>11</td><td><code>uncertain</code></td><td><code>uncertain</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-MachineStartOutcome"><code>MachineStartOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>started</code></td><td><code>started</code></td></tr>
+<tr><td>2</td><td><code>existing</code></td><td><code>existing</code></td></tr>
+<tr><td>3</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>4</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>5</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+<tr><td>6</td><td><code>conflict</code></td><td><code>conflict</code></td></tr>
+<tr><td>7</td><td><code>exhausted</code></td><td><code>exhausted</code></td></tr>
+<tr><td>8</td><td><code>expired</code></td><td><code>expired</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-MachineObserveOutcome"><code>MachineObserveOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>changed</code></td><td><code>changed</code></td></tr>
+<tr><td>2</td><td><code>unchanged</code></td><td><code>unchanged</code></td></tr>
+<tr><td>3</td><td><code>gap</code></td><td><code>gap</code></td></tr>
+<tr><td>4</td><td><code>unknown</code></td><td><code>unknown</code></td></tr>
+<tr><td>5</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>6</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>7</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+<tr><td>8</td><td><code>exhausted</code></td><td><code>exhausted</code></td></tr>
+<tr><td>9</td><td><code>failed</code></td><td><code>failed</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-MachineCancelOutcome"><code>MachineCancelOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>updated</code></td><td><code>updated</code></td></tr>
+<tr><td>2</td><td><code>unknown</code></td><td><code>unknown</code></td></tr>
+<tr><td>3</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>4</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>5</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-MachineListOutcome"><code>MachineListOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>page</code></td><td><code>page</code></td></tr>
+<tr><td>2</td><td><code>gap</code></td><td><code>gap</code></td></tr>
+<tr><td>3</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>4</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>5</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-MachineRemoveOutcome"><code>MachineRemoveOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>removed</code></td><td><code>removed</code></td></tr>
+<tr><td>2</td><td><code>cleanup_pending</code></td><td><code>cleanup_pending</code></td></tr>
+<tr><td>3</td><td><code>conflict</code></td><td><code>conflict</code></td></tr>
+<tr><td>4</td><td><code>not_found</code></td><td><code>not_found</code></td></tr>
+<tr><td>5</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>6</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>7</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+</tbody></table></div>
+<h2 id="refusals">Refusal words <span class="tag">[DEF-R1]</span></h2>
+<div class="wrap"><table>
+<thead><tr><th>order</th><th>word</th><th>stage</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>malformed</code></td><td><code>grammar</code></td></tr>
+<tr><td>2</td><td><code>bad_string</code></td><td><code>grammar</code></td></tr>
+<tr><td>3</td><td><code>number_spelling</code></td><td><code>grammar</code></td></tr>
+<tr><td>4</td><td><code>wrong_type</code></td><td><code>grammar</code></td></tr>
+<tr><td>5</td><td><code>depth_exceeded</code></td><td><code>grammar</code></td></tr>
+<tr><td>6</td><td><code>duplicate_key</code></td><td><code>grammar</code></td></tr>
+<tr><td>7</td><td><code>duplicate_field</code></td><td><code>structure</code></td></tr>
+<tr><td>8</td><td><code>unknown_field</code></td><td><code>structure</code></td></tr>
+<tr><td>9</td><td><code>missing_field</code></td><td><code>structure</code></td></tr>
+<tr><td>10</td><td><code>bad_enum</code></td><td><code>structure</code></td></tr>
+<tr><td>11</td><td><code>bad_value</code></td><td><code>structure</code></td></tr>
+<tr><td>12</td><td><code>trailing_bytes</code></td><td><code>document</code></td></tr>
+</tbody></table></div>
+
+<footer>
+<p><a href="index.html">Overview</a> · <a href="cases.html">Cases</a> · <a href="reference.html">Reference</a> · <a href="evidence.html">Evidence</a> · <a href="coverage.html">Coverage</a> · <a href="adopt.html">Adopt</a> ·
+<a href="https://github.com/openabstractions">github.com/openabstractions</a></p>
+</footer>
+</main>
+</html>

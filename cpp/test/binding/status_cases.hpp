@@ -1,5 +1,8 @@
 // Included after private named-pipe fixtures; observes resolver answers only.
 struct StatusResolver : f::Resolver {
+    f::ResolveResult resolve_on_machine(const f::ResolveRequest&,const std::string&) override {
+        throw std::logic_error("named-machine resolution is outside this fixture");
+    }
     std::vector<std::string> states;
     unsigned next = 0;
     f::ResolveResult resolve(const f::ResolveRequest& request) override {

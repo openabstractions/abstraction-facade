@@ -4,7 +4,7 @@
 
 Install status: source checkout only, version 0.0.0, not published to crates.io.
 
-This optional crate adds `StorageMachine` to the pure facade `Machine<C>`.
+This optional crate adds `StorageMachine` to the pure facade [`Machine<C>`](https://openabstractions.github.io/reference.html#concept-facade.machine-client).
 `resolve_storage(vec![], abstraction_facade_native::Scope::Local)` returns a fixed `Client<Binding<C>>`.
 The base connector performs resolution, reference validation, waiting and framing.
 Use the separate facade-native crate to select installed native IPC, or supply

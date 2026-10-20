@@ -64,7 +64,8 @@
         "owner_contract": "abstraction.facade/applications@2",
         "operations": [
           "abstraction.facade/applications@2#Register",
-          "abstraction.facade/applications@2#Remove"
+          "abstraction.facade/applications@2#Remove",
+          "abstraction.facade/applications@3#SetActivation"
         ],
         "resource_profile": "abstraction.rights/legacy-exact-string@1",
         "resource_type": "string (legacy exact resource)",
@@ -82,6 +83,82 @@
       "collection": "Whole experimental applications directory.",
       "all_effect": "",
       "request_type": "string (legacy exact resource)"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/application.message",
+        "owner_contract": "abstraction.facade/messages@1",
+        "operations": [
+          "abstraction.facade/messages@1#Send"
+        ],
+        "resource_profile": "abstraction.facade/named-agent-message@1",
+        "resource_type": "abstraction.facade.applications.AgentMessageResource",
+        "enforced_by": [
+          "abstraction.facade/messages@1"
+        ],
+        "disclosure": "Send messages to this agent, which receives them as tasks in its own chat and can act on them, also while you are away.",
+        "lifecycle": "One exact native kept sender to the current enrolled kept receivers it is not yet allowed to message, one exact name-slot rule per pair. Person-only consent; retained native parties are revalidated before applying the rules.",
+        "first_use": "exact",
+        "served": true
+      },
+      "label": "Send messages",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [
+        "one"
+      ],
+      "collection": "Your agents",
+      "all_effect": "",
+      "request_type": "abstraction.facade.applications.NamedApplicationTarget"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/application.message",
+        "owner_contract": "abstraction.facade/messages@1",
+        "operations": [
+          "abstraction.facade/messages@1#Send"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "string (exact app:\u003cregistered-agent\u003e)",
+        "enforced_by": [
+          "abstraction.facade/messages@1"
+        ],
+        "disclosure": "Send messages to the named agent, which receives them as tasks in its own chat and can act on them, also while you are away.",
+        "lifecycle": "One exact sender program to one registered kept receiver; person-only consent. No account-wide default. Revocation ends delivery and refuses queued messages. Messages grant no rights and answer no questions.",
+        "first_use": "exact",
+        "served": true
+      },
+      "label": "abstraction.facade/application.message",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact sender program to one registered kept receiver; person-only consent. No account-wide default. Revocation ends delivery and refuses queued messages. Messages grant no rights and answer no questions.",
+      "all_effect": "",
+      "request_type": "string (exact app:\u003cregistered-agent\u003e)"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/application.message_start",
+        "owner_contract": "abstraction.facade/messages@1",
+        "operations": [
+          "abstraction.facade/messages@1#Send"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "string (exact approved direction, recipe and consent sentence)",
+        "enforced_by": [
+          "abstraction.facade/messages@1"
+        ],
+        "disclosure": "Ask this registered receiver to read any of your conversations with it and work in them with the tools and access they have, also while you are away. Only you can allow this direction.",
+        "lifecycle": "One native sender, or one paired computer by its pinned key, to one receiver image, enrollment and approved recipe; covers the receiver's existing conversations and its own OA conversation. A permit granted under an earlier sentence is asked again. One receiver start per hour; each attempt consumes the pair budget.",
+        "first_use": "exact",
+        "served": true
+      },
+      "label": "abstraction.facade/application.message_start",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One native sender, or one paired computer by its pinned key, to one receiver image, enrollment and approved recipe; covers the receiver's existing conversations and its own OA conversation. A permit granted under an earlier sentence is asked again. One receiver start per hour; each attempt consumes the pair budget.",
+      "all_effect": "",
+      "request_type": "string (exact approved direction, recipe and consent sentence)"
     },
     {
       "definition": {
@@ -133,6 +210,234 @@
     },
     {
       "definition": {
+        "action": "abstraction.facade/command.commit",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call",
+          "abstraction.facade/applications@3#Activate"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "app:\u003cregistered application name\u003e",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Run and queue work in the captured application.",
+        "lifecycle": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/command.commit",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+      "all_effect": "",
+      "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.destroy",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call",
+          "abstraction.facade/applications@3#Activate"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "app:\u003cregistered application name\u003e",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Delete or overwrite in the captured application.",
+        "lifecycle": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/command.destroy",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+      "all_effect": "",
+      "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.edit",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/kept-application-class@1",
+        "resource_type": "abstraction.facade.KeptApplicationClassTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Edit the attached workflow canvas.",
+        "lifecycle": "Exact kept requester enrollment and kept target, for graph.edit in the edit class.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Edit workflows",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/kept-applications@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.KeptApplicationClassTarget"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.edit",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call",
+          "abstraction.facade/applications@3#Activate"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "app:\u003cregistered application name\u003e",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Change what is open in the captured application.",
+        "lifecycle": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/command.edit",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+      "all_effect": "",
+      "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.propose",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call",
+          "abstraction.facade/applications@3#Activate"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "app:\u003cregistered application name\u003e",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Suggest changes in the captured application.",
+        "lifecycle": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+        "first_use": "exact",
+        "served": true
+      },
+      "label": "abstraction.facade/command.propose",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+      "all_effect": "",
+      "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.read",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call",
+          "abstraction.facade/applications@3#Activate",
+          "abstraction.facade/applications@3#Describe",
+          "abstraction.facade/applications@3#Commands"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "app:\u003cregistered application name\u003e",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Read what is open in the captured application.",
+        "lifecycle": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+        "first_use": "exact",
+        "served": true
+      },
+      "label": "abstraction.facade/command.read",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+      "all_effect": "",
+      "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.reveal",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call",
+          "abstraction.facade/applications@3#Activate"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "app:\u003cregistered application name\u003e",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Point things out in the captured application.",
+        "lifecycle": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+        "first_use": "exact",
+        "served": true
+      },
+      "label": "abstraction.facade/command.reveal",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+      "all_effect": "",
+      "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.send",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call",
+          "abstraction.facade/applications@3#Activate"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "app:\u003cregistered application name\u003e",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Send data off this device in the captured application.",
+        "lifecycle": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/command.send",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+      "all_effect": "",
+      "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.spend",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call",
+          "abstraction.facade/applications@3#Activate"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "app:\u003cregistered application name\u003e",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Spend money within the application's limit in the captured application.",
+        "lifecycle": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/command.spend",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
+      "all_effect": "",
+      "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
         "action": "abstraction.facade/provider.manage",
         "owner_contract": "abstraction.facade/registry@1",
         "operations": [
@@ -143,7 +448,11 @@
           "abstraction.facade/registry@2#Declarations",
           "abstraction.facade/registry@2#Declare",
           "abstraction.facade/registry@2#Withdraw",
-          "abstraction.facade/registry@2#Observe"
+          "abstraction.facade/registry@2#Observe",
+          "abstraction.facade/registry@2#DeclarationsPinned",
+          "abstraction.facade/registry@2#DeclarePinned",
+          "abstraction.facade/registry@2#ReplacePinned",
+          "abstraction.facade/registry@2#ObservePinned"
         ],
         "resource_profile": "abstraction.rights/legacy-exact-string@1",
         "resource_type": "string (legacy exact resource)",
@@ -160,6 +469,36 @@
       "supported_selectors": [],
       "first_use_selectors": [],
       "collection": "All provider/program declarations in receiving account, including future providers.",
+      "all_effect": "",
+      "request_type": "string (legacy exact resource)"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/remote.serve",
+        "owner_contract": "abstraction.facade/endpoint@1",
+        "operations": [
+          "abstraction.facade/endpoint@1#Describe",
+          "abstraction.router/router@1#Models",
+          "abstraction.router/router@1#Hosts",
+          "abstraction.inference/chat@1#Start",
+          "abstraction.inference/chat@1#Observe",
+          "abstraction.inference/chat@1#Cancel",
+          "abstraction.inference/embed@1#Embed"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "string (legacy exact resource)",
+        "enforced_by": [
+          "abstraction.facade/endpoint@1"
+        ],
+        "disclosure": "Access services explicitly offered by the receiving runtime to a currently paired remote runtime. Each service retains its own resource permissions. This grant permits no listener configuration or startup.",
+        "lifecycle": "One receiving account; the current paired runtime key and explicitly offered service set.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/remote.serve",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One receiving account; the current paired runtime key and explicitly offered service set.",
       "all_effect": "",
       "request_type": "string (legacy exact resource)"
     }

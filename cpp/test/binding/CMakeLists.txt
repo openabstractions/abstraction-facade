@@ -58,3 +58,19 @@ set_tests_properties(facade_reference PROPERTIES TIMEOUT 30)
 add_executable(facade_server_trust server_trust.cpp)
 target_link_libraries(facade_server_trust PRIVATE abstraction::facade_client)
 add_test(NAME facade_server_trust COMMAND facade_server_trust)
+
+# The make_async_handler example of abstraction-logging/cpp/README.md, compiled.
+# Where that README is beside this tree, the test also checks the blocks agree.
+add_executable(facade_readme_async_handler readme_async_handler.cpp)
+target_link_libraries(facade_readme_async_handler PRIVATE abstraction::facade_client)
+set(logging_readme "${CMAKE_CURRENT_SOURCE_DIR}/../../../../abstraction-logging/cpp/README.md")
+if(EXISTS "${logging_readme}")
+    add_test(NAME facade_readme_async_handler COMMAND facade_readme_async_handler "${logging_readme}")
+else()
+    add_test(NAME facade_readme_async_handler COMMAND facade_readme_async_handler)
+endif()
+
+add_executable(facade_registry_pinned registry_pinned.cpp)
+target_link_libraries(facade_registry_pinned PRIVATE abstraction::facade_client)
+add_test(NAME facade_registry_pinned COMMAND facade_registry_pinned)
+set_tests_properties(facade_registry_pinned PROPERTIES TIMEOUT 30)

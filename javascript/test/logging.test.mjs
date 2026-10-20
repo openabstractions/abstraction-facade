@@ -65,6 +65,49 @@ async function withStderr(f) {
 const countsOf = ({accepted, dropped, written, failed, abandoned, queued, failing}) =>
   ({accepted, dropped, written, failed, abandoned, queued, failing});
 
+// Observe the effective private options through queue admission and scheduled
+// delivery/retry waits, without waiting for the real default durations.
+async function checkDefaults(want) {
+  const realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout, realRandom = Math.random;
+  const pending = new Map(), cancelled = [];
+  let random = 0, handler;
+  globalThis.setTimeout = (callback, ms) => { const id = {}; pending.set(id, {callback, ms}); return id; };
+  globalThis.clearTimeout = id => { if (pending.has(id)) cancelled.push(pending.get(id).ms); pending.delete(id); };
+  Math.random = () => random;
+  const tick = () => new Promise(resolve => realSetTimeout(resolve, 0));
+  try {
+    handler = new ResolvedSink({async write() { throw new Error('defaults probe'); }});
+    for (const name of ['failure', 'overflow', 'recovery']) handler.on(name, () => {});
+    for (let i = 0; i <= want.capacity; i++) handler.log(0, 'defaults probe');
+    assert.equal(handler.counts().accepted, want.capacity);
+    assert.equal(handler.counts().dropped, 1);
+    for (let i = 0; i < 8; i++) {
+      await tick();
+      assert.equal(pending.size, 1, 'one retry wait after the failed delivery');
+      const [id, timer] = pending.entries().next().value;
+      const jitter = want.jitter_percent / 100;
+      const base = Math.min(want.initial_backoff_ms * 2 ** i, want.max_backoff_ms);
+      assert.equal(timer.ms, base * (1 - jitter + 2 * jitter * (i % 2)));
+      random = (i + 1) % 2;
+      pending.delete(id);
+      timer.callback();
+    }
+    assert(cancelled.length > 0);
+    assert(cancelled.every(ms => ms === want.write_timeout_ms), 'delivery timeout default');
+    assert.equal(gapMessage, want.gap_message);
+  } finally {
+    if (handler) {
+      const closing = handler.close(0);
+      const expired = [...pending.entries()].find(([, timer]) => timer.ms === 0);
+      if (expired) { pending.delete(expired[0]); expired[1].callback(); }
+      await closing;
+    }
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+    Math.random = realRandom;
+  }
+}
+
 async function runFixture(fixture, reporter) {
   const {options, outage, steps, expect} = fixture;
   const sink = new OutageSink({writeError: outage.write_error, status: outage.rebind_error.status, cause: outage.rebind_error.cause});
@@ -81,7 +124,8 @@ async function runFixture(fixture, reporter) {
     const reported = () => (reporter ? lines.length : transitions.length);
     let last;
     for (const [index, step] of steps.entries()) {
-      if (step.log) for (const message of step.log) handler.log(0, message);
+      if (step.defaults) await checkDefaults(step.defaults);
+      else if (step.log) for (const message of step.log) handler.log(0, message);
       else if ('outage' in step) sink.down = step.outage;
       else if (step.hold) sink.holdNext(step.hold);
       else if (step.release) sink.release.resolve();

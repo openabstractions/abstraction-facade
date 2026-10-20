@@ -17,7 +17,7 @@ import (
 // while an installer replaces it; see resolution.UpgradeInProgress.
 const UpgradeInProgress = resolution.UpgradeInProgress
 
-// resolveActivating is the resolver call of default discovery. On Windows,
+// resolveActivating is the resolver call of default discovery. On Windows/Linux,
 // when an installation was selected and its resolver endpoint does not exist,
 // it runs that installation's `openabstractions start` once within the
 // caller's budget and asks again. An explicit endpoint (including one named by
@@ -39,15 +39,22 @@ func (m *Machine) resolveActivating(caller, ctx context.Context, resolver *resol
 		budget, cancelBudget = context.WithTimeout(caller, bootstrap.DefaultActivationBudget)
 	}
 	activation := activate(budget, bootstrap.Selection{Server: *server})
-	cancelBudget()
 	if errors.Is(activation, bootstrap.ErrUpgradeInProgress) {
+		cancelBudget()
 		return wire.ResolveResult{}, ctx, func() {}, &ResolutionError{Status: UpgradeInProgress, Capability: capability, Contract: contract, LookedFor: lookedFor, Err: activation}
 	}
 	if activation != nil {
+		cancelBudget()
 		return wire.ResolveResult{}, ctx, func() {}, errors.Join(err, activation)
 	}
-	retry, cancel := context.WithTimeout(caller, 2*time.Second)
+	// The retry consumes what remains of the activation budget, including when
+	// the caller supplied no deadline. Keep both owners alive until completion.
+	retry, cancelRetry := context.WithTimeout(budget, 2*time.Second)
+	cancel := func() { cancelRetry(); cancelBudget() }
 	result, err = resolver.Resolve(retry, request)
+	if err != nil {
+		cancel()
+	}
 	return result, retry, cancel, err
 }
 
@@ -59,7 +66,7 @@ func (m *Machine) activates(caller context.Context, server *listen.ServerExpecta
 	if m.server != nil || m.unverified || server == nil || caller.Err() != nil || environmentEndpoint {
 		return false
 	}
-	if m.activate == nil && runtime.GOOS != "windows" {
+	if m.activate == nil && runtime.GOOS != "windows" && runtime.GOOS != "linux" {
 		return false
 	}
 	return errors.Is(err, fs.ErrNotExist) && !errors.Is(err, listen.ErrServerUntrusted)

@@ -1,0 +1,1042 @@
+{
+  "$defs": {
+    "ApplicationListing": {
+      "additionalProperties": false,
+      "properties": {
+        "applications": {
+          "items": {
+            "$ref": "#/$defs/ListedApplication"
+          },
+          "type": "array"
+        },
+        "outcome": {
+          "enum": [
+            "page",
+            "gap",
+            "conflict",
+            "stale",
+            "invalid",
+            "unsupported",
+            "not_permitted",
+            "refused",
+            "exhausted",
+            "not_found",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "applications",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ApplicationsQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "application": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "CallRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "arguments_digest": {
+          "type": "string"
+        },
+        "class": {
+          "enum": [
+            "read",
+            "reveal",
+            "propose",
+            "edit",
+            "commit",
+            "destroy",
+            "spend",
+            "send"
+          ],
+          "type": "string"
+        },
+        "client_label": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "idempotency_key": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "result_digest": {
+          "type": "string"
+        },
+        "revision_after": {
+          "type": "string"
+        },
+        "revision_before": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "client_label",
+        "application",
+        "instance",
+        "command",
+        "revision_before",
+        "revision_after",
+        "outcome",
+        "reason",
+        "idempotency_key",
+        "arguments_digest",
+        "result_digest"
+      ],
+      "type": "object"
+    },
+    "Change": {
+      "additionalProperties": false,
+      "properties": {
+        "base_revision": {
+          "type": "string"
+        },
+        "patch": {},
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "base_revision",
+        "revision",
+        "patch"
+      ],
+      "type": "object"
+    },
+    "ChangeBatch": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "type": "array"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "outcome": {
+          "enum": [
+            "page",
+            "gap",
+            "conflict",
+            "stale",
+            "invalid",
+            "unsupported",
+            "not_permitted",
+            "refused",
+            "exhausted",
+            "not_found",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "context",
+        "changes",
+        "revision",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ChangesRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "after_revision": {
+          "type": "string"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "wait_ms": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "context",
+        "after_revision",
+        "wait_ms"
+      ],
+      "type": "object"
+    },
+    "Collection": {
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "parent",
+        "kind",
+        "ids"
+      ],
+      "type": "object"
+    },
+    "CommandDeclaration": {
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/DeclaredCommand"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "commands"
+      ],
+      "type": "object"
+    },
+    "CommandListing": {
+      "additionalProperties": false,
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/CommandSpec"
+          },
+          "type": "array"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "page",
+            "gap",
+            "conflict",
+            "stale",
+            "invalid",
+            "unsupported",
+            "not_permitted",
+            "refused",
+            "exhausted",
+            "not_found",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "application",
+        "instance",
+        "commands",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "CommandResult": {
+      "additionalProperties": false,
+      "properties": {
+        "effects": {},
+        "job": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "applied",
+            "proposed",
+            "accepted",
+            "conflict",
+            "stale",
+            "invalid",
+            "unsupported",
+            "forbidden",
+            "not_permitted",
+            "refused",
+            "exhausted",
+            "not_found",
+            "unknown",
+            "unavailable",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "proposal": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "undo_group": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "reason",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "CommandSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "enum": [
+            "read",
+            "reveal",
+            "propose",
+            "edit",
+            "commit",
+            "destroy",
+            "spend",
+            "send"
+          ],
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "idempotent": {
+          "type": "boolean"
+        },
+        "input_schema": {},
+        "long_running": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "output_schema": {},
+        "proposable": {
+          "type": "boolean"
+        },
+        "targets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "undoable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "description",
+        "class",
+        "input_schema",
+        "output_schema",
+        "targets",
+        "proposable",
+        "undoable",
+        "idempotent",
+        "long_running"
+      ],
+      "type": "object"
+    },
+    "CommandsQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "application",
+        "instance"
+      ],
+      "type": "object"
+    },
+    "ContextBounds": {
+      "additionalProperties": false,
+      "properties": {
+        "calls_in_flight": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        },
+        "change_bytes": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        },
+        "pending_proposals": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        },
+        "retained_revisions": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        },
+        "snapshot_bytes": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "snapshot_bytes",
+        "change_bytes",
+        "retained_revisions",
+        "pending_proposals",
+        "calls_in_flight"
+      ],
+      "type": "object"
+    },
+    "ContextEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "context",
+        "title",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "ContextPage": {
+      "additionalProperties": false,
+      "properties": {
+        "contexts": {
+          "items": {
+            "$ref": "#/$defs/ContextEntry"
+          },
+          "type": "array"
+        },
+        "outcome": {
+          "enum": [
+            "page",
+            "gap",
+            "conflict",
+            "stale",
+            "invalid",
+            "unsupported",
+            "not_permitted",
+            "refused",
+            "exhausted",
+            "not_found",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "contexts",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ContextRef": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "type": "string"
+        },
+        "epoch": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "context",
+        "epoch"
+      ],
+      "type": "object"
+    },
+    "ContextSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "collections": {
+          "items": {
+            "$ref": "#/$defs/Collection"
+          },
+          "type": "array"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "entities": {
+          "items": {
+            "$ref": "#/$defs/Entity"
+          },
+          "type": "array"
+        },
+        "outcome": {
+          "enum": [
+            "page",
+            "gap",
+            "conflict",
+            "stale",
+            "invalid",
+            "unsupported",
+            "not_permitted",
+            "refused",
+            "exhausted",
+            "not_found",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "selections": {
+          "items": {
+            "$ref": "#/$defs/Selection"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "outcome",
+        "context",
+        "revision",
+        "entities",
+        "collections",
+        "selections",
+        "cursor",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "DeclaredCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "enum": [
+            "read",
+            "reveal",
+            "propose",
+            "edit",
+            "commit",
+            "destroy",
+            "spend",
+            "send"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "class"
+      ],
+      "type": "object"
+    },
+    "Description": {
+      "additionalProperties": false,
+      "properties": {
+        "bounds": {
+          "$ref": "#/$defs/ContextBounds"
+        },
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/CommandSpec"
+          },
+          "type": "array"
+        },
+        "extensions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kinds": {
+          "items": {
+            "$ref": "#/$defs/Kind"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "kinds",
+        "commands",
+        "extensions",
+        "bounds"
+      ],
+      "type": "object"
+    },
+    "DescriptionResult": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "$ref": "#/$defs/Description"
+        },
+        "outcome": {
+          "enum": [
+            "page",
+            "gap",
+            "conflict",
+            "stale",
+            "invalid",
+            "unsupported",
+            "not_permitted",
+            "refused",
+            "exhausted",
+            "not_found",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "Entity": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        },
+        "properties": {}
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "properties"
+      ],
+      "type": "object"
+    },
+    "GatewayCall": {
+      "additionalProperties": false,
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "arguments": {},
+        "instance": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "application",
+        "instance",
+        "tool",
+        "arguments"
+      ],
+      "type": "object"
+    },
+    "Invocation": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {},
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "expected_revision": {
+          "type": "string"
+        },
+        "idempotency_key": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "propose",
+            "apply"
+          ],
+          "type": "string"
+        },
+        "proposal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "context",
+        "arguments",
+        "mode",
+        "expected_revision",
+        "idempotency_key"
+      ],
+      "type": "object"
+    },
+    "JobRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "instance": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "job"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/KindField"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schema": {},
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "schema",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "KindField": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "ordinary",
+            "derived",
+            "ephemeral",
+            "secret"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "role"
+      ],
+      "type": "object"
+    },
+    "ListedApplication": {
+      "additionalProperties": false,
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "instances": {
+          "items": {
+            "$ref": "#/$defs/ListedInstance"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "application",
+        "title",
+        "instances"
+      ],
+      "type": "object"
+    },
+    "ListedInstance": {
+      "additionalProperties": false,
+      "properties": {
+        "contexts": {
+          "items": {
+            "$ref": "#/$defs/ContextEntry"
+          },
+          "type": "array"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "interface": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "interface",
+        "contexts",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ReadRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "entities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "limit": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "context",
+        "entities",
+        "cursor",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "Reveal": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "entities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "style": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "context",
+        "entities",
+        "style"
+      ],
+      "type": "object"
+    },
+    "Selection": {
+      "additionalProperties": false,
+      "properties": {
+        "entities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "focus": {
+          "type": "string"
+        },
+        "view": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "view",
+        "entities"
+      ],
+      "type": "object"
+    },
+    "UndoRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "expected_revision": {
+          "type": "string"
+        },
+        "idempotency_key": {
+          "type": "string"
+        },
+        "undo_group": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "context",
+        "undo_group",
+        "expected_revision",
+        "idempotency_key"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "maxProperties": 1,
+  "minProperties": 1,
+  "properties": {
+    "applications": {
+      "$ref": "#/$defs/ApplicationListing"
+    },
+    "applications_query": {
+      "$ref": "#/$defs/ApplicationsQuery"
+    },
+    "call": {
+      "$ref": "#/$defs/GatewayCall"
+    },
+    "changes": {
+      "$ref": "#/$defs/ChangeBatch"
+    },
+    "changes_request": {
+      "$ref": "#/$defs/ChangesRequest"
+    },
+    "commands": {
+      "$ref": "#/$defs/CommandListing"
+    },
+    "commands_query": {
+      "$ref": "#/$defs/CommandsQuery"
+    },
+    "contexts": {
+      "$ref": "#/$defs/ContextPage"
+    },
+    "declaration": {
+      "$ref": "#/$defs/CommandDeclaration"
+    },
+    "description": {
+      "$ref": "#/$defs/DescriptionResult"
+    },
+    "invocation": {
+      "$ref": "#/$defs/Invocation"
+    },
+    "job": {
+      "$ref": "#/$defs/JobRequest"
+    },
+    "read": {
+      "$ref": "#/$defs/ReadRequest"
+    },
+    "record": {
+      "$ref": "#/$defs/CallRecord"
+    },
+    "result": {
+      "$ref": "#/$defs/CommandResult"
+    },
+    "reveal": {
+      "$ref": "#/$defs/Reveal"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/ContextSnapshot"
+    },
+    "undo": {
+      "$ref": "#/$defs/UndoRequest"
+    }
+  },
+  "title": "Envelope",
+  "type": "object"
+}

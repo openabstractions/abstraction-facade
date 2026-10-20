@@ -67,6 +67,19 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 		return "", "", false
 	}
 	switch action {
+	case ApplicationMessageStartAction:
+		name, valid := MessageStartResource(resource)
+		// The question shows the receiver's registered display name
+		// (MessageStartWords); without one at hand, its registered name.
+		verb, object := MessageStartWords(definitionQuote(name))
+		return verb, object, valid
+	case ApplicationMessageAction:
+		if pairedMessageResource(resource) {
+			peer, target, _ := strings.Cut(strings.TrimPrefix(resource, "peer:"), "/")
+			return "send messages", "to " + definitionQuote(strings.TrimPrefix(target, "app:")) + " on paired computer " + definitionQuote(peer) + ", which receives them as tasks in its own chat and can act on them there, also while you are away", true
+		}
+		name := strings.TrimPrefix(resource, "app:")
+		return "send messages", "to " + definitionQuote(name) + ", which receives them as tasks in its own chat and can act on them, also while you are away", true
 	case rights.MetaAnswerAction:
 		return "answer routine questions and the choices apps share with it", "for you", true
 	case credentials.ActionApply:
@@ -86,7 +99,7 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 		}
 		return "use AI models", "", true
 	case RouterInventoryAction:
-		return "see the models and servers available", "", true
+		return "see available models and servers", "", true
 	case ModelLookupAction:
 		if definitionPlainName(resource) {
 			return "look up models", "in the model registry " + definitionQuote(resource), true

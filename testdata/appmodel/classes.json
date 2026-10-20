@@ -1,0 +1,23 @@
+{
+  "about": "Every command class against both modes (FAC-M9, FAC-M10, FAC-M19): the outcome a core answers and the rights action the gateway decides the call by. Each row is one command `item.<verb>` of kind `item` whose apply changes nothing and returns effects {}; an apply carries a non-empty expected_revision (the current one) and idempotency_key. The extension `proposal` is declared.",
+  "rows": [
+    {"verb": "look", "class": "read", "proposable": false, "mode": "propose", "outcome": "unsupported", "action": "abstraction.facade/command.propose"},
+    {"verb": "look", "class": "read", "proposable": false, "mode": "apply", "outcome": "applied", "action": "abstraction.facade/command.read"},
+    {"verb": "point", "class": "reveal", "proposable": false, "mode": "propose", "outcome": "unsupported", "action": "abstraction.facade/command.propose"},
+    {"verb": "point", "class": "reveal", "proposable": false, "mode": "apply", "outcome": "applied", "action": "abstraction.facade/command.reveal"},
+    {"verb": "suggest", "class": "propose", "proposable": false, "mode": "propose", "outcome": "proposed", "action": "abstraction.facade/command.propose"},
+    {"verb": "suggest", "class": "propose", "proposable": false, "mode": "apply", "outcome": "proposed", "action": "abstraction.facade/command.propose"},
+    {"verb": "change", "class": "edit", "proposable": true, "mode": "propose", "outcome": "proposed", "action": "abstraction.facade/command.propose"},
+    {"verb": "change", "class": "edit", "proposable": true, "mode": "apply", "outcome": "applied", "action": "abstraction.facade/command.edit"},
+    {"verb": "rename", "class": "edit", "proposable": false, "mode": "propose", "outcome": "unsupported", "action": "abstraction.facade/command.propose"},
+    {"verb": "rename", "class": "edit", "proposable": false, "mode": "apply", "outcome": "applied", "action": "abstraction.facade/command.edit"},
+    {"verb": "queue", "class": "commit", "proposable": true, "mode": "propose", "outcome": "proposed", "action": "abstraction.facade/command.propose"},
+    {"verb": "queue", "class": "commit", "proposable": true, "mode": "apply", "outcome": "applied", "action": "abstraction.facade/command.commit"},
+    {"verb": "delete", "class": "destroy", "proposable": true, "mode": "propose", "outcome": "proposed", "action": "abstraction.facade/command.propose"},
+    {"verb": "delete", "class": "destroy", "proposable": true, "mode": "apply", "outcome": "applied", "action": "abstraction.facade/command.destroy"},
+    {"verb": "buy", "class": "spend", "proposable": true, "mode": "propose", "outcome": "proposed", "action": "abstraction.facade/command.propose"},
+    {"verb": "buy", "class": "spend", "proposable": true, "mode": "apply", "outcome": "applied", "action": "abstraction.facade/command.spend"},
+    {"verb": "export", "class": "send", "proposable": true, "mode": "propose", "outcome": "proposed", "action": "abstraction.facade/command.propose"},
+    {"verb": "export", "class": "send", "proposable": true, "mode": "apply", "outcome": "applied", "action": "abstraction.facade/command.send"}
+  ]
+}

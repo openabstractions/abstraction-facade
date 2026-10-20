@@ -3,6 +3,7 @@
 package facade
 
 import canonical "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
+import time "time"
 
 // Exported data initially shares canonical values; variable reassignment is package-local.
 type Raw = canonical.Raw
@@ -203,6 +204,85 @@ const ServiceErrorCodeWrongMode = canonical.ServiceErrorCodeWrongMode
 
 func ServiceErrorCodeValues() []ServiceErrorCode { return canonical.ServiceErrorCodeValues() }
 
+type EndpointServiceReadiness = canonical.EndpointServiceReadiness
+
+const EndpointServiceReadinessReady = canonical.EndpointServiceReadinessReady
+const EndpointServiceReadinessNotReady = canonical.EndpointServiceReadinessNotReady
+const EndpointServiceReadinessUnknown = canonical.EndpointServiceReadinessUnknown
+
+func ParseEndpointServiceReadiness(word string) (EndpointServiceReadiness, bool) {
+	return canonical.ParseEndpointServiceReadiness(word)
+}
+func EndpointServiceReadinessValues() []EndpointServiceReadiness {
+	return canonical.EndpointServiceReadinessValues()
+}
+
+type EndpointRefusalSource = canonical.EndpointRefusalSource
+
+const EndpointRefusalSourceRights = canonical.EndpointRefusalSourceRights
+const EndpointRefusalSourceCredentials = canonical.EndpointRefusalSourceCredentials
+const EndpointRefusalSourceLicense = canonical.EndpointRefusalSourceLicense
+const EndpointRefusalSourceTerms = canonical.EndpointRefusalSourceTerms
+const EndpointRefusalSourceIdentity = canonical.EndpointRefusalSourceIdentity
+const EndpointRefusalSourceOS = canonical.EndpointRefusalSourceOS
+
+func EndpointRefusalSourceValues() []EndpointRefusalSource {
+	return canonical.EndpointRefusalSourceValues()
+}
+
+type EndpointRefusalDecision = canonical.EndpointRefusalDecision
+
+const EndpointRefusalDecisionDenied = canonical.EndpointRefusalDecisionDenied
+const EndpointRefusalDecisionNotGranted = canonical.EndpointRefusalDecisionNotGranted
+const EndpointRefusalDecisionPersonOnly = canonical.EndpointRefusalDecisionPersonOnly
+
+func ParseEndpointRefusalDecision(word string) (EndpointRefusalDecision, bool) {
+	return canonical.ParseEndpointRefusalDecision(word)
+}
+func EndpointRefusalDecisionValues() []EndpointRefusalDecision {
+	return canonical.EndpointRefusalDecisionValues()
+}
+
+type EndpointRefusalAsk = canonical.EndpointRefusalAsk
+
+const EndpointRefusalAskAvailable = canonical.EndpointRefusalAskAvailable
+const EndpointRefusalAskNone = canonical.EndpointRefusalAskNone
+
+func ParseEndpointRefusalAsk(word string) (EndpointRefusalAsk, bool) {
+	return canonical.ParseEndpointRefusalAsk(word)
+}
+func EndpointRefusalAskValues() []EndpointRefusalAsk { return canonical.EndpointRefusalAskValues() }
+
+type EndpointProducerCheckState = canonical.EndpointProducerCheckState
+
+const EndpointProducerCheckStateCurrent = canonical.EndpointProducerCheckStateCurrent
+const EndpointProducerCheckStateRepaired = canonical.EndpointProducerCheckStateRepaired
+const EndpointProducerCheckStateStale = canonical.EndpointProducerCheckStateStale
+const EndpointProducerCheckStateRefused = canonical.EndpointProducerCheckStateRefused
+const EndpointProducerCheckStateUnverified = canonical.EndpointProducerCheckStateUnverified
+
+func ParseEndpointProducerCheckState(word string) (EndpointProducerCheckState, bool) {
+	return canonical.ParseEndpointProducerCheckState(word)
+}
+func EndpointProducerCheckStateValues() []EndpointProducerCheckState {
+	return canonical.EndpointProducerCheckStateValues()
+}
+
+type EndpointDescriptionOutcome = canonical.EndpointDescriptionOutcome
+
+const EndpointDescriptionOutcomeDescribed = canonical.EndpointDescriptionOutcomeDescribed
+const EndpointDescriptionOutcomeForbidden = canonical.EndpointDescriptionOutcomeForbidden
+const EndpointDescriptionOutcomeUnavailable = canonical.EndpointDescriptionOutcomeUnavailable
+const EndpointDescriptionOutcomeInvalid = canonical.EndpointDescriptionOutcomeInvalid
+const EndpointDescriptionOutcomeUnsupported = canonical.EndpointDescriptionOutcomeUnsupported
+
+func ParseEndpointDescriptionOutcome(word string) (EndpointDescriptionOutcome, bool) {
+	return canonical.ParseEndpointDescriptionOutcome(word)
+}
+func EndpointDescriptionOutcomeValues() []EndpointDescriptionOutcome {
+	return canonical.EndpointDescriptionOutcomeValues()
+}
+
 var DeclarationResourceKinds = canonical.DeclarationResourceKinds
 var RegistryActions = canonical.RegistryActions
 var DefaultRuntimeContracts = canonical.DefaultRuntimeContracts
@@ -231,6 +311,10 @@ type DeclarationObservation = canonical.DeclarationObservation
 type DeclarationStateV2 = canonical.DeclarationStateV2
 type DeclarationListV2 = canonical.DeclarationListV2
 type DeclarationObservationV2 = canonical.DeclarationObservationV2
+type PinnedDeclaration = canonical.PinnedDeclaration
+type PinnedDeclarationState = canonical.PinnedDeclarationState
+type PinnedDeclarationList = canonical.PinnedDeclarationList
+type PinnedDeclarationObservation = canonical.PinnedDeclarationObservation
 type ApplicationInterface = canonical.ApplicationInterface
 type ApplicationActivationRecipe = canonical.ApplicationActivationRecipe
 type ApplicationDescriptor = canonical.ApplicationDescriptor
@@ -243,33 +327,59 @@ type ApplicationPage = canonical.ApplicationPage
 type ApplicationActivationResult = canonical.ApplicationActivationResult
 type ApplicationStart = canonical.ApplicationStart
 type ApplicationStartPage = canonical.ApplicationStartPage
+type EndpointRefusalDetail = canonical.EndpointRefusalDetail
+type EndpointProducerCheck = canonical.EndpointProducerCheck
+type EndpointServiceState = canonical.EndpointServiceState
+type EndpointDescription = canonical.EndpointDescription
+type EndpointDescriptionResult = canonical.EndpointDescriptionResult
 
 func Encode(v *ResolveResult) []byte { return canonical.Encode(v) }
 
 type Refusal = canonical.Refusal
 
+const TimestampLayout = canonical.TimestampLayout
+
+func FormatTimestamp(at time.Time) string      { return canonical.FormatTimestamp(at) }
 func Decode(in []byte) (*ResolveResult, error) { return canonical.Decode(in) }
+func ToJSON(v any) (out []byte, err error)     { return canonical.ToJSON(v) }
+func FromJSON(data []byte, v any) error        { return canonical.FromJSON(data, v) }
 
 type FrameWriter = canonical.FrameWriter
 type DispatchError = canonical.DispatchError
 
 func ServiceName(frame []byte) (string, error) { return canonical.ServiceName(frame) }
+func ServiceMethod(frame []byte) (service string, method string, err error) {
+	return canonical.ServiceMethod(frame)
+}
 
 type FrameExchanger = canonical.FrameExchanger
 type ServiceError = canonical.ServiceError
 
 const EndpointContract = canonical.EndpointContract
+const EndpointV2Contract = canonical.EndpointV2Contract
 
 type DescribedService = canonical.DescribedService
 
 func DescribeEndpoint(frame []byte, program, version string, services ...DescribedService) ([]byte, error) {
 	return canonical.DescribeEndpoint(frame, program, version, services...)
 }
+func DescribeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...DescribedService) ([]byte, error) {
+	return canonical.DescribeEndpointWithChecks(frame, program, version, checks, services...)
+}
 
 type ServedService = canonical.ServedService
 
 func ServeEndpoint(frame []byte, program, version string, services ...ServedService) ([]byte, error) {
 	return canonical.ServeEndpoint(frame, program, version, services...)
+}
+func ServeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
+	return canonical.ServeEndpointWithChecks(frame, program, version, checks, services...)
+}
+func ServeEndpointRemote(frame []byte, program, version string, admit func(contract, method, profile string) error, services ...ServedService) ([]byte, error) {
+	return canonical.ServeEndpointRemote(frame, program, version, admit, services...)
+}
+func RemoteMethodProfile(service interface{}, contract, method string) string {
+	return canonical.RemoteMethodProfile(service, contract, method)
 }
 
 type Resolver = canonical.Resolver
@@ -318,3 +428,442 @@ func NewApplicationsClient(t ApplicationsTransport) *ApplicationsClient {
 }
 
 type ApplicationsDispatcher = canonical.ApplicationsDispatcher
+
+func DecodeResolveRequestAt(in []byte, depth, limit int) (*ResolveRequest, int, error) {
+	return canonical.DecodeResolveRequestAt(in, depth, limit)
+}
+func EncodeResolveRequestAt(v *ResolveRequest, depth int) []byte {
+	return canonical.EncodeResolveRequestAt(v, depth)
+}
+func EncodeResolveRequest(v *ResolveRequest) []byte { return canonical.EncodeResolveRequest(v) }
+func DecodeResolveRequest(in []byte) (*ResolveRequest, error) {
+	return canonical.DecodeResolveRequest(in)
+}
+func DecodeServiceReferenceAt(in []byte, depth, limit int) (*ServiceReference, int, error) {
+	return canonical.DecodeServiceReferenceAt(in, depth, limit)
+}
+func EncodeServiceReferenceAt(v *ServiceReference, depth int) []byte {
+	return canonical.EncodeServiceReferenceAt(v, depth)
+}
+func EncodeServiceReference(v *ServiceReference) []byte { return canonical.EncodeServiceReference(v) }
+func DecodeServiceReference(in []byte) (*ServiceReference, error) {
+	return canonical.DecodeServiceReference(in)
+}
+func DecodeResolveResultAt(in []byte, depth, limit int) (*ResolveResult, int, error) {
+	return canonical.DecodeResolveResultAt(in, depth, limit)
+}
+func EncodeResolveResultAt(v *ResolveResult, depth int) []byte {
+	return canonical.EncodeResolveResultAt(v, depth)
+}
+func EncodeResolveResult(v *ResolveResult) []byte           { return canonical.EncodeResolveResult(v) }
+func DecodeResolveResult(in []byte) (*ResolveResult, error) { return canonical.DecodeResolveResult(in) }
+func DecodeBootstrapObservationAt(in []byte, depth, limit int) (*BootstrapObservation, int, error) {
+	return canonical.DecodeBootstrapObservationAt(in, depth, limit)
+}
+func EncodeBootstrapObservationAt(v *BootstrapObservation, depth int) []byte {
+	return canonical.EncodeBootstrapObservationAt(v, depth)
+}
+func EncodeBootstrapObservation(v *BootstrapObservation) []byte {
+	return canonical.EncodeBootstrapObservation(v)
+}
+func DecodeBootstrapObservation(in []byte) (*BootstrapObservation, error) {
+	return canonical.DecodeBootstrapObservation(in)
+}
+func DecodeCapabilityObservationAt(in []byte, depth, limit int) (*CapabilityObservation, int, error) {
+	return canonical.DecodeCapabilityObservationAt(in, depth, limit)
+}
+func EncodeCapabilityObservationAt(v *CapabilityObservation, depth int) []byte {
+	return canonical.EncodeCapabilityObservationAt(v, depth)
+}
+func EncodeCapabilityObservation(v *CapabilityObservation) []byte {
+	return canonical.EncodeCapabilityObservation(v)
+}
+func DecodeCapabilityObservation(in []byte) (*CapabilityObservation, error) {
+	return canonical.DecodeCapabilityObservation(in)
+}
+func DecodeRuntimeObservationAt(in []byte, depth, limit int) (*RuntimeObservation, int, error) {
+	return canonical.DecodeRuntimeObservationAt(in, depth, limit)
+}
+func EncodeRuntimeObservationAt(v *RuntimeObservation, depth int) []byte {
+	return canonical.EncodeRuntimeObservationAt(v, depth)
+}
+func EncodeRuntimeObservation(v *RuntimeObservation) []byte {
+	return canonical.EncodeRuntimeObservation(v)
+}
+func DecodeRuntimeObservation(in []byte) (*RuntimeObservation, error) {
+	return canonical.DecodeRuntimeObservation(in)
+}
+func DecodeCallerAttributeAt(in []byte, depth, limit int) (*CallerAttribute, int, error) {
+	return canonical.DecodeCallerAttributeAt(in, depth, limit)
+}
+func EncodeCallerAttributeAt(v *CallerAttribute, depth int) []byte {
+	return canonical.EncodeCallerAttributeAt(v, depth)
+}
+func EncodeCallerAttribute(v *CallerAttribute) []byte { return canonical.EncodeCallerAttribute(v) }
+func DecodeCallerAttribute(in []byte) (*CallerAttribute, error) {
+	return canonical.DecodeCallerAttribute(in)
+}
+func DecodeCallerObservationAt(in []byte, depth, limit int) (*CallerObservation, int, error) {
+	return canonical.DecodeCallerObservationAt(in, depth, limit)
+}
+func EncodeCallerObservationAt(v *CallerObservation, depth int) []byte {
+	return canonical.EncodeCallerObservationAt(v, depth)
+}
+func EncodeCallerObservation(v *CallerObservation) []byte {
+	return canonical.EncodeCallerObservation(v)
+}
+func DecodeCallerObservation(in []byte) (*CallerObservation, error) {
+	return canonical.DecodeCallerObservation(in)
+}
+func DecodeServiceStateAt(in []byte, depth, limit int) (*ServiceState, int, error) {
+	return canonical.DecodeServiceStateAt(in, depth, limit)
+}
+func EncodeServiceStateAt(v *ServiceState, depth int) []byte {
+	return canonical.EncodeServiceStateAt(v, depth)
+}
+func EncodeServiceState(v *ServiceState) []byte           { return canonical.EncodeServiceState(v) }
+func DecodeServiceState(in []byte) (*ServiceState, error) { return canonical.DecodeServiceState(in) }
+func DecodeDescriptionAt(in []byte, depth, limit int) (*Description, int, error) {
+	return canonical.DecodeDescriptionAt(in, depth, limit)
+}
+func EncodeDescriptionAt(v *Description, depth int) []byte {
+	return canonical.EncodeDescriptionAt(v, depth)
+}
+func EncodeDescription(v *Description) []byte           { return canonical.EncodeDescription(v) }
+func DecodeDescription(in []byte) (*Description, error) { return canonical.DecodeDescription(in) }
+func DecodeRemoteTrustAt(in []byte, depth, limit int) (*RemoteTrust, int, error) {
+	return canonical.DecodeRemoteTrustAt(in, depth, limit)
+}
+func EncodeRemoteTrustAt(v *RemoteTrust, depth int) []byte {
+	return canonical.EncodeRemoteTrustAt(v, depth)
+}
+func EncodeRemoteTrust(v *RemoteTrust) []byte           { return canonical.EncodeRemoteTrust(v) }
+func DecodeRemoteTrust(in []byte) (*RemoteTrust, error) { return canonical.DecodeRemoteTrust(in) }
+func DecodeDeclarationCeilingAt(in []byte, depth, limit int) (*DeclarationCeiling, int, error) {
+	return canonical.DecodeDeclarationCeilingAt(in, depth, limit)
+}
+func EncodeDeclarationCeilingAt(v *DeclarationCeiling, depth int) []byte {
+	return canonical.EncodeDeclarationCeilingAt(v, depth)
+}
+func EncodeDeclarationCeiling(v *DeclarationCeiling) []byte {
+	return canonical.EncodeDeclarationCeiling(v)
+}
+func DecodeDeclarationCeiling(in []byte) (*DeclarationCeiling, error) {
+	return canonical.DecodeDeclarationCeiling(in)
+}
+func DecodeDeclarationHostAt(in []byte, depth, limit int) (*DeclarationHost, int, error) {
+	return canonical.DecodeDeclarationHostAt(in, depth, limit)
+}
+func EncodeDeclarationHostAt(v *DeclarationHost, depth int) []byte {
+	return canonical.EncodeDeclarationHostAt(v, depth)
+}
+func EncodeDeclarationHost(v *DeclarationHost) []byte { return canonical.EncodeDeclarationHost(v) }
+func DecodeDeclarationHost(in []byte) (*DeclarationHost, error) {
+	return canonical.DecodeDeclarationHost(in)
+}
+func DecodeDeclarationExtensionAt(in []byte, depth, limit int) (*DeclarationExtension, int, error) {
+	return canonical.DecodeDeclarationExtensionAt(in, depth, limit)
+}
+func EncodeDeclarationExtensionAt(v *DeclarationExtension, depth int) []byte {
+	return canonical.EncodeDeclarationExtensionAt(v, depth)
+}
+func EncodeDeclarationExtension(v *DeclarationExtension) []byte {
+	return canonical.EncodeDeclarationExtension(v)
+}
+func DecodeDeclarationExtension(in []byte) (*DeclarationExtension, error) {
+	return canonical.DecodeDeclarationExtension(in)
+}
+func DecodeDeclarationAt(in []byte, depth, limit int) (*Declaration, int, error) {
+	return canonical.DecodeDeclarationAt(in, depth, limit)
+}
+func EncodeDeclarationAt(v *Declaration, depth int) []byte {
+	return canonical.EncodeDeclarationAt(v, depth)
+}
+func EncodeDeclaration(v *Declaration) []byte           { return canonical.EncodeDeclaration(v) }
+func DecodeDeclaration(in []byte) (*Declaration, error) { return canonical.DecodeDeclaration(in) }
+func DecodeDeclarationWithExtensionsAt(in []byte, depth, limit int) (*DeclarationWithExtensions, int, error) {
+	return canonical.DecodeDeclarationWithExtensionsAt(in, depth, limit)
+}
+func EncodeDeclarationWithExtensionsAt(v *DeclarationWithExtensions, depth int) []byte {
+	return canonical.EncodeDeclarationWithExtensionsAt(v, depth)
+}
+func EncodeDeclarationWithExtensions(v *DeclarationWithExtensions) []byte {
+	return canonical.EncodeDeclarationWithExtensions(v)
+}
+func DecodeDeclarationWithExtensions(in []byte) (*DeclarationWithExtensions, error) {
+	return canonical.DecodeDeclarationWithExtensions(in)
+}
+func DecodeHostReadingAt(in []byte, depth, limit int) (*HostReading, int, error) {
+	return canonical.DecodeHostReadingAt(in, depth, limit)
+}
+func EncodeHostReadingAt(v *HostReading, depth int) []byte {
+	return canonical.EncodeHostReadingAt(v, depth)
+}
+func EncodeHostReading(v *HostReading) []byte           { return canonical.EncodeHostReading(v) }
+func DecodeHostReading(in []byte) (*HostReading, error) { return canonical.DecodeHostReading(in) }
+func DecodeDeclarationStateAt(in []byte, depth, limit int) (*DeclarationState, int, error) {
+	return canonical.DecodeDeclarationStateAt(in, depth, limit)
+}
+func EncodeDeclarationStateAt(v *DeclarationState, depth int) []byte {
+	return canonical.EncodeDeclarationStateAt(v, depth)
+}
+func EncodeDeclarationState(v *DeclarationState) []byte { return canonical.EncodeDeclarationState(v) }
+func DecodeDeclarationState(in []byte) (*DeclarationState, error) {
+	return canonical.DecodeDeclarationState(in)
+}
+func DecodeDeclarationListAt(in []byte, depth, limit int) (*DeclarationList, int, error) {
+	return canonical.DecodeDeclarationListAt(in, depth, limit)
+}
+func EncodeDeclarationListAt(v *DeclarationList, depth int) []byte {
+	return canonical.EncodeDeclarationListAt(v, depth)
+}
+func EncodeDeclarationList(v *DeclarationList) []byte { return canonical.EncodeDeclarationList(v) }
+func DecodeDeclarationList(in []byte) (*DeclarationList, error) {
+	return canonical.DecodeDeclarationList(in)
+}
+func DecodeDeclarationChangeAt(in []byte, depth, limit int) (*DeclarationChange, int, error) {
+	return canonical.DecodeDeclarationChangeAt(in, depth, limit)
+}
+func EncodeDeclarationChangeAt(v *DeclarationChange, depth int) []byte {
+	return canonical.EncodeDeclarationChangeAt(v, depth)
+}
+func EncodeDeclarationChange(v *DeclarationChange) []byte {
+	return canonical.EncodeDeclarationChange(v)
+}
+func DecodeDeclarationChange(in []byte) (*DeclarationChange, error) {
+	return canonical.DecodeDeclarationChange(in)
+}
+func DecodeDeclarationObservationAt(in []byte, depth, limit int) (*DeclarationObservation, int, error) {
+	return canonical.DecodeDeclarationObservationAt(in, depth, limit)
+}
+func EncodeDeclarationObservationAt(v *DeclarationObservation, depth int) []byte {
+	return canonical.EncodeDeclarationObservationAt(v, depth)
+}
+func EncodeDeclarationObservation(v *DeclarationObservation) []byte {
+	return canonical.EncodeDeclarationObservation(v)
+}
+func DecodeDeclarationObservation(in []byte) (*DeclarationObservation, error) {
+	return canonical.DecodeDeclarationObservation(in)
+}
+func DecodeDeclarationStateV2At(in []byte, depth, limit int) (*DeclarationStateV2, int, error) {
+	return canonical.DecodeDeclarationStateV2At(in, depth, limit)
+}
+func EncodeDeclarationStateV2At(v *DeclarationStateV2, depth int) []byte {
+	return canonical.EncodeDeclarationStateV2At(v, depth)
+}
+func EncodeDeclarationStateV2(v *DeclarationStateV2) []byte {
+	return canonical.EncodeDeclarationStateV2(v)
+}
+func DecodeDeclarationStateV2(in []byte) (*DeclarationStateV2, error) {
+	return canonical.DecodeDeclarationStateV2(in)
+}
+func DecodeDeclarationListV2At(in []byte, depth, limit int) (*DeclarationListV2, int, error) {
+	return canonical.DecodeDeclarationListV2At(in, depth, limit)
+}
+func EncodeDeclarationListV2At(v *DeclarationListV2, depth int) []byte {
+	return canonical.EncodeDeclarationListV2At(v, depth)
+}
+func EncodeDeclarationListV2(v *DeclarationListV2) []byte {
+	return canonical.EncodeDeclarationListV2(v)
+}
+func DecodeDeclarationListV2(in []byte) (*DeclarationListV2, error) {
+	return canonical.DecodeDeclarationListV2(in)
+}
+func DecodeDeclarationObservationV2At(in []byte, depth, limit int) (*DeclarationObservationV2, int, error) {
+	return canonical.DecodeDeclarationObservationV2At(in, depth, limit)
+}
+func EncodeDeclarationObservationV2At(v *DeclarationObservationV2, depth int) []byte {
+	return canonical.EncodeDeclarationObservationV2At(v, depth)
+}
+func EncodeDeclarationObservationV2(v *DeclarationObservationV2) []byte {
+	return canonical.EncodeDeclarationObservationV2(v)
+}
+func DecodeDeclarationObservationV2(in []byte) (*DeclarationObservationV2, error) {
+	return canonical.DecodeDeclarationObservationV2(in)
+}
+func DecodePinnedDeclarationAt(in []byte, depth, limit int) (*PinnedDeclaration, int, error) {
+	return canonical.DecodePinnedDeclarationAt(in, depth, limit)
+}
+func EncodePinnedDeclarationAt(v *PinnedDeclaration, depth int) []byte {
+	return canonical.EncodePinnedDeclarationAt(v, depth)
+}
+func EncodePinnedDeclaration(v *PinnedDeclaration) []byte {
+	return canonical.EncodePinnedDeclaration(v)
+}
+func DecodePinnedDeclaration(in []byte) (*PinnedDeclaration, error) {
+	return canonical.DecodePinnedDeclaration(in)
+}
+func DecodePinnedDeclarationStateAt(in []byte, depth, limit int) (*PinnedDeclarationState, int, error) {
+	return canonical.DecodePinnedDeclarationStateAt(in, depth, limit)
+}
+func EncodePinnedDeclarationStateAt(v *PinnedDeclarationState, depth int) []byte {
+	return canonical.EncodePinnedDeclarationStateAt(v, depth)
+}
+func EncodePinnedDeclarationState(v *PinnedDeclarationState) []byte {
+	return canonical.EncodePinnedDeclarationState(v)
+}
+func DecodePinnedDeclarationState(in []byte) (*PinnedDeclarationState, error) {
+	return canonical.DecodePinnedDeclarationState(in)
+}
+func DecodePinnedDeclarationListAt(in []byte, depth, limit int) (*PinnedDeclarationList, int, error) {
+	return canonical.DecodePinnedDeclarationListAt(in, depth, limit)
+}
+func EncodePinnedDeclarationListAt(v *PinnedDeclarationList, depth int) []byte {
+	return canonical.EncodePinnedDeclarationListAt(v, depth)
+}
+func EncodePinnedDeclarationList(v *PinnedDeclarationList) []byte {
+	return canonical.EncodePinnedDeclarationList(v)
+}
+func DecodePinnedDeclarationList(in []byte) (*PinnedDeclarationList, error) {
+	return canonical.DecodePinnedDeclarationList(in)
+}
+func DecodePinnedDeclarationObservationAt(in []byte, depth, limit int) (*PinnedDeclarationObservation, int, error) {
+	return canonical.DecodePinnedDeclarationObservationAt(in, depth, limit)
+}
+func EncodePinnedDeclarationObservationAt(v *PinnedDeclarationObservation, depth int) []byte {
+	return canonical.EncodePinnedDeclarationObservationAt(v, depth)
+}
+func EncodePinnedDeclarationObservation(v *PinnedDeclarationObservation) []byte {
+	return canonical.EncodePinnedDeclarationObservation(v)
+}
+func DecodePinnedDeclarationObservation(in []byte) (*PinnedDeclarationObservation, error) {
+	return canonical.DecodePinnedDeclarationObservation(in)
+}
+func DecodeApplicationInterfaceAt(in []byte, depth, limit int) (*ApplicationInterface, int, error) {
+	return canonical.DecodeApplicationInterfaceAt(in, depth, limit)
+}
+func EncodeApplicationInterfaceAt(v *ApplicationInterface, depth int) []byte {
+	return canonical.EncodeApplicationInterfaceAt(v, depth)
+}
+func EncodeApplicationInterface(v *ApplicationInterface) []byte {
+	return canonical.EncodeApplicationInterface(v)
+}
+func DecodeApplicationInterface(in []byte) (*ApplicationInterface, error) {
+	return canonical.DecodeApplicationInterface(in)
+}
+func DecodeApplicationActivationRecipeAt(in []byte, depth, limit int) (*ApplicationActivationRecipe, int, error) {
+	return canonical.DecodeApplicationActivationRecipeAt(in, depth, limit)
+}
+func EncodeApplicationActivationRecipeAt(v *ApplicationActivationRecipe, depth int) []byte {
+	return canonical.EncodeApplicationActivationRecipeAt(v, depth)
+}
+func EncodeApplicationActivationRecipe(v *ApplicationActivationRecipe) []byte {
+	return canonical.EncodeApplicationActivationRecipe(v)
+}
+func DecodeApplicationActivationRecipe(in []byte) (*ApplicationActivationRecipe, error) {
+	return canonical.DecodeApplicationActivationRecipe(in)
+}
+func DecodeApplicationDescriptorAt(in []byte, depth, limit int) (*ApplicationDescriptor, int, error) {
+	return canonical.DecodeApplicationDescriptorAt(in, depth, limit)
+}
+func EncodeApplicationDescriptorAt(v *ApplicationDescriptor, depth int) []byte {
+	return canonical.EncodeApplicationDescriptorAt(v, depth)
+}
+func EncodeApplicationDescriptor(v *ApplicationDescriptor) []byte {
+	return canonical.EncodeApplicationDescriptor(v)
+}
+func DecodeApplicationDescriptor(in []byte) (*ApplicationDescriptor, error) {
+	return canonical.DecodeApplicationDescriptor(in)
+}
+func DecodeApplicationContextAt(in []byte, depth, limit int) (*ApplicationContext, int, error) {
+	return canonical.DecodeApplicationContextAt(in, depth, limit)
+}
+func EncodeApplicationContextAt(v *ApplicationContext, depth int) []byte {
+	return canonical.EncodeApplicationContextAt(v, depth)
+}
+func EncodeApplicationContext(v *ApplicationContext) []byte {
+	return canonical.EncodeApplicationContext(v)
+}
+func DecodeApplicationContext(in []byte) (*ApplicationContext, error) {
+	return canonical.DecodeApplicationContext(in)
+}
+func DecodeApplicationPresenceAt(in []byte, depth, limit int) (*ApplicationPresence, int, error) {
+	return canonical.DecodeApplicationPresenceAt(in, depth, limit)
+}
+func EncodeApplicationPresenceAt(v *ApplicationPresence, depth int) []byte {
+	return canonical.EncodeApplicationPresenceAt(v, depth)
+}
+func EncodeApplicationPresence(v *ApplicationPresence) []byte {
+	return canonical.EncodeApplicationPresence(v)
+}
+func DecodeApplicationPresence(in []byte) (*ApplicationPresence, error) {
+	return canonical.DecodeApplicationPresence(in)
+}
+func DecodeApplicationInstanceAt(in []byte, depth, limit int) (*ApplicationInstance, int, error) {
+	return canonical.DecodeApplicationInstanceAt(in, depth, limit)
+}
+func EncodeApplicationInstanceAt(v *ApplicationInstance, depth int) []byte {
+	return canonical.EncodeApplicationInstanceAt(v, depth)
+}
+func EncodeApplicationInstance(v *ApplicationInstance) []byte {
+	return canonical.EncodeApplicationInstance(v)
+}
+func DecodeApplicationInstance(in []byte) (*ApplicationInstance, error) {
+	return canonical.DecodeApplicationInstance(in)
+}
+func DecodeApplicationEntryAt(in []byte, depth, limit int) (*ApplicationEntry, int, error) {
+	return canonical.DecodeApplicationEntryAt(in, depth, limit)
+}
+func EncodeApplicationEntryAt(v *ApplicationEntry, depth int) []byte {
+	return canonical.EncodeApplicationEntryAt(v, depth)
+}
+func EncodeApplicationEntry(v *ApplicationEntry) []byte { return canonical.EncodeApplicationEntry(v) }
+func DecodeApplicationEntry(in []byte) (*ApplicationEntry, error) {
+	return canonical.DecodeApplicationEntry(in)
+}
+func DecodeApplicationChangeAt(in []byte, depth, limit int) (*ApplicationChange, int, error) {
+	return canonical.DecodeApplicationChangeAt(in, depth, limit)
+}
+func EncodeApplicationChangeAt(v *ApplicationChange, depth int) []byte {
+	return canonical.EncodeApplicationChangeAt(v, depth)
+}
+func EncodeApplicationChange(v *ApplicationChange) []byte {
+	return canonical.EncodeApplicationChange(v)
+}
+func DecodeApplicationChange(in []byte) (*ApplicationChange, error) {
+	return canonical.DecodeApplicationChange(in)
+}
+func DecodeApplicationPageAt(in []byte, depth, limit int) (*ApplicationPage, int, error) {
+	return canonical.DecodeApplicationPageAt(in, depth, limit)
+}
+func EncodeApplicationPageAt(v *ApplicationPage, depth int) []byte {
+	return canonical.EncodeApplicationPageAt(v, depth)
+}
+func EncodeApplicationPage(v *ApplicationPage) []byte { return canonical.EncodeApplicationPage(v) }
+func DecodeApplicationPage(in []byte) (*ApplicationPage, error) {
+	return canonical.DecodeApplicationPage(in)
+}
+func DecodeApplicationActivationResultAt(in []byte, depth, limit int) (*ApplicationActivationResult, int, error) {
+	return canonical.DecodeApplicationActivationResultAt(in, depth, limit)
+}
+func EncodeApplicationActivationResultAt(v *ApplicationActivationResult, depth int) []byte {
+	return canonical.EncodeApplicationActivationResultAt(v, depth)
+}
+func EncodeApplicationActivationResult(v *ApplicationActivationResult) []byte {
+	return canonical.EncodeApplicationActivationResult(v)
+}
+func DecodeApplicationActivationResult(in []byte) (*ApplicationActivationResult, error) {
+	return canonical.DecodeApplicationActivationResult(in)
+}
+func DecodeApplicationStartAt(in []byte, depth, limit int) (*ApplicationStart, int, error) {
+	return canonical.DecodeApplicationStartAt(in, depth, limit)
+}
+func EncodeApplicationStartAt(v *ApplicationStart, depth int) []byte {
+	return canonical.EncodeApplicationStartAt(v, depth)
+}
+func EncodeApplicationStart(v *ApplicationStart) []byte { return canonical.EncodeApplicationStart(v) }
+func DecodeApplicationStart(in []byte) (*ApplicationStart, error) {
+	return canonical.DecodeApplicationStart(in)
+}
+func DecodeApplicationStartPageAt(in []byte, depth, limit int) (*ApplicationStartPage, int, error) {
+	return canonical.DecodeApplicationStartPageAt(in, depth, limit)
+}
+func EncodeApplicationStartPageAt(v *ApplicationStartPage, depth int) []byte {
+	return canonical.EncodeApplicationStartPageAt(v, depth)
+}
+func EncodeApplicationStartPage(v *ApplicationStartPage) []byte {
+	return canonical.EncodeApplicationStartPage(v)
+}
+func DecodeApplicationStartPage(in []byte) (*ApplicationStartPage, error) {
+	return canonical.DecodeApplicationStartPage(in)
+}

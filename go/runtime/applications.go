@@ -29,6 +29,8 @@ func validateApplications(options Options) error {
 
 func (h *Host) addApplicationsCandidate(options Options) {
 	h.applicationsIndex = -1
+	h.applicationsV3Index = -1
+	h.messagesIndex = -1
 	if options.Applications == nil {
 		return
 	}
@@ -38,4 +40,24 @@ func (h *Host) addApplicationsCandidate(options Options) {
 		Provider: "openabstractions.user-runtime", Capability: "abstraction.facade", Contract: ApplicationsContract,
 		Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ApplicationsEndpoint, Guarantees: []string{},
 	}})
+	// Optional composition capability. The required ApplicationsService stays
+	// unchanged; only an installed native handler may offer this exact family.
+	if native, ok := options.Applications.(interface{ ApplicationContracts() []string }); ok {
+		for _, contract := range native.ApplicationContracts() {
+			if contract == "abstraction.facade/applications@3" || contract == "abstraction.facade/messages@1" {
+				if contract == "abstraction.facade/applications@3" {
+					if h.applicationsV3Index >= 0 {
+						continue
+					}
+					h.applicationsV3Index = len(h.candidates)
+				} else {
+					if h.messagesIndex >= 0 {
+						continue
+					}
+					h.messagesIndex = len(h.candidates)
+				}
+				h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.facade", Contract: contract, Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ApplicationsEndpoint, Guarantees: []string{}}})
+			}
+		}
+	}
 }

@@ -12,7 +12,14 @@ import (
 // Endpoint derives the Windows pipe namespace from the current process token.
 // Its format is shared with the C++ resolving facade. Identity failure returns
 // an error before a host listens or a resolving client connects.
-func Endpoint(service string) (string, error) { return endpoint(service, currentUserSID) }
+func Endpoint(service string) (string, error) {
+	if err := installedEndpointTestPermission(); err != nil {
+		return "", err
+	}
+	return derivedEndpoint(service)
+}
+
+func derivedEndpoint(service string) (string, error) { return endpoint(service, currentUserSID) }
 
 func currentUserSID() (string, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()

@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	"github.com/openabstractions/abstraction-facade/go/resolution"
@@ -82,6 +83,18 @@ func (h *Host) addInferenceCandidate(options Options) {
 	add(InferenceContract)
 	if v2, ok := options.Inference.(interface{ ChatV2Available() bool }); ok && v2.ChatV2Available() {
 		add(InferenceChatV2Contract)
+	}
+	if v3, ok := options.Inference.(interface{ BindChatV3LogicalOwner(string) error }); ok {
+		if owner := h.JobLogicalOwner(); owner != "" {
+			if err := v3.BindChatV3LogicalOwner(owner); err != nil {
+				h.startupErrors = append(h.startupErrors, fmt.Errorf("runtime inference chat@3 startup: %w", err))
+			} else {
+				h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+					Provider: "openabstractions.user-runtime", Capability: "abstraction.inference", Contract: new(inferencewire.ChatV3Dispatcher).ServiceContract(),
+					Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.InferenceEndpoint, Guarantees: []string{InferenceLocalGuarantee},
+				}})
+			}
+		}
 	}
 	// A service that also serves embeddings on its endpoint says so.
 	if embed, ok := options.Inference.(interface{ EmbedAvailable() bool }); ok && embed.EmbedAvailable() {

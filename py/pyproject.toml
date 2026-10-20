@@ -7,16 +7,17 @@ name = "abstraction-facade-client"
 version = "0.0.0"
 description = "Typed service clients over the shared OpenAbstractions IPC transport"
 requires-python = ">=3.10"
-dependencies = ["abstraction-ipc"]
+dependencies = ["abstraction-ipc", "abstraction-download-request-protocol", "abstraction-router-protocol", "abstraction-rights-protocol"]
 
 [project.optional-dependencies]
 logging = ["abstraction-logging-protocol"]
 config = ["abstraction-config-protocol"]
 jobs = ["abstraction-job-protocol"]
 storage = ["abstraction-storage-content"]
-all = ["abstraction-storage-content", "abstraction-logging-protocol", "abstraction-config-protocol", "abstraction-job-protocol"]
+appmodel = ["abstraction-facade-native"]
+all = ["abstraction-storage-content", "abstraction-logging-protocol", "abstraction-config-protocol", "abstraction-job-protocol", "abstraction-facade-native"]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["abstraction.facade*"]
+include = ["abstraction.facade*", "appmodel"]
 namespaces = true

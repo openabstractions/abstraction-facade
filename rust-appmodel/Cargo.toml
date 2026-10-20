@@ -1,0 +1,7 @@
+[package]
+name = "abstraction-facade-appmodel"
+version = "0.0.0"
+edition = "2021"
+description = "Generated OpenAbstractions application-model records"
+[lib]
+path = "../rs/abstraction/facade/appmodel/rec.rs"

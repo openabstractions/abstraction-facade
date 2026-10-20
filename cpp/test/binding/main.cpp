@@ -84,6 +84,9 @@ struct OperationsFixture : f::job_api::OperationControl {
     f::job_api::RequestIdentity linked_identity;
     std::string destination;
     f::job_api::ObservationResult observe_work(const f::job_api::RequestIdentity&) override {return observation;}
+    f::job_api::WorkObservation follow_work(const f::job_api::RequestIdentity&, const std::string&, const std::int64_t&) override {
+        throw std::logic_error("unexpected follow_work in operation fixture");
+    }
     f::job_api::ResultRead read_result(const f::job_api::RequestIdentity&,const std::int64_t&,const std::int64_t&) override {return result;}
     f::job_api::ResultLink link_result(const f::job_api::RequestIdentity& id,const std::string& path) override {
         linked_identity=id;destination=path;return link;
@@ -247,6 +250,9 @@ void job_copy() {
     }
 }
 struct ResolverFixture:f::Resolver {
+    f::ResolveResult resolve_on_machine(const f::ResolveRequest&,const std::string&) override {
+        throw std::logic_error("named-machine resolution is outside this fixture");
+    }
     std::string capability,contract,endpoint;
     bool defaults=false;
     f::ResolveResult resolve(const f::ResolveRequest& q)override {

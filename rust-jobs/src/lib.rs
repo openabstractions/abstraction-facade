@@ -47,7 +47,7 @@ fn bind<C: Connector>(
     let binding = machine
         .resolve_service(contract, g.clone(), s)
         .map_err(Error::Resolution)?
-        .with_limit(2 * 1024 * 1024)
+        .with_limit(abstraction_facade_service::CLIENT_MAX_FRAME)
         .map_err(Error::Transport)?;
     Jobs::new(
         binding,

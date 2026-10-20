@@ -25,6 +25,10 @@ import (
 
 type providerResolver struct{ endpoint string }
 
+func (r providerResolver) ResolveOnMachine(request wire.ResolveRequest, _ string) (wire.ResolveResult, error) {
+	return r.Resolve(request)
+}
+
 func (r providerResolver) Resolve(req wire.ResolveRequest) (wire.ResolveResult, error) {
 	return wire.ResolveResult{Status: wire.ResolutionStatusResolved, Reference: &wire.ServiceReference{Provider: "provider-label-is-not-a-process", Capability: req.Capability, Contract: req.Contracts[0], Scope: wire.ScopeLocal, Transport: "oa-framed-local@1", Endpoint: r.endpoint}}, nil
 }

@@ -50,6 +50,13 @@ type Options struct {
 	// refuses any other SID with ErrContainer before it creates anything,
 	// and never starts the child uncontained instead.
 	Container string
+	// AllowBreakaway lets a process of the tree leave the job when it starts
+	// a child with CREATE_BREAKAWAY_FROM_JOB (JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+	// silent breakaway is never set). Only the runtime host sets it, for the
+	// OA service, whose owned application launch outlives a service restart
+	// (FAC-P5). Providers, engines and contained starts keep the default;
+	// Start refuses it with Container.
+	AllowBreakaway bool
 	// InheritConsole keeps this process's console for a user-owned interactive
 	// child. The default creates a hidden child, as provider launches require.
 	// It creates no new console and changes no process-tree ownership.

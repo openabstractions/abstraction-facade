@@ -52,7 +52,7 @@ jobs:
         id: siblings
         env:
           MODULE: abstraction-facade/go
-          SIBLINGS: abstraction-identity abstraction-job abstraction-logging abstraction-config abstraction-router abstraction-storage abstraction-model abstraction-download
+          SIBLINGS: abstraction-identity abstraction-job abstraction-logging abstraction-config abstraction-router abstraction-storage abstraction-model abstraction-download abstraction-rights
         run: |
           # Each sibling at the release tag of the version this repository's
           # go.mod requires: the dependency is declared once, in the manifest,
@@ -179,10 +179,16 @@ jobs:
           ref: ${{ steps.siblings.outputs.download }}
           path: abstraction-download
           persist-credentials: false
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          repository: openabstractions/abstraction-rights
+          ref: ${{ steps.siblings.outputs.rights }}
+          path: abstraction-rights
+          persist-credentials: false
       - name: record source revisions
         run: |
           test "$(git -C abstraction-facade rev-parse HEAD)" = "$GITHUB_SHA"
-          for repo in facade identity job logging config router storage model download; do
+          for repo in facade identity job logging config router storage model download rights; do
             printf 'abstraction-%s %s %s\n' "$repo" "$(git -C "abstraction-$repo" describe --tags --exact-match 2>/dev/null || echo -)" \
               "$(git -C "abstraction-$repo" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
           done

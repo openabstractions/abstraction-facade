@@ -8,12 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
 
 	identity "github.com/openabstractions/abstraction-identity"
+
+	"github.com/openabstractions/abstraction-facade/go-core/childproc"
 )
 
 // exitUpgradeInProgress is `openabstractions start`'s refusal while an
@@ -85,9 +86,8 @@ func activateWith(ctx context.Context, selection Selection, env activationEnv) e
 }
 
 func runActivationCommand(ctx context.Context, program string, args ...string) (string, int, error) {
-	cmd := exec.CommandContext(ctx, program, args...)
+	cmd := childproc.Hidden(exec.CommandContext(ctx, program, args...))
 	cmd.Dir = filepath.Dir(program)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	cmd.WaitDelay = 100 * time.Millisecond
 	var output boundedStatusOutput
 	cmd.Stdout, cmd.Stderr = &output, &output

@@ -27,25 +27,38 @@ static BOOL test_close(HANDLE token) {
     if(ok)++closed;
     return ok;
 }
+static DWORD test_environment(LPCWSTR name,LPWSTR value,DWORD capacity) {
+    if(failed_stage==4){SetLastError(ERROR_ACCESS_DENIED);return 0;}
+    if(failed_stage==5)return 32769;
+    return GetEnvironmentVariableW(name,value,capacity);
+}
 #define CloseHandle test_close
 #define OpenProcessToken test_open
 #define GetTokenInformation test_info
 #define ConvertSidToStringSidA test_convert
+#define GetEnvironmentVariableW test_environment
 #include <abstraction/facade/resolution.hpp>
 #undef CloseHandle
 #undef OpenProcessToken
 #undef GetTokenInformation
 #undef ConvertSidToStringSidA
+#undef GetEnvironmentVariableW
 int main(){
-    _putenv_s("ABSTRACTION_RUNTIME_ENDPOINT","");
+    if(!SetEnvironmentVariableW(L"ABSTRACTION_RUNTIME_ENDPOINT",nullptr))return 6;
     for(failed_stage=1;failed_stage<=3;++failed_stage){
 
         try{abstraction::facade::runtime_endpoint();return 2;}
         catch(const std::system_error&e){if(e.code().value()!=ERROR_ACCESS_DENIED)return 3;}
         if(opened!=closed)return 4;
     }
+    for(failed_stage=4;failed_stage<=5;++failed_stage){
+        const auto before=attempts;
+        try{abstraction::facade::runtime_endpoint();return 7;}
+        catch(const std::system_error&e){if(e.code().value()!=(failed_stage==4?ERROR_ACCESS_DENIED:ERROR_BUFFER_OVERFLOW))return 8;}
+        if(attempts!=before)return 9;
+    }
     failed_stage=1;const auto previous=attempts;
-    _putenv_s("ABSTRACTION_RUNTIME_ENDPOINT","explicit-bootstrap");
+    if(!SetEnvironmentVariableW(L"ABSTRACTION_RUNTIME_ENDPOINT",L"explicit-bootstrap"))return 6;
     if(abstraction::facade::runtime_endpoint()!="explicit-bootstrap"||attempts!=previous)return 5;
     std::cout<<"bootstrap failures preserve errors and handles\n";
 }

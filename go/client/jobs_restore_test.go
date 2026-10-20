@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openabstractions/abstraction-identity/go/privatedir/privatetest"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -27,7 +28,7 @@ func serveRestoredJobs(t *testing.T, ctx context.Context, owner string) string {
 	t.Helper()
 	endpoint := fmt.Sprintf(`\\.\pipe\oa-restore-jobs-%d-%d`, os.Getpid(), time.Now().UnixNano())
 	if runtime.GOOS != "windows" {
-		endpoint = filepath.Join(t.TempDir(), "jobs")
+		endpoint = filepath.Join(privatetest.Dir(t), "jobs")
 	}
 	listener, err := listen.Listen(endpoint)
 	if err != nil {
@@ -96,7 +97,7 @@ func TestRestoreJobsAuthenticatesSavedServer(t *testing.T) {
 	}
 
 	wrongProgram := expected
-	wrongProgram.Program = filepath.Join(t.TempDir(), "impostor.exe")
+	wrongProgram.Program = filepath.Join(privatetest.Dir(t), "impostor.exe")
 	if _, err := installed(wrongProgram).RestoreJobs(ctx, saved); !errors.Is(err, listen.ErrServerUntrusted) {
 		t.Fatalf("untrusted server restored: %v", err)
 	}

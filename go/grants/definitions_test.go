@@ -1,16 +1,84 @@
 package grants
 
 import (
+	"os"
+	"os/user"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	askswire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	credentials "github.com/openabstractions/abstraction-credentials/go"
 	cwire "github.com/openabstractions/abstraction-credentials/go/abstraction/credentials/api"
+	host "github.com/openabstractions/abstraction-facade/go/runtime"
 	iwire "github.com/openabstractions/abstraction-inference/go/abstraction/inference/api"
 	jwire "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
+	rights "github.com/openabstractions/abstraction-rights/go"
 	wire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 )
+
+func TestHoldsDefinitionDoesNotAdmitPermissionEffects(t *testing.T) {
+	const action = "abstraction.storage/holds.manage"
+	catalogue, err := SelectorPermissionDefinitions(SelectorServices{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !catalogue.ValidResource(action, "self") || catalogue.ValidResource(action, "another") ||
+		catalogue.ValidResource(action, "*") || catalogue.FirstUse(action, "self") != wire.PermissionFirstUseNone {
+		t.Fatal("Holds metadata must describe only self with no first use")
+	}
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := wire.Subject{Account: account.Uid, Program: program}
+	policy, err := rights.LoadDecisionPolicyWithDefinitions(filepath.Join(t.TempDir(), "rights.json"), []string{action}, catalogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000000000000000000000000001"
+	called := false
+	authorize := func() error { called = true; return nil }
+	edit := rights.RuleEdit{By: subject, Why: "test permission admission"}
+	for _, profile := range []string{rights.LegacyExactResourceProfile, holdsSelfResourceProfile} {
+		for _, target := range []string{`"self"`, `"another"`} {
+			key := wire.PermissionKey{Action: action, ResourceProfile: profile}
+			effect := wire.PermissionEffect{Subject: subject, Selections: []wire.PermissionSelection{{
+				Permission: key, Selector: wire.ResourceSelector{Kind: wire.ResourceSelectorKindOne, Target: []byte(target)},
+			}}}
+			legacy, err := policy.ApplyLegacyPermissionEffect(t.Context(), "", effect, edit, id, []string{id}, authorize)
+			if err != nil || legacy.Outcome != wire.PolicyEditOutcomeInvalid {
+				t.Fatalf("legacy effect on %s %s: %+v, %v", profile, target, legacy, err)
+			}
+			typed, err := policy.ApplyPermissionEffect(t.Context(), "", effect, edit, id, []string{id}, authorize)
+			if err != nil || typed.Outcome != wire.PolicyEditOutcomeInvalid {
+				t.Fatalf("typed effect on %s %s: %+v, %v", profile, target, typed, err)
+			}
+			rule := wire.SelectorRule{Subject: subject, Selection: effect.Selections[0], Permit: true}
+			selector, err := policy.SetSelectorRuleContext(t.Context(), "", rule, edit, authorize)
+			want := wire.PolicyEditOutcomeInvalid
+			if profile == holdsSelfResourceProfile {
+				want = wire.PolicyEditOutcomeUnavailable
+			}
+			if err != nil || selector.Outcome != want {
+				t.Fatalf("selector edit on %s %s: %+v, %v", profile, target, selector, err)
+			}
+		}
+	}
+	if called || policy.Decide(subject, action, "self").Outcome != wire.DecisionOutcomeNotGranted {
+		t.Fatal("effect attempts changed the existing rule decision")
+	}
+	if err := policy.Set(subject, action, "self", false); err != nil {
+		t.Fatal(err)
+	}
+	if policy.Decide(subject, action, "self").Outcome != wire.DecisionOutcomeDenied {
+		t.Fatal("existing exact explicit block was not enforced")
+	}
+}
 
 func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(t *testing.T) {
 	for _, owner := range [][]string{askswire.ResourceActions, cwire.ResourceActions, iwire.ResourceActions, jwire.ResourceActions, wire.ResourceActions} {
@@ -21,8 +89,8 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 		}
 	}
 	remove, ok := PermissionDefinition("abstraction.storage/content.remove")
-	if !ok || remove.Served || len(remove.EnforcedBy) != 0 || remove.FirstUse != wire.PermissionFirstUseNone {
-		t.Fatal("unserved ContentRemover claims receiving enforcement")
+	if !ok || !remove.Served || len(remove.EnforcedBy) != 1 || remove.EnforcedBy[0] != "abstraction.storage/content-remover@1" || remove.FirstUse != wire.PermissionFirstUseNone {
+		t.Fatal("ContentRemover must disclose its exact receiving service without first-use grants")
 	}
 	lookup, _ := PermissionDefinition(ModelLookupAction)
 	if !strings.Contains(lookup.Disclosure, "manifest@1 profile is defined and unserved") {
@@ -33,8 +101,12 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 			t.Fatal("lookup claims an unserved operation")
 		}
 	}
-	if len(PermissionDefinitions()) != 41 {
-		t.Fatal("36 legacy definitions, notification posting and register_self among them, plus five explicit saved-secret definitions expected")
+	if len(PermissionDefinitions()) != 54 {
+		t.Fatal("expected 54 definitions including the self-only Holds action")
+	}
+	read, ok := PermissionDefinition(host.ConfigKeyReadAction)
+	if !ok || read.OwnerContract != "abstraction.config/reader@2" || read.FirstUse != wire.PermissionFirstUseNone || len(read.EnforcedBy) != 2 {
+		t.Fatal("native provider reads lost their independent quiet boundary", read, ok)
 	}
 	selection, _ := PermissionDefinition("abstraction.inference/selection.manage_for")
 	if selection.OwnerContract != "abstraction.inference/selection-operator@2" || len(selection.EnforcedBy) != 1 {
@@ -43,6 +115,18 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 	for _, operation := range selection.Operations {
 		if strings.Contains(operation, "operator@1") {
 			t.Fatal("cross-program selection lists own-only operation")
+		}
+	}
+	if !strings.Contains(selection.Disclosure, "account defaults") || !strings.Contains(selection.Lifecycle, "account defaults") {
+		t.Fatal("account-default authority lacks compiled disclosure")
+	}
+	for _, method := range []string{"ReadAccountDefault", "PutAccountDefault", "DeleteAccountDefault"} {
+		found := false
+		for _, operation := range selection.Operations {
+			found = found || operation == "abstraction.inference/selection-operator@2#"+method
+		}
+		if !found {
+			t.Fatalf("account-default authority omits %s", method)
 		}
 	}
 	table, _ := PermissionDefinition("abstraction.resource/table.read")
@@ -57,6 +141,21 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 	verb, object, ok := FirstUseWords(JobSubmitAction, "abstraction.job/acceptance@1")
 	if !ok || verb != "submit background work" || object != "" {
 		t.Fatal("existing broad job record lost its display caption")
+	}
+}
+
+func TestRemoteServeDefinitionCoversOfferedAccessOnly(t *testing.T) {
+	d, ok := PermissionDefinition("abstraction.facade/remote.serve")
+	if !ok || !d.Served || d.FirstUse != wire.PermissionFirstUseNone || d.OwnerContract != "abstraction.facade/endpoint@1" {
+		t.Fatal("remote receiving access definition missing")
+	}
+	if !strings.Contains(d.Disclosure, "Each service retains its own resource permissions") || !strings.Contains(d.Disclosure, "no listener configuration or startup") {
+		t.Fatal("remote access disclosure lost its scope")
+	}
+	for _, operation := range d.Operations {
+		if strings.Contains(operation, "config") || strings.Contains(operation, "job") || strings.Contains(operation, "download") || strings.Contains(operation, "messages") {
+			t.Fatalf("unserved authority listed: %s", operation)
+		}
 	}
 }
 

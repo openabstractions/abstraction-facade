@@ -2,10 +2,12 @@ package grants
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 
 	credentials "github.com/openabstractions/abstraction-credentials/go"
+	"github.com/openabstractions/abstraction-facade/go/abstraction/facade/applications"
 	logging "github.com/openabstractions/abstraction-logging/go"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	wire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
@@ -63,6 +65,24 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 		log.AllEffect = "All current and future applications' retained OA logs in this receiving account and runtime. Explicit app blocks filter matching emitters; native protected OS channels remain separate."
 	}
 	defs = append(defs, log)
+	// caller-log@1 is narrower than one app: only what the runtime recorded
+	// about the subject's own requests. Its one target is the subject itself.
+	callerLog := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: logging.ApplicationLogReadAction, OwnerContract: "abstraction.logging/reader@2", Operations: []string{"abstraction.logging/reader@2#ReadAboutCaller"}, ResourceProfile: logging.CallerLogResourceProfile, ResourceType: "abstraction.logging.ApplicationLogResource", EnforcedBy: []string{}, Disclosure: "Read what OpenAbstractions recorded about this app's own requests: request and application command records with their outcomes. Excludes other apps' records and records other programs wrote. Supplies no native OS source authority and no action.", Lifecycle: "Fixed to the rule subject; no program or target can be named. Removing the rule ends access at the next page.", FirstUse: wire.PermissionFirstUseNone, Served: services.ApplicationLogs}, Label: "Read records about its own requests", SupportedSelectors: []wire.ResourceSelectorKind{}, FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: "abstraction.logging/caller-requests@1", RequestType: "abstraction.logging.ApplicationLogResource"}
+	if services.ApplicationLogs {
+		callerLog.Definition.EnforcedBy = []string{"abstraction.logging/reader@2"}
+		callerLog.SupportedSelectors = []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne}
+		callerLog.FirstUseSelectors = slices.Clone(callerLog.SupportedSelectors)
+	}
+	defs = append(defs, callerLog)
+	message := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: ApplicationMessageAction, OwnerContract: "abstraction.facade/messages@1", Operations: []string{"abstraction.facade/messages@1#Send"}, ResourceProfile: AgentMessageResourceProfile, ResourceType: "abstraction.facade.applications.AgentMessageResource", EnforcedBy: []string{"abstraction.facade/messages@1"}, Disclosure: "Send messages to this agent, which receives them as tasks in its own chat and can act on them, also while you are away.", Lifecycle: "One exact native kept sender to the current enrolled kept receivers it is not yet allowed to message, one exact name-slot rule per pair. Person-only consent; retained native parties are revalidated before applying the rules.", FirstUse: wire.PermissionFirstUseExact, Served: true}, Label: messagePermissionOperation, SupportedSelectors: []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne}, FirstUseSelectors: []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne}, Collection: messagePermissionCollection, RequestType: "abstraction.facade.applications.NamedApplicationTarget"}
+	defs = append(defs, message)
+	defs = append(defs, wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{
+		Action: graphEditAction, OwnerContract: "abstraction.facade/appmodel@1", Operations: []string{"abstraction.facade/applications@3#Call"},
+		ResourceProfile: KeptApplicationClassProfile, ResourceType: "abstraction.facade.KeptApplicationClassTarget",
+		EnforcedBy: []string{"abstraction.facade/applications@3"}, Disclosure: "Edit the attached workflow canvas.",
+		Lifecycle: "Exact kept requester enrollment and kept target, for graph.edit in the edit class.", FirstUse: wire.PermissionFirstUseNone, Served: true,
+	}, Label: "Edit workflows", SupportedSelectors: []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne},
+		FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: "abstraction.facade/kept-applications@1", RequestType: "abstraction.facade.KeptApplicationClassTarget"})
 	credentialProfile := rights.ResourceProfile{AllowAll: true, Prepare: func(raw []byte) ([]byte, error) {
 		v, err := credentials.DecodeCredentialTarget(raw)
 		if err != nil {
@@ -78,6 +98,31 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 		return v.Program, err
 	}}
 	profiles := map[string]rights.ResourceProfile{credentials.ScopedUseResourceProfile: credentialProfile, credentials.NamedSecretResourceProfile: credentialProfile, logging.ApplicationLogResourceProfile: logProfile}
+	profiles[KeptApplicationClassProfile] = rights.ResourceProfile{Prepare: func(raw []byte) ([]byte, error) {
+		_, err := DecodeKeptApplicationClassTarget(raw)
+		return bytes.Clone(raw), err
+	}, Validate: func(raw []byte) bool { _, err := DecodeKeptApplicationClassTarget(raw); return err == nil }, Equal: bytes.Equal,
+		Describe: func(raw []byte) (string, error) {
+			v, err := DecodeKeptApplicationClassTarget(raw)
+			return v.Application, err
+		}}
+	profiles[logging.CallerLogResourceProfile] = rights.ResourceProfile{Prepare: logging.PrepareCallerLogTarget, Validate: logging.ValidateCallerLogTarget, Equal: bytes.Equal, Describe: func(raw []byte) (string, error) {
+		if !logging.ValidateCallerLogTarget(raw) {
+			return "", errors.New("logging: caller-log target names no program")
+		}
+		return "its own requests", nil
+	}}
+	profiles[AgentMessageResourceProfile] = rights.ResourceProfile{Prepare: func(raw []byte) ([]byte, error) {
+		name, err := DecodeNamedApplicationTarget(raw)
+		if err != nil {
+			return nil, err
+		}
+		return applications.EncodeNamedApplicationTarget(&applications.NamedApplicationTarget{Name: name}), nil
+	}, Validate: func(raw []byte) bool { _, err := messageResourceName(raw); return err == nil }, Equal: func(a, b []byte) bool {
+		x, e := messageResourceName(a)
+		y, f := messageResourceName(b)
+		return e == nil && f == nil && x == y
+	}, Describe: messageResourceName}
 	members := make([]wire.PermissionKey, 0, 6)
 	for _, d := range defs[:6] {
 		members = append(members, wire.PermissionKey{Action: d.Definition.Action, ResourceProfile: d.Definition.ResourceProfile})
@@ -98,7 +143,16 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 		return raw, err == nil
 	}},
 		{Action: credentials.ActionRead, Resource: credentials.ResourceAccount, Permission: key(credentials.ActionSecretMetadataRead, credentials.NamedSecretResourceProfile), Mode: "saved-secret-metadata@1"},
-		{Action: logging.ApplicationLogReadAction, Resource: "abstraction.logging/history", Permission: key(logging.ApplicationLogReadAction, logging.ApplicationLogResourceProfile), Mode: "retained-application-history@1"}}
+		{Action: logging.ApplicationLogReadAction, Resource: "abstraction.logging/history", Permission: key(logging.ApplicationLogReadAction, logging.ApplicationLogResourceProfile), Mode: "retained-application-history@1"},
+		// A block on the whole legacy history also blocks reads about the caller.
+		{Action: logging.ApplicationLogReadAction, Resource: "abstraction.logging/history", Permission: key(logging.ApplicationLogReadAction, logging.CallerLogResourceProfile), Mode: "retained-caller-history@1"}}
+	links = append(links, rights.LegacyEquivalence{Action: ApplicationMessageAction, Permission: key(ApplicationMessageAction, AgentMessageResourceProfile), Mode: "named-agent-message-blocks@1", Concrete: func(resource string) ([]byte, bool) {
+		name, ok := strings.CutPrefix(resource, "app:")
+		if !ok || !agentApplicationName.MatchString(name) {
+			return nil, false
+		}
+		return applications.EncodeNamedApplicationTarget(&applications.NamedApplicationTarget{Name: name}), true
+	}})
 	for _, action := range []string{credentials.ActionSecretCreate, credentials.ActionSecretRotate, credentials.ActionSecretRevoke} {
 		links = append(links, rights.LegacyEquivalence{Action: credentials.ActionManage, Resource: credentials.ResourceAccount, Permission: key(action, credentials.NamedSecretResourceProfile), Mode: "saved-secret-management@1"})
 	}

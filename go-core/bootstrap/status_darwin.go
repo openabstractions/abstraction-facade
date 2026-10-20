@@ -6,14 +6,12 @@ import (
 	"errors"
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	"io"
-	"os/exec"
 	"strconv"
 	"strings"
 )
 
 const runtimeAgent = "com.openabstractions.runtime"
 
-func hideStatusCommand(*exec.Cmd) {}
 func observeInstalled(ctx context.Context) wire.BootstrapObservation {
 	selected, err := selectInstalled(ctx)
 	if err != nil {

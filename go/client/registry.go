@@ -30,7 +30,8 @@ func (m *Machine) ResolveRegistry(ctx context.Context, need Requirements) (*Regi
 }
 
 // ResolveRegistryV2 binds the registry profile that carries per-profile
-// supported extension inventories.
+// supported extension inventories and explicit remote server pins. Remote
+// edits require this version; callers must never retry them through Registry.
 func (m *Machine) ResolveRegistryV2(ctx context.Context, need Requirements) (*RegistryV2, error) {
 	endpoint, err := m.resolve(ctx, "abstraction.facade", RegistryV2Contract, need)
 	if err != nil {
@@ -76,6 +77,46 @@ func (r *RegistryV2) Observe(ctx context.Context, cursor string, wait time.Durat
 		return wire.DeclarationObservationV2{}, err
 	}
 	return c.Observe(cursor, wait.Milliseconds())
+}
+
+// DeclarationsPinned uses the explicit complete-metadata method; unsupported methods
+// return their transport refusal without an old-method fallback.
+func (r *RegistryV2) DeclarationsPinned(ctx context.Context) (wire.PinnedDeclarationList, error) {
+	c, err := r.client(ctx)
+	if err != nil {
+		return wire.PinnedDeclarationList{}, err
+	}
+	return c.DeclarationsPinned()
+}
+
+// DeclarePinned uses the explicit complete-metadata method; unsupported methods
+// return their transport refusal without an old-method fallback.
+func (r *RegistryV2) DeclarePinned(ctx context.Context, expectedRevision string, declaration wire.PinnedDeclaration) (wire.DeclarationChange, error) {
+	c, err := r.client(ctx)
+	if err != nil {
+		return wire.DeclarationChange{}, err
+	}
+	return c.DeclarePinned(expectedRevision, declaration)
+}
+
+// ReplacePinned uses the explicit complete-metadata method; unsupported methods
+// return their transport refusal without an old-method fallback.
+func (r *RegistryV2) ReplacePinned(ctx context.Context, expectedRevision string, declaration wire.PinnedDeclaration) (wire.DeclarationChange, error) {
+	c, err := r.client(ctx)
+	if err != nil {
+		return wire.DeclarationChange{}, err
+	}
+	return c.ReplacePinned(expectedRevision, declaration)
+}
+
+// ObservePinned uses the explicit complete-metadata method; unsupported methods
+// return their transport refusal without an old-method fallback.
+func (r *RegistryV2) ObservePinned(ctx context.Context, cursor string, wait time.Duration) (wire.PinnedDeclarationObservation, error) {
+	c, err := r.client(ctx)
+	if err != nil {
+		return wire.PinnedDeclarationObservation{}, err
+	}
+	return c.ObservePinned(cursor, wait.Milliseconds())
 }
 
 func (r *Registry) client(ctx context.Context) (*wire.RegistryClient, error) {

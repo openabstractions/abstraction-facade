@@ -1,0 +1,59 @@
+{
+  "about": "The scripted session of FAC-M30 (UB1). The TypeScript core (U-3) and the Python core (U-4) each build the application below, run setup, then the steps in order, and compare outcomes with the outcomes list, ignoring ids. README.md in this folder states the format.",
+  "application": {
+    "instance": "i1",
+    "extensions": ["collection_delta", "undo", "proposal"],
+    "bounds": {"snapshot_bytes": 65536, "change_bytes": 65536, "retained_revisions": 16, "pending_proposals": 16, "calls_in_flight": 16},
+    "kinds": [
+      {
+        "name": "note",
+        "title": "Note",
+        "schema": {"type": "object", "properties": {"text": {"type": "string"}, "api_key": {"type": "string"}, "hover": {"type": "boolean"}}, "additionalProperties": false},
+        "fields": [{"name": "api_key", "role": "secret"}, {"name": "hover", "role": "ephemeral"}]
+      }
+    ],
+    "commands": [
+      {
+        "name": "note.set_text",
+        "title": "Set a note's text",
+        "description": "Replaces the text of one note.",
+        "class": "edit",
+        "input_schema": {"type": "object", "properties": {"note": {"type": "string"}, "text": {"type": "string"}}, "required": ["note", "text"], "additionalProperties": false},
+        "output_schema": {"type": "object"},
+        "targets": ["note"],
+        "proposable": true,
+        "undoable": true,
+        "idempotent": true,
+        "long_running": false,
+        "effect": {"set": {"entity_argument": "note", "property": "text", "value_argument": "text"}}
+      }
+    ],
+    "context": {"context": "board", "title": "Board"},
+    "entities": [
+      {"id": "n1", "kind": "note", "label": "First", "properties": {"text": "a", "api_key": "sk-one", "hover": false}},
+      {"id": "n2", "kind": "note", "label": "Second", "properties": {"text": "b"}},
+      {"id": "n3", "kind": "note", "label": "Third", "properties": {"text": "c"}}
+    ],
+    "collections": [{"parent": "", "kind": "note", "ids": ["n1", "n2", "n3"]}],
+    "selections": [{"view": "canvas", "entities": ["n2"], "focus": "n2"}]
+  },
+  "setup": [
+    {"tool": "app_contexts", "arguments": {}, "expect": "page", "capture": {"context": "contexts.0.context"}}
+  ],
+  "steps": [
+    {"tool": "app_describe", "arguments": {}, "expect": "page"},
+    {"tool": "app_read", "arguments": {"context": "$context", "entities": [], "cursor": "", "limit": 100}, "expect": "page", "capture": {"r0": "revision"}},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n1", "text": "b"}, "mode": "propose", "expected_revision": "", "idempotency_key": ""}, "expect": "proposed", "capture": {"p1": "proposal"}},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {}, "mode": "apply", "expected_revision": "$r0", "idempotency_key": "k1", "proposal": "$p1"}, "expect": "applied", "capture": {"r1": "revision", "g1": "undo_group"}},
+    {"tool": "note.set_text", "arguments": {"context": "$context", "arguments": {"note": "n1", "text": "c"}, "mode": "apply", "expected_revision": "$r0", "idempotency_key": "k2"}, "expect": "conflict"},
+    {"tool": "app_reveal", "arguments": {"context": "$context", "entities": ["n1"], "style": "frame"}, "expect": "applied"},
+    {"tool": "app_undo", "arguments": {"context": "$context", "undo_group": "$g1", "expected_revision": "$r1", "idempotency_key": "k3"}, "expect": "applied", "capture": {"r2": "revision"}},
+    {"tool": "app_changes", "arguments": {"context": "$context", "after_revision": "$r0", "wait_ms": 0}, "expect": "page", "changes": 2},
+    {"tool": "app_changes", "arguments": {"context": "$context", "after_revision": "$r2", "wait_ms": 50}, "expect": "page", "changes": 0},
+    {"person": "set", "entity": "n2", "property": "text", "value": "v", "repeat": 17},
+    {"tool": "app_changes", "arguments": {"context": "$context", "after_revision": "$r2", "wait_ms": 0}, "expect": "gap"},
+    {"person": "close"},
+    {"tool": "app_changes", "arguments": {"context": "$context", "after_revision": "$r2", "wait_ms": 1000}, "expect": "unavailable"}
+  ],
+  "outcomes": ["page", "page", "proposed", "applied", "conflict", "applied", "applied", "page", "page", "gap", "unavailable"]
+}

@@ -34,7 +34,7 @@ Choose a narrow language package when dependency size matters:
 | Language | Starting point | Native installed-runtime connector |
 | --- | --- | --- |
 | Go | `facade.Discover()` | Included |
-| C++17 | `abstraction::facade::Machine` | `abstraction::facade_client` |
+| C++17 | [`abstraction::facade::Machine`](https://openabstractions.github.io/reference.html#concept-facade.machine-client) | `abstraction::facade_client` |
 | Python | `Machine()` | Shared native library |
 | Rust | `abstraction_facade_native::Machine` plus a capability trait | `rust-native` |
 | JavaScript | `new Machine(null, {connector})` plus a generated client | `@openabstractions/ipc` |
@@ -256,7 +256,8 @@ accessors: `resolve_storage`,
 `resolve_storage_writer`, `resolve_storage_changes`, `resolve_log`,
 `resolve_log_reader`, `resolve_log_observer`, `resolve_config`,
 `resolve_config_editor`, `resolve_config_observer`, `resolve_asks`,
-`resolve_asks_operator`, `resolve_credentials`, `resolve_credentials_applier`,
+`resolve_asks_operator`, `resolve_asks_choices`, `resolve_asks_notifications`,
+`resolve_credentials`, `resolve_credentials_applier`,
 `resolve_model`, `resolve_router`,
 `resolve_inference`, `resolve_inference_operator`, `resolve_jobs`,
 `resolve_job_operations`, `resolve_job_inventory`, `resolve_rights`,
@@ -403,7 +404,7 @@ qualification is tracked separately.
 
 Apache-2.0. See [LICENSE](LICENSE).
 
-## Application directory and activation
+## [Application directory](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc) and activation
 
 The development runtime includes a permission-filtered directory of registered
 applications and their leased live instances. An operator registers an exact
@@ -411,10 +412,10 @@ application manifest. That program announces its workspaces and supported
 interfaces. Closing an instance leaves the registered application available in
 the directory. Each caller sees the applications it is allowed to read.
 
-`ResolveApplications` binds `abstraction.facade/applications@2` in Go. Its
+[`ResolveApplications`](https://openabstractions.github.io/reference.html#concept-facade.applications-client) binds `abstraction.facade/applications@2` in Go. Its
 schema generates clients and dispatchers for all supported languages. The
 current runtime serves local announcements with native program identity;
-macOS source uses XPC for Program proof, while the published 0.2.0 runtime
+macOS source uses XPC for [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need) proof, while the published 0.2.0 runtime
 retains the documented caller-identity limitation. Interface
 descriptions carry metadata. `Activate` is a separately authorized request for
 the runtime to start the registered program and wait for its announcement.
@@ -432,6 +433,33 @@ openabstractions applications activate <application-name> --json
 
 The listing omits executable paths, start guidance and activation recipes.
 
+### Native agent message consent
+
+The exact One `abstraction.facade/named-agent-message@1` profile lets a kept
+native agent request directional access through the existing caller-bound
+`abstraction.asks/permission@1 Request`, before it can discover a receiver's
+inbox context. Its generated `NamedApplicationTarget` contains only the
+registered receiver name. Facade prepares `AgentMessageResource`, retaining
+both parties' `CapturedAgentApplication` image keys and enrollment revisions.
+Only the person can answer this consent; both current native captures are
+revalidated before applying Allow.
+
+The compiled projection checks, applies and undoes the existing exact
+`application.message` rule on `app:<receiver>` through Rights' receipt owner.
+Its name-slot lifetime, legacy rules, typed/legacy block precedence and
+registration invalidation remain intact. Captured resources bind the consent
+occurrence; they create no additional image-specific grant or All scope.
+Inbox metadata remains permission-filtered, and normal Send keeps its required
+destination context. The first local `InboxesList` page also carries
+`InboxPage.needs_permission`: only the program and sanitized registration title
+of current enrolled agent applications the kept caller may ask the person to
+message. Denied, permitted and own-image targets are excluded. Remote and paired
+listings omit this field. Roster and Rights decision changes invalidate a
+continuation cursor; a Rights outage returns no names or inboxes.
+See [the consent contract](CONTRACT.md#native-agent-message-consent-experimental)
+and the compiled profile in [RIGHTS.json](RIGHTS.json). Native source receiving
+is distinct from installed connection, model-delivery and wake qualification.
+
 <!-- BEGIN GENERATED PERMISSION DEFINITIONS -->
 
 ## Permission definitions
@@ -446,9 +474,22 @@ The Applications directory and its receiving operations are experimental.
 |---|---|---|---|---|
 | `abstraction.facade/application.activate` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Activate` | `none` | served in compiled context |
 | `abstraction.facade/application.announce` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Announce`, `abstraction.facade/applications@2#Withdraw` | `none` | served in compiled context |
-| `abstraction.facade/application.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register`, `abstraction.facade/applications@2#Remove` | `none` | served in compiled context |
+| `abstraction.facade/application.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register`, `abstraction.facade/applications@2#Remove`, `abstraction.facade/applications@3#SetActivation` | `none` | served in compiled context |
+| `abstraction.facade/application.message` | `abstraction.facade/named-agent-message@1` | `abstraction.facade/messages@1#Send` | One | served in compiled context |
+| `abstraction.facade/application.message` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/application.message_start` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Observe` | `none` | served in compiled context |
 | `abstraction.facade/application.register_self` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register` | `none` | served in compiled context |
-| `abstraction.facade/provider.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/registry@1#Declarations`, `abstraction.facade/registry@1#Declare`, `abstraction.facade/registry@1#Withdraw`, `abstraction.facade/registry@1#Observe`, `abstraction.facade/registry@2#Declarations`, `abstraction.facade/registry@2#Declare`, `abstraction.facade/registry@2#Withdraw`, `abstraction.facade/registry@2#Observe` | `none` | served in compiled context |
+| `abstraction.facade/command.commit` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.destroy` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.edit` | `abstraction.facade/kept-application-class@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
+| `abstraction.facade/command.edit` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.propose` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate`, `abstraction.facade/applications@3#Describe`, `abstraction.facade/applications@3#Commands` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.reveal` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.send` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.spend` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/provider.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/registry@1#Declarations`, `abstraction.facade/registry@1#Declare`, `abstraction.facade/registry@1#Withdraw`, `abstraction.facade/registry@1#Observe`, `abstraction.facade/registry@2#Declarations`, `abstraction.facade/registry@2#Declare`, `abstraction.facade/registry@2#Withdraw`, `abstraction.facade/registry@2#Observe`, `abstraction.facade/registry@2#DeclarationsPinned`, `abstraction.facade/registry@2#DeclarePinned`, `abstraction.facade/registry@2#ReplacePinned`, `abstraction.facade/registry@2#ObservePinned` | `none` | served in compiled context |
+| `abstraction.facade/remote.serve` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/endpoint@1#Describe`, `abstraction.router/router@1#Models`, `abstraction.router/router@1#Hosts`, `abstraction.inference/chat@1#Start`, `abstraction.inference/chat@1#Observe`, `abstraction.inference/chat@1#Cancel`, `abstraction.inference/embed@1#Embed` | `none` | served in compiled context |
 
 <!-- END GENERATED PERMISSION DEFINITIONS -->

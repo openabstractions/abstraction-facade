@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenAbstractions — schema</title>
+<link rel="stylesheet" href="style.css">
+
+<main>
+<nav class="site" aria-label="Primary navigation"><a class="name" href="index.html">OpenAbstractions</a>
+<a href="adopt.html">Adopt</a><a href="cases.html">Cases</a><span class="nav-devs-label">for developers</span><a href="reference.html">Reference</a><a href="coverage.html">Coverage</a><a href="catalogue.html">Catalogue</a><a href="https://github.com/openabstractions">GitHub</a></nav>
+
+
+<h1>Schema</h1>
+<p class="lead">Use this reference to inspect fields, methods, accepted values and failure outcomes. For setup and working examples, start with the <a href="reference.html">API guide</a>.</p>
+<p>Definition: <code>abstraction.facade.registration</code></p>
+<nav aria-label="Schema sections" class="meta"><a href="#service-EndpointV2">EndpointV2</a> · <a href="#service-RegistryV3">RegistryV3</a> · <a href="#types">Types</a> · <a href="#structs">Fields</a> · <a href="#enums">Enumerations</a> · <a href="#encoding">Encoding</a> · <a href="#refusals">Refusals</a></nav>
+<h2 id="service-EndpointV2">Service <code>EndpointV2</code> <span class="tag">[DEF-S1]</span></h2>
+<p>Typed successor description. The complete shape is drafted; automatic dispatcher/runtime support remains pending implementation and review.</p>
+<p>Wire identity: <code>abstraction.facade/endpoint@2</code></p>
+<p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
+<p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Read readiness, definition hashes and optional producer-check observations. Starts, verifies, repairs and grants nothing. Unavailable producer checks stay unverified; a supervised exit may establish refusal but never successful verification.</p>
+<h3><code>Describe</code></h3><p><code>request-response</code> <code>Description</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
+</ul>
+<h2 id="service-RegistryV3">Service <code>RegistryV3</code> <span class="tag">[DEF-S1]</span></h2>
+<p>Complete Facade program-directory successor DRAFT. Published registry@1/@2 projections and closed records retain exact shape and behavior. Runtime store/producer/client migration remains pending implementation, review and the dated F-window gate.</p>
+<p>Wire identity: <code>abstraction.facade/registry@3</code></p>
+<p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
+<p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Read the operator directory under provider.manage, with one revision and exact caller-bound continuation. Starts and repairs nothing.</p>
+<h3><code>Registrations</code></h3><p><code>request-response</code> <code>Page</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
+<li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>i64</code> <code>limit</code> (required; range 1..64; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Create only; an existing registration returns conflict. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A declaration grants no ungoverned rights. Unsupported facets return unsupported before effects.</p>
+<h3><code>Register</code></h3><p><code>request-response</code> <code>Change</code> · idempotent</p><ul>
+<li>Argument 1: <code>RegistrationSpec</code> <code>registration</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Replace only at current nonempty revision. Existing owner rechecks program/install/publisher/authority and invalidates old-epoch readiness/checks together. Source precedence and disable/shadow rules remain enforced. Producer refreshes after its pin/config change through this same method.</p>
+<h3><code>Replace</code></h3><p><code>request-response</code> <code>Change</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>expected_revision</code> (required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>RegistrationSpec</code> <code>registration</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Conditionally remove the exact typed facet under provider.manage. Stop eligibility at commit and return its cleanup receipt. Last facet removes the program record. Installation/product_record sources conflict with source:&lt;word&gt;; disable them through SetEnabled. Existing resource owners perform audited cleanup; unbuilt steps remain pending/unsupported. Facet data grants no authority.</p>
+<h3><code>Remove</code></h3><p><code>request-response</code> <code>Change</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>expected_revision</code> (required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>FacetReference</code> <code>facet</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Directory-owned conditional lifecycle edit for the exact facet&#39;s program under provider.manage. False narrows access; true on pending_approval refuses forbidden with person_only RefusalDetail, because person Keep owns approval. Spec/Replace never carries lifecycle intent. Applications@3 adds no duplicate method. Eligibility requires enabled and verification verified or unverified; changed/missing refuse through identity RefusalDetail denied/ask available until current image evidence and any required fresh Keep agree.</p>
+<h3><code>SetEnabled</code></h3><p><code>request-response</code> <code>Change</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>expected_revision</code> (required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>FacetReference</code> <code>facet</code> (required, including zero/false/empty)</li>
+<li>Argument 3: <code>bool</code> <code>enabled</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Observe current registrations, producer checks and removal receipts under provider.manage. No presence lease is renewed. Empty cursor answers now; otherwise wait boundedly for a changed observation. Refusal discloses no rows.</p>
+<h3><code>Observe</code></h3><p><code>request-response</code> <code>Page</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<h2 id="encoding">Encoding <span class="tag">[DEF-E1]</span></h2>
+<div class="wrap"><table>
+<thead><tr><th>setting</th><th>value</th><th>rule</th></tr></thead>
+<tbody>
+<tr><td><code>escape</code></td><td><code>minimal</code></td><td><span class="tag">[DEF-E2]</span></td></tr>
+<tr><td><code>indent</code></td><td><code>2</code></td><td><span class="tag">[DEF-E3]</span></td></tr>
+<tr><td><code>map_keys</code></td><td><code>utf8-bytes</code></td><td><span class="tag">[DEF-E4]</span></td></tr>
+<tr><td><code>numbers</code></td><td><code>integer-decimal</code></td><td><span class="tag">[DEF-E5]</span></td></tr>
+<tr><td><code>opaque</code></td><td><code>verbatim</code></td><td><span class="tag">[DEF-E6]</span></td></tr>
+<tr><td><code>terminator</code></td><td><code>newline</code></td><td><span class="tag">[DEF-E7]</span></td></tr>
+<tr><td><code>duplicate_keys</code></td><td><code>refuse</code></td><td><span class="tag">[DEF-E8]</span></td></tr>
+<tr><td><code>depth_limit</code></td><td><code>1000</code></td><td><span class="tag">[DEF-E9]</span></td></tr>
+</tbody></table></div>
+<h2 id="types">Types</h2>
+<div class="wrap"><table>
+<thead><tr><th>kind</th><th>types</th></tr></thead>
+<tbody>
+<tr><td>built in</td><td><code>Activation</code> <code>CleanupState</code> <code>DescriptionOutcome</code> <code>FacetKind</code> <code>IdentityEvidence</code> <code>Outcome</code> <code>Placement</code> <code>ProducerCheckState</code> <code>Source</code> <code>State</code> <code>Verification</code> <code>appmodel.CommandClass</code> <code>bool</code> <code>facade.ServiceReadiness</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
+<tr><td>declared below</td><td><code>Choosers</code> <code>FacetReference</code> <code>HostRecipe</code> <code>Manifest</code> <code>Needs</code> <code>NetworkRequirement</code> <code>Publisher</code> <code>RegistrationSpec</code> <code>RemovalReceipt</code> <code>appmodel.CommandDeclaration</code> <code>facade.DeclarationCeiling</code> <code>rights.RefusalDetail</code></td></tr>
+<tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
+<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;ActivationVerb&gt;</code> <code>list&lt;ApplicationFacet&gt;</code> <code>list&lt;ApplicationReading&gt;</code> <code>list&lt;Chooser&gt;</code> <code>list&lt;Cleanup&gt;</code> <code>list&lt;EngineFact&gt;</code> <code>list&lt;ModelNeed&gt;</code> <code>list&lt;ModelRecipe&gt;</code> <code>list&lt;ProducerCheck&gt;</code> <code>list&lt;ProviderFacet&gt;</code> <code>list&lt;RecipeObject&gt;</code> <code>list&lt;Registration&gt;</code> <code>list&lt;RemoteFacet&gt;</code> <code>list&lt;RemovalReceipt&gt;</code> <code>list&lt;RequestedPermission&gt;</code> <code>list&lt;RequiredExtension&gt;</code> <code>list&lt;ScopedModel&gt;</code> <code>list&lt;ServerFacet&gt;</code> <code>list&lt;ServiceState&gt;</code> <code>list&lt;facade.ApplicationInstance&gt;</code> <code>list&lt;request.Request&gt;</code></td></tr>
+<tr><td>string map <span class="tag">[DEF-A10]</span></td><td><code>map&lt;string,string&gt;</code></td></tr>
+<tr><td>opaque <span class="tag">[DEF-A3]</span></td><td><code>json</code></td></tr>
+</tbody></table></div>
+<h3 id="named-types">Named types <span class="tag">[DEF-T2]</span></h3>
+<p class="meta">One spelling is written <span class="tag">[DEF-G2]</span> and a wider set is read <span class="tag">[DEF-G1]</span>; the width between them is the interoperability guarantee.</p>
+<div class="wrap"><table>
+<thead><tr><th>name</th><th>is</th><th>written</th><th>read</th><th>constraints</th></tr></thead>
+<tbody>
+<tr><td><code>timestamp</code></td><td><code>string</code></td><td><code>rfc3339-micros</code></td><td><code>rfc3339-wide</code></td><td><code></code></td></tr>
+<tr><td><code>Name</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..64 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>Revision</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 0..256 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>ModelName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..256 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>Modality</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>ServiceName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>ResourceName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..256 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>Argument</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..4096 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>Reason</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 0..256 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>CheckKind</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>DisplayKey</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..64 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>DisplayValue</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 0..256 UTF-8 bytes</code></td></tr>
+<tr><td><code>HostArgument</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..4096 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>NetworkHost</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..253 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>FeatureName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>InstanceName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
+</tbody></table></div>
+<h2 id="structs">Structs <span class="tag">[DEF-T1]</span></h2>
+<p class="meta">A field is required, or says when it is omitted <span class="tag">[DEF-A4]</span>. Each struct says on its own what it does with a field name it has never heard of <span class="tag">[DEF-A7]</span>. A wire name never moves; where a language must spell it differently the field says so <span class="tag">[DEF-A2]</span>.</p>
+<h3 id="struct-ProducerCheck"><code>ProducerCheck</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>kind</code></td><td><code>CheckKind</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>copy</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>state</code></td><td><code>ProducerCheckState</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>reason</code></td><td><code>Reason</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>checked</code></td><td><code>timestamp</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ServiceState"><code>ServiceState</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>service</code></td><td><code>ServiceName</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>readiness</code></td><td><code>facade.ServiceReadiness</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>reason</code></td><td><code>Reason</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>guarantees</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..64 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>capabilities</code></td><td><code>map&lt;string,string&gt;</code></td><td>required; length ..32 entries; element [key] length 1..64 UTF-8 bytes; element [key] pattern no_control; element [value] length ..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>definition_hash</code></td><td><code>string</code></td><td>required; length 71..71 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Description"><code>Description</code></h3>
+<p class="meta">unknown fields <code>grant</code> · compact value span at most 1048576 bytes; raw value span at most 1048576 bytes <span class="tag">[DEF-A12]</span></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>DescriptionOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>program</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>version</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>services</code></td><td><code>list&lt;ServiceState&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>refusal</code></td><td><code>rights.RefusalDetail</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>6</td><td><code>reason</code></td><td><code>Reason</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>checks</code></td><td><code>list&lt;ProducerCheck&gt;</code></td><td>optional · omitted when zero; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-EngineFact"><code>EngineFact</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>id</code></td><td><code>Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>version</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-RecipeObject"><code>RecipeObject</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>role</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>digest</code></td><td><code>string</code></td><td>required; length ..135 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>store</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>object</code></td><td><code>string</code></td><td>required; length ..1024 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ModelRecipe"><code>ModelRecipe</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>model</code></td><td><code>ModelName</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>engine</code></td><td><code>Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>modalities</code></td><td><code>list&lt;string&gt;</code></td><td>required; length 1..16 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>objects</code></td><td><code>list&lt;RecipeObject&gt;</code></td><td>required; length 1..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ScopedModel"><code>ScopedModel</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>modality</code></td><td><code>Modality</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>model</code></td><td><code>ModelName</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-RequiredExtension"><code>RequiredExtension</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>modality</code></td><td><code>Modality</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>key</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ProviderFacet"><code>ProviderFacet</code></h3>
+<p class="meta">unknown fields <code>refuse</code> · compact value span at most 262144 bytes; raw value span at most 1048576 bytes</p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>arguments</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..64 entries; element [] length 1..4096 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>endpoint</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>services</code></td><td><code>list&lt;string&gt;</code></td><td>required; length 1..16 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>guarantees</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..64 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>activation</code></td><td><code>Activation</code></td><td>required</td><td>—</td></tr>
+<tr><td>7</td><td><code>resources</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..64 entries; element [] length 1..256 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>8</td><td><code>models</code></td><td><code>list&lt;ScopedModel&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>9</td><td><code>required_extensions</code></td><td><code>list&lt;RequiredExtension&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>10</td><td><code>engines</code></td><td><code>list&lt;EngineFact&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>11</td><td><code>recipes</code></td><td><code>list&lt;ModelRecipe&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>12</td><td><code>config_keys</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..64 entries; element [] length 1..64 UTF-8 bytes; element [] pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ServerFacet"><code>ServerFacet</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>base</code></td><td><code>string</code></td><td>required; length 1..4096 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>kind</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>hosted</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>5</td><td><code>modalities</code></td><td><code>list&lt;string&gt;</code></td><td>required; length 1..16 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>credential</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>ceiling</code></td><td><code>facade.DeclarationCeiling</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-RemoteFacet"><code>RemoteFacet</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>endpoint</code></td><td><code>string</code></td><td>required; length 1..4096 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>server_name</code></td><td><code>string</code></td><td>required; length 1..253 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>server_key_sha256</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>credential</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>modalities</code></td><td><code>list&lt;string&gt;</code></td><td>required; length 1..16 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-HostRecipe"><code>HostRecipe</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>arguments</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..64 entries; element [] length 1..4096 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>readiness_deadline_ms</code></td><td><code>i32</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ActivationVerb"><code>ActivationVerb</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>class</code></td><td><code>appmodel.CommandClass</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>input_schema</code></td><td><code>json</code></td><td>required; length 2..65536 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-RequestedPermission"><code>RequestedPermission</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>action</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>resource</code></td><td><code>json</code></td><td>required; length 1..16384 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>purpose</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-NetworkRequirement"><code>NetworkRequirement</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>hosts</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..64 entries; element [] length 1..253 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ModelNeed"><code>ModelNeed</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>modality</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>required_features</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..64 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>minimum_context</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>placement</code></td><td><code>Placement</code></td><td>required</td><td>—</td></tr>
+<tr><td>5</td><td><code>reserve</code></td><td><code>i64</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Needs"><code>Needs</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>files</code></td><td><code>list&lt;request.Request&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>models</code></td><td><code>list&lt;ModelNeed&gt;</code></td><td>required; length ..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Chooser"><code>Chooser</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>modality</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Choosers"><code>Choosers</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>entries</code></td><td><code>list&lt;Chooser&gt;</code></td><td>required; length ..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Manifest"><code>Manifest</code></h3>
+<p class="meta">the document <span class="tag">[DEF-A1]</span> · unknown fields <code>refuse</code> · compact value span at most 262177 bytes; raw value span at most 1048576 bytes</p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>version</code></td><td><code>string</code></td><td>required; length 1..32 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>title</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>description</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>offers</code></td><td><code>appmodel.CommandDeclaration</code></td><td>required</td><td>—</td></tr>
+<tr><td>6</td><td><code>host</code></td><td><code>HostRecipe</code></td><td>required</td><td>—</td></tr>
+<tr><td>7</td><td><code>script_host</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>8</td><td><code>requests</code></td><td><code>list&lt;RequestedPermission&gt;</code></td><td>required; length ..128 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>9</td><td><code>network</code></td><td><code>NetworkRequirement</code></td><td>required</td><td>—</td></tr>
+<tr><td>10</td><td><code>needs</code></td><td><code>Needs</code></td><td>required</td><td>—</td></tr>
+<tr><td>11</td><td><code>purpose</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>12</td><td><code>verbs</code></td><td><code>list&lt;ActivationVerb&gt;</code></td><td>required; length ..128 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>13</td><td><code>choosers</code></td><td><code>Choosers</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ApplicationFacet"><code>ApplicationFacet</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>manifest</code></td><td><code>Manifest</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-RegistrationSpec"><code>RegistrationSpec</code></h3>
+<p class="meta">unknown fields <code>refuse</code> · compact value span at most 264258 bytes; raw value span at most 1048576 bytes</p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>program</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>providers</code></td><td><code>list&lt;ProviderFacet&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>servers</code></td><td><code>list&lt;ServerFacet&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>remotes</code></td><td><code>list&lt;RemoteFacet&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>applications</code></td><td><code>list&lt;ApplicationFacet&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Publisher"><code>Publisher</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>key</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>subject</code></td><td><code>string</code></td><td>required; length ..1024 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>issuer</code></td><td><code>string</code></td><td>required; length ..1024 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>checked</code></td><td><code>timestamp</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ApplicationReading"><code>ApplicationReading</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>manifest_digest</code></td><td><code>string</code></td><td>required; length 1..135 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>instances</code></td><td><code>list&lt;facade.ApplicationInstance&gt;</code></td><td>required; length ..128 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>owned_instances</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..128 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-FacetReference"><code>FacetReference</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>kind</code></td><td><code>FacetKind</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>name</code></td><td><code>Name</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Registration"><code>Registration</code></h3>
+<p class="meta">unknown fields <code>refuse</code> · compact value span at most 1048576 bytes; raw value span at most 1048576 bytes</p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>key</code></td><td><code>string</code></td><td>required; length 1..4096 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>spec</code></td><td><code>RegistrationSpec</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>revision</code></td><td><code>Revision</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>epoch</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>source</code></td><td><code>Source</code></td><td>required</td><td>—</td></tr>
+<tr><td>6</td><td><code>product_name</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>state</code></td><td><code>State</code></td><td>required</td><td>—</td></tr>
+<tr><td>8</td><td><code>identity_evidence</code></td><td><code>IdentityEvidence</code></td><td>required</td><td>—</td></tr>
+<tr><td>9</td><td><code>reason</code></td><td><code>Reason</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>10</td><td><code>publisher</code></td><td><code>Publisher</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>11</td><td><code>shadowed_by</code></td><td><code>FacetReference</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>12</td><td><code>applications</code></td><td><code>list&lt;ApplicationReading&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>13</td><td><code>described</code></td><td><code>list&lt;ServiceState&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>14</td><td><code>accepted</code></td><td><code>timestamp</code></td><td>required</td><td>—</td></tr>
+<tr><td>15</td><td><code>verification</code></td><td><code>Verification</code></td><td>required</td><td>—</td></tr>
+<tr><td>16</td><td><code>verification_reason</code></td><td><code>Reason</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>17</td><td><code>verified</code></td><td><code>timestamp</code></td><td>required</td><td>—</td></tr>
+<tr><td>18</td><td><code>checks</code></td><td><code>list&lt;ProducerCheck&gt;</code></td><td>optional · omitted when zero; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Cleanup"><code>Cleanup</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>owner</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>state</code></td><td><code>CleanupState</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>reason</code></td><td><code>Reason</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-RemovalReceipt"><code>RemovalReceipt</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>id</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>facet</code></td><td><code>FacetReference</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>revision</code></td><td><code>Revision</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>cleanup</code></td><td><code>list&lt;Cleanup&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>accepted</code></td><td><code>timestamp</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Change"><code>Change</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>revision</code></td><td><code>Revision</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>reason</code></td><td><code>Reason</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>removal</code></td><td><code>RemovalReceipt</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>5</td><td><code>refusal</code></td><td><code>rights.RefusalDetail</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-Page"><code>Page</code></h3>
+<p class="meta">unknown fields <code>refuse</code> · compact value span at most 1048576 bytes; raw value span at most 1048576 bytes</p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>revision</code></td><td><code>Revision</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>cursor</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>registrations</code></td><td><code>list&lt;Registration&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>removals</code></td><td><code>list&lt;RemovalReceipt&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>reason</code></td><td><code>Reason</code></td><td>required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>refusal</code></td><td><code>rights.RefusalDetail</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h2 id="enums">Enumerations <span class="tag">[DEF-T5]</span></h2>
+<p>Enum fields carry JSON strings containing exact member wire spellings, never numeric IDs. Unknown names are preserved with grant and refused as bad_enum with refuse on read and write. Optional absent fields preserve presence separately from an empty string.</p>
+<p class="meta">An enumeration is a closed vocabulary of wire names, and each one says on its own what a reader does with a member it has never heard of <span class="tag">[DEF-A5]</span>.</p>
+<h3 id="enum-Source"><code>Source</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>installation</code></td><td><code>installation</code></td></tr>
+<tr><td>2</td><td><code>operator</code></td><td><code>operator</code></td></tr>
+<tr><td>3</td><td><code>self_registration</code></td><td><code>self_registration</code></td></tr>
+<tr><td>4</td><td><code>product_record</code></td><td><code>product_record</code></td></tr>
+<tr><td>5</td><td><code>built_in</code></td><td><code>built_in</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-State"><code>State</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>pending_approval</code></td><td><code>pending_approval</code></td></tr>
+<tr><td>2</td><td><code>enabled</code></td><td><code>enabled</code></td></tr>
+<tr><td>3</td><td><code>disabled</code></td><td><code>disabled</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-Verification"><code>Verification</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>verified</code></td><td><code>verified</code></td></tr>
+<tr><td>2</td><td><code>missing</code></td><td><code>missing</code></td></tr>
+<tr><td>3</td><td><code>changed</code></td><td><code>changed</code></td></tr>
+<tr><td>4</td><td><code>unverified</code></td><td><code>unverified</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-Placement"><code>Placement</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>local</code></td><td><code>local</code></td></tr>
+<tr><td>2</td><td><code>hosted</code></td><td><code>hosted</code></td></tr>
+<tr><td>3</td><td><code>any</code></td><td><code>any</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-Activation"><code>Activation</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>on_demand</code></td><td><code>on_demand</code></td></tr>
+<tr><td>2</td><td><code>attach</code></td><td><code>attach</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-IdentityEvidence"><code>IdentityEvidence</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>none</code></td><td><code>none</code></td></tr>
+<tr><td>2</td><td><code>program</code></td><td><code>program</code></td></tr>
+<tr><td>3</td><td><code>remote</code></td><td><code>remote</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-FacetKind"><code>FacetKind</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>provider</code></td><td><code>provider</code></td></tr>
+<tr><td>2</td><td><code>host</code></td><td><code>host</code></td></tr>
+<tr><td>3</td><td><code>remote</code></td><td><code>remote</code></td></tr>
+<tr><td>4</td><td><code>application</code></td><td><code>application</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-ProducerCheckState"><code>ProducerCheckState</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>current</code></td><td><code>current</code></td></tr>
+<tr><td>2</td><td><code>repaired</code></td><td><code>repaired</code></td></tr>
+<tr><td>3</td><td><code>stale</code></td><td><code>stale</code></td></tr>
+<tr><td>4</td><td><code>refused</code></td><td><code>refused</code></td></tr>
+<tr><td>5</td><td><code>unverified</code></td><td><code>unverified</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-DescriptionOutcome"><code>DescriptionOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>described</code></td><td><code>described</code></td></tr>
+<tr><td>2</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>3</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>4</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+<tr><td>5</td><td><code>unsupported</code></td><td><code>unsupported</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-CleanupState"><code>CleanupState</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>done</code></td><td><code>done</code></td></tr>
+<tr><td>2</td><td><code>pending</code></td><td><code>pending</code></td></tr>
+<tr><td>3</td><td><code>failed</code></td><td><code>failed</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-Outcome"><code>Outcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>applied</code></td><td><code>applied</code></td></tr>
+<tr><td>2</td><td><code>page</code></td><td><code>page</code></td></tr>
+<tr><td>3</td><td><code>not_found</code></td><td><code>not_found</code></td></tr>
+<tr><td>4</td><td><code>conflict</code></td><td><code>conflict</code></td></tr>
+<tr><td>5</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+<tr><td>6</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>7</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>8</td><td><code>unsupported</code></td><td><code>unsupported</code></td></tr>
+<tr><td>9</td><td><code>gap</code></td><td><code>gap</code></td></tr>
+</tbody></table></div>
+<h2 id="refusals">Refusal words <span class="tag">[DEF-R1]</span></h2>
+<div class="wrap"><table>
+<thead><tr><th>order</th><th>word</th><th>stage</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>malformed</code></td><td><code>grammar</code></td></tr>
+<tr><td>2</td><td><code>bad_string</code></td><td><code>grammar</code></td></tr>
+<tr><td>3</td><td><code>number_spelling</code></td><td><code>grammar</code></td></tr>
+<tr><td>4</td><td><code>bad_timestamp</code></td><td><code>grammar</code></td></tr>
+<tr><td>5</td><td><code>wrong_type</code></td><td><code>grammar</code></td></tr>
+<tr><td>6</td><td><code>depth_exceeded</code></td><td><code>grammar</code></td></tr>
+<tr><td>7</td><td><code>duplicate_key</code></td><td><code>structure</code></td></tr>
+<tr><td>8</td><td><code>duplicate_field</code></td><td><code>structure</code></td></tr>
+<tr><td>9</td><td><code>unknown_field</code></td><td><code>structure</code></td></tr>
+<tr><td>10</td><td><code>missing_field</code></td><td><code>structure</code></td></tr>
+<tr><td>11</td><td><code>bad_enum</code></td><td><code>structure</code></td></tr>
+<tr><td>12</td><td><code>bad_value</code></td><td><code>structure</code></td></tr>
+<tr><td>13</td><td><code>encoded_size</code></td><td><code>structure</code></td></tr>
+<tr><td>14</td><td><code>trailing_bytes</code></td><td><code>document</code></td></tr>
+</tbody></table></div>
+
+<footer>
+<p><a href="index.html">Overview</a> · <a href="cases.html">Cases</a> · <a href="reference.html">Reference</a> · <a href="evidence.html">Evidence</a> · <a href="coverage.html">Coverage</a> · <a href="adopt.html">Adopt</a> ·
+<a href="https://github.com/openabstractions">github.com/openabstractions</a></p>
+</footer>
+</main>
+</html>

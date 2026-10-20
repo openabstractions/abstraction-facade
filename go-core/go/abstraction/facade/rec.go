@@ -2,6 +2,8 @@
 
 package facade
 
+import "time"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -73,64 +75,18 @@ func strs(out []byte, v []string, depth int) []byte {
 	return append(out, ']')
 }
 
+// raw writes an opaque value's bytes as they are ([DEF-A3]); whitespace
+// around the value is not part of it.
 func raw(out []byte, s string, depth int) []byte {
 	ws := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
-	for i := 0; i < len(s); {
-		c := s[i]
-		if ws(c) {
-			i++
-			continue
-		}
-		switch c {
-		case '"':
-			j := i + 1
-			for j < len(s) {
-				if s[j] == '\\' {
-					j += 2
-					continue
-				}
-				if s[j] == '"' {
-					j++
-					break
-				}
-				j++
-			}
-			out = append(out, s[i:j]...)
-			i = j
-		case '{', '[':
-			out = append(out, c)
-			i++
-			j := i
-			for j < len(s) && ws(s[j]) {
-				j++
-			}
-			if j < len(s) && (s[j] == '}' || s[j] == ']') {
-				out = append(out, s[j])
-				i = j + 1
-			} else {
-				depth++
-				out = append(out, '\n')
-				out = pad(out, depth)
-			}
-		case '}', ']':
-			depth--
-			out = append(out, '\n')
-			out = pad(out, depth)
-			out = append(out, c)
-			i++
-		case ',':
-			out = append(out, ',', '\n')
-			out = pad(out, depth)
-			i++
-		case ':':
-			out = append(out, ':', ' ')
-			i++
-		default:
-			out = append(out, c)
-			i++
-		}
+	i, j := 0, len(s)
+	for i < j && ws(s[i]) {
+		i++
 	}
-	return out
+	for j > i && ws(s[j-1]) {
+		j--
+	}
+	return append(out, s[i:j]...)
 }
 
 func byteLess(a, b string) bool {
@@ -322,6 +278,9 @@ func ScopeValues() []Scope {
 	return []Scope{ScopeAny, ScopeLocal, ScopeRemote}
 }
 
+// IsKnown reports whether v is a declared member of Scope.
+func (v Scope) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of Scope.
 func (v Scope) Known() bool {
 	_, ok := v.WireName()
@@ -446,6 +405,9 @@ func ResolutionStatusValues() []ResolutionStatus {
 	return []ResolutionStatus{ResolutionStatusResolved, ResolutionStatusUnavailable, ResolutionStatusForbidden, ResolutionStatusIncompatible, ResolutionStatusUnmetRequirements, ResolutionStatusNotReady, ResolutionStatusInvalidRequest}
 }
 
+// IsKnown reports whether v is a declared member of ResolutionStatus.
+func (v ResolutionStatus) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of ResolutionStatus.
 func (v ResolutionStatus) Known() bool {
 	_, ok := v.WireName()
@@ -560,6 +522,9 @@ func BootstrapStateValues() []BootstrapState {
 	return []BootstrapState{BootstrapStateUnknown, BootstrapStateInstalled, BootstrapStateStarting, BootstrapStateRunning, BootstrapStateUnavailable}
 }
 
+// IsKnown reports whether v is a declared member of BootstrapState.
+func (v BootstrapState) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of BootstrapState.
 func (v BootstrapState) Known() bool {
 	_, ok := v.WireName()
@@ -668,6 +633,9 @@ func (v *CallerOutcome) UnmarshalJSON(data []byte) error {
 func CallerOutcomeValues() []CallerOutcome {
 	return []CallerOutcome{CallerOutcomeObserved, CallerOutcomeForbidden, CallerOutcomeUnavailable, CallerOutcomeInvalid}
 }
+
+// IsKnown reports whether v is a declared member of CallerOutcome.
+func (v CallerOutcome) IsKnown() bool { return v.Known() }
 
 // Known reports whether v is a member of CallerOutcome.
 func (v CallerOutcome) Known() bool {
@@ -778,6 +746,9 @@ func DescriptionOutcomeValues() []DescriptionOutcome {
 	return []DescriptionOutcome{DescriptionOutcomeDescribed, DescriptionOutcomeForbidden, DescriptionOutcomeUnavailable, DescriptionOutcomeInvalid}
 }
 
+// IsKnown reports whether v is a declared member of DescriptionOutcome.
+func (v DescriptionOutcome) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of DescriptionOutcome.
 func (v DescriptionOutcome) Known() bool {
 	_, ok := v.WireName()
@@ -881,6 +852,9 @@ func (v *ServiceReadiness) UnmarshalJSON(data []byte) error {
 func ServiceReadinessValues() []ServiceReadiness {
 	return []ServiceReadiness{ServiceReadinessReady, ServiceReadinessNotReady, ServiceReadinessUnknown}
 }
+
+// IsKnown reports whether v is a declared member of ServiceReadiness.
+func (v ServiceReadiness) IsKnown() bool { return v.Known() }
 
 // Known reports whether v is a member of ServiceReadiness.
 func (v ServiceReadiness) Known() bool {
@@ -986,6 +960,9 @@ func DeclarationTransportValues() []DeclarationTransport {
 	return []DeclarationTransport{DeclarationTransportNative, DeclarationTransportRemote, DeclarationTransportHTTP}
 }
 
+// IsKnown reports whether v is a declared member of DeclarationTransport.
+func (v DeclarationTransport) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of DeclarationTransport.
 func (v DeclarationTransport) Known() bool {
 	_, ok := v.WireName()
@@ -1090,6 +1067,9 @@ func DeclarationRoleValues() []DeclarationRole {
 	return []DeclarationRole{DeclarationRoleProvider, DeclarationRoleHost, DeclarationRoleRemote}
 }
 
+// IsKnown reports whether v is a declared member of DeclarationRole.
+func (v DeclarationRole) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of DeclarationRole.
 func (v DeclarationRole) Known() bool {
 	_, ok := v.WireName()
@@ -1193,6 +1173,9 @@ func (v *Activation) UnmarshalJSON(data []byte) error {
 func ActivationValues() []Activation {
 	return []Activation{ActivationOnDemand, ActivationAttach, ActivationRemote}
 }
+
+// IsKnown reports whether v is a declared member of Activation.
+func (v Activation) IsKnown() bool { return v.Known() }
 
 // Known reports whether v is a member of Activation.
 func (v Activation) Known() bool {
@@ -1323,6 +1306,9 @@ func DeclarationReadinessValues() []DeclarationReadiness {
 	return []DeclarationReadiness{DeclarationReadinessReady, DeclarationReadinessIdle, DeclarationReadinessStarting, DeclarationReadinessRestarting, DeclarationReadinessRefused, DeclarationReadinessUnreachable, DeclarationReadinessNotReady, DeclarationReadinessDisabled}
 }
 
+// IsKnown reports whether v is a declared member of DeclarationReadiness.
+func (v DeclarationReadiness) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of DeclarationReadiness.
 func (v DeclarationReadiness) Known() bool {
 	_, ok := v.WireName()
@@ -1431,6 +1417,9 @@ func (v *DeclarationListOutcome) UnmarshalJSON(data []byte) error {
 func DeclarationListOutcomeValues() []DeclarationListOutcome {
 	return []DeclarationListOutcome{DeclarationListOutcomePage, DeclarationListOutcomeInvalid, DeclarationListOutcomeForbidden, DeclarationListOutcomeUnavailable}
 }
+
+// IsKnown reports whether v is a declared member of DeclarationListOutcome.
+func (v DeclarationListOutcome) IsKnown() bool { return v.Known() }
 
 // Known reports whether v is a member of DeclarationListOutcome.
 func (v DeclarationListOutcome) Known() bool {
@@ -1550,6 +1539,9 @@ func (v *DeclarationEditOutcome) UnmarshalJSON(data []byte) error {
 func DeclarationEditOutcomeValues() []DeclarationEditOutcome {
 	return []DeclarationEditOutcome{DeclarationEditOutcomeApplied, DeclarationEditOutcomeConflict, DeclarationEditOutcomeUnknown, DeclarationEditOutcomeInvalid, DeclarationEditOutcomeForbidden, DeclarationEditOutcomeUnavailable}
 }
+
+// IsKnown reports whether v is a declared member of DeclarationEditOutcome.
+func (v DeclarationEditOutcome) IsKnown() bool { return v.Known() }
 
 // Known reports whether v is a member of DeclarationEditOutcome.
 func (v DeclarationEditOutcome) Known() bool {
@@ -1679,6 +1671,9 @@ func (v *ApplicationOutcome) UnmarshalJSON(data []byte) error {
 func ApplicationOutcomeValues() []ApplicationOutcome {
 	return []ApplicationOutcome{ApplicationOutcomeApplied, ApplicationOutcomePage, ApplicationOutcomeUnknown, ApplicationOutcomeStale, ApplicationOutcomeConflict, ApplicationOutcomeInvalid, ApplicationOutcomeForbidden, ApplicationOutcomeUnavailable}
 }
+
+// IsKnown reports whether v is a declared member of ApplicationOutcome.
+func (v ApplicationOutcome) IsKnown() bool { return v.Known() }
 
 // Known reports whether v is a member of ApplicationOutcome.
 func (v ApplicationOutcome) Known() bool {
@@ -1814,6 +1809,9 @@ func ApplicationActivationOutcomeValues() []ApplicationActivationOutcome {
 	return []ApplicationActivationOutcome{ApplicationActivationOutcomeReady, ApplicationActivationOutcomeUnknown, ApplicationActivationOutcomeDisabled, ApplicationActivationOutcomeForbidden, ApplicationActivationOutcomeInvalid, ApplicationActivationOutcomeLaunchRefused, ApplicationActivationOutcomeIdentityRefused, ApplicationActivationOutcomeNotReady, ApplicationActivationOutcomeUnavailable}
 }
 
+// IsKnown reports whether v is a declared member of ApplicationActivationOutcome.
+func (v ApplicationActivationOutcome) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of ApplicationActivationOutcome.
 func (v ApplicationActivationOutcome) Known() bool {
 	_, ok := v.WireName()
@@ -1839,6 +1837,9 @@ func ServiceErrorCodeValues() []ServiceErrorCode {
 	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode}
 }
 
+// IsKnown reports whether v is a declared member of ServiceErrorCode.
+func (v ServiceErrorCode) IsKnown() bool { return v.Known() }
+
 // Known reports whether v is a member of ServiceErrorCode.
 func (v ServiceErrorCode) Known() bool {
 	switch v {
@@ -1846,6 +1847,587 @@ func (v ServiceErrorCode) Known() bool {
 		return true
 	}
 	return false
+}
+
+// EndpointServiceReadiness is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseEndpointServiceReadiness preserve the exact wire words.
+type EndpointServiceReadiness uint32
+
+const (
+	EndpointServiceReadinessReady    EndpointServiceReadiness = 1
+	EndpointServiceReadinessNotReady EndpointServiceReadiness = 2
+	EndpointServiceReadinessUnknown  EndpointServiceReadiness = 3
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v EndpointServiceReadiness) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v EndpointServiceReadiness) WireName() (string, bool) {
+	switch v {
+	case EndpointServiceReadinessReady:
+		return "ready", true
+	case EndpointServiceReadinessNotReady:
+		return "not_ready", true
+	case EndpointServiceReadinessUnknown:
+		return "unknown", true
+	}
+	return "", false
+}
+
+// ParseEndpointServiceReadiness returns the member named by an exact wire word.
+func ParseEndpointServiceReadiness(word string) (EndpointServiceReadiness, bool) {
+	switch word {
+	case "ready":
+		return EndpointServiceReadinessReady, true
+	case "not_ready":
+		return EndpointServiceReadinessNotReady, true
+	case "unknown":
+		return EndpointServiceReadinessUnknown, true
+	}
+	return EndpointServiceReadiness(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v EndpointServiceReadiness) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *EndpointServiceReadiness) UnmarshalText(text []byte) error {
+	word, ok := ParseEndpointServiceReadiness(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v EndpointServiceReadiness) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *EndpointServiceReadiness) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseEndpointServiceReadiness(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// EndpointServiceReadinessValues returns every member of EndpointServiceReadiness in declaration order, in a new slice.
+func EndpointServiceReadinessValues() []EndpointServiceReadiness {
+	return []EndpointServiceReadiness{EndpointServiceReadinessReady, EndpointServiceReadinessNotReady, EndpointServiceReadinessUnknown}
+}
+
+// IsKnown reports whether v is a declared member of EndpointServiceReadiness.
+func (v EndpointServiceReadiness) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of EndpointServiceReadiness.
+func (v EndpointServiceReadiness) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// EndpointRefusalSource is an open vocabulary: a reader keeps a word it has never heard, so
+// a value may be none of the constants below. EndpointRefusalSource(word) and string(v)
+// convert between the raw word and the vocabulary.
+type EndpointRefusalSource string
+
+const (
+	EndpointRefusalSourceRights      EndpointRefusalSource = "rights"
+	EndpointRefusalSourceCredentials EndpointRefusalSource = "credentials"
+	EndpointRefusalSourceLicense     EndpointRefusalSource = "license"
+	EndpointRefusalSourceTerms       EndpointRefusalSource = "terms"
+	EndpointRefusalSourceIdentity    EndpointRefusalSource = "identity"
+	EndpointRefusalSourceOS          EndpointRefusalSource = "os"
+)
+
+// EndpointRefusalSourceValues returns every member of EndpointRefusalSource in declaration order, in a new slice.
+func EndpointRefusalSourceValues() []EndpointRefusalSource {
+	return []EndpointRefusalSource{EndpointRefusalSourceRights, EndpointRefusalSourceCredentials, EndpointRefusalSourceLicense, EndpointRefusalSourceTerms, EndpointRefusalSourceIdentity, EndpointRefusalSourceOS}
+}
+
+// IsKnown reports whether v is a declared member of EndpointRefusalSource.
+func (v EndpointRefusalSource) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of EndpointRefusalSource.
+func (v EndpointRefusalSource) Known() bool {
+	switch v {
+	case EndpointRefusalSourceRights, EndpointRefusalSourceCredentials, EndpointRefusalSourceLicense, EndpointRefusalSourceTerms, EndpointRefusalSourceIdentity, EndpointRefusalSourceOS:
+		return true
+	}
+	return false
+}
+
+// EndpointRefusalDecision is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseEndpointRefusalDecision preserve the exact wire words.
+type EndpointRefusalDecision uint32
+
+const (
+	EndpointRefusalDecisionDenied     EndpointRefusalDecision = 1
+	EndpointRefusalDecisionNotGranted EndpointRefusalDecision = 2
+	EndpointRefusalDecisionPersonOnly EndpointRefusalDecision = 3
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v EndpointRefusalDecision) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v EndpointRefusalDecision) WireName() (string, bool) {
+	switch v {
+	case EndpointRefusalDecisionDenied:
+		return "denied", true
+	case EndpointRefusalDecisionNotGranted:
+		return "not_granted", true
+	case EndpointRefusalDecisionPersonOnly:
+		return "person_only", true
+	}
+	return "", false
+}
+
+// ParseEndpointRefusalDecision returns the member named by an exact wire word.
+func ParseEndpointRefusalDecision(word string) (EndpointRefusalDecision, bool) {
+	switch word {
+	case "denied":
+		return EndpointRefusalDecisionDenied, true
+	case "not_granted":
+		return EndpointRefusalDecisionNotGranted, true
+	case "person_only":
+		return EndpointRefusalDecisionPersonOnly, true
+	}
+	return EndpointRefusalDecision(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v EndpointRefusalDecision) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *EndpointRefusalDecision) UnmarshalText(text []byte) error {
+	word, ok := ParseEndpointRefusalDecision(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v EndpointRefusalDecision) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *EndpointRefusalDecision) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseEndpointRefusalDecision(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// EndpointRefusalDecisionValues returns every member of EndpointRefusalDecision in declaration order, in a new slice.
+func EndpointRefusalDecisionValues() []EndpointRefusalDecision {
+	return []EndpointRefusalDecision{EndpointRefusalDecisionDenied, EndpointRefusalDecisionNotGranted, EndpointRefusalDecisionPersonOnly}
+}
+
+// IsKnown reports whether v is a declared member of EndpointRefusalDecision.
+func (v EndpointRefusalDecision) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of EndpointRefusalDecision.
+func (v EndpointRefusalDecision) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// EndpointRefusalAsk is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseEndpointRefusalAsk preserve the exact wire words.
+type EndpointRefusalAsk uint32
+
+const (
+	EndpointRefusalAskAvailable EndpointRefusalAsk = 1
+	EndpointRefusalAskNone      EndpointRefusalAsk = 2
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v EndpointRefusalAsk) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v EndpointRefusalAsk) WireName() (string, bool) {
+	switch v {
+	case EndpointRefusalAskAvailable:
+		return "available", true
+	case EndpointRefusalAskNone:
+		return "none", true
+	}
+	return "", false
+}
+
+// ParseEndpointRefusalAsk returns the member named by an exact wire word.
+func ParseEndpointRefusalAsk(word string) (EndpointRefusalAsk, bool) {
+	switch word {
+	case "available":
+		return EndpointRefusalAskAvailable, true
+	case "none":
+		return EndpointRefusalAskNone, true
+	}
+	return EndpointRefusalAsk(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v EndpointRefusalAsk) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *EndpointRefusalAsk) UnmarshalText(text []byte) error {
+	word, ok := ParseEndpointRefusalAsk(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v EndpointRefusalAsk) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *EndpointRefusalAsk) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseEndpointRefusalAsk(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// EndpointRefusalAskValues returns every member of EndpointRefusalAsk in declaration order, in a new slice.
+func EndpointRefusalAskValues() []EndpointRefusalAsk {
+	return []EndpointRefusalAsk{EndpointRefusalAskAvailable, EndpointRefusalAskNone}
+}
+
+// IsKnown reports whether v is a declared member of EndpointRefusalAsk.
+func (v EndpointRefusalAsk) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of EndpointRefusalAsk.
+func (v EndpointRefusalAsk) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// EndpointProducerCheckState is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseEndpointProducerCheckState preserve the exact wire words.
+type EndpointProducerCheckState uint32
+
+const (
+	EndpointProducerCheckStateCurrent    EndpointProducerCheckState = 1
+	EndpointProducerCheckStateRepaired   EndpointProducerCheckState = 2
+	EndpointProducerCheckStateStale      EndpointProducerCheckState = 3
+	EndpointProducerCheckStateRefused    EndpointProducerCheckState = 4
+	EndpointProducerCheckStateUnverified EndpointProducerCheckState = 5
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v EndpointProducerCheckState) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v EndpointProducerCheckState) WireName() (string, bool) {
+	switch v {
+	case EndpointProducerCheckStateCurrent:
+		return "current", true
+	case EndpointProducerCheckStateRepaired:
+		return "repaired", true
+	case EndpointProducerCheckStateStale:
+		return "stale", true
+	case EndpointProducerCheckStateRefused:
+		return "refused", true
+	case EndpointProducerCheckStateUnverified:
+		return "unverified", true
+	}
+	return "", false
+}
+
+// ParseEndpointProducerCheckState returns the member named by an exact wire word.
+func ParseEndpointProducerCheckState(word string) (EndpointProducerCheckState, bool) {
+	switch word {
+	case "current":
+		return EndpointProducerCheckStateCurrent, true
+	case "repaired":
+		return EndpointProducerCheckStateRepaired, true
+	case "stale":
+		return EndpointProducerCheckStateStale, true
+	case "refused":
+		return EndpointProducerCheckStateRefused, true
+	case "unverified":
+		return EndpointProducerCheckStateUnverified, true
+	}
+	return EndpointProducerCheckState(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v EndpointProducerCheckState) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *EndpointProducerCheckState) UnmarshalText(text []byte) error {
+	word, ok := ParseEndpointProducerCheckState(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v EndpointProducerCheckState) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *EndpointProducerCheckState) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseEndpointProducerCheckState(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// EndpointProducerCheckStateValues returns every member of EndpointProducerCheckState in declaration order, in a new slice.
+func EndpointProducerCheckStateValues() []EndpointProducerCheckState {
+	return []EndpointProducerCheckState{EndpointProducerCheckStateCurrent, EndpointProducerCheckStateRepaired, EndpointProducerCheckStateStale, EndpointProducerCheckStateRefused, EndpointProducerCheckStateUnverified}
+}
+
+// IsKnown reports whether v is a declared member of EndpointProducerCheckState.
+func (v EndpointProducerCheckState) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of EndpointProducerCheckState.
+func (v EndpointProducerCheckState) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// EndpointDescriptionOutcome is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseEndpointDescriptionOutcome preserve the exact wire words.
+type EndpointDescriptionOutcome uint32
+
+const (
+	EndpointDescriptionOutcomeDescribed   EndpointDescriptionOutcome = 1
+	EndpointDescriptionOutcomeForbidden   EndpointDescriptionOutcome = 2
+	EndpointDescriptionOutcomeUnavailable EndpointDescriptionOutcome = 3
+	EndpointDescriptionOutcomeInvalid     EndpointDescriptionOutcome = 4
+	EndpointDescriptionOutcomeUnsupported EndpointDescriptionOutcome = 5
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v EndpointDescriptionOutcome) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v EndpointDescriptionOutcome) WireName() (string, bool) {
+	switch v {
+	case EndpointDescriptionOutcomeDescribed:
+		return "described", true
+	case EndpointDescriptionOutcomeForbidden:
+		return "forbidden", true
+	case EndpointDescriptionOutcomeUnavailable:
+		return "unavailable", true
+	case EndpointDescriptionOutcomeInvalid:
+		return "invalid", true
+	case EndpointDescriptionOutcomeUnsupported:
+		return "unsupported", true
+	}
+	return "", false
+}
+
+// ParseEndpointDescriptionOutcome returns the member named by an exact wire word.
+func ParseEndpointDescriptionOutcome(word string) (EndpointDescriptionOutcome, bool) {
+	switch word {
+	case "described":
+		return EndpointDescriptionOutcomeDescribed, true
+	case "forbidden":
+		return EndpointDescriptionOutcomeForbidden, true
+	case "unavailable":
+		return EndpointDescriptionOutcomeUnavailable, true
+	case "invalid":
+		return EndpointDescriptionOutcomeInvalid, true
+	case "unsupported":
+		return EndpointDescriptionOutcomeUnsupported, true
+	}
+	return EndpointDescriptionOutcome(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v EndpointDescriptionOutcome) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *EndpointDescriptionOutcome) UnmarshalText(text []byte) error {
+	word, ok := ParseEndpointDescriptionOutcome(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v EndpointDescriptionOutcome) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *EndpointDescriptionOutcome) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseEndpointDescriptionOutcome(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// EndpointDescriptionOutcomeValues returns every member of EndpointDescriptionOutcome in declaration order, in a new slice.
+func EndpointDescriptionOutcomeValues() []EndpointDescriptionOutcome {
+	return []EndpointDescriptionOutcome{EndpointDescriptionOutcomeDescribed, EndpointDescriptionOutcomeForbidden, EndpointDescriptionOutcomeUnavailable, EndpointDescriptionOutcomeInvalid, EndpointDescriptionOutcomeUnsupported}
+}
+
+// IsKnown reports whether v is a declared member of EndpointDescriptionOutcome.
+func (v EndpointDescriptionOutcome) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of EndpointDescriptionOutcome.
+func (v EndpointDescriptionOutcome) Known() bool {
+	_, ok := v.WireName()
+	return ok
 }
 
 var DeclarationResourceKinds = []string{"store", "host", "profile", "card"}
@@ -1864,6 +2446,7 @@ type ResolveRequest struct {
 	Scope      Scope
 }
 
+// [ServiceReference](https://openabstractions.github.io/reference.html#concept-facade.service-reference):
 // A candidate service binding, not acceptance or authority. Provider identifies
 // a logical provider, not a PID. Scope is the concrete execution placement,
 // local or remote; transport and endpoint describe the application connection.
@@ -1955,7 +2538,8 @@ type CallerObservation struct {
 	Stronger   string
 }
 
-// One service an endpoint hosts. contract is its wire name. readiness is ready
+// [ServiceState](https://openabstractions.github.io/reference.html#concept-facade.endpoint-service-state):
+// one service an endpoint hosts. contract is its wire name. readiness is ready
 // unless the handler's readiness hook reports otherwise; why names the reason
 // when it is not ready and is empty when ready. guarantees are those the
 // provider states for the service. capabilities is an open map of display
@@ -1968,6 +2552,7 @@ type ServiceState struct {
 	Capabilities map[string]string
 }
 
+// [Description](https://openabstractions.github.io/reference.html#concept-facade.endpoint-description):
 // described lists every service the endpoint hosts, in the endpoint's order.
 // program and version are the display name and version the provider gives
 // itself, possibly empty, and never authority: the caller binds the server by
@@ -1982,6 +2567,7 @@ type Description struct {
 	Services []ServiceState
 }
 
+// [RemoteTrust](https://openabstractions.github.io/reference.html#concept-facade.registry-remote-trust):
 // The explicit mutual-TLS trust of a remote runtime. server_name is the name
 // its certificate must carry. roots, certificate and key are absolute paths of
 // PEM files on this machine: the roots trusted for that server, and this
@@ -2175,11 +2761,51 @@ type DeclarationListV2 struct {
 }
 
 // The registry@2 declarations and readings from one snapshot. The cursor
-// includes extension inventory changes.
+// includes extension inventory. Remote server pins are omitted from this
+// published projection.
 type DeclarationObservationV2 struct {
 	Outcome      DeclarationListOutcome
 	Cursor       string
 	Declarations []DeclarationStateV2
+}
+
+// One atomic registry@2 edit: base declaration, extension inventory and
+// explicit remote server leaf SPKI SHA-256 pin. A remote edit requires
+// remote_server_key_sha256 as 64 lowercase hexadecimal digits; native and HTTP
+// edits must omit it. The inventory is validated against served inference
+// profiles. All fields are stored in the same declaration generation; the pin
+// is configuration, not authentication evidence.
+type PinnedDeclaration struct {
+	Declaration           Declaration
+	SupportedExtensions   []DeclarationExtension
+	RemoteServerKeySHA256 string
+}
+
+// The registry@1 state, extension inventory and remote server leaf SPKI pin
+// from the same declaration snapshot. Old CA-only records have no pin and
+// remain inert; native and HTTP records omit it.
+type PinnedDeclarationState struct {
+	State                 DeclarationState
+	SupportedExtensions   []DeclarationExtension
+	RemoteServerKeySHA256 string
+}
+
+// Complete registry@2 configuration and readings at one edit revision. Pins
+// configure remote servers; they are not caller or process authentication
+// evidence. Refusals carry empty revision and declarations.
+type PinnedDeclarationList struct {
+	Outcome      DeclarationListOutcome
+	Revision     string
+	Declarations []PinnedDeclarationState
+}
+
+// Complete registry@2 configuration and readings from one snapshot, including
+// extension inventory and remote pin changes. Refusals carry empty cursor and
+// declarations.
+type PinnedDeclarationObservation struct {
+	Outcome      DeclarationListOutcome
+	Cursor       string
+	Declarations []PinnedDeclarationState
 }
 
 // An application's claimed interface metadata. name identifies it within one
@@ -2334,8 +2960,88 @@ type ApplicationStartPage struct {
 	CompleteSinceUnixMs int64
 }
 
+// The one refusal record every OA service carries beside a refusing outcome
+// (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
+// rights, credentials, license, terms, identity or os. decision is denied for
+// an explicit refusal, not_granted where no rule permits, and person_only where
+// only the person may answer the question. ask says whether asking can change
+// the answer: available, or none. action is the exact registered
+// <owner>/<name>; question the pending question's id; credential the
+// credential's name; retry_after_ms the earliest useful retry in milliseconds,
+// omitted when zero. Stop asking is denied with ask none. Current carriers
+// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
+// config.thrift, messages.thrift, registration.thrift and inference.thrift.
+// Other services adopt it in their scheduled versions.
+type EndpointRefusalDetail struct {
+	Source       EndpointRefusalSource
+	Decision     EndpointRefusalDecision
+	Ask          EndpointRefusalAsk
+	Action       string
+	Question     string
+	Credential   string
+	RetryAfterMs int64
+}
+
+// Producer assertion validated by the runtime. Kind is the governed open
+// build-time vocabulary <owner>/<name>, not a display string or an authority
+// claim. copy identifies one copy within the kind. reason follows D87
+// domain:word:detail as open display text. checked is the producer's claimed
+// check time. Custom/unknown copies are unverified; readiness remains
+// independent. No runtime kind-registration method is introduced.
+type EndpointProducerCheck struct {
+	Kind    string
+	Copy    string
+	State   EndpointProducerCheckState
+	Reason  string
+	Checked string
+}
+
+// endpoint@2 service observation. definition_hash is sha256: plus64 lowercase
+// hex over this service version's canonical wire form (CONV-V2), verified by
+// the definition-hash owner. reason retains readiness errors and is empty when
+// ready. capabilities remain display-only. Program-level producer checks belong
+// to EndpointDescription and are independent of service readiness.
+type EndpointServiceState struct {
+	Service        string
+	Readiness      EndpointServiceReadiness
+	Reason         string
+	Guarantees     []string
+	Capabilities   map[string]string
+	DefinitionHash string
+}
+
+// Complete endpoint@2 description with each advertised service's definition
+// hash and one program-level producer-check list. Checks are independent of
+// service readiness; absence means unobserved, never verified.
+// Forbidden/unavailable authority refusals carry the single Rights-owned
+// EndpointRefusalDetail; other outcomes omit it. Unsupported carries the
+// existing bounded reason with D87 unsupported:not_implemented words; no closed
+// staged-reason vocabulary is frozen. Non-described replies disclose no
+// program/version/services/checks. Endpoint@1 and its closed
+// EndpointDescription/EndpointServiceState remain unchanged. The compact value
+// ceiling excluding insignificant JSON whitespace is IPC-F1; an oversized whole
+// reply is unavailable/bound:reply_bytes without truncation.
+type EndpointDescription struct {
+	Outcome  EndpointDescriptionOutcome
+	Program  string
+	Version  string
+	Services []EndpointServiceState
+	Refusal  *EndpointRefusalDetail
+	Reason   string
+	Checks   []EndpointProducerCheck
+}
+
+type EndpointDescriptionResult struct {
+	Value EndpointDescription
+}
+
 type oaResolverResolveArguments struct {
 	Request ResolveRequest
+}
+
+type oaResolverResolveOnMachineArguments struct {
+	Request     ResolveRequest
+	BindingName string
 }
 
 type oaCallerObserveArguments struct {
@@ -2376,6 +3082,24 @@ type oaRegistryV2WithdrawArguments struct {
 }
 
 type oaRegistryV2ObserveArguments struct {
+	Cursor string
+	WaitMs int64
+}
+
+type oaRegistryV2DeclarationsPinnedArguments struct {
+}
+
+type oaRegistryV2DeclarePinnedArguments struct {
+	ExpectedRevision string
+	Declaration      PinnedDeclaration
+}
+
+type oaRegistryV2ReplacePinnedArguments struct {
+	ExpectedRevision string
+	Declaration      PinnedDeclaration
+}
+
+type oaRegistryV2ObservePinnedArguments struct {
 	Cursor string
 	WaitMs int64
 }
@@ -2439,6 +3163,10 @@ type oaResolverResolveResult struct {
 	Value ResolveResult
 }
 
+type oaResolverResolveOnMachineResult struct {
+	Value ResolveResult
+}
+
 type oaCallerObserveResult struct {
 	Value CallerObservation
 }
@@ -2477,6 +3205,22 @@ type oaRegistryV2WithdrawResult struct {
 
 type oaRegistryV2ObserveResult struct {
 	Value DeclarationObservationV2
+}
+
+type oaRegistryV2DeclarationsPinnedResult struct {
+	Value PinnedDeclarationList
+}
+
+type oaRegistryV2DeclarePinnedResult struct {
+	Value DeclarationChange
+}
+
+type oaRegistryV2ReplacePinnedResult struct {
+	Value DeclarationChange
+}
+
+type oaRegistryV2ObservePinnedResult struct {
+	Value PinnedDeclarationObservation
 }
 
 type oaApplicationsRegisterResult struct {
@@ -3405,6 +4149,150 @@ func encDeclarationObservationV2(out []byte, v *DeclarationObservationV2, depth 
 	return append(out, '}')
 }
 
+func encPinnedDeclaration(out []byte, v *PinnedDeclaration, depth int) []byte {
+	if n := len(v.SupportedExtensions); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.RemoteServerKeySHA256); n != 0 && (n < 64 || n > 64) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "declaration")
+	out = append(out, ':', ' ')
+	out = encDeclaration(out, &v.Declaration, depth+1)
+	if len(v.SupportedExtensions) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "supported_extensions")
+		out = append(out, ':', ' ')
+		out = encList(out, v.SupportedExtensions, depth+1, encDeclarationExtension)
+	}
+	if v.RemoteServerKeySHA256 != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "remote_server_key_sha256")
+		out = append(out, ':', ' ')
+		out = esc(out, v.RemoteServerKeySHA256)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encPinnedDeclarationState(out []byte, v *PinnedDeclarationState, depth int) []byte {
+	if n := len(v.SupportedExtensions); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.RemoteServerKeySHA256); n != 0 && (n < 64 || n > 64) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "state")
+	out = append(out, ':', ' ')
+	out = encDeclarationState(out, &v.State, depth+1)
+	if len(v.SupportedExtensions) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "supported_extensions")
+		out = append(out, ':', ' ')
+		out = encList(out, v.SupportedExtensions, depth+1, encDeclarationExtension)
+	}
+	if v.RemoteServerKeySHA256 != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "remote_server_key_sha256")
+		out = append(out, ':', ' ')
+		out = esc(out, v.RemoteServerKeySHA256)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encPinnedDeclarationList(out []byte, v *PinnedDeclarationList, depth int) []byte {
+	if n := len(v.Revision); n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Revision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Declarations); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "revision")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Revision)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "declarations")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Declarations, depth+1, encPinnedDeclarationState)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encPinnedDeclarationObservation(out []byte, v *PinnedDeclarationObservation, depth int) []byte {
+	if n := len(v.Cursor); n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Declarations); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "cursor")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Cursor)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "declarations")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Declarations, depth+1, encPinnedDeclarationState)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encApplicationInterface(out []byte, v *ApplicationInterface, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -3794,6 +4682,356 @@ func encApplicationStartPage(out []byte, v *ApplicationStartPage, depth int) []b
 	return append(out, '}')
 }
 
+func encEndpointRefusalDetail(out []byte, v *EndpointRefusalDetail, depth int) []byte {
+	if depth < 0 || depth >= 64 {
+		panic(&Refusal{Word: "depth_exceeded"})
+	}
+	if n := len(v.Action); n != 0 && (n < 1 || n > 128) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Question); n != 0 && (n < 1 || n > 128) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Credential); n != 0 && (n < 1 || n > 64) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if v.RetryAfterMs < 0 || v.RetryAfterMs > 86400000 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Decision).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	if !(v.Ask).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "source")
+	out = append(out, ':', ' ')
+	out = esc(out, string(v.Source))
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "decision")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Decision.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "ask")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Ask.String())
+	if v.Action != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "action")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Action)
+	}
+	if v.Question != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "question")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Question)
+	}
+	if v.Credential != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "credential")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Credential)
+	}
+	if v.RetryAfterMs != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "retry_after_ms")
+		out = append(out, ':', ' ')
+		out = num(out, v.RetryAfterMs)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encEndpointProducerCheck(out []byte, v *EndpointProducerCheck, depth int) []byte {
+	if depth < 0 || depth >= 1000 {
+		panic(&Refusal{Word: "depth_exceeded"})
+	}
+	if n := len(v.Kind); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Kind {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Copy); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Copy {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Reason); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if !(v.State).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "kind")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Kind)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "copy")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Copy)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "state")
+	out = append(out, ':', ' ')
+	out = esc(out, v.State.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "reason")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Reason)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "checked")
+	out = append(out, ':', ' ')
+	out = esc(out, writeTimestamp(v.Checked))
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encEndpointServiceState(out []byte, v *EndpointServiceState, depth int) []byte {
+	if depth < 0 || depth >= 1000 {
+		panic(&Refusal{Word: "depth_exceeded"})
+	}
+	if n := len(v.Service); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Service {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Reason); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Guarantees); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Guarantees {
+		if n := len(oaElement); n < 1 || n > 128 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Guarantees {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	if n := len(v.Capabilities); n > 32 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for oaElement := range v.Capabilities {
+		if n := len(oaElement); n < 1 || n > 64 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for oaElement := range v.Capabilities {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	for _, oaElement := range v.Capabilities {
+		if n := len(oaElement); n > 256 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.DefinitionHash); n < 71 || n > 71 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.DefinitionHash {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if !(v.Readiness).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "service")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Service)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "readiness")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Readiness.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "reason")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Reason)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "guarantees")
+	out = append(out, ':', ' ')
+	out = strs(out, v.Guarantees, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "capabilities")
+	out = append(out, ':', ' ')
+	out = strmap(out, v.Capabilities, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "definition_hash")
+	out = append(out, ':', ' ')
+	out = esc(out, v.DefinitionHash)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encEndpointDescription(out []byte, v *EndpointDescription, depth int) []byte {
+	if depth < 0 || depth >= 1000 {
+		panic(&Refusal{Word: "depth_exceeded"})
+	}
+	encodedCounter := compactEncodedCounter{start: len(out), pos: len(out)}
+	if n := len(v.Program); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Version); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Services); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Reason); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Checks); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	encodedCounter.check(out, 1048576)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "program")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Program)
+	encodedCounter.check(out, 1048576)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "version")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Version)
+	encodedCounter.check(out, 1048576)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "services")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Services, depth+1, encEndpointServiceState)
+	encodedCounter.check(out, 1048576)
+	if v.Refusal != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "refusal")
+		out = append(out, ':', ' ')
+		out = encEndpointRefusalDetail(out, v.Refusal, depth+1)
+	}
+	encodedCounter.check(out, 1048576)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "reason")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Reason)
+	encodedCounter.check(out, 1048576)
+	if len(v.Checks) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "checks")
+		out = append(out, ':', ' ')
+		out = encList(out, v.Checks, depth+1, encEndpointProducerCheck)
+	}
+	encodedCounter.check(out, 1048576)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	out = append(out, '}')
+	encodedCounter.check(out, 1048576)
+	return out
+}
+
+func encEndpointDescriptionResult(out []byte, v *EndpointDescriptionResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encEndpointDescription(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOAResolverResolveArguments(out []byte, v *oaResolverResolveArguments, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -3801,6 +5039,32 @@ func encOAResolverResolveArguments(out []byte, v *oaResolverResolveArguments, de
 	out = esc(out, "request")
 	out = append(out, ':', ' ')
 	out = encResolveRequest(out, &v.Request, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAResolverResolveOnMachineArguments(out []byte, v *oaResolverResolveOnMachineArguments, depth int) []byte {
+	if n := len(v.BindingName); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.BindingName {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "request")
+	out = append(out, ':', ' ')
+	out = encResolveRequest(out, &v.Request, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "binding_name")
+	out = append(out, ':', ' ')
+	out = esc(out, v.BindingName)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -3917,6 +5181,89 @@ func encOARegistryV2WithdrawArguments(out []byte, v *oaRegistryV2WithdrawArgumen
 }
 
 func encOARegistryV2ObserveArguments(out []byte, v *oaRegistryV2ObserveArguments, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "cursor")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Cursor)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "wait_ms")
+	out = append(out, ':', ' ')
+	out = num(out, v.WaitMs)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV2DeclarationsPinnedArguments(out []byte, v *oaRegistryV2DeclarationsPinnedArguments, depth int) []byte {
+	out = append(out, '{')
+	return append(out, '}')
+}
+
+func encOARegistryV2DeclarePinnedArguments(out []byte, v *oaRegistryV2DeclarePinnedArguments, depth int) []byte {
+	if n := len(v.ExpectedRevision); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.ExpectedRevision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "expected_revision")
+	out = append(out, ':', ' ')
+	out = esc(out, v.ExpectedRevision)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "declaration")
+	out = append(out, ':', ' ')
+	out = encPinnedDeclaration(out, &v.Declaration, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV2ReplacePinnedArguments(out []byte, v *oaRegistryV2ReplacePinnedArguments, depth int) []byte {
+	if n := len(v.ExpectedRevision); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.ExpectedRevision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "expected_revision")
+	out = append(out, ':', ' ')
+	out = esc(out, v.ExpectedRevision)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "declaration")
+	out = append(out, ':', ' ')
+	out = encPinnedDeclaration(out, &v.Declaration, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV2ObservePinnedArguments(out []byte, v *oaRegistryV2ObservePinnedArguments, depth int) []byte {
+	if n := len(v.Cursor); n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -4148,6 +5495,18 @@ func encOAResolverResolveResult(out []byte, v *oaResolverResolveResult, depth in
 	return append(out, '}')
 }
 
+func encOAResolverResolveOnMachineResult(out []byte, v *oaResolverResolveOnMachineResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encResolveResult(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOACallerObserveResult(out []byte, v *oaCallerObserveResult, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -4268,6 +5627,54 @@ func encOARegistryV2ObserveResult(out []byte, v *oaRegistryV2ObserveResult, dept
 	return append(out, '}')
 }
 
+func encOARegistryV2DeclarationsPinnedResult(out []byte, v *oaRegistryV2DeclarationsPinnedResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encPinnedDeclarationList(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV2DeclarePinnedResult(out []byte, v *oaRegistryV2DeclarePinnedResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encDeclarationChange(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV2ReplacePinnedResult(out []byte, v *oaRegistryV2ReplacePinnedResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encDeclarationChange(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOARegistryV2ObservePinnedResult(out []byte, v *oaRegistryV2ObservePinnedResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encPinnedDeclarationObservation(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOAApplicationsRegisterResult(out []byte, v *oaApplicationsRegisterResult, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -4382,9 +5789,22 @@ func decimal(n int64) string { return string(num(nil, n)) }
 const depthLimit = 64
 
 type reader struct {
-	buf   []byte
-	pos   int
-	depth int
+	buf     []byte
+	pos     int
+	depth   int
+	limit   int
+	ceiling int
+}
+
+func (r *reader) depthLimit() int {
+	ceiling := depthLimit
+	if r.ceiling > 0 {
+		ceiling = r.ceiling
+	}
+	if r.limit > 0 && r.limit < ceiling {
+		return r.limit
+	}
+	return ceiling
 }
 
 func (r *reader) refuse(word string) error { return &Refusal{Word: word, Offset: r.pos} }
@@ -4409,7 +5829,7 @@ func (r *reader) ws() {
 
 func (r *reader) enter() error {
 	r.depth++
-	if r.depth > depthLimit {
+	if r.depth > r.depthLimit() {
 		return r.refuse("depth_exceeded")
 	}
 	return nil
@@ -4927,6 +6347,255 @@ func decodeList[T any](r *reader, elem func(*reader) (*T, error)) ([]T, error) {
 	r.pos++
 	r.depth--
 	return out, nil
+}
+
+func digits(s string, i, n int) bool {
+	if i+n > len(s) {
+		return false
+	}
+	for k := 0; k < n; k++ {
+		if s[i+k] < '0' || s[i+k] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func datePart(s string) bool {
+	return len(s) >= 19 && digits(s, 0, 4) && s[4] == '-' && digits(s, 5, 2) && s[7] == '-' &&
+		digits(s, 8, 2) && digits(s, 11, 2) && s[13] == ':' && digits(s, 14, 2) && s[16] == ':' && digits(s, 17, 2)
+}
+
+// [DEF-G1] rfc3339-wide: what a reader accepts. Any fraction of one to nine
+// digits or none, either case of the separators, and a numeric offset.
+func lexicalTimestamp(s string) bool {
+	if !datePart(s) || (s[10] != 'T' && s[10] != 't') {
+		return false
+	}
+	i := 19
+	if i < len(s) && s[i] == '.' {
+		i++
+		n := 0
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+			n++
+		}
+		if n < 1 || n > 9 {
+			return false
+		}
+	}
+	if i >= len(s) {
+		return false
+	}
+	if s[i] == 'Z' || s[i] == 'z' {
+		return i+1 == len(s)
+	}
+	if s[i] != '+' && s[i] != '-' {
+		return false
+	}
+	return len(s) == i+6 && digits(s, i+1, 2) && s[i+3] == ':' && digits(s, i+4, 2)
+}
+
+// [DEF-G2] rfc3339-micros: what a writer emits. Exactly six fractional digits,
+// upper-case separators, UTC.
+func microsTimestamp(s string) bool {
+	return len(s) == 27 && normalizedTimestamp(s) == s
+}
+
+func (r *reader) timestamp() (string, error) {
+	at := r.pos
+	s, err := r.str()
+	if err != nil {
+		return "", err
+	}
+	if !wideTimestamp(s) {
+		r.pos = at
+		return "", r.refuse("bad_timestamp")
+	}
+	return s, nil
+}
+
+func timestampNumber(s string, i, n int) int {
+	v := 0
+	for k := 0; k < n; k++ {
+		v = v*10 + int(s[i+k]-'0')
+	}
+	return v
+}
+func timestampDays(y, m int) int {
+	if m == 2 {
+		if y%4 == 0 && (y%100 != 0 || y%400 == 0) {
+			return 29
+		}
+		return 28
+	}
+	if m == 4 || m == 6 || m == 9 || m == 11 {
+		return 30
+	}
+	return 31
+}
+func normalizedTimestamp(s string) string {
+	if !lexicalTimestamp(s) {
+		return ""
+	}
+	y, m, d := timestampNumber(s, 0, 4), timestampNumber(s, 5, 2), timestampNumber(s, 8, 2)
+	h, minute, sec := timestampNumber(s, 11, 2), timestampNumber(s, 14, 2), timestampNumber(s, 17, 2)
+	if m < 1 || m > 12 || d < 1 || d > timestampDays(y, m) || h > 23 || minute > 59 || sec > 59 {
+		return ""
+	}
+	i, fraction := 19, ""
+	if s[i] == '.' {
+		i++
+		start := i
+		for s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		fraction = s[start:i]
+	}
+	total := h*60 + minute
+	if s[i] == '+' || s[i] == '-' {
+		oh, om := timestampNumber(s, i+1, 2), timestampNumber(s, i+4, 2)
+		if oh > 23 || om > 59 {
+			return ""
+		}
+		offset := oh*60 + om
+		if s[i] == '+' {
+			total -= offset
+		} else {
+			total += offset
+		}
+	}
+	if total < 0 {
+		total += 1440
+		d--
+	} else if total >= 1440 {
+		total -= 1440
+		d++
+	}
+	if d == 0 {
+		m--
+		if m == 0 {
+			y--
+			m = 12
+		}
+		d = timestampDays(y, m)
+	}
+	if d > timestampDays(y, m) {
+		d = 1
+		m++
+		if m == 13 {
+			y++
+			m = 1
+		}
+	}
+	if y < 0 || y > 9999 {
+		return ""
+	}
+	out := []byte("0000-00-00T00:00:00.000000Z")
+	put := func(at, width, value int) {
+		for k := width - 1; k >= 0; k-- {
+			out[at+k] = byte(value%10) + '0'
+			value /= 10
+		}
+	}
+	put(0, 4, y)
+	put(5, 2, m)
+	put(8, 2, d)
+	put(11, 2, total/60)
+	put(14, 2, total%60)
+	put(17, 2, sec)
+	for k := 0; k < 6 && k < len(fraction); k++ {
+		out[20+k] = fraction[k]
+	}
+	return string(out)
+}
+func wideTimestamp(s string) bool { return normalizedTimestamp(s) != "" }
+func writeTimestamp(s string) string {
+	result := normalizedTimestamp(s)
+	if result == "" {
+		panic(&Refusal{Word: "bad_timestamp", Offset: 0})
+	}
+	return result
+}
+
+// TimestampLayout is the contract's UTC timestamp write layout.
+const TimestampLayout = "2006-01-02T15:04:05.000000Z"
+
+// FormatTimestamp returns the contract's UTC timestamp with six fractional digits.
+func FormatTimestamp(at time.Time) string { return at.UTC().Format(TimestampLayout) }
+
+type compactEncodedCounter struct {
+	start, pos, count int
+	quoted, escaped   bool
+}
+
+func (c *compactEncodedCounter) check(out []byte, limit int) {
+	if len(out)-c.start > 1048576 {
+		panic(&Refusal{Word: "encoded_size", Offset: 0})
+	}
+	for ; c.pos < len(out); c.pos++ {
+		b := out[c.pos]
+		if !c.quoted && (b == ' ' || b == '\t' || b == '\r' || b == '\n') {
+			continue
+		}
+		c.count++
+		if c.count > limit {
+			panic(&Refusal{Word: "encoded_size", Offset: 0})
+		}
+		if c.quoted {
+			if c.escaped {
+				c.escaped = false
+			} else if b == '\\' {
+				c.escaped = true
+			} else if b == '"' {
+				c.quoted = false
+			}
+		} else if b == '"' {
+			c.quoted = true
+		}
+	}
+}
+
+func (r *reader) checkEncodedSize(limit int) error {
+	depth, quoted, escaped, count := r.depth, false, false, 0
+	for i := r.pos; i < len(r.buf); i++ {
+		if i-r.pos >= 1048576 {
+			return r.refuse("encoded_size")
+		}
+		c := r.buf[i]
+		if !quoted && (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+			continue
+		}
+		count++
+		if count > limit {
+			return r.refuse("encoded_size")
+		}
+		if quoted {
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				quoted = false
+			}
+		} else {
+			switch c {
+			case '"':
+				quoted = true
+			case '{', '[':
+				depth++
+				if depth > r.depthLimit() {
+					return r.refuse("depth_exceeded")
+				}
+			case '}', ']':
+				depth--
+				if depth <= r.depth {
+					return nil
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (r *reader) decodeResolveRequest() (*ResolveRequest, error) {
@@ -7255,6 +8924,370 @@ func (r *reader) decodeDeclarationObservationV2() (*DeclarationObservationV2, er
 	return v, nil
 }
 
+func (r *reader) decodePinnedDeclaration() (*PinnedDeclaration, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PinnedDeclaration{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "declaration":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeDeclaration()
+				if err != nil {
+					return nil, err
+				}
+				v.Declaration = *x
+			case "supported_extensions":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeDeclarationExtension)
+				if err != nil {
+					return nil, err
+				}
+				v.SupportedExtensions = x
+			case "remote_server_key_sha256":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.RemoteServerKeySHA256 = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.SupportedExtensions); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.RemoteServerKeySHA256); n != 0 && (n < 64 || n > 64) {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodePinnedDeclarationState() (*PinnedDeclarationState, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PinnedDeclarationState{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "state":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeDeclarationState()
+				if err != nil {
+					return nil, err
+				}
+				v.State = *x
+			case "supported_extensions":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeDeclarationExtension)
+				if err != nil {
+					return nil, err
+				}
+				v.SupportedExtensions = x
+			case "remote_server_key_sha256":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.RemoteServerKeySHA256 = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.SupportedExtensions); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.RemoteServerKeySHA256); n != 0 && (n < 64 || n > 64) {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodePinnedDeclarationList() (*PinnedDeclarationList, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PinnedDeclarationList{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseDeclarationListOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "revision":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Revision = x
+			case "declarations":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := decodeList(r, (*reader).decodePinnedDeclarationState)
+				if err != nil {
+					return nil, err
+				}
+				v.Declarations = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Revision); n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Revision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Declarations); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodePinnedDeclarationObservation() (*PinnedDeclarationObservation, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &PinnedDeclarationObservation{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseDeclarationListOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "cursor":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cursor = x
+			case "declarations":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := decodeList(r, (*reader).decodePinnedDeclarationState)
+				if err != nil {
+					return nil, err
+				}
+				v.Declarations = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Cursor); n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Declarations); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeApplicationInterface() (*ApplicationInterface, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -8348,6 +10381,706 @@ func (r *reader) decodeApplicationStartPage() (*ApplicationStartPage, error) {
 	return v, nil
 }
 
+func (r *reader) decodeEndpointRefusalDetail() (*EndpointRefusalDetail, error) {
+	previousCeiling := r.ceiling
+	defer func() { r.ceiling = previousCeiling }()
+	r.ceiling = 64
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &EndpointRefusalDetail{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "source":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Source = EndpointRefusalSource(x)
+			case "decision":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseEndpointRefusalDecision(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Decision = word
+			case "ask":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseEndpointRefusalAsk(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Ask = word
+			case "action":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Action = x
+			case "question":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Question = x
+			case "credential":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Credential = x
+			case "retry_after_ms":
+				if seen&64 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 64
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.RetryAfterMs = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Action); n != 0 && (n < 1 || n > 128) {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Question); n != 0 && (n < 1 || n > 128) {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Credential); n != 0 && (n < 1 || n > 64) {
+		return nil, r.refuse("bad_value")
+	}
+	if v.RetryAfterMs < 0 || v.RetryAfterMs > 86400000 {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Decision).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	if !(v.Ask).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeEndpointProducerCheck() (*EndpointProducerCheck, error) {
+	previousCeiling := r.ceiling
+	defer func() { r.ceiling = previousCeiling }()
+	r.ceiling = 1000
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &EndpointProducerCheck{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "kind":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Kind = x
+			case "copy":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Copy = x
+			case "state":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseEndpointProducerCheckState(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.State = word
+			case "reason":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
+			case "checked":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.timestamp()
+				if err != nil {
+					return nil, err
+				}
+				v.Checked = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&31 != 31 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Kind); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Kind {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Copy); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Copy {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Reason); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if !(v.State).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeEndpointServiceState() (*EndpointServiceState, error) {
+	previousCeiling := r.ceiling
+	defer func() { r.ceiling = previousCeiling }()
+	r.ceiling = 1000
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &EndpointServiceState{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "service":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Service = x
+			case "readiness":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseEndpointServiceReadiness(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Readiness = word
+			case "reason":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
+			case "guarantees":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Guarantees = x
+			case "capabilities":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.strMap()
+				if err != nil {
+					return nil, err
+				}
+				v.Capabilities = x
+			case "definition_hash":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.DefinitionHash = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&63 != 63 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Service); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Service {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Reason); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Guarantees); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Guarantees {
+		if n := len(oaElement); n < 1 || n > 128 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Guarantees {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	if n := len(v.Capabilities); n > 32 {
+		return nil, r.refuse("bad_value")
+	}
+	for oaElement := range v.Capabilities {
+		if n := len(oaElement); n < 1 || n > 64 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for oaElement := range v.Capabilities {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	for _, oaElement := range v.Capabilities {
+		if n := len(oaElement); n > 256 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.DefinitionHash); n < 71 || n > 71 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.DefinitionHash {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if !(v.Readiness).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeEndpointDescription() (*EndpointDescription, error) {
+	previousCeiling := r.ceiling
+	defer func() { r.ceiling = previousCeiling }()
+	r.ceiling = 1000
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.checkEncodedSize(1048576); err != nil {
+		return nil, err
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &EndpointDescription{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseEndpointDescriptionOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "program":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Program = x
+			case "version":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Version = x
+			case "services":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := decodeList(r, (*reader).decodeEndpointServiceState)
+				if err != nil {
+					return nil, err
+				}
+				v.Services = x
+			case "refusal":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.decodeEndpointRefusalDetail()
+				if err != nil {
+					return nil, err
+				}
+				v.Refusal = x
+			case "reason":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
+			case "checks":
+				if seen&64 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 64
+				x, err := decodeList(r, (*reader).decodeEndpointProducerCheck)
+				if err != nil {
+					return nil, err
+				}
+				v.Checks = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&47 != 47 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Program); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Version); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Services); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Reason); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Checks); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeEndpointDescriptionResult() (*EndpointDescriptionResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &EndpointDescriptionResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeEndpointDescription()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAResolverResolveArguments() (*oaResolverResolveArguments, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -8403,6 +11136,83 @@ func (r *reader) decodeOAResolverResolveArguments() (*oaResolverResolveArguments
 	r.depth--
 	if seen&1 != 1 {
 		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAResolverResolveOnMachineArguments() (*oaResolverResolveOnMachineArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaResolverResolveOnMachineArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "request":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeResolveRequest()
+				if err != nil {
+					return nil, err
+				}
+				v.Request = *x
+			case "binding_name":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.BindingName = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.BindingName); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.BindingName {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
 	}
 	return v, nil
 }
@@ -8961,6 +11771,273 @@ func (r *reader) decodeOARegistryV2ObserveArguments() (*oaRegistryV2ObserveArgum
 	r.depth--
 	if seen&3 != 3 {
 		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV2DeclarationsPinnedArguments() (*oaRegistryV2DeclarationsPinnedArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2DeclarationsPinnedArguments{}
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			_ = key
+			return nil, r.refuse("unknown_field")
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV2DeclarePinnedArguments() (*oaRegistryV2DeclarePinnedArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2DeclarePinnedArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "expected_revision":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.ExpectedRevision = x
+			case "declaration":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.decodePinnedDeclaration()
+				if err != nil {
+					return nil, err
+				}
+				v.Declaration = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.ExpectedRevision); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.ExpectedRevision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV2ReplacePinnedArguments() (*oaRegistryV2ReplacePinnedArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2ReplacePinnedArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "expected_revision":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.ExpectedRevision = x
+			case "declaration":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.decodePinnedDeclaration()
+				if err != nil {
+					return nil, err
+				}
+				v.Declaration = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.ExpectedRevision); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.ExpectedRevision {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV2ObservePinnedArguments() (*oaRegistryV2ObservePinnedArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2ObservePinnedArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "cursor":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cursor = x
+			case "wait_ms":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.WaitMs = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Cursor); n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
 	}
 	return v, nil
 }
@@ -9783,6 +12860,65 @@ func (r *reader) decodeOAResolverResolveResult() (*oaResolverResolveResult, erro
 	return v, nil
 }
 
+func (r *reader) decodeOAResolverResolveOnMachineResult() (*oaResolverResolveOnMachineResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaResolverResolveOnMachineResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeResolveResult()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOACallerObserveResult() (*oaCallerObserveResult, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -10373,6 +13509,242 @@ func (r *reader) decodeOARegistryV2ObserveResult() (*oaRegistryV2ObserveResult, 
 	return v, nil
 }
 
+func (r *reader) decodeOARegistryV2DeclarationsPinnedResult() (*oaRegistryV2DeclarationsPinnedResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2DeclarationsPinnedResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodePinnedDeclarationList()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV2DeclarePinnedResult() (*oaRegistryV2DeclarePinnedResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2DeclarePinnedResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeDeclarationChange()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV2ReplacePinnedResult() (*oaRegistryV2ReplacePinnedResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2ReplacePinnedResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeDeclarationChange()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOARegistryV2ObservePinnedResult() (*oaRegistryV2ObservePinnedResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaRegistryV2ObservePinnedResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodePinnedDeclarationObservation()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAApplicationsRegisterResult() (*oaApplicationsRegisterResult, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -10859,9 +14231,982 @@ func Decode(in []byte) (*ResolveResult, error) {
 	return v, nil
 }
 
+// ToJSON writes one record of this package, given as a value or a pointer,
+// as JSON laid out as its documents are and without the document terminator.
+// Anything else, a nil pointer included, is refused with wrong_type.
+func ToJSON(v any) (out []byte, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				out, err = nil, e
+				return
+			}
+			panic(p)
+		}
+	}()
+	switch v := v.(type) {
+	case ResolveRequest:
+		return encResolveRequest(nil, &v, 0), nil
+	case *ResolveRequest:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encResolveRequest(nil, v, 0), nil
+	case ServiceReference:
+		return encServiceReference(nil, &v, 0), nil
+	case *ServiceReference:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encServiceReference(nil, v, 0), nil
+	case ResolveResult:
+		return encResolveResult(nil, &v, 0), nil
+	case *ResolveResult:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encResolveResult(nil, v, 0), nil
+	case BootstrapObservation:
+		return encBootstrapObservation(nil, &v, 0), nil
+	case *BootstrapObservation:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encBootstrapObservation(nil, v, 0), nil
+	case CapabilityObservation:
+		return encCapabilityObservation(nil, &v, 0), nil
+	case *CapabilityObservation:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encCapabilityObservation(nil, v, 0), nil
+	case RuntimeObservation:
+		return encRuntimeObservation(nil, &v, 0), nil
+	case *RuntimeObservation:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encRuntimeObservation(nil, v, 0), nil
+	case CallerAttribute:
+		return encCallerAttribute(nil, &v, 0), nil
+	case *CallerAttribute:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encCallerAttribute(nil, v, 0), nil
+	case CallerObservation:
+		return encCallerObservation(nil, &v, 0), nil
+	case *CallerObservation:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encCallerObservation(nil, v, 0), nil
+	case ServiceState:
+		return encServiceState(nil, &v, 0), nil
+	case *ServiceState:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encServiceState(nil, v, 0), nil
+	case Description:
+		return encDescription(nil, &v, 0), nil
+	case *Description:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDescription(nil, v, 0), nil
+	case RemoteTrust:
+		return encRemoteTrust(nil, &v, 0), nil
+	case *RemoteTrust:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encRemoteTrust(nil, v, 0), nil
+	case DeclarationCeiling:
+		return encDeclarationCeiling(nil, &v, 0), nil
+	case *DeclarationCeiling:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationCeiling(nil, v, 0), nil
+	case DeclarationHost:
+		return encDeclarationHost(nil, &v, 0), nil
+	case *DeclarationHost:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationHost(nil, v, 0), nil
+	case DeclarationExtension:
+		return encDeclarationExtension(nil, &v, 0), nil
+	case *DeclarationExtension:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationExtension(nil, v, 0), nil
+	case Declaration:
+		return encDeclaration(nil, &v, 0), nil
+	case *Declaration:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclaration(nil, v, 0), nil
+	case DeclarationWithExtensions:
+		return encDeclarationWithExtensions(nil, &v, 0), nil
+	case *DeclarationWithExtensions:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationWithExtensions(nil, v, 0), nil
+	case HostReading:
+		return encHostReading(nil, &v, 0), nil
+	case *HostReading:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encHostReading(nil, v, 0), nil
+	case DeclarationState:
+		return encDeclarationState(nil, &v, 0), nil
+	case *DeclarationState:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationState(nil, v, 0), nil
+	case DeclarationList:
+		return encDeclarationList(nil, &v, 0), nil
+	case *DeclarationList:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationList(nil, v, 0), nil
+	case DeclarationChange:
+		return encDeclarationChange(nil, &v, 0), nil
+	case *DeclarationChange:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationChange(nil, v, 0), nil
+	case DeclarationObservation:
+		return encDeclarationObservation(nil, &v, 0), nil
+	case *DeclarationObservation:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationObservation(nil, v, 0), nil
+	case DeclarationStateV2:
+		return encDeclarationStateV2(nil, &v, 0), nil
+	case *DeclarationStateV2:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationStateV2(nil, v, 0), nil
+	case DeclarationListV2:
+		return encDeclarationListV2(nil, &v, 0), nil
+	case *DeclarationListV2:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationListV2(nil, v, 0), nil
+	case DeclarationObservationV2:
+		return encDeclarationObservationV2(nil, &v, 0), nil
+	case *DeclarationObservationV2:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encDeclarationObservationV2(nil, v, 0), nil
+	case PinnedDeclaration:
+		return encPinnedDeclaration(nil, &v, 0), nil
+	case *PinnedDeclaration:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPinnedDeclaration(nil, v, 0), nil
+	case PinnedDeclarationState:
+		return encPinnedDeclarationState(nil, &v, 0), nil
+	case *PinnedDeclarationState:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPinnedDeclarationState(nil, v, 0), nil
+	case PinnedDeclarationList:
+		return encPinnedDeclarationList(nil, &v, 0), nil
+	case *PinnedDeclarationList:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPinnedDeclarationList(nil, v, 0), nil
+	case PinnedDeclarationObservation:
+		return encPinnedDeclarationObservation(nil, &v, 0), nil
+	case *PinnedDeclarationObservation:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encPinnedDeclarationObservation(nil, v, 0), nil
+	case ApplicationInterface:
+		return encApplicationInterface(nil, &v, 0), nil
+	case *ApplicationInterface:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationInterface(nil, v, 0), nil
+	case ApplicationActivationRecipe:
+		return encApplicationActivationRecipe(nil, &v, 0), nil
+	case *ApplicationActivationRecipe:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationActivationRecipe(nil, v, 0), nil
+	case ApplicationDescriptor:
+		return encApplicationDescriptor(nil, &v, 0), nil
+	case *ApplicationDescriptor:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationDescriptor(nil, v, 0), nil
+	case ApplicationContext:
+		return encApplicationContext(nil, &v, 0), nil
+	case *ApplicationContext:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationContext(nil, v, 0), nil
+	case ApplicationPresence:
+		return encApplicationPresence(nil, &v, 0), nil
+	case *ApplicationPresence:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationPresence(nil, v, 0), nil
+	case ApplicationInstance:
+		return encApplicationInstance(nil, &v, 0), nil
+	case *ApplicationInstance:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationInstance(nil, v, 0), nil
+	case ApplicationEntry:
+		return encApplicationEntry(nil, &v, 0), nil
+	case *ApplicationEntry:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationEntry(nil, v, 0), nil
+	case ApplicationChange:
+		return encApplicationChange(nil, &v, 0), nil
+	case *ApplicationChange:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationChange(nil, v, 0), nil
+	case ApplicationPage:
+		return encApplicationPage(nil, &v, 0), nil
+	case *ApplicationPage:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationPage(nil, v, 0), nil
+	case ApplicationActivationResult:
+		return encApplicationActivationResult(nil, &v, 0), nil
+	case *ApplicationActivationResult:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationActivationResult(nil, v, 0), nil
+	case ApplicationStart:
+		return encApplicationStart(nil, &v, 0), nil
+	case *ApplicationStart:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationStart(nil, v, 0), nil
+	case ApplicationStartPage:
+		return encApplicationStartPage(nil, &v, 0), nil
+	case *ApplicationStartPage:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encApplicationStartPage(nil, v, 0), nil
+	case EndpointRefusalDetail:
+		return encEndpointRefusalDetail(nil, &v, 0), nil
+	case *EndpointRefusalDetail:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encEndpointRefusalDetail(nil, v, 0), nil
+	case EndpointProducerCheck:
+		return encEndpointProducerCheck(nil, &v, 0), nil
+	case *EndpointProducerCheck:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encEndpointProducerCheck(nil, v, 0), nil
+	case EndpointServiceState:
+		return encEndpointServiceState(nil, &v, 0), nil
+	case *EndpointServiceState:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encEndpointServiceState(nil, v, 0), nil
+	case EndpointDescription:
+		return encEndpointDescription(nil, &v, 0), nil
+	case *EndpointDescription:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encEndpointDescription(nil, v, 0), nil
+	case EndpointDescriptionResult:
+		return encEndpointDescriptionResult(nil, &v, 0), nil
+	case *EndpointDescriptionResult:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encEndpointDescriptionResult(nil, v, 0), nil
+	}
+	return nil, &Refusal{Word: "wrong_type"}
+}
+
+// FromJSON reads one record from data into v, a pointer to a record of this
+// package. A refused input returns *Refusal.
+func FromJSON(data []byte, v any) error {
+	r := &reader{buf: data}
+	r.ws()
+	switch p := v.(type) {
+	case *ResolveRequest:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeResolveRequest()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ServiceReference:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeServiceReference()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ResolveResult:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeResolveResult()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *BootstrapObservation:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeBootstrapObservation()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *CapabilityObservation:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeCapabilityObservation()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *RuntimeObservation:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeRuntimeObservation()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *CallerAttribute:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeCallerAttribute()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *CallerObservation:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeCallerObservation()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ServiceState:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeServiceState()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *Description:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDescription()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *RemoteTrust:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeRemoteTrust()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationCeiling:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationCeiling()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationHost:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationHost()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationExtension:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationExtension()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *Declaration:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclaration()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationWithExtensions:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationWithExtensions()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *HostReading:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeHostReading()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationState:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationState()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationList:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationList()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationChange:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationChange()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationObservation:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationObservation()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationStateV2:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationStateV2()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationListV2:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationListV2()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *DeclarationObservationV2:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeDeclarationObservationV2()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PinnedDeclaration:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePinnedDeclaration()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PinnedDeclarationState:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePinnedDeclarationState()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PinnedDeclarationList:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePinnedDeclarationList()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *PinnedDeclarationObservation:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodePinnedDeclarationObservation()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationInterface:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationInterface()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationActivationRecipe:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationActivationRecipe()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationDescriptor:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationDescriptor()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationContext:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationContext()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationPresence:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationPresence()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationInstance:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationInstance()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationEntry:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationEntry()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationChange:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationChange()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationPage:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationPage()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationActivationResult:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationActivationResult()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationStart:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationStart()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ApplicationStartPage:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeApplicationStartPage()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *EndpointRefusalDetail:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeEndpointRefusalDetail()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *EndpointProducerCheck:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeEndpointProducerCheck()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *EndpointServiceState:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeEndpointServiceState()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *EndpointDescription:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeEndpointDescription()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *EndpointDescriptionResult:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeEndpointDescriptionResult()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	}
+	return &Refusal{Word: "wrong_type"}
+}
+
 // refusals is in the order two of them are chosen between.
 
-var refusals = []string{"malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "trailing_bytes"}
+var refusals = []string{"malformed", "bad_string", "number_spelling", "wrong_type", "depth_exceeded", "duplicate_key", "duplicate_field", "unknown_field", "missing_field", "bad_enum", "bad_value", "trailing_bytes"}
 
 func refusalRank(word string) int {
 	for i, w := range refusals {
@@ -10902,6 +15247,17 @@ func ServiceName(frame []byte) (string, error) {
 		return "", err
 	}
 	return v.Service, nil
+}
+
+// ServiceMethod validates the complete request envelope and version and returns
+// its untrusted routing pair. Dispatchers retain method and typed argument checks.
+// It exposes no arguments and supplies no caller authority or handler outcome.
+func ServiceMethod(frame []byte) (service string, method string, err error) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return "", "", err
+	}
+	return v.Service, v.Method, nil
 }
 
 // ExchangeFrame returns the response associated with this call. Correlation,
@@ -11000,6 +15356,7 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 // EndpointContract is abstraction.facade/endpoint@1, which every dispatcher
 // answers beside its own service.
 const EndpointContract = "abstraction.facade/endpoint@1"
+const EndpointV2Contract = "abstraction.facade/endpoint@2"
 
 // DescribedService is a dispatcher of any generated package, as
 // abstraction.facade/endpoint@1 Describe lists it.
@@ -11012,11 +15369,17 @@ type DescribedService interface {
 // provider's own display name and version, never authority. A frame for another
 // service reads unknown_service.
 func DescribeEndpoint(frame []byte, program, version string, services ...DescribedService) ([]byte, error) {
+	return DescribeEndpointWithChecks(frame, program, version, nil, services...)
+}
+
+// DescribeEndpointWithChecks projects already captured producer observations.
+// It performs no verification, reconciliation or readiness inference.
+func DescribeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...DescribedService) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
 	}
-	if v.Service != EndpointContract {
+	if v.Service != EndpointContract && v.Service != EndpointV2Contract {
 		return serviceReply(v, "", DispatchError("unknown_service"))
 	}
 	if v.Method != "Describe" {
@@ -11036,6 +15399,9 @@ func DescribeEndpoint(frame []byte, program, version string, services ...Describ
 	}
 	if !empty {
 		return serviceReply(v, "", &Refusal{Word: "unknown_field"})
+	}
+	if v.Service == EndpointV2Contract {
+		return describeEndpointV2(v, program, version, checks, services...)
 	}
 	out := append([]byte(nil), "{\"value\":{\"outcome\":\"described\",\"program\":"...)
 	out = esc(out, program)
@@ -11097,16 +15463,21 @@ type ServedService interface {
 // frame goes to the service it names. A service that takes only one-way frames
 // reads wrong_mode, and a frame naming none of them reads unknown_service.
 func ServeEndpoint(frame []byte, program, version string, services ...ServedService) ([]byte, error) {
+	return ServeEndpointWithChecks(frame, program, version, nil, services...)
+}
+
+// ServeEndpointWithChecks supplies one program-level observation list.
+func ServeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
 	}
-	if v.Service == EndpointContract {
+	if v.Service == EndpointContract || v.Service == EndpointV2Contract {
 		described := make([]DescribedService, len(services))
 		for i, service := range services {
 			described[i] = service
 		}
-		return DescribeEndpoint(frame, program, version, described...)
+		return DescribeEndpointWithChecks(frame, program, version, checks, described...)
 	}
 	for _, service := range services {
 		if service.ServiceContract() != v.Service {
@@ -11120,8 +15491,144 @@ func ServeEndpoint(frame []byte, program, version string, services ...ServedServ
 	return serviceReply(v, "", DispatchError("unknown_service"))
 }
 
+func describeEndpointV2(v *oaServiceFrame, program, version string, checks []EndpointProducerCheck, services ...DescribedService) (out []byte, err error) {
+	bounded := func() ([]byte, error) {
+		description := EndpointDescription{Outcome: EndpointDescriptionOutcomeUnavailable, Reason: "bound:reply_bytes"}
+		payload := encEndpointDescriptionResult(nil, &EndpointDescriptionResult{Value: description}, 1)
+		return serviceReply(v, Raw(payload), nil)
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			if _, ok := p.(*Refusal); ok {
+				out, err = bounded()
+				return
+			}
+			panic(p)
+		}
+	}()
+	description := EndpointDescription{Outcome: EndpointDescriptionOutcomeDescribed, Program: program, Version: version, Checks: checks}
+	for _, service := range services {
+		contract, ready, why := service.DescribeService()
+		readiness := EndpointServiceReadinessNotReady
+		if ready {
+			readiness = EndpointServiceReadinessReady
+			why = ""
+		}
+		state := EndpointServiceState{Service: contract, Readiness: readiness, Reason: why}
+		if metadata, ok := service.(interface {
+			DescribeServiceMetadata() ([]string, map[string]string)
+		}); ok {
+			state.Guarantees, state.Capabilities = metadata.DescribeServiceMetadata()
+		}
+		if hashed, ok := service.(interface{ DescribeServiceDefinitionHash() string }); ok {
+			state.DefinitionHash = hashed.DescribeServiceDefinitionHash()
+		} else {
+			description = EndpointDescription{Outcome: EndpointDescriptionOutcomeUnsupported, Reason: "unsupported:not_implemented"}
+			break
+		}
+		description.Services = append(description.Services, state)
+	}
+	payload := encEndpointDescriptionResult(nil, &EndpointDescriptionResult{Value: description}, 1)
+	r := &reader{buf: payload, depth: 1}
+	if _, err := r.decodeEndpointDescriptionResult(); err != nil {
+		return bounded()
+	}
+	out, err = serviceReply(v, Raw(payload), nil)
+	if err == nil && len(out) > 1048576 {
+		return bounded()
+	}
+	return out, err
+}
+
+// ServeEndpointRemote admits a validated request before its selected handler.
+// The receiving runtime supplies trusted services and the live authority check.
+// Missing metadata is local. This helper grants no authority and retries nothing.
+func ServeEndpointRemote(frame []byte, program, version string, admit func(contract, method, profile string) error, services ...ServedService) ([]byte, error) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return nil, err
+	}
+	authorize := func(profile string) (err error) {
+		switch profile {
+		case "see", "call", "delegate":
+		case "person":
+			return &ServiceError{Code: "forbidden", Message: "remote:person_only"}
+		default:
+			return &ServiceError{Code: "unsupported", Message: "remote:local_only"}
+		}
+		if admit == nil {
+			return &ServiceError{Code: "forbidden", Message: "remote admission required"}
+		}
+		defer func() {
+			if recover() != nil {
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}()
+		return admit(v.Service, v.Method, profile)
+	}
+	if v.Service == EndpointContract || v.Service == EndpointV2Contract {
+		if v.Method != "Describe" {
+			return serviceReply(v, "", DispatchError("unknown_method"))
+		}
+		profile := "local"
+		selected := false
+		for _, service := range services {
+			if service.ServiceContract() == v.Service {
+				profile = RemoteMethodProfile(service, v.Service, v.Method)
+				selected = true
+				break
+			}
+		}
+		if !selected && v.Service == "abstraction.facade/endpoint@1" {
+			profile = RemoteMethodProfile(&EndpointDispatcher{}, v.Service, v.Method)
+		}
+
+		_ = selected
+		if err := authorize(profile); err != nil {
+			return serviceReply(v, "", err)
+		}
+		described := make([]DescribedService, len(services))
+		for i, service := range services {
+			described[i] = service
+		}
+		return DescribeEndpoint(frame, program, version, described...)
+	}
+	for _, service := range services {
+		if service.ServiceContract() != v.Service {
+			continue
+		}
+		exchanger, ok := service.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+		if !ok {
+			return serviceReply(v, "", DispatchError("wrong_mode"))
+		}
+		if err := authorize(RemoteMethodProfile(service, v.Service, v.Method)); err != nil {
+			return serviceReply(v, "", err)
+		}
+		return exchanger.ExchangeFrame(frame)
+	}
+	return serviceReply(v, "", DispatchError("unknown_service"))
+}
+
+// RemoteMethodProfile reads generated dispatch metadata. Missing or unknown metadata is local.
+// The profile grants no authority and promises no retry safety.
+func RemoteMethodProfile(service interface{}, contract, method string) string {
+	if provider, ok := service.(interface {
+		RemoteMethodProfile(string, string) (string, bool)
+	}); ok {
+		profile, known := provider.RemoteMethodProfile(contract, method)
+		if known {
+			switch profile {
+			case "local", "see", "call", "delegate", "person":
+				return profile
+			}
+		}
+	}
+	return "local"
+}
+
 type Resolver interface {
 	Resolve(request ResolveRequest) (ResolveResult, error)
+	ResolveOnMachine(request ResolveRequest, bindingName string) (ResolveResult, error)
 }
 type ResolverTransport interface {
 	FrameExchanger
@@ -11132,6 +15639,24 @@ func NewResolverClient(t ResolverTransport) *ResolverClient { return &ResolverCl
 
 type ResolverDispatcher struct{ Handler Resolver }
 
+func (d *ResolverDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
+	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
+		return "see", true
+	}
+	if contract == "abstraction.facade/endpoint@2" && method == "Describe" {
+		return "see", true
+	}
+	if contract != d.ServiceContract() {
+		return "local", false
+	}
+	switch method {
+	case "Resolve":
+		return "local", true
+	case "ResolveOnMachine":
+		return "local", true
+	}
+	return "local", false
+}
 func (c *ResolverClient) Resolve(request ResolveRequest) (result ResolveResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -11174,6 +15699,48 @@ func (c *ResolverClient) Resolve(request ResolveRequest) (result ResolveResult, 
 	result = decoded.Value
 	return
 }
+func (c *ResolverClient) ResolveOnMachine(request ResolveRequest, bindingName string) (result ResolveResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaResolverResolveOnMachineArguments{Request: request, BindingName: bindingName}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/resolver@1", Method: "ResolveOnMachine", Arguments: Raw(encOAResolverResolveOnMachineArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = c.transport.ExchangeFrame(frame)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaResolverResolveOnMachineResult
+	decoded, err = r.decodeOAResolverResolveOnMachineResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
 
 // DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
 // ready unless its handler implements Ready() (bool, string) and reports otherwise.
@@ -11200,6 +15767,11 @@ func (d *ResolverDispatcher) DescribeServiceMetadata() (guarantees []string, cap
 
 // ServiceContract is the wire name ServeEndpoint routes this dispatcher's frames by.
 func (d *ResolverDispatcher) ServiceContract() string { return "abstraction.facade/resolver@1" }
+
+// DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
+func (d *ResolverDispatcher) DescribeServiceDefinitionHash() string {
+	return "sha256:ca1581e56e43ef1b91dc183fe8eb5124bb071a2ad95ca9174b495252bda27c41"
+}
 func (d *ResolverDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
 	if err != nil {
@@ -11211,6 +15783,8 @@ func (d *ResolverDispatcher) WriteFrame(frame []byte) error {
 	switch v.Method {
 	case "Resolve":
 		return DispatchError("wrong_mode")
+	case "ResolveOnMachine":
+		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
 	}
@@ -11221,6 +15795,9 @@ func (d *ResolverDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		return nil, err
 	}
 	if v.Service == EndpointContract {
+		return DescribeEndpoint(frame, "", "", d)
+	}
+	if v.Service == EndpointV2Contract {
 		return DescribeEndpoint(frame, "", "", d)
 	}
 	if v.Service != "abstraction.facade/resolver@1" {
@@ -11239,6 +15816,19 @@ func (d *ResolverDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
 		payload, err := d.invokeResolve(args)
+		return serviceReply(v, payload, err)
+	case "ResolveOnMachine":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAResolverResolveOnMachineArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		payload, err := d.invokeResolveOnMachine(args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
@@ -11276,6 +15866,38 @@ func (d *ResolverDispatcher) invokeResolve(args *oaResolverResolveArguments) (pa
 	}
 	return
 }
+func (d *ResolverDispatcher) invokeResolveOnMachine(args *oaResolverResolveOnMachineArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}
+	}()
+	var result ResolveResult
+	result, err = d.Handler.ResolveOnMachine(args.Request, args.BindingName)
+	if err != nil {
+		return
+	}
+	value := oaResolverResolveOnMachineResult{Value: result}
+	payload = Raw(encOAResolverResolveOnMachineResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOAResolverResolveOnMachineResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
 
 type Caller interface {
 	Observe() (CallerObservation, error)
@@ -11289,6 +15911,22 @@ func NewCallerClient(t CallerTransport) *CallerClient { return &CallerClient{tra
 
 type CallerDispatcher struct{ Handler Caller }
 
+func (d *CallerDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
+	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
+		return "see", true
+	}
+	if contract == "abstraction.facade/endpoint@2" && method == "Describe" {
+		return "see", true
+	}
+	if contract != d.ServiceContract() {
+		return "local", false
+	}
+	switch method {
+	case "Observe":
+		return "local", true
+	}
+	return "local", false
+}
 func (c *CallerClient) Observe() (result CallerObservation, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -11357,6 +15995,11 @@ func (d *CallerDispatcher) DescribeServiceMetadata() (guarantees []string, capab
 
 // ServiceContract is the wire name ServeEndpoint routes this dispatcher's frames by.
 func (d *CallerDispatcher) ServiceContract() string { return "abstraction.facade/caller@1" }
+
+// DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
+func (d *CallerDispatcher) DescribeServiceDefinitionHash() string {
+	return "sha256:fc1fafc25e3641109e47b2c79eda6dd6692230b5b50fde0b2fff0916e2532230"
+}
 func (d *CallerDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
 	if err != nil {
@@ -11378,6 +16021,9 @@ func (d *CallerDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		return nil, err
 	}
 	if v.Service == EndpointContract {
+		return DescribeEndpoint(frame, "", "", d)
+	}
+	if v.Service == EndpointV2Contract {
 		return DescribeEndpoint(frame, "", "", d)
 	}
 	if v.Service != "abstraction.facade/caller@1" {
@@ -11446,6 +16092,19 @@ func NewEndpointClient(t EndpointTransport) *EndpointClient { return &EndpointCl
 
 type EndpointDispatcher struct{ Handler Endpoint }
 
+func (d *EndpointDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
+	if contract == "abstraction.facade/endpoint@2" && method == "Describe" {
+		return "see", true
+	}
+	if contract != d.ServiceContract() {
+		return "local", false
+	}
+	switch method {
+	case "Describe":
+		return "see", true
+	}
+	return "local", false
+}
 func (c *EndpointClient) Describe() (result Description, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -11514,6 +16173,11 @@ func (d *EndpointDispatcher) DescribeServiceMetadata() (guarantees []string, cap
 
 // ServiceContract is the wire name ServeEndpoint routes this dispatcher's frames by.
 func (d *EndpointDispatcher) ServiceContract() string { return "abstraction.facade/endpoint@1" }
+
+// DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
+func (d *EndpointDispatcher) DescribeServiceDefinitionHash() string {
+	return "sha256:796f470671c311dca05c25fd85a45328e5239cdda400b4d9c6778d4f55ef7c8f"
+}
 func (d *EndpointDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
 	if err != nil {
@@ -11533,6 +16197,9 @@ func (d *EndpointDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
+	}
+	if v.Service == EndpointV2Contract {
+		return DescribeEndpoint(frame, "", "", d)
 	}
 	if v.Service != "abstraction.facade/endpoint@1" {
 		return serviceReply(v, "", DispatchError("unknown_service"))
@@ -11603,6 +16270,28 @@ func NewRegistryClient(t RegistryTransport) *RegistryClient { return &RegistryCl
 
 type RegistryDispatcher struct{ Handler Registry }
 
+func (d *RegistryDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
+	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
+		return "see", true
+	}
+	if contract == "abstraction.facade/endpoint@2" && method == "Describe" {
+		return "see", true
+	}
+	if contract != d.ServiceContract() {
+		return "local", false
+	}
+	switch method {
+	case "Declarations":
+		return "local", true
+	case "Declare":
+		return "local", true
+	case "Withdraw":
+		return "local", true
+	case "Observe":
+		return "local", true
+	}
+	return "local", false
+}
 func (c *RegistryClient) Declarations() (result DeclarationList, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -11797,6 +16486,11 @@ func (d *RegistryDispatcher) DescribeServiceMetadata() (guarantees []string, cap
 
 // ServiceContract is the wire name ServeEndpoint routes this dispatcher's frames by.
 func (d *RegistryDispatcher) ServiceContract() string { return "abstraction.facade/registry@1" }
+
+// DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
+func (d *RegistryDispatcher) DescribeServiceDefinitionHash() string {
+	return "sha256:dcc146369655f98e19c0057c7edfa4e34757024b23d78b7a869c256edfed1308"
+}
 func (d *RegistryDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
 	if err != nil {
@@ -11824,6 +16518,9 @@ func (d *RegistryDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		return nil, err
 	}
 	if v.Service == EndpointContract {
+		return DescribeEndpoint(frame, "", "", d)
+	}
+	if v.Service == EndpointV2Contract {
 		return DescribeEndpoint(frame, "", "", d)
 	}
 	if v.Service != "abstraction.facade/registry@1" {
@@ -12020,6 +16717,10 @@ type RegistryV2 interface {
 	Declare(expectedRevision string, declaration DeclarationWithExtensions) (DeclarationChange, error)
 	Withdraw(expectedRevision, name string) (DeclarationChange, error)
 	Observe(cursor string, waitMs int64) (DeclarationObservationV2, error)
+	DeclarationsPinned() (PinnedDeclarationList, error)
+	DeclarePinned(expectedRevision string, declaration PinnedDeclaration) (DeclarationChange, error)
+	ReplacePinned(expectedRevision string, declaration PinnedDeclaration) (DeclarationChange, error)
+	ObservePinned(cursor string, waitMs int64) (PinnedDeclarationObservation, error)
 }
 type RegistryV2Transport interface {
 	FrameExchanger
@@ -12032,6 +16733,36 @@ func NewRegistryV2Client(t RegistryV2Transport) *RegistryV2Client {
 
 type RegistryV2Dispatcher struct{ Handler RegistryV2 }
 
+func (d *RegistryV2Dispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
+	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
+		return "see", true
+	}
+	if contract == "abstraction.facade/endpoint@2" && method == "Describe" {
+		return "see", true
+	}
+	if contract != d.ServiceContract() {
+		return "local", false
+	}
+	switch method {
+	case "Declarations":
+		return "local", true
+	case "Declare":
+		return "local", true
+	case "Withdraw":
+		return "local", true
+	case "Observe":
+		return "local", true
+	case "DeclarationsPinned":
+		return "local", true
+	case "DeclarePinned":
+		return "local", true
+	case "ReplacePinned":
+		return "local", true
+	case "ObservePinned":
+		return "local", true
+	}
+	return "local", false
+}
 func (c *RegistryV2Client) Declarations() (result DeclarationListV2, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -12200,6 +16931,174 @@ func (c *RegistryV2Client) Observe(cursor string, waitMs int64) (result Declarat
 	result = decoded.Value
 	return
 }
+func (c *RegistryV2Client) DeclarationsPinned() (result PinnedDeclarationList, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaRegistryV2DeclarationsPinnedArguments{}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/registry@2", Method: "DeclarationsPinned", Arguments: Raw(encOARegistryV2DeclarationsPinnedArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = c.transport.ExchangeFrame(frame)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaRegistryV2DeclarationsPinnedResult
+	decoded, err = r.decodeOARegistryV2DeclarationsPinnedResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *RegistryV2Client) DeclarePinned(expectedRevision string, declaration PinnedDeclaration) (result DeclarationChange, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaRegistryV2DeclarePinnedArguments{ExpectedRevision: expectedRevision, Declaration: declaration}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/registry@2", Method: "DeclarePinned", Arguments: Raw(encOARegistryV2DeclarePinnedArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = c.transport.ExchangeFrame(frame)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaRegistryV2DeclarePinnedResult
+	decoded, err = r.decodeOARegistryV2DeclarePinnedResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *RegistryV2Client) ReplacePinned(expectedRevision string, declaration PinnedDeclaration) (result DeclarationChange, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaRegistryV2ReplacePinnedArguments{ExpectedRevision: expectedRevision, Declaration: declaration}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/registry@2", Method: "ReplacePinned", Arguments: Raw(encOARegistryV2ReplacePinnedArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = c.transport.ExchangeFrame(frame)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaRegistryV2ReplacePinnedResult
+	decoded, err = r.decodeOARegistryV2ReplacePinnedResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *RegistryV2Client) ObservePinned(cursor string, waitMs int64) (result PinnedDeclarationObservation, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaRegistryV2ObservePinnedArguments{Cursor: cursor, WaitMs: waitMs}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/registry@2", Method: "ObservePinned", Arguments: Raw(encOARegistryV2ObservePinnedArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = c.transport.ExchangeFrame(frame)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaRegistryV2ObservePinnedResult
+	decoded, err = r.decodeOARegistryV2ObservePinnedResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
 
 // DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
 // ready unless its handler implements Ready() (bool, string) and reports otherwise.
@@ -12226,6 +17125,11 @@ func (d *RegistryV2Dispatcher) DescribeServiceMetadata() (guarantees []string, c
 
 // ServiceContract is the wire name ServeEndpoint routes this dispatcher's frames by.
 func (d *RegistryV2Dispatcher) ServiceContract() string { return "abstraction.facade/registry@2" }
+
+// DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
+func (d *RegistryV2Dispatcher) DescribeServiceDefinitionHash() string {
+	return "sha256:4c9bc3f22532db09cc1bd6b9706b129d3c0e75fbf35f314e78f8bf7f7eaa6e62"
+}
 func (d *RegistryV2Dispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
 	if err != nil {
@@ -12243,6 +17147,14 @@ func (d *RegistryV2Dispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("wrong_mode")
 	case "Observe":
 		return DispatchError("wrong_mode")
+	case "DeclarationsPinned":
+		return DispatchError("wrong_mode")
+	case "DeclarePinned":
+		return DispatchError("wrong_mode")
+	case "ReplacePinned":
+		return DispatchError("wrong_mode")
+	case "ObservePinned":
+		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
 	}
@@ -12253,6 +17165,9 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		return nil, err
 	}
 	if v.Service == EndpointContract {
+		return DescribeEndpoint(frame, "", "", d)
+	}
+	if v.Service == EndpointV2Contract {
 		return DescribeEndpoint(frame, "", "", d)
 	}
 	if v.Service != "abstraction.facade/registry@2" {
@@ -12310,6 +17225,58 @@ func (d *RegistryV2Dispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
 		payload, err := d.invokeObserve(args)
+		return serviceReply(v, payload, err)
+	case "DeclarationsPinned":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOARegistryV2DeclarationsPinnedArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		payload, err := d.invokeDeclarationsPinned(args)
+		return serviceReply(v, payload, err)
+	case "DeclarePinned":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOARegistryV2DeclarePinnedArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		payload, err := d.invokeDeclarePinned(args)
+		return serviceReply(v, payload, err)
+	case "ReplacePinned":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOARegistryV2ReplacePinnedArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		payload, err := d.invokeReplacePinned(args)
+		return serviceReply(v, payload, err)
+	case "ObservePinned":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOARegistryV2ObservePinnedArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		payload, err := d.invokeObservePinned(args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
@@ -12443,6 +17410,134 @@ func (d *RegistryV2Dispatcher) invokeObserve(args *oaRegistryV2ObserveArguments)
 	}
 	return
 }
+func (d *RegistryV2Dispatcher) invokeDeclarationsPinned(args *oaRegistryV2DeclarationsPinnedArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}
+	}()
+	var result PinnedDeclarationList
+	result, err = d.Handler.DeclarationsPinned()
+	if err != nil {
+		return
+	}
+	value := oaRegistryV2DeclarationsPinnedResult{Value: result}
+	payload = Raw(encOARegistryV2DeclarationsPinnedResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOARegistryV2DeclarationsPinnedResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *RegistryV2Dispatcher) invokeDeclarePinned(args *oaRegistryV2DeclarePinnedArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}
+	}()
+	var result DeclarationChange
+	result, err = d.Handler.DeclarePinned(args.ExpectedRevision, args.Declaration)
+	if err != nil {
+		return
+	}
+	value := oaRegistryV2DeclarePinnedResult{Value: result}
+	payload = Raw(encOARegistryV2DeclarePinnedResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOARegistryV2DeclarePinnedResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *RegistryV2Dispatcher) invokeReplacePinned(args *oaRegistryV2ReplacePinnedArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}
+	}()
+	var result DeclarationChange
+	result, err = d.Handler.ReplacePinned(args.ExpectedRevision, args.Declaration)
+	if err != nil {
+		return
+	}
+	value := oaRegistryV2ReplacePinnedResult{Value: result}
+	payload = Raw(encOARegistryV2ReplacePinnedResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOARegistryV2ReplacePinnedResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *RegistryV2Dispatcher) invokeObservePinned(args *oaRegistryV2ObservePinnedArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+			}
+		}
+	}()
+	var result PinnedDeclarationObservation
+	result, err = d.Handler.ObservePinned(args.Cursor, args.WaitMs)
+	if err != nil {
+		return
+	}
+	value := oaRegistryV2ObservePinnedResult{Value: result}
+	payload = Raw(encOARegistryV2ObservePinnedResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOARegistryV2ObservePinnedResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
 
 type Applications interface {
 	Register(descriptor ApplicationDescriptor) (ApplicationChange, error)
@@ -12465,6 +17560,36 @@ func NewApplicationsClient(t ApplicationsTransport) *ApplicationsClient {
 
 type ApplicationsDispatcher struct{ Handler Applications }
 
+func (d *ApplicationsDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
+	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
+		return "see", true
+	}
+	if contract == "abstraction.facade/endpoint@2" && method == "Describe" {
+		return "see", true
+	}
+	if contract != d.ServiceContract() {
+		return "local", false
+	}
+	switch method {
+	case "Register":
+		return "local", true
+	case "AskConfirmation":
+		return "local", true
+	case "Remove":
+		return "local", true
+	case "Announce":
+		return "local", true
+	case "Withdraw":
+		return "local", true
+	case "Observe":
+		return "local", true
+	case "Activate":
+		return "local", true
+	case "ListStarts":
+		return "local", true
+	}
+	return "local", false
+}
 func (c *ApplicationsClient) Register(descriptor ApplicationDescriptor) (result ApplicationChange, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -12827,6 +17952,11 @@ func (d *ApplicationsDispatcher) DescribeServiceMetadata() (guarantees []string,
 
 // ServiceContract is the wire name ServeEndpoint routes this dispatcher's frames by.
 func (d *ApplicationsDispatcher) ServiceContract() string { return "abstraction.facade/applications@2" }
+
+// DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
+func (d *ApplicationsDispatcher) DescribeServiceDefinitionHash() string {
+	return "sha256:17df10fee41726ea67f19b4771bf0ab7a873dcfe52c5b7d42b1f620fc12ee397"
+}
 func (d *ApplicationsDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
 	if err != nil {
@@ -12862,6 +17992,9 @@ func (d *ApplicationsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		return nil, err
 	}
 	if v.Service == EndpointContract {
+		return DescribeEndpoint(frame, "", "", d)
+	}
+	if v.Service == EndpointV2Contract {
 		return DescribeEndpoint(frame, "", "", d)
 	}
 	if v.Service != "abstraction.facade/applications@2" {
@@ -13232,3 +18365,203 @@ func (d *ApplicationsDispatcher) invokeListStarts(args *oaApplicationsListStarts
 	}
 	return
 }
+
+func DecodeResolveRequestAt(in []byte,depth,limit int)(*ResolveRequest,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeResolveRequest();return v,r.pos,e}
+func EncodeResolveRequestAt(v *ResolveRequest,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encResolveRequest(nil,v,depth);if _,_,e:=DecodeResolveRequestAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeResolveRequest(v *ResolveRequest)[]byte{return append(EncodeResolveRequestAt(v,0),"\n"...)}
+func DecodeResolveRequest(in []byte)(*ResolveRequest,error){v,n,e:=DecodeResolveRequestAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeServiceReferenceAt(in []byte,depth,limit int)(*ServiceReference,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeServiceReference();return v,r.pos,e}
+func EncodeServiceReferenceAt(v *ServiceReference,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encServiceReference(nil,v,depth);if _,_,e:=DecodeServiceReferenceAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeServiceReference(v *ServiceReference)[]byte{return append(EncodeServiceReferenceAt(v,0),"\n"...)}
+func DecodeServiceReference(in []byte)(*ServiceReference,error){v,n,e:=DecodeServiceReferenceAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeResolveResultAt(in []byte,depth,limit int)(*ResolveResult,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeResolveResult();return v,r.pos,e}
+func EncodeResolveResultAt(v *ResolveResult,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encResolveResult(nil,v,depth);if _,_,e:=DecodeResolveResultAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeResolveResult(v *ResolveResult)[]byte{return append(EncodeResolveResultAt(v,0),"\n"...)}
+func DecodeResolveResult(in []byte)(*ResolveResult,error){v,n,e:=DecodeResolveResultAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeBootstrapObservationAt(in []byte,depth,limit int)(*BootstrapObservation,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeBootstrapObservation();return v,r.pos,e}
+func EncodeBootstrapObservationAt(v *BootstrapObservation,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encBootstrapObservation(nil,v,depth);if _,_,e:=DecodeBootstrapObservationAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeBootstrapObservation(v *BootstrapObservation)[]byte{return append(EncodeBootstrapObservationAt(v,0),"\n"...)}
+func DecodeBootstrapObservation(in []byte)(*BootstrapObservation,error){v,n,e:=DecodeBootstrapObservationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeCapabilityObservationAt(in []byte,depth,limit int)(*CapabilityObservation,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeCapabilityObservation();return v,r.pos,e}
+func EncodeCapabilityObservationAt(v *CapabilityObservation,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encCapabilityObservation(nil,v,depth);if _,_,e:=DecodeCapabilityObservationAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeCapabilityObservation(v *CapabilityObservation)[]byte{return append(EncodeCapabilityObservationAt(v,0),"\n"...)}
+func DecodeCapabilityObservation(in []byte)(*CapabilityObservation,error){v,n,e:=DecodeCapabilityObservationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeRuntimeObservationAt(in []byte,depth,limit int)(*RuntimeObservation,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeRuntimeObservation();return v,r.pos,e}
+func EncodeRuntimeObservationAt(v *RuntimeObservation,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encRuntimeObservation(nil,v,depth);if _,_,e:=DecodeRuntimeObservationAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeRuntimeObservation(v *RuntimeObservation)[]byte{return append(EncodeRuntimeObservationAt(v,0),"\n"...)}
+func DecodeRuntimeObservation(in []byte)(*RuntimeObservation,error){v,n,e:=DecodeRuntimeObservationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeCallerAttributeAt(in []byte,depth,limit int)(*CallerAttribute,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeCallerAttribute();return v,r.pos,e}
+func EncodeCallerAttributeAt(v *CallerAttribute,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encCallerAttribute(nil,v,depth);if _,_,e:=DecodeCallerAttributeAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeCallerAttribute(v *CallerAttribute)[]byte{return append(EncodeCallerAttributeAt(v,0),"\n"...)}
+func DecodeCallerAttribute(in []byte)(*CallerAttribute,error){v,n,e:=DecodeCallerAttributeAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeCallerObservationAt(in []byte,depth,limit int)(*CallerObservation,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeCallerObservation();return v,r.pos,e}
+func EncodeCallerObservationAt(v *CallerObservation,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encCallerObservation(nil,v,depth);if _,_,e:=DecodeCallerObservationAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeCallerObservation(v *CallerObservation)[]byte{return append(EncodeCallerObservationAt(v,0),"\n"...)}
+func DecodeCallerObservation(in []byte)(*CallerObservation,error){v,n,e:=DecodeCallerObservationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeServiceStateAt(in []byte,depth,limit int)(*ServiceState,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeServiceState();return v,r.pos,e}
+func EncodeServiceStateAt(v *ServiceState,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encServiceState(nil,v,depth);if _,_,e:=DecodeServiceStateAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeServiceState(v *ServiceState)[]byte{return append(EncodeServiceStateAt(v,0),"\n"...)}
+func DecodeServiceState(in []byte)(*ServiceState,error){v,n,e:=DecodeServiceStateAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDescriptionAt(in []byte,depth,limit int)(*Description,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDescription();return v,r.pos,e}
+func EncodeDescriptionAt(v *Description,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDescription(nil,v,depth);if _,_,e:=DecodeDescriptionAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDescription(v *Description)[]byte{return append(EncodeDescriptionAt(v,0),"\n"...)}
+func DecodeDescription(in []byte)(*Description,error){v,n,e:=DecodeDescriptionAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeRemoteTrustAt(in []byte,depth,limit int)(*RemoteTrust,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeRemoteTrust();return v,r.pos,e}
+func EncodeRemoteTrustAt(v *RemoteTrust,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encRemoteTrust(nil,v,depth);if _,_,e:=DecodeRemoteTrustAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeRemoteTrust(v *RemoteTrust)[]byte{return append(EncodeRemoteTrustAt(v,0),"\n"...)}
+func DecodeRemoteTrust(in []byte)(*RemoteTrust,error){v,n,e:=DecodeRemoteTrustAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationCeilingAt(in []byte,depth,limit int)(*DeclarationCeiling,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationCeiling();return v,r.pos,e}
+func EncodeDeclarationCeilingAt(v *DeclarationCeiling,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationCeiling(nil,v,depth);if _,_,e:=DecodeDeclarationCeilingAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationCeiling(v *DeclarationCeiling)[]byte{return append(EncodeDeclarationCeilingAt(v,0),"\n"...)}
+func DecodeDeclarationCeiling(in []byte)(*DeclarationCeiling,error){v,n,e:=DecodeDeclarationCeilingAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationHostAt(in []byte,depth,limit int)(*DeclarationHost,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationHost();return v,r.pos,e}
+func EncodeDeclarationHostAt(v *DeclarationHost,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationHost(nil,v,depth);if _,_,e:=DecodeDeclarationHostAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationHost(v *DeclarationHost)[]byte{return append(EncodeDeclarationHostAt(v,0),"\n"...)}
+func DecodeDeclarationHost(in []byte)(*DeclarationHost,error){v,n,e:=DecodeDeclarationHostAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationExtensionAt(in []byte,depth,limit int)(*DeclarationExtension,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationExtension();return v,r.pos,e}
+func EncodeDeclarationExtensionAt(v *DeclarationExtension,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationExtension(nil,v,depth);if _,_,e:=DecodeDeclarationExtensionAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationExtension(v *DeclarationExtension)[]byte{return append(EncodeDeclarationExtensionAt(v,0),"\n"...)}
+func DecodeDeclarationExtension(in []byte)(*DeclarationExtension,error){v,n,e:=DecodeDeclarationExtensionAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationAt(in []byte,depth,limit int)(*Declaration,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclaration();return v,r.pos,e}
+func EncodeDeclarationAt(v *Declaration,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclaration(nil,v,depth);if _,_,e:=DecodeDeclarationAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclaration(v *Declaration)[]byte{return append(EncodeDeclarationAt(v,0),"\n"...)}
+func DecodeDeclaration(in []byte)(*Declaration,error){v,n,e:=DecodeDeclarationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationWithExtensionsAt(in []byte,depth,limit int)(*DeclarationWithExtensions,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationWithExtensions();return v,r.pos,e}
+func EncodeDeclarationWithExtensionsAt(v *DeclarationWithExtensions,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationWithExtensions(nil,v,depth);if _,_,e:=DecodeDeclarationWithExtensionsAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationWithExtensions(v *DeclarationWithExtensions)[]byte{return append(EncodeDeclarationWithExtensionsAt(v,0),"\n"...)}
+func DecodeDeclarationWithExtensions(in []byte)(*DeclarationWithExtensions,error){v,n,e:=DecodeDeclarationWithExtensionsAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeHostReadingAt(in []byte,depth,limit int)(*HostReading,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeHostReading();return v,r.pos,e}
+func EncodeHostReadingAt(v *HostReading,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encHostReading(nil,v,depth);if _,_,e:=DecodeHostReadingAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeHostReading(v *HostReading)[]byte{return append(EncodeHostReadingAt(v,0),"\n"...)}
+func DecodeHostReading(in []byte)(*HostReading,error){v,n,e:=DecodeHostReadingAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationStateAt(in []byte,depth,limit int)(*DeclarationState,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationState();return v,r.pos,e}
+func EncodeDeclarationStateAt(v *DeclarationState,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationState(nil,v,depth);if _,_,e:=DecodeDeclarationStateAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationState(v *DeclarationState)[]byte{return append(EncodeDeclarationStateAt(v,0),"\n"...)}
+func DecodeDeclarationState(in []byte)(*DeclarationState,error){v,n,e:=DecodeDeclarationStateAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationListAt(in []byte,depth,limit int)(*DeclarationList,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationList();return v,r.pos,e}
+func EncodeDeclarationListAt(v *DeclarationList,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationList(nil,v,depth);if _,_,e:=DecodeDeclarationListAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationList(v *DeclarationList)[]byte{return append(EncodeDeclarationListAt(v,0),"\n"...)}
+func DecodeDeclarationList(in []byte)(*DeclarationList,error){v,n,e:=DecodeDeclarationListAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationChangeAt(in []byte,depth,limit int)(*DeclarationChange,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationChange();return v,r.pos,e}
+func EncodeDeclarationChangeAt(v *DeclarationChange,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationChange(nil,v,depth);if _,_,e:=DecodeDeclarationChangeAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationChange(v *DeclarationChange)[]byte{return append(EncodeDeclarationChangeAt(v,0),"\n"...)}
+func DecodeDeclarationChange(in []byte)(*DeclarationChange,error){v,n,e:=DecodeDeclarationChangeAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationObservationAt(in []byte,depth,limit int)(*DeclarationObservation,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationObservation();return v,r.pos,e}
+func EncodeDeclarationObservationAt(v *DeclarationObservation,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationObservation(nil,v,depth);if _,_,e:=DecodeDeclarationObservationAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationObservation(v *DeclarationObservation)[]byte{return append(EncodeDeclarationObservationAt(v,0),"\n"...)}
+func DecodeDeclarationObservation(in []byte)(*DeclarationObservation,error){v,n,e:=DecodeDeclarationObservationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationStateV2At(in []byte,depth,limit int)(*DeclarationStateV2,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationStateV2();return v,r.pos,e}
+func EncodeDeclarationStateV2At(v *DeclarationStateV2,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationStateV2(nil,v,depth);if _,_,e:=DecodeDeclarationStateV2At(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationStateV2(v *DeclarationStateV2)[]byte{return append(EncodeDeclarationStateV2At(v,0),"\n"...)}
+func DecodeDeclarationStateV2(in []byte)(*DeclarationStateV2,error){v,n,e:=DecodeDeclarationStateV2At(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationListV2At(in []byte,depth,limit int)(*DeclarationListV2,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationListV2();return v,r.pos,e}
+func EncodeDeclarationListV2At(v *DeclarationListV2,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationListV2(nil,v,depth);if _,_,e:=DecodeDeclarationListV2At(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationListV2(v *DeclarationListV2)[]byte{return append(EncodeDeclarationListV2At(v,0),"\n"...)}
+func DecodeDeclarationListV2(in []byte)(*DeclarationListV2,error){v,n,e:=DecodeDeclarationListV2At(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeDeclarationObservationV2At(in []byte,depth,limit int)(*DeclarationObservationV2,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeDeclarationObservationV2();return v,r.pos,e}
+func EncodeDeclarationObservationV2At(v *DeclarationObservationV2,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encDeclarationObservationV2(nil,v,depth);if _,_,e:=DecodeDeclarationObservationV2At(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeDeclarationObservationV2(v *DeclarationObservationV2)[]byte{return append(EncodeDeclarationObservationV2At(v,0),"\n"...)}
+func DecodeDeclarationObservationV2(in []byte)(*DeclarationObservationV2,error){v,n,e:=DecodeDeclarationObservationV2At(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePinnedDeclarationAt(in []byte,depth,limit int)(*PinnedDeclaration,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePinnedDeclaration();return v,r.pos,e}
+func EncodePinnedDeclarationAt(v *PinnedDeclaration,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encPinnedDeclaration(nil,v,depth);if _,_,e:=DecodePinnedDeclarationAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodePinnedDeclaration(v *PinnedDeclaration)[]byte{return append(EncodePinnedDeclarationAt(v,0),"\n"...)}
+func DecodePinnedDeclaration(in []byte)(*PinnedDeclaration,error){v,n,e:=DecodePinnedDeclarationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePinnedDeclarationStateAt(in []byte,depth,limit int)(*PinnedDeclarationState,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePinnedDeclarationState();return v,r.pos,e}
+func EncodePinnedDeclarationStateAt(v *PinnedDeclarationState,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encPinnedDeclarationState(nil,v,depth);if _,_,e:=DecodePinnedDeclarationStateAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodePinnedDeclarationState(v *PinnedDeclarationState)[]byte{return append(EncodePinnedDeclarationStateAt(v,0),"\n"...)}
+func DecodePinnedDeclarationState(in []byte)(*PinnedDeclarationState,error){v,n,e:=DecodePinnedDeclarationStateAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePinnedDeclarationListAt(in []byte,depth,limit int)(*PinnedDeclarationList,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePinnedDeclarationList();return v,r.pos,e}
+func EncodePinnedDeclarationListAt(v *PinnedDeclarationList,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encPinnedDeclarationList(nil,v,depth);if _,_,e:=DecodePinnedDeclarationListAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodePinnedDeclarationList(v *PinnedDeclarationList)[]byte{return append(EncodePinnedDeclarationListAt(v,0),"\n"...)}
+func DecodePinnedDeclarationList(in []byte)(*PinnedDeclarationList,error){v,n,e:=DecodePinnedDeclarationListAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodePinnedDeclarationObservationAt(in []byte,depth,limit int)(*PinnedDeclarationObservation,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePinnedDeclarationObservation();return v,r.pos,e}
+func EncodePinnedDeclarationObservationAt(v *PinnedDeclarationObservation,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encPinnedDeclarationObservation(nil,v,depth);if _,_,e:=DecodePinnedDeclarationObservationAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodePinnedDeclarationObservation(v *PinnedDeclarationObservation)[]byte{return append(EncodePinnedDeclarationObservationAt(v,0),"\n"...)}
+func DecodePinnedDeclarationObservation(in []byte)(*PinnedDeclarationObservation,error){v,n,e:=DecodePinnedDeclarationObservationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationInterfaceAt(in []byte,depth,limit int)(*ApplicationInterface,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationInterface();return v,r.pos,e}
+func EncodeApplicationInterfaceAt(v *ApplicationInterface,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationInterface(nil,v,depth);if _,_,e:=DecodeApplicationInterfaceAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationInterface(v *ApplicationInterface)[]byte{return append(EncodeApplicationInterfaceAt(v,0),"\n"...)}
+func DecodeApplicationInterface(in []byte)(*ApplicationInterface,error){v,n,e:=DecodeApplicationInterfaceAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationActivationRecipeAt(in []byte,depth,limit int)(*ApplicationActivationRecipe,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationActivationRecipe();return v,r.pos,e}
+func EncodeApplicationActivationRecipeAt(v *ApplicationActivationRecipe,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationActivationRecipe(nil,v,depth);if _,_,e:=DecodeApplicationActivationRecipeAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationActivationRecipe(v *ApplicationActivationRecipe)[]byte{return append(EncodeApplicationActivationRecipeAt(v,0),"\n"...)}
+func DecodeApplicationActivationRecipe(in []byte)(*ApplicationActivationRecipe,error){v,n,e:=DecodeApplicationActivationRecipeAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationDescriptorAt(in []byte,depth,limit int)(*ApplicationDescriptor,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationDescriptor();return v,r.pos,e}
+func EncodeApplicationDescriptorAt(v *ApplicationDescriptor,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationDescriptor(nil,v,depth);if _,_,e:=DecodeApplicationDescriptorAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationDescriptor(v *ApplicationDescriptor)[]byte{return append(EncodeApplicationDescriptorAt(v,0),"\n"...)}
+func DecodeApplicationDescriptor(in []byte)(*ApplicationDescriptor,error){v,n,e:=DecodeApplicationDescriptorAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationContextAt(in []byte,depth,limit int)(*ApplicationContext,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationContext();return v,r.pos,e}
+func EncodeApplicationContextAt(v *ApplicationContext,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationContext(nil,v,depth);if _,_,e:=DecodeApplicationContextAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationContext(v *ApplicationContext)[]byte{return append(EncodeApplicationContextAt(v,0),"\n"...)}
+func DecodeApplicationContext(in []byte)(*ApplicationContext,error){v,n,e:=DecodeApplicationContextAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationPresenceAt(in []byte,depth,limit int)(*ApplicationPresence,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationPresence();return v,r.pos,e}
+func EncodeApplicationPresenceAt(v *ApplicationPresence,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationPresence(nil,v,depth);if _,_,e:=DecodeApplicationPresenceAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationPresence(v *ApplicationPresence)[]byte{return append(EncodeApplicationPresenceAt(v,0),"\n"...)}
+func DecodeApplicationPresence(in []byte)(*ApplicationPresence,error){v,n,e:=DecodeApplicationPresenceAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationInstanceAt(in []byte,depth,limit int)(*ApplicationInstance,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationInstance();return v,r.pos,e}
+func EncodeApplicationInstanceAt(v *ApplicationInstance,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationInstance(nil,v,depth);if _,_,e:=DecodeApplicationInstanceAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationInstance(v *ApplicationInstance)[]byte{return append(EncodeApplicationInstanceAt(v,0),"\n"...)}
+func DecodeApplicationInstance(in []byte)(*ApplicationInstance,error){v,n,e:=DecodeApplicationInstanceAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationEntryAt(in []byte,depth,limit int)(*ApplicationEntry,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationEntry();return v,r.pos,e}
+func EncodeApplicationEntryAt(v *ApplicationEntry,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationEntry(nil,v,depth);if _,_,e:=DecodeApplicationEntryAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationEntry(v *ApplicationEntry)[]byte{return append(EncodeApplicationEntryAt(v,0),"\n"...)}
+func DecodeApplicationEntry(in []byte)(*ApplicationEntry,error){v,n,e:=DecodeApplicationEntryAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationChangeAt(in []byte,depth,limit int)(*ApplicationChange,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationChange();return v,r.pos,e}
+func EncodeApplicationChangeAt(v *ApplicationChange,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationChange(nil,v,depth);if _,_,e:=DecodeApplicationChangeAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationChange(v *ApplicationChange)[]byte{return append(EncodeApplicationChangeAt(v,0),"\n"...)}
+func DecodeApplicationChange(in []byte)(*ApplicationChange,error){v,n,e:=DecodeApplicationChangeAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationPageAt(in []byte,depth,limit int)(*ApplicationPage,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationPage();return v,r.pos,e}
+func EncodeApplicationPageAt(v *ApplicationPage,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationPage(nil,v,depth);if _,_,e:=DecodeApplicationPageAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationPage(v *ApplicationPage)[]byte{return append(EncodeApplicationPageAt(v,0),"\n"...)}
+func DecodeApplicationPage(in []byte)(*ApplicationPage,error){v,n,e:=DecodeApplicationPageAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationActivationResultAt(in []byte,depth,limit int)(*ApplicationActivationResult,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationActivationResult();return v,r.pos,e}
+func EncodeApplicationActivationResultAt(v *ApplicationActivationResult,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationActivationResult(nil,v,depth);if _,_,e:=DecodeApplicationActivationResultAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationActivationResult(v *ApplicationActivationResult)[]byte{return append(EncodeApplicationActivationResultAt(v,0),"\n"...)}
+func DecodeApplicationActivationResult(in []byte)(*ApplicationActivationResult,error){v,n,e:=DecodeApplicationActivationResultAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationStartAt(in []byte,depth,limit int)(*ApplicationStart,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationStart();return v,r.pos,e}
+func EncodeApplicationStartAt(v *ApplicationStart,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationStart(nil,v,depth);if _,_,e:=DecodeApplicationStartAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationStart(v *ApplicationStart)[]byte{return append(EncodeApplicationStartAt(v,0),"\n"...)}
+func DecodeApplicationStart(in []byte)(*ApplicationStart,error){v,n,e:=DecodeApplicationStartAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeApplicationStartPageAt(in []byte,depth,limit int)(*ApplicationStartPage,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationStartPage();return v,r.pos,e}
+func EncodeApplicationStartPageAt(v *ApplicationStartPage,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationStartPage(nil,v,depth);if _,_,e:=DecodeApplicationStartPageAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeApplicationStartPage(v *ApplicationStartPage)[]byte{return append(EncodeApplicationStartPageAt(v,0),"\n"...)}
+func DecodeApplicationStartPage(in []byte)(*ApplicationStartPage,error){v,n,e:=DecodeApplicationStartPageAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}

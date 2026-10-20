@@ -14,11 +14,11 @@ import (
 // scope it binds for this caller (ASK-N1). A program the job policy refuses
 // owns no operation.
 func (h *jobHost) operationOwner(_ context.Context, peer *identity.Peer, operationID string) error {
-	scope, err := h.authorize(peer)
+	binding, err := h.authorizeBinding(peer)
 	if err != nil {
 		return asksservice.ErrOperationNotOwned
 	}
-	owned, err := h.provider.OperationOwnedBy(operationID, scope)
+	owned, err := h.provider.OperationOwnedByBinding(operationID, binding)
 	if err != nil {
 		return err
 	}

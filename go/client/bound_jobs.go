@@ -41,6 +41,12 @@ func (b BoundJobs) CancelWork(id api.RequestIdentity) (api.CancellationResult, e
 func (b BoundJobs) ObserveWork(id api.RequestIdentity) (api.ObservationResult, error) {
 	return b.client.ObserveWork(b.ctx, id)
 }
+func (b BoundJobs) FollowWork(id api.RequestIdentity, after string, waitMS int64) (api.WorkObservation, error) {
+	return b.client.FollowWork(b.ctx, id, after, waitMS)
+}
+func (b BoundJobs) FollowWorkPages(id api.RequestIdentity, after string, waitMS int64) func(func(api.WorkObservation, error) bool) {
+	return b.client.FollowWorkPages(b.ctx, id, after, waitMS)
+}
 func (b BoundJobs) ReadResult(id api.RequestIdentity, offset, maxBytes int64) (api.ResultRead, error) {
 	return b.client.ReadResult(b.ctx, id, offset, maxBytes)
 }

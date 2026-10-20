@@ -33,7 +33,7 @@ inline void validate_inventory(const job_api::InventoryPage& page, const std::st
 // initial reply starts a new enumeration; this client never retries implicitly.
 class JobInventoryClient : public job_api::JobInventory {
 public:
-    explicit JobInventoryClient(std::string endpoint, std::uint32_t timeout_ms = 5000)
+    explicit JobInventoryClient(std::string endpoint, std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs)
         : endpoint_(std::move(endpoint)), transport_(endpoint_, timeout_ms, JobsClient::kMaxFrameBytes), owner_(std::make_shared<Owner>()) {}
     JobInventoryClient(std::string endpoint, ipc::Deadline deadline)
         : endpoint_(std::move(endpoint)), transport_(endpoint_, deadline, JobsClient::kMaxFrameBytes), owner_(std::make_shared<Owner>()) {}

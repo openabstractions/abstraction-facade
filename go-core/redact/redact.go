@@ -91,8 +91,10 @@ func normalize(text string) string {
 // secretName is a name whose value is redacted: one holding token, key,
 // secret, password, passwd, passphrase, credential or signature anywhere,
 // or auth, pass, pw, pwd or sig as a whole part of it (x-auth, db_pwd,
-// --pass, sig; never author, bypass or signal).
-const secretName = `(?:[\w.-]*(?:token|key|secret|passw(?:or)?d|passphrase|credential|signature)[\w.-]*|(?:[\w.-]*[_.-])?(?:auth|pass|pwd|pw|sig)(?:[_.-][\w.-]*)?\b)`
+// --pass, sig; never author, bypass or signal). Each part around the word
+// is at most 64 characters, as in the node pack's Python reading, whose
+// backtracking engine is cubic on an unbounded run of name characters.
+const secretName = `(?:[\w.-]{0,64}(?:token|key|secret|passw(?:or)?d|passphrase|credential|signature)[\w.-]{0,64}|(?:[\w.-]{0,64}[_.-])?(?:auth|pass|pwd|pw|sig)(?:[_.-][\w.-]{0,64})?\b)`
 
 // strongWords mark a name as a credential's own. A name holding only key or
 // token (tokens, monkey, primary key) lets a short count through: weakName.
