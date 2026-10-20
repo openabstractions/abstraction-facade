@@ -31,6 +31,8 @@ func exitChild() {
 		os.Exit(0)
 	case "sleep":
 		time.Sleep(time.Hour)
+	case "now":
+		os.Exit(2)
 	}
 	os.Exit(99)
 }
@@ -56,6 +58,15 @@ func startExitChild(t *testing.T, mode string, limit uint64) *Process {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// A child that ends at once is still assigned to its job while Wait lists
+// the members, and the list leaves its ID out: Wait confirms the tree's exit.
+func TestWaitConfirmsAChildThatEndsAtOnce(t *testing.T) {
+	p := startExitChild(t, "now", 0)
+	if code, err := p.Wait(); err != nil || code != 2 {
+		t.Fatalf("Wait = %d, %v", code, err)
+	}
 }
 
 // An ended tree's exit is observed with its code, run time and memory

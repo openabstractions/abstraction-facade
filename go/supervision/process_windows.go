@@ -411,9 +411,13 @@ func (p *Process) memberHandles() ([]windows.Handle, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A list that fits is whole: a longer one fails with ERROR_MORE_DATA.
+		// The assigned count still includes a member that ended and is being
+		// released, the signaled root among them, whose ID the list leaves
+		// out.
 		counts := (*[2]uint32)(unsafe.Pointer(&data[0]))
 		count := counts[1]
-		if count > uint32(capacity) || count != counts[0] {
+		if count > uint32(capacity) || count > counts[0] {
 			return nil, errors.New("supervision: job process list is incomplete")
 		}
 		ids := unsafe.Slice((*uintptr)(unsafe.Add(unsafe.Pointer(&data[0]), 8)), int(count))
@@ -425,7 +429,9 @@ func (p *Process) memberHandles() ([]windows.Handle, error) {
 			if err != nil {
 				return result, err
 			}
-			result = append(result, h)
+			if h != 0 {
+				result = append(result, h)
+			}
 		}
 		return result, nil
 	}
@@ -434,9 +440,13 @@ func (p *Process) memberHandles() ([]windows.Handle, error) {
 
 // Check the opened process itself before using its signal. A process ID from
 // the list does not prove that the process opened under it still belongs to
-// this job.
+// this job. A listed process that ended and was released before it was
+// opened names no process any more: it answers no handle and no error.
 func (p *Process) openMemberHandle(id uint32) (windows.Handle, error) {
 	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, id)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf("supervision: open listed process %d: %w", id, err)
 	}
