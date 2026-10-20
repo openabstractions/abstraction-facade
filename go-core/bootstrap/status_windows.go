@@ -12,26 +12,98 @@ import (
 
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
-// SupervisorName uses the current token's authentication session, matching the
-// installed per-user service instance used by explicit activation.
+// SupervisorName uses User Manager's context for the actual process session and
+// token user. Its LUID is independent of AuthenticationId and the logon SID.
+// An existing service must be a per-user instance before it can be selected.
 func SupervisorName() (string, error) {
-	var data [64]byte
-	var size uint32
-	if err := windows.GetTokenInformation(windows.GetCurrentProcessToken(), windows.TokenStatistics, &data[0], uint32(len(data)), &size); err != nil {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
 		return "", err
 	}
-	if size < 16 {
-		return "", errors.New("incomplete process token statistics")
+	var session uint32
+	if err := windows.ProcessIdToSessionId(uint32(os.Getpid()), &session); err != nil {
+		return "", err
 	}
-	luid := *(*windows.LUID)(unsafe.Pointer(&data[8]))
-	return fmt.Sprintf("OpenAbstractionsSupervisor_%x", uint64(uint32(luid.HighPart))<<32|uint64(luid.LowPart)), nil
+	return supervisorNameForContext(session, user.User.Sid, readUserManagerContext, supervisorInstanceType)
+}
+
+func readUserManagerContext(path string) (uint64, error) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return 0, err
+	}
+	defer key.Close()
+	value, kind, err := key.GetIntegerValue("contextLuid")
+	if err != nil {
+		return 0, err
+	}
+	if kind != registry.DWORD && kind != registry.QWORD {
+		return 0, errors.New("User Manager contextLuid is not an integer")
+	}
+	return value, nil
+}
+
+func supervisorInstanceType(name string) (uint32, error) {
+	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseServiceHandle(manager)
+	encoded, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return 0, err
+	}
+	service, err := windows.OpenService(manager, encoded, windows.SERVICE_QUERY_STATUS)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseServiceHandle(service)
+	var status windows.SERVICE_STATUS_PROCESS
+	var size uint32
+	if err := windows.QueryServiceStatusEx(service, windows.SC_STATUS_PROCESS_INFO, (*byte)(unsafe.Pointer(&status)), uint32(unsafe.Sizeof(status)), &size); err != nil {
+		return 0, err
+	}
+	return status.ServiceType, nil
+}
+
+func supervisorNameForContext(session uint32, sid *windows.SID, read func(string) (uint64, error), query func(string) (uint32, error)) (string, error) {
+	if sid == nil || !sid.IsValid() {
+		return "", errors.New("current token user unavailable")
+	}
+	path := fmt.Sprintf(`SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\VolatileUserMgrKey\%d\%s`, session, sid.String())
+	value, err := read(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", os.ErrNotExist // Exact sentinel only for absent context; unrelated query errors remain refusals.
+		}
+		return "", fmt.Errorf("current User Manager context: %w", err)
+	}
+	if value == 0 {
+		return "", errors.New("current User Manager contextLuid is zero")
+	}
+	name := fmt.Sprintf("OpenAbstractionsSupervisor_%x", value)
+	kind, err := query(name)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return name, nil // Existing missing-service activation and payload observation own this case.
+	}
+	if err != nil {
+		return "", fmt.Errorf("current supervisor instance query: %w", err)
+	}
+	if kind&0x80 == 0 { // SERVICE_USERSERVICE_INSTANCE
+		return "", errors.New("current supervisor is not a per-user service instance")
+	}
+	return name, nil
 }
 
 func observeInstalled(ctx context.Context) wire.BootstrapObservation {
 	name, err := SupervisorName()
 	if err != nil {
+		if err == os.ErrNotExist {
+			return observeWindowsPayload(os.Executable, os.Stat)
+		}
 		return statusEvidence(wire.BootstrapStateUnknown, "process session identity unavailable")
 	}
 	system, err := windows.GetSystemDirectory()
@@ -64,6 +136,10 @@ func observeWindows(ctx context.Context, name, sc string, run func(context.Conte
 	if !errors.As(err, &exit) || exit.ExitCode() != 1060 {
 		return statusEvidence(wire.BootstrapStateUnknown, "supervisor query failed: "+err.Error())
 	}
+	return observeWindowsPayload(executable, stat)
+}
+
+func observeWindowsPayload(executable func() (string, error), stat func(string) (os.FileInfo, error)) wire.BootstrapObservation {
 	self, err := executable()
 	if err != nil {
 		return statusEvidence(wire.BootstrapStateUnknown, "current executable path unavailable")
