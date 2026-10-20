@@ -105,7 +105,7 @@ func main() {
 
 `facade.Discover()` returns `*Machine` (an alias for `client.Machine`).
 `client.Machine` in `github.com/openabstractions/abstraction-facade/go/client`
-exposes: `ResolveLog`, `ResolveLogReader`, `ResolveLogObserver`,
+includes `ResolveLog`, `ResolveLogReader`, `ResolveLogObserver`,
 `ResolveLogSourceReader`, `ResolveConfig`,
 `ResolveConfigEditor`, `ResolveConfigObserver`, `ResolveRouter`, `ResolveModel`,
 `ResolveInference`, `ResolveEmbeddings`, `ResolveInferenceOperator`,
@@ -115,7 +115,9 @@ exposes: `ResolveLog`, `ResolveLogReader`, `ResolveLogObserver`,
 `ResolveCredentialsApplier`, `ResolveRights`, `ResolveRightsOperator`,
 `ResolveResourceTable`, `ResolveResourceLeases`,
 `ResolveApplications`, and `Observe` (a point-in-time diagnostic scan over
-several requests at once).
+several requests at once). The [package
+reference](https://pkg.go.dev/github.com/openabstractions/abstraction-facade/go/client)
+lists every method.
 `RestoreJobs` rebinds a saved `JobsBinding` after a restart without resolving
 again. `NewVerified`/`WithProviderTrust` bind an explicit endpoint and
 independent server trust for a deliberately supplied provider. The
@@ -176,22 +178,13 @@ for the full program, sending the request and reading `reply.Outcome`
 including `not_permitted`, and the section after it for listing this
 machine's servable models through the router.
 
-For a released revision, create an application module and select that exact
-facade revision:
+Create an application module and add the 0.8.0 facade and inference modules:
 
 ```sh
 go mod init example.com/my-app
-go get github.com/openabstractions/abstraction-facade/go@<reviewed-revision>
-go build .
+go get github.com/openabstractions/abstraction-facade/go@v0.8.0 github.com/openabstractions/abstraction-inference/go@v0.8.0
+go build -o app.exe .
 ```
-
-Seven modules have no tag yet and this recipe cannot fetch them:
-`abstraction-inference/go` (the chat example above needs it),
-`abstraction-credentials/go`, `abstraction-model/identity`,
-`abstraction-resource/go`, `abstraction-storage-over-local-stores/go`,
-`abstraction-provider-modelbridge/go` and `abstraction-provider-modelhost/go`.
-Until they publish, an application that imports one builds inside a Go
-workspace that lists a checkout of it, as below.
 
 For coordinated development checkouts, use a Go workspace containing the
 public modules; this tests source compatibility, not release availability.
@@ -242,17 +235,17 @@ install and job-recovery detail: [cpp/README.md](cpp/README.md).
 ## Python
 
 ```python
-import time
+import logging
 from abstraction.facade.client import Machine
-from abstraction.facade import Scope
+from abstraction.logging.handler import ServiceHandler
 
-machine = Machine(deadline=time.monotonic() + 2)
-sink = machine.resolve_log(scope=Scope.LOCAL)
-sink.write(...)
+handler = ServiceHandler(Machine().resolve_log(), program="my-app")
+logging.getLogger().addHandler(handler)
+logging.getLogger("my-app").warning("disk %s nearly full", "D:")
 ```
 
 `Machine` selects the installed runtime's identity on first use. Its
-accessors: `resolve_storage`,
+accessors include `resolve_storage`,
 `resolve_storage_writer`, `resolve_storage_changes`, `resolve_log`,
 `resolve_log_reader`, `resolve_log_observer`, `resolve_config`,
 `resolve_config_editor`, `resolve_config_observer`, `resolve_asks`,

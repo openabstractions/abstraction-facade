@@ -2,7 +2,8 @@
 
 *For Python applications.*
 
-Install status: source only — build the native IPC library locally, then `pip install` from local paths. A PyPI wheel waits for owner consent.
+Install status: source only until the packages are published to PyPI. See
+[Install from source](#install-from-source).
 
 Python clients resolve logging, configuration and durable work through generated
 interfaces over `abstraction.ipc`. An operator configures a shared-library path or
@@ -18,16 +19,13 @@ An optional `provider_trust(reference)` selects independently configured trust
 for providers in other executables. Catalogue labels carry no identity authority.
 
 ```python
-import time
-from abstraction.ipc import Library
-from abstraction.facade import Scope
+import logging
 from abstraction.facade.client import Machine
-from abstraction.logging import Record
+from abstraction.logging.handler import ServiceHandler
 
-machine = Machine(deadline=time.monotonic() + 2)
-sink = machine.resolve_log(scope=Scope.LOCAL)
-sink.write(Record(schema=1, time="2026-09-12T12:00:00.000000Z", level=1,
-                  msg="connected", attrs={"component": "example"}))
+handler = ServiceHandler(Machine().resolve_log(), program="my-app")
+logging.getLogger().addHandler(handler)
+logging.getLogger("my-app").warning("disk %s nearly full", "D:")
 ```
 
 `resolve_log` checks the returned capability, exact contract, requested guarantees
@@ -116,34 +114,39 @@ process is identified at that executable's granularity. Use a sufficient per-cal
 timeout, such as `Machine(timeout=35)`, when waiting for a bounded activation.
 See [the application profile](../APPLICATIONS.md) for authority and lease rules.
 
-## Install a coordinated source checkout
+## Install from source
 
-Use Python 3.10+, pip/setuptools, CMake and a native C++ compiler already installed.
-From the common parent of public identity, facade and logging repositories, build
-and install the native transport, then install the logging capability packages:
+The packages install from source until they are published to PyPI. On Windows
+with the OpenAbstractions runtime installed, the client loads the runtime's own
+`abstraction_ipc.dll`, and no native build step is needed. Requirements: Python
+3.10 or newer and Git.
 
-```sh
-PREFIX="/absolute/writable/ipc-prefix" # on Windows use an absolute drive path
-cmake -S abstraction-identity/cpp -B build/ipc -DBUILD_SHARED_LIBS=ON -DABSTRACTION_IPC_BUILD_TESTS=OFF -DCMAKE_INSTALL_PREFIX="$PREFIX"
-cmake --build build/ipc --config Release
-cmake --install build/ipc --config Release
-python -m venv .venv
-# Activate the venv using your shell's activation command, then:
-python -m pip install ./abstraction-identity/py ./abstraction-logging/py "./abstraction-facade/py[logging]"
-export ABSTRACTION_IPC_PREFIX="$PREFIX" # Bash; use your shell's environment syntax
+Clone the repositories side by side:
+
+```powershell
+foreach ($r in "identity","rights","router","download","job","logging","inference","facade") {
+  git clone "https://github.com/openabstractions/abstraction-$r"
+}
 ```
 
-Select source revisions that include these development APIs. Logging types
-remain in the separate `abstraction-logging-protocol` package.
-The base facade depends on shared IPC. Select `logging`, `config`, `jobs` or
-`storage` extras for the capability types you use; `all` installs all four. Each capability
-is imported when selected. A jobs application can install the identity, job and
-facade sources with the `jobs` extra. Add the download request package when
-submitting download work. Logging and configuration packages are independent.
-The focused fixture installs these actual source packages offline into a clean
-prefix and requires no synthetic package metadata. Native artifact release
-coordination and other platform evidence remain
-unfinished. No local provider fallback is supplied.
+From their parent folder, create a virtual environment and install the
+packages into it:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install ./abstraction-identity/py ./abstraction-rights/py ./abstraction-router/py ./abstraction-download/py ./abstraction-job/py ./abstraction-logging/py ./abstraction-inference/py "./abstraction-facade/py[logging]"
+.venv\Scripts\python app.py
+```
+
+This set covers the logging and chat examples above. The facade package
+depends on the identity, rights, router and download packages. Its `logging`,
+`config`, `jobs` and `storage` extras name the capability packages you use;
+install each named package from its own repository's `py` folder in the same
+command. The inference package also needs the job package.
+
+On Linux and macOS, the client needs the native IPC library built from
+`abstraction-identity/cpp`. Point `ABSTRACTION_IPC_PREFIX` or
+`ABSTRACTION_IPC_LIBRARY` at the built library.
 
 `resolve_config` and `resolve_config_editor` bind the generated ConfigReader and
 ConfigEditor. They preserve the same resolver validation, fixed endpoint and

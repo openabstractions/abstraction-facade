@@ -1,6 +1,6 @@
-github.com/openabstractions/abstraction-identity v0.8.0 h1:Thbji3O+V/XPU6+A6zLNtbazBgnQUEMeMiQGxG0Xebg=
+github.com/openabstractions/abstraction-identity v0.8.0 h1:U1d6+HSiCSzG3dvyeeRgIw13/qrBqIXScfCoot5L+Kc=
 github.com/openabstractions/abstraction-identity v0.8.0/go.mod h1:gv5sDQuTQqv/UY+fXY5Q74i1junNIEvf/5UsZxMxwKY=
-github.com/openabstractions/abstraction-storage/go v0.8.0 h1:cLdJJYyKvZ+S2xJ5leG5qYUFbzxdq/eMlxuIRr85bTI=
+github.com/openabstractions/abstraction-storage/go v0.8.0 h1:KfOXciyuimkthQCKjVWNyKNHIx7qzDve36nJlGMKRZ4=
 github.com/openabstractions/abstraction-storage/go v0.8.0/go.mod h1:AL37bdKo4EnWvJFJJC61ztuymu5iU4EPTlZqQWaHBk8=
 golang.org/x/sys v0.47.0 h1:o7XGOvZQCADBQQ4Y7VNq2dRWQR7JmOUW8Kxx4ZsNgWs=
 golang.org/x/sys v0.47.0/go.mod h1:4GL1E5IUh+htKOUEOaiffhrAeqysfVGipDYzABqnCmw=
