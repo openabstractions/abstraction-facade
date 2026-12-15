@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -99,6 +100,23 @@ func (p *Process) Alive() (bool, error) {
 	}
 }
 
+// BindStarted binds the program, never its keeper: the direct child Start
+// ran, which the supervisor has not yet reaped, through
+// identity.BindStartedProcess. Wait marks the program reaped under the same
+// lock before it reaps, so the program cannot be reaped between this check
+// and the capture. The binding owns its own pidfd and stays valid after
+// Wait. It refuses once Wait or a
+// failed start has begun to reap the program. The caller closes the
+// binding.
+func (p *Process) BindStarted() (*identity.Binding, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.program == nil || p.reaped {
+		return nil, fmt.Errorf("%w: the program has been reaped", identity.ErrPeerGone)
+	}
+	return identity.BindStartedProcess(p.program)
+}
+
 // Lend is unsupported: a child on Linux or macOS receives descriptors
 // through Options.Inherit or over its channel.
 func (*Process) Lend(uintptr, uint32) (uintptr, error) {
@@ -133,6 +151,8 @@ func unsupportedOption(o Options) string {
 		return "BeforeRun"
 	case o.InheritConsole:
 		return "InheritConsole"
+	case o.Image != nil && runtime.GOOS != "linux":
+		return "Image"
 	}
 	return ""
 }
@@ -237,6 +257,15 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 		return nil, err
 	}
 	executable, argv := o.Executable, append([]string{o.Executable}, o.Args...)
+	if o.Image != nil {
+		image, err := imageDescriptor(o.Image, len(files))
+		if err != nil {
+			closeFiles()
+			return nil, err
+		}
+		defer image.Close()
+		executable = "/proc/self/fd/" + strconv.Itoa(int(image.Fd()))
+	}
 	attr := &syscall.SysProcAttr{Setpgid: true, Pgid: p.group}
 	if o.DenyNetwork {
 		if executable, argv, err = denyNetwork(attr, executable, argv); err != nil {
@@ -280,6 +309,24 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 	}
 	p.startKey = stat.start
 	return p, nil
+}
+
+// imageDescriptor duplicates image, close-on-exec, at a number the child's
+// descriptor setup never writes: above twice its table, where the fork's
+// own moves of low descriptors land. The child execs it by that number.
+func imageDescriptor(image *os.File, table int) (*os.File, error) {
+	var st unix.Stat_t
+	if err := unix.Fstat(int(image.Fd()), &st); err != nil {
+		return nil, fmt.Errorf("supervision: Options.Image %s: %w", image.Name(), err)
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, fmt.Errorf("supervision: Options.Image %s is not a regular file", image.Name())
+	}
+	fd, err := unix.FcntlInt(image.Fd(), unix.F_DUPFD_CLOEXEC, 2*table+8)
+	if err != nil {
+		return nil, fmt.Errorf("supervision: Options.Image %s: %w", image.Name(), err)
+	}
+	return os.NewFile(uintptr(fd), image.Name()), nil
 }
 
 // programFiles is the program's descriptor table: its standard files, then

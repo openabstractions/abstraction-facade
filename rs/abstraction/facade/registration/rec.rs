@@ -1240,19 +1240,22 @@ pub struct AgentWake {
 /// The Panel manifest: a second signed document beside the application manifest
 /// (ruling 2026-11-27 panel-declarations ruling 0), the RCDATA resource
 /// OA_PANEL_MANIFEST on Windows and Contents/Resources/OA_PANEL_MANIFEST.json
-/// on macOS, read from the same held verified image. name equals the
-/// application manifest's name. settings declares the app's own configuration
-/// keys; panel declares its Panel sections. agent_host and box are adopter
-/// declarations from ruling 2026-11-28 items 2.3 and 2.4. wake declares that
-/// the runtime may wake the app's closed chats through its wake activation verb
-/// (ruling 2026-12-12 adapters-out-of-runtime 3.4); it requires an agent
-/// section. agent_host is the program the person runs, which enrollment
-/// registers; box.host is the program a box runs. ReadPanel omits these
-/// declarations without current held OA release signer proof. An agent_host
-/// declaration also requires an agent section. Keep covers both documents, and
-/// a change to either is a manifest change. An image without it declares none
-/// of these members. A member a runtime does not know is ignored with one log
-/// line and grants nothing.
+/// on macOS, read from the same held verified image, and on Linux the file
+/// <program>.OA_PANEL_MANIFEST.json beside the program, held with it and
+/// counted for a signed program when its own
+/// <program>.OA_PANEL_MANIFEST.json.p7s carries the program's certificate. name
+/// equals the application manifest's name. settings declares the app's own
+/// configuration keys; panel declares its Panel sections. agent_host and box
+/// are adopter declarations from ruling 2026-11-28 items 2.3 and 2.4. wake
+/// declares that the runtime may wake the app's closed chats through its wake
+/// activation verb (ruling 2026-12-12 adapters-out-of-runtime 3.4); it requires
+/// an agent section. agent_host is the program the person runs, which
+/// enrollment registers; box.host is the program a box runs. ReadPanel omits
+/// these declarations without current held OA release signer proof. An
+/// agent_host declaration also requires an agent section. Keep covers both
+/// documents, and a change to either is a manifest change. An image without it
+/// declares none of these members. A member a runtime does not know is ignored
+/// with one log line and grants nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PanelManifest {
     pub name: ::std::string::String,

@@ -38,7 +38,13 @@ type Options struct {
 	// passed unchanged to CreateProcess. It requires empty Args. Executable
 	// still selects the application; the command line cannot select another
 	// executable. Linux and macOS refuse it by name.
-	WindowsCmdLine        string
+	WindowsCmdLine string
+	// Image, when set, is the open regular file the program runs from on
+	// Linux: Start executes that descriptor, numbered above the child's
+	// descriptor table and closed on exec, so a path renamed or replaced
+	// after the caller opened the file cannot change what runs. Executable
+	// stays its path and argv[0]. Windows and macOS refuse it by name.
+	Image                 *os.File
 	Env                   []string
 	Dir                   string
 	Stdin, Stdout, Stderr *os.File

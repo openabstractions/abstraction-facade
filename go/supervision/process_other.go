@@ -5,12 +5,15 @@ package supervision
 import (
 	"context"
 	"time"
+
+	identity "github.com/openabstractions/abstraction-identity"
 )
 
 type Process struct{}
 
 func Start(context.Context, Options) (*Process, error)        { return nil, ErrUnsupported }
 func (*Process) PID() int                                     { return 0 }
+func (*Process) BindStarted() (*identity.Binding, error)      { return nil, ErrUnsupported }
 func (*Process) StartTime() time.Time                         { return time.Time{} }
 func (*Process) Alive() (bool, error)                         { return false, ErrUnsupported }
 func (*Process) Stop() error                                  { return ErrUnsupported }

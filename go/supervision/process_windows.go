@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+
+	identity "github.com/openabstractions/abstraction-identity"
 )
 
 // PROC_THREAD_ATTRIBUTE_JOB_LIST is documented for Windows10/Server2016 onward.
@@ -242,7 +244,13 @@ func (p *Process) Exit() (Exit, bool) {
 	return p.exit, p.exitKnown
 }
 
-func (p *Process) PID() int             { return p.id }
+func (p *Process) PID() int { return p.id }
+
+// BindStarted binds the program through identity on Linux and macOS; a
+// Windows caller binds the process handle it is given instead.
+func (p *Process) BindStarted() (*identity.Binding, error) {
+	return nil, fmt.Errorf("%w: BindStarted on windows", ErrUnsupported)
+}
 func (p *Process) StartTime() time.Time { return p.started }
 
 // Alive reports whether the started process is still running. It checks
@@ -695,6 +703,9 @@ func Start(ctx context.Context, o Options) (_ *Process, err error) {
 }
 
 func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, err error) {
+	if o.Image != nil {
+		return nil, fmt.Errorf("%w: Options.Image on windows", ErrUnsupported)
+	}
 	if !filepath.IsAbs(o.Executable) || strings.IndexByte(o.Executable, 0) >= 0 {
 		return nil, errors.New("supervision: executable must be an absolute path without NUL")
 	}

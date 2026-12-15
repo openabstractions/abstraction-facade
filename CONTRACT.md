@@ -1278,6 +1278,28 @@ started before the move, in the runtime that made the move, and it may hold its
 own chats' inboxes until a process of the new program takes them over. Every
 other answer is given for the file it now runs.
 
+**[FAC-PRES3] A chat whose helper may still run is reconnecting.** A chat with
+no live inbox row is reconnecting while a candidate process of its app runs and
+has not settled. A candidate is a process of the caller's account and desktop
+session, running the app's enrolled helper image at its enrolled path or the
+image FAC-PRES2 carries, that started before this runtime started or that held
+a lease of this runtime which lapsed without `Withdraw`. A candidate settles
+when it re-admits (an accepted `Announce` followed by its `InboxOpen` or
+`InboxOpenChat`, or a complete `RetainChats` for a launcher), when it exits,
+when its app's enrollment ends or names another program, or when the helper
+re-admission bound has passed since it lost its lease. While the running
+processes cannot be read, the message waits and they are read again until that
+bound. A process that started
+before this runtime started lost its lease at this runtime's start. A lease
+that ends because its admission could not be read again counts as lapsed
+without `Withdraw`. A process whose image was proven when it took its lease
+stays a candidate as that process occurrence, named by its process ID and
+start time, whatever stands at the enrolled path meanwhile. A candidate only
+withholds a start and grants nothing. The bound
+is the helper's published re-admission backoff. While a chat is reconnecting,
+the runtime starts nothing for it, asks nobody, and the message waits. When
+its last candidate settles, the chat is open or closed and is decided once.
+
 ## Local servers
 
 **[FAC-L1] An app declares only its own server.** `DeclareLocalHost` MUST
@@ -1472,7 +1494,8 @@ canonical attempt record. A wake reaches an existing chat only. The payload
 passes the generated `WakeRequest` reader before any reservation, and
 authority is rechecked at the call. A closed chat has at most one woken turn
 at a time, which reads every waiting message, and another starts only for a
-message it left unread.
+message it left unread. A chat that is reconnecting (FAC-PRES3) is woken
+only once it is closed.
 
 **[FAC-AI4] When wake is on.** Wake is on for one sender, with
 `limit_host_tools` false, when the person's own rule
@@ -1705,7 +1728,16 @@ KIT-P7: on Linux in its own user and network namespace, on macOS under
 Windows the AppContainer is the deny, and `DenyNetwork` without `Container`
 is refused. A refused deny fails the start with `ErrNetworkDeny`; the
 program never starts without it instead.
-A descendant that calls `setsid` or `setpgid` leaves the tree. Tests:
+A descendant that calls `setsid` or `setpgid` leaves the tree.
+`Options.Image`, an open regular file, is the program on Linux: `Start`
+runs it through that descriptor, numbered above the child's
+descriptor table and closed on exec, and `Executable` is its path and argv[0].
+A path renamed or replaced after the caller opened the file cannot change
+what runs. Windows and macOS refuse `Image` with `ErrUnsupported`.
+`(*Process).BindStarted` binds the program, never the keeper, through
+identity's `BindStartedProcess` while it is unreaped; the binding owns its
+pidfd and outlives `Wait`, and a call after the reap returns `ErrPeerGone`.
+Tests: `TestLinuxImageStartsTheHeldFile`, `TestLinuxBindStartedBindsTheProgram`,
 `TestUnixStopEndsGroup`, `TestUnixSupervisorDeathEndsGroup`,
 `TestUnixParentExitEndsGroup`, `TestUnixContainsByStartTime`,
 `TestUnixUnsupportedOptionsNamed`, `TestUnixInheritSameNumber`,

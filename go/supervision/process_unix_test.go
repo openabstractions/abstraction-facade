@@ -24,10 +24,14 @@ import (
 // program of a tree.
 const unixRole = "OA_SUPERVISION_UNIX_ROLE"
 
+// helperLifetime is longer than any test of this file waits; a helper no
+// test killed ends then.
+const helperLifetime = 5 * time.Minute
+
 // waitForKill keeps a helper running until it is killed. A timer holds it: the
 // Go runtime ends a program whose goroutines all block for good with code 2.
 func waitForKill() {
-	time.Sleep(5 * time.Minute)
+	time.Sleep(helperLifetime)
 	os.Exit(9)
 }
 
@@ -87,6 +91,24 @@ func TestUnixHelper(t *testing.T) {
 		if _, err := f.WriteString("same number"); err != nil {
 			os.Exit(4)
 		}
+		os.Exit(0)
+	case "image":
+		// Prints its executable, argv[0] and every descriptor above 2 that
+		// still names its own image.
+		exe, _ := os.Executable()
+		held := ""
+		entries, _ := os.ReadDir("/proc/self/fd")
+		own, _ := os.Stat("/proc/self/exe")
+		for _, e := range entries {
+			n, _ := strconv.Atoi(e.Name())
+			if n <= 2 {
+				continue
+			}
+			if info, err := os.Stat("/proc/self/fd/" + e.Name()); err == nil && own != nil && os.SameFile(info, own) {
+				held += " " + e.Name()
+			}
+		}
+		fmt.Printf("%s\t%s\tfds=%s\n", exe, os.Args[0], strings.TrimSpace(held))
 		os.Exit(0)
 	case "marker":
 		//unchecked: the test reads the marker's absence
