@@ -300,12 +300,12 @@ register('data:text/javascript,' + encodeURIComponent(
 test('oversized-record fixture', {skip: !existsSync(oversizedPath) && 'conformance/faults/sink-outage is not beside this package'}, async () => {
   const {FrameError, Status} = await import('@openabstractions/ipc');
   const {options, refuse, steps, expect} = JSON.parse(readFileSync(oversizedPath, 'utf8'));
-  for (const reporter of [false, true]) {
+  for (const [reporter, status] of [[false, Status.InvalidArgument], [true, Status.InvalidArgument], [false, Status.TooLarge], [true, Status.TooLarge]]) {
     const delivered = [];
-    let rebinds = 0;
+    let rebinds = 0, attempts = 0;
     const sink = {
       async write(record) {
-        if (record.msg === refuse) throw new FrameError(Status.InvalidArgument, 'frame must be bounded Uint8Array');
+        if (record.msg === refuse) { attempts += 1; throw new FrameError(status, 'frame must be bounded Uint8Array'); }
         delivered.push(record.msg);
       },
     };
@@ -333,6 +333,7 @@ test('oversized-record fixture', {skip: !existsSync(oversizedPath) && 'conforman
     assert.match(final.lastError, /frame must be bounded/);
     assert.deepEqual(delivered, expect.delivered);
     assert.equal(rebinds, expect.rebinds);
+    assert.equal(attempts, 1, 'the refused record is tried once');
     assert.deepEqual(lines, expect.reporter);
     assert.deepEqual(transitions, expect.transitions);
   }

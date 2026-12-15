@@ -61,24 +61,64 @@ func closeHandles(handles []fileid.Handle) error {
 // relative component uses canonical Beneath/RefuseLinks; directories retain
 // read/write sharing without delete, and the regular file shares read only.
 func OpenImage(ctx context.Context, family, relative string) (*Image, error) {
-	return openRegisteredImage(ctx, family, relative, func(Registration) error { return nil })
+	return openRegisteredImage(ctx, family, relative, false)
 }
 
 // OpenInstalledImage is OpenImage for a package the OS installed into its
 // package root, %ProgramFiles%\WindowsApps. A package registered in
 // development mode from a loose folder, or installed on another volume, is
 // refused: its files are writable by the account or by other admins' tools.
+// The check compares paths and opens nothing above the package's own folder,
+// which a standard account may not open.
 func OpenInstalledImage(ctx context.Context, family, relative string) (*Image, error) {
-	return openRegisteredImage(ctx, family, relative, func(r Registration) error { return osPackageRoot(r.Path) })
+	return openRegisteredImage(ctx, family, relative, true)
 }
 
-// osPackageRoot refuses a package folder outside %ProgramFiles%\WindowsApps.
-func osPackageRoot(path string) error {
+// packageRoot is %ProgramFiles%\WindowsApps in DOS form and as a volume GUID
+// path, read from the known folder and its volume's mount point name.
+func packageRoot() (dos, volume string, err error) {
 	programFiles, err := layout.ProgramFiles()
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	return underPackageRoot(filepath.Join(programFiles, "WindowsApps"), path)
+	dos = filepath.Join(programFiles, "WindowsApps")
+	in, err := windows.UTF16PtrFromString(dos)
+	if err != nil {
+		return "", "", err
+	}
+	mount := make([]uint16, windows.MAX_PATH+1)
+	if err := windows.GetVolumePathName(in, &mount[0], uint32(len(mount))); err != nil {
+		return "", "", err
+	}
+	name := make([]uint16, 64)
+	if err := windows.GetVolumeNameForVolumeMountPoint(&mount[0], &name[0], uint32(len(name))); err != nil {
+		return "", "", err
+	}
+	mountPath, guid := windows.UTF16ToString(mount), windows.UTF16ToString(name)
+	if len(dos) <= len(mountPath) || !fileid.PathNameWithin(dos, mountPath) {
+		return "", "", errors.New("packaged: package root is not on its volume")
+	}
+	return dos, strings.TrimSuffix(guid, `\`) + `\` + dos[len(mountPath):], nil
+}
+
+// volumeNameGUID asks GetFinalPathNameByHandle for a \\?\Volume{GUID} path.
+const volumeNameGUID = 0x1
+
+// heldVolumePath is the volume GUID final path of a held handle.
+func heldVolumePath(h fileid.Handle) (string, error) {
+	f := h.File()
+	if f == nil {
+		return "", errors.New("packaged: hold closed")
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &buf[0], uint32(len(buf)), volumeNameGUID)
+	if err != nil {
+		return "", err
+	}
+	if int(n) >= len(buf) {
+		return "", errors.New("packaged: held path too long")
+	}
+	return windows.UTF16ToString(buf[:n]), nil
 }
 
 // underPackageRoot admits a path naming one folder directly inside root,
@@ -90,7 +130,7 @@ func underPackageRoot(root, path string) error {
 	return nil
 }
 
-func openRegisteredImage(ctx context.Context, family, relative string, admit func(Registration) error) (*Image, error) {
+func openRegisteredImage(ctx context.Context, family, relative string, installed bool) (*Image, error) {
 	rows, err := Registrations(ctx, family)
 	if err != nil {
 		return nil, err
@@ -101,17 +141,29 @@ func openRegisteredImage(ctx context.Context, family, relative string, admit fun
 	if len(rows) != 1 {
 		return nil, errors.New("packaged: registered product is ambiguous")
 	}
-	if err := admit(rows[0]); err != nil {
-		return nil, err
+	var volumeRoot string
+	if installed {
+		dosRoot, v, err := packageRoot()
+		if err != nil {
+			return nil, err
+		}
+		if err := underPackageRoot(dosRoot, filepath.Clean(rows[0].Path)); err != nil {
+			return nil, err
+		}
+		volumeRoot = v
 	}
 	i, err := openImage(ctx, rows[0], relative)
 	if err != nil {
 		return nil, err
 	}
-	final := rows[0]
-	final.Path = i.holds[0].FileID().Path()
-	if err := admit(final); err != nil {
-		return nil, errors.Join(err, i.Close())
+	if installed {
+		held, err := heldVolumePath(i.holds[0])
+		if err == nil {
+			err = underPackageRoot(volumeRoot, held)
+		}
+		if err != nil {
+			return nil, errors.Join(err, i.Close())
+		}
 	}
 	if err := i.Check(ctx); err != nil {
 		return nil, errors.Join(err, i.Close())

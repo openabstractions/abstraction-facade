@@ -16,4 +16,6 @@ export declare const ipcDefaultMaxFrame: number;
 
 export declare const ipcInvalidArgument: number;
 
+export declare const ipcTooLarge: number;
+
 export {};

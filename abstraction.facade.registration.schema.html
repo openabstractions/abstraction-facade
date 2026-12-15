@@ -86,9 +86,9 @@
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
 <tr><td>built in</td><td><code>Activation</code> <code>CleanupState</code> <code>DescriptionOutcome</code> <code>FacetKind</code> <code>IdentityEvidence</code> <code>Outcome</code> <code>PanelInputSource</code> <code>PanelSectionKind</code> <code>Placement</code> <code>ProducerCheckState</code> <code>SettingKind</code> <code>Source</code> <code>State</code> <code>Verification</code> <code>appmodel.CommandClass</code> <code>bool</code> <code>facade.ServiceReadiness</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
-<tr><td>declared below</td><td><code>AgentHost</code> <code>AgentWake</code> <code>BoxDeclaration</code> <code>Choosers</code> <code>FacetReference</code> <code>HostRecipe</code> <code>Manifest</code> <code>Needs</code> <code>NetworkRequirement</code> <code>PanelDeclaration</code> <code>PanelPane</code> <code>Publisher</code> <code>RegistrationSpec</code> <code>RemovalReceipt</code> <code>TestedVersions</code> <code>appmodel.CommandDeclaration</code> <code>facade.DeclarationCeiling</code> <code>request.Artifact</code> <code>rights.RefusalDetail</code></td></tr>
+<tr><td>declared below</td><td><code>AgentHost</code> <code>AgentWake</code> <code>BoxDeclaration</code> <code>Choosers</code> <code>FacetReference</code> <code>HostRecipe</code> <code>Manifest</code> <code>Needs</code> <code>NetworkRequirement</code> <code>OfferResources</code> <code>PanelDeclaration</code> <code>PanelPane</code> <code>Publisher</code> <code>RegistrationSpec</code> <code>RemovalReceipt</code> <code>TestedVersions</code> <code>appmodel.CommandDeclaration</code> <code>facade.DeclarationCeiling</code> <code>request.Artifact</code> <code>rights.RefusalDetail</code></td></tr>
 <tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
-<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;ActivationVerb&gt;</code> <code>list&lt;ApplicationFacet&gt;</code> <code>list&lt;ApplicationReading&gt;</code> <code>list&lt;BoxWidening&gt;</code> <code>list&lt;Chooser&gt;</code> <code>list&lt;Cleanup&gt;</code> <code>list&lt;EngineFact&gt;</code> <code>list&lt;ModelNeed&gt;</code> <code>list&lt;ModelOffer&gt;</code> <code>list&lt;ModelRecipe&gt;</code> <code>list&lt;OfferFile&gt;</code> <code>list&lt;PanelInput&gt;</code> <code>list&lt;PanelSection&gt;</code> <code>list&lt;ProducerCheck&gt;</code> <code>list&lt;ProviderFacet&gt;</code> <code>list&lt;ProviderOffers&gt;</code> <code>list&lt;RecipeObject&gt;</code> <code>list&lt;Registration&gt;</code> <code>list&lt;RemoteFacet&gt;</code> <code>list&lt;RemovalReceipt&gt;</code> <code>list&lt;RequestedPermission&gt;</code> <code>list&lt;RequiredExtension&gt;</code> <code>list&lt;ScopedModel&gt;</code> <code>list&lt;ServerFacet&gt;</code> <code>list&lt;ServiceState&gt;</code> <code>list&lt;SettingDeclaration&gt;</code> <code>list&lt;facade.ApplicationInstance&gt;</code> <code>list&lt;request.Request&gt;</code> <code>list&lt;request.Source&gt;</code></td></tr>
+<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;ActivationVerb&gt;</code> <code>list&lt;ApplicationFacet&gt;</code> <code>list&lt;ApplicationReading&gt;</code> <code>list&lt;BoxWidening&gt;</code> <code>list&lt;Chooser&gt;</code> <code>list&lt;Cleanup&gt;</code> <code>list&lt;EngineFact&gt;</code> <code>list&lt;ModelNeed&gt;</code> <code>list&lt;ModelOffer&gt;</code> <code>list&lt;ModelRecipe&gt;</code> <code>list&lt;OfferFile&gt;</code> <code>list&lt;OfferOption&gt;</code> <code>list&lt;PanelInput&gt;</code> <code>list&lt;PanelSection&gt;</code> <code>list&lt;ProducerCheck&gt;</code> <code>list&lt;ProviderFacet&gt;</code> <code>list&lt;ProviderOffers&gt;</code> <code>list&lt;RecipeObject&gt;</code> <code>list&lt;Registration&gt;</code> <code>list&lt;RemoteFacet&gt;</code> <code>list&lt;RemovalReceipt&gt;</code> <code>list&lt;RequestedPermission&gt;</code> <code>list&lt;RequiredExtension&gt;</code> <code>list&lt;ScopedModel&gt;</code> <code>list&lt;ServerFacet&gt;</code> <code>list&lt;ServiceState&gt;</code> <code>list&lt;SettingDeclaration&gt;</code> <code>list&lt;facade.ApplicationInstance&gt;</code> <code>list&lt;request.Request&gt;</code> <code>list&lt;request.Source&gt;</code></td></tr>
 <tr><td>string map <span class="tag">[DEF-A10]</span></td><td><code>map&lt;string,string&gt;</code></td></tr>
 <tr><td>opaque <span class="tag">[DEF-A3]</span></td><td><code>json</code></td></tr>
 </tbody></table></div>
@@ -100,6 +100,7 @@
 <tr><td><code>timestamp</code></td><td><code>string</code></td><td><code>rfc3339-micros</code></td><td><code>rfc3339-wide</code></td><td><code></code></td></tr>
 <tr><td><code>Name</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..64 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>Revision</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 0..256 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>OfferWord</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..64 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>ModelName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..256 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>Modality</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>ServiceName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
@@ -191,6 +192,23 @@
 <tr><td>2</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>3</td><td><code>artifact</code></td><td><code>request.Artifact</code></td><td>required</td><td>—</td></tr>
 <tr><td>4</td><td><code>sources</code></td><td><code>list&lt;request.Source&gt;</code></td><td>required; length 1..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>5</td><td><code>path</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..512 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-OfferResources"><code>OfferResources</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>base</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>peak</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-OfferOption"><code>OfferOption</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>values</code></td><td><code>list&lt;string&gt;</code></td><td>required; length 1..32 entries; element [] length 1..64 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-ModelOffer"><code>ModelOffer</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
@@ -204,6 +222,11 @@
 <tr><td>5</td><td><code>license</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>6</td><td><code>terms</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..4096 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>7</td><td><code>files</code></td><td><code>list&lt;OfferFile&gt;</code></td><td>required; length 1..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>8</td><td><code>license_url</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..2048 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>9</td><td><code>source_page</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..2048 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>10</td><td><code>sizes</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..32 entries; element [] length 1..64 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>11</td><td><code>resources</code></td><td><code>OfferResources</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>12</td><td><code>options</code></td><td><code>list&lt;OfferOption&gt;</code></td><td>optional · omitted when zero; length ..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-ModelOffers"><code>ModelOffers</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>

@@ -233,6 +233,8 @@ export interface JsonRecords {
   RecipeObject: RecipeObject;
   ModelRecipe: ModelRecipe;
   OfferFile: OfferFile;
+  OfferResources: OfferResources;
+  OfferOption: OfferOption;
   ModelOffer: ModelOffer;
   ModelOffers: ModelOffers;
   ScopedModel: ScopedModel;
@@ -325,7 +327,12 @@ export interface ModelNeed {
 // when installed, title is display text, engine names its EngineFact, and
 // modalities name its uses. license is an SPDX identifier or the terms' name.
 // terms is the licence URL when the licence is not an SPDX identifier. Every
-// file is required. An offer conveys no readiness or download authority.
+// file is required. license_url is the page of the licence text and source_page
+// the model's publisher page, both display data. sizes are the output sizes the
+// model makes, each WIDTHxHEIGHT as an image request spells its size. resources
+// are what a launch of the model leases, and options the choices a person may
+// make for it, both launch data. An offer conveys no readiness or download
+// authority, and none of its fields grants anything.
 export interface ModelOffer {
   model: string;
   title: string;
@@ -334,6 +341,11 @@ export interface ModelOffer {
   license: string;
   terms: string;
   files: OfferFile[];
+  licenseUrl: string;
+  sourcePage: string;
+  sizes: string[];
+  resources: OfferResources | null;
+  options: OfferOption[];
 }
 
 // Complete model offers decoded from models.json in an admitted provider
@@ -371,12 +383,31 @@ export interface NetworkRequirement {
 
 // One file of a model offer. role is the model part's role, name is for
 // display, and artifact fixes the digest and positive size. sources are the
-// exact ordered sources of its Download request.
+// exact ordered sources of its Download request. path is where the provider
+// reads the file, slash-separated and relative to its model root; a path that
+// is absolute or has an empty, . or .. segment is invalid. It is launch data
+// and grants nothing.
 export interface OfferFile {
   role: string;
   name: string;
   artifact: dependencyRequest.Artifact;
   sources: dependencyRequest.Source[];
+  path: string;
+}
+
+// One choice a person may make for an offered model: its name and the values it
+// takes. It is launch data the engine reads and grants nothing.
+export interface OfferOption {
+  name: string;
+  values: string[];
+}
+
+// What a launch of an offered model needs, as launch data that grants nothing.
+// base is the bytes a launch of the model leases, and peak its measured peak
+// commit in bytes.
+export interface OfferResources {
+  base: bigint | undefined;
+  peak: bigint | undefined;
 }
 
 // A page of complete provider offer lists. Only page carries providers and
@@ -831,6 +862,10 @@ export declare function decodeNetworkRequirement(data: Uint8Array): NetworkRequi
 
 export declare function decodeOfferFile(data: Uint8Array): OfferFile;
 
+export declare function decodeOfferOption(data: Uint8Array): OfferOption;
+
+export declare function decodeOfferResources(data: Uint8Array): OfferResources;
+
 export declare function decodeOffersPage(data: Uint8Array): OffersPage;
 
 export declare function decodePage(data: Uint8Array): Page;
@@ -925,6 +960,10 @@ export declare function encodeNetworkRequirement(v: NetworkRequirement): Uint8Ar
 
 export declare function encodeOfferFile(v: OfferFile): Uint8Array;
 
+export declare function encodeOfferOption(v: OfferOption): Uint8Array;
+
+export declare function encodeOfferResources(v: OfferResources): Uint8Array;
+
 export declare function encodeOffersPage(v: OffersPage): Uint8Array;
 
 export declare function encodePage(v: Page): Uint8Array;
@@ -1018,6 +1057,10 @@ export declare function newNeeds(): Needs;
 export declare function newNetworkRequirement(): NetworkRequirement;
 
 export declare function newOfferFile(): OfferFile;
+
+export declare function newOfferOption(): OfferOption;
+
+export declare function newOfferResources(): OfferResources;
 
 export declare function newOffersPage(): OffersPage;
 

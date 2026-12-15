@@ -40,8 +40,9 @@ const DefaultActivationBudget = 20 * time.Second
 // Mach service and leaves on-demand activation to launchd; callers use this
 // function only when they explicitly want a kickstart. A selection whose
 // endpoint ABSTRACTION_RUNTIME_ENDPOINT named is refused on every platform.
-// On Windows the program must carry OA's trusted signature, or be an unsigned
-// preview on a developer machine. Other platforms return
+// On Windows the program must carry OA's trusted signature, a listed
+// development key's signature, or be an unsigned image in an
+// administrator-owned folder. Other platforms return
 // ErrActivationUnsupported.
 func ActivateInstalled(ctx context.Context, selection Selection) error {
 	return activateInstalledForCaller(ctx, selection, testing.Testing(), os.Getenv(allowInstalledRuntimeInTests), activateInstalled)

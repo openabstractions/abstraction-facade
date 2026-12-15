@@ -843,20 +843,46 @@ pub struct ModelRecipe {
 
 /// One file of a model offer. role is the model part's role, name is for
 /// display, and artifact fixes the digest and positive size. sources are the
-/// exact ordered sources of its Download request.
+/// exact ordered sources of its Download request. path is where the provider
+/// reads the file, slash-separated and relative to its model root; a path that
+/// is absolute or has an empty, . or .. segment is invalid. It is launch data
+/// and grants nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OfferFile {
     pub role: ::std::string::String,
     pub name: ::std::string::String,
     pub artifact: OAImported2,
     pub sources: ::std::vec::Vec<OAImported3>,
+    pub path: ::std::string::String,
+}
+
+/// What a launch of an offered model needs, as launch data that grants nothing.
+/// base is the bytes a launch of the model leases, and peak its measured peak
+/// commit in bytes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OfferResources {
+    pub base: ::std::option::Option<i64>,
+    pub peak: ::std::option::Option<i64>,
+}
+
+/// One choice a person may make for an offered model: its name and the values
+/// it takes. It is launch data the engine reads and grants nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OfferOption {
+    pub name: ::std::string::String,
+    pub values: ::std::vec::Vec<::std::string::String>,
 }
 
 /// A model offered by a declared engine. model uses the name its recipe uses
 /// when installed, title is display text, engine names its EngineFact, and
 /// modalities name its uses. license is an SPDX identifier or the terms' name.
 /// terms is the licence URL when the licence is not an SPDX identifier. Every
-/// file is required. An offer conveys no readiness or download authority.
+/// file is required. license_url is the page of the licence text and
+/// source_page the model's publisher page, both display data. sizes are the
+/// output sizes the model makes, each WIDTHxHEIGHT as an image request spells
+/// its size. resources are what a launch of the model leases, and options the
+/// choices a person may make for it, both launch data. An offer conveys no
+/// readiness or download authority, and none of its fields grants anything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModelOffer {
     pub model: ::std::string::String,
@@ -866,6 +892,11 @@ pub struct ModelOffer {
     pub license: ::std::string::String,
     pub terms: ::std::string::String,
     pub files: ::std::vec::Vec<OfferFile>,
+    pub license_url: ::std::string::String,
+    pub source_page: ::std::string::String,
+    pub sizes: ::std::vec::Vec<::std::string::String>,
+    pub resources: ::std::option::Option<OfferResources>,
+    pub options: ::std::vec::Vec<OfferOption>,
 }
 
 /// Complete model offers decoded from models.json in an admitted provider
@@ -1872,6 +1903,9 @@ fn enc_offer_file(out: &mut ::std::vec::Vec<u8>, v: &OfferFile, depth: i32) {
     if v.name.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     let n = v.sources.len();
     if !(1..=16).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.path.len();
+    if n != 0 && !(1..=512).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.path.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -1896,6 +1930,79 @@ fn enc_offer_file(out: &mut ::std::vec::Vec<u8>, v: &OfferFile, depth: i32) {
     esc(out, "sources");
     out.extend_from_slice(b": ");
     enc_list(out, &v.sources, depth + 1, enc_oa_imported3);
+    if !v.path.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "path");
+        out.extend_from_slice(b": ");
+        esc(out, &v.path);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_offer_resources(out: &mut ::std::vec::Vec<u8>, v: &OfferResources, depth: i32) {
+    if let Some(oa_value) = v.base {
+    if !(0..=9223372036854775807).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    if let Some(oa_value) = v.peak {
+    if !(0..=9223372036854775807).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    out.push(b'{');
+    let mut first = true;
+    if let Some(value) = &v.base {
+        first = false;
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "base");
+        out.extend_from_slice(b": ");
+        num(out, *value);
+    }
+    if let Some(value) = &v.peak {
+        if !first {
+            out.push(b',');
+        }
+        first = false;
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "peak");
+        out.extend_from_slice(b": ");
+        num(out, *value);
+    }
+    if !first {
+        out.push(b'\n');
+        pad(out, depth);
+    }
+    out.push(b'}');
+}
+
+fn enc_offer_option(out: &mut ::std::vec::Vec<u8>, v: &OfferOption, depth: i32) {
+    let n = v.name.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.name.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.values.len();
+    if !(1..=32).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    for oa_element in v.values.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.values.iter() {
+    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "name");
+    out.extend_from_slice(b": ");
+    esc(out, &v.name);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "values");
+    out.extend_from_slice(b": ");
+    strs(out, &v.values, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -1928,6 +2035,23 @@ fn enc_model_offer(out: &mut ::std::vec::Vec<u8>, v: &ModelOffer, depth: i32) {
     if v.terms.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     let n = v.files.len();
     if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.license_url.len();
+    if n != 0 && !(1..=2048).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.license_url.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.source_page.len();
+    if n != 0 && !(1..=2048).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.source_page.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.sizes.len();
+    if n > 32 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    for oa_element in v.sizes.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.sizes.iter() {
+    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    let n = v.options.len();
+    if n > 16 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -1972,6 +2096,46 @@ fn enc_model_offer(out: &mut ::std::vec::Vec<u8>, v: &ModelOffer, depth: i32) {
     esc(out, "files");
     out.extend_from_slice(b": ");
     enc_list(out, &v.files, depth + 1, enc_offer_file);
+    if !v.license_url.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "license_url");
+        out.extend_from_slice(b": ");
+        esc(out, &v.license_url);
+    }
+    if !v.source_page.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "source_page");
+        out.extend_from_slice(b": ");
+        esc(out, &v.source_page);
+    }
+    if !v.sizes.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "sizes");
+        out.extend_from_slice(b": ");
+        strs(out, &v.sizes, depth + 1);
+    }
+    if let Some(value) = &v.resources {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "resources");
+        out.extend_from_slice(b": ");
+        enc_offer_resources(out, value, depth + 1);
+    }
+    if !v.options.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "options");
+        out.extend_from_slice(b": ");
+        enc_list(out, &v.options, depth + 1, enc_offer_option);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -5158,6 +5322,7 @@ fn decode_offer_file(r: &mut Reader) -> ::std::result::Result<OfferFile, Refusal
     let mut field_name: ::std::string::String = ::std::default::Default::default();
     let mut field_artifact: OAImported2 = ::std::default::Default::default();
     let mut field_sources: ::std::vec::Vec<OAImported3> = ::std::default::Default::default();
+    let mut field_path: ::std::string::String = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -5202,6 +5367,13 @@ fn decode_offer_file(r: &mut Reader) -> ::std::result::Result<OfferFile, Refusal
                     seen |= 8;
                     field_sources = decode_list(r, decode_oa_imported3)?;
                 }
+                "path" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_path = r.string()?;
+                }
                 _ => {
                     return r.refuse("unknown_field");
                 }
@@ -5229,11 +5401,156 @@ fn decode_offer_file(r: &mut Reader) -> ::std::result::Result<OfferFile, Refusal
     if field_name.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = field_sources.len();
     if !(1..=16).contains(&n) { return r.refuse("bad_value"); }
+    let n = field_path.len();
+    if n != 0 && !(1..=512).contains(&n) { return r.refuse("bad_value"); }
+    if field_path.chars().any(char::is_control) { return r.refuse("bad_value"); }
     Ok(OfferFile {
         role: field_role,
         name: field_name,
         artifact: field_artifact,
         sources: field_sources,
+        path: field_path,
+    })
+}
+
+fn decode_offer_resources(r: &mut Reader) -> ::std::result::Result<OfferResources, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_base: ::std::option::Option<i64> = None;
+    let mut field_peak: ::std::option::Option<i64> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "base" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_base = Some(r.integer(i64::MIN, i64::MAX)?);
+                }
+                "peak" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_peak = Some(r.integer(i64::MIN, i64::MAX)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if let Some(oa_value) = field_base {
+    if !(0..=9223372036854775807).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    if let Some(oa_value) = field_peak {
+    if !(0..=9223372036854775807).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    Ok(OfferResources {
+        base: field_base,
+        peak: field_peak,
+    })
+}
+
+fn decode_offer_option(r: &mut Reader) -> ::std::result::Result<OfferOption, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_name: ::std::string::String = ::std::default::Default::default();
+    let mut field_values: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "name" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_name = r.string()?;
+                }
+                "values" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_values = r.str_list()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_name.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_name.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_values.len();
+    if !(1..=32).contains(&n) { return r.refuse("bad_value"); }
+    for oa_element in field_values.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_values.iter() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    }
+    Ok(OfferOption {
+        name: field_name,
+        values: field_values,
     })
 }
 
@@ -5250,6 +5567,11 @@ fn decode_model_offer(r: &mut Reader) -> ::std::result::Result<ModelOffer, Refus
     let mut field_license: ::std::string::String = ::std::default::Default::default();
     let mut field_terms: ::std::string::String = ::std::default::Default::default();
     let mut field_files: ::std::vec::Vec<OfferFile> = ::std::default::Default::default();
+    let mut field_license_url: ::std::string::String = ::std::default::Default::default();
+    let mut field_source_page: ::std::string::String = ::std::default::Default::default();
+    let mut field_sizes: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
+    let mut field_resources: ::std::option::Option<OfferResources> = None;
+    let mut field_options: ::std::vec::Vec<OfferOption> = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -5315,6 +5637,41 @@ fn decode_model_offer(r: &mut Reader) -> ::std::result::Result<ModelOffer, Refus
                     seen |= 64;
                     field_files = decode_list(r, decode_offer_file)?;
                 }
+                "license_url" => {
+                    if seen & 128 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 128;
+                    field_license_url = r.string()?;
+                }
+                "source_page" => {
+                    if seen & 256 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 256;
+                    field_source_page = r.string()?;
+                }
+                "sizes" => {
+                    if seen & 512 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 512;
+                    field_sizes = r.str_list()?;
+                }
+                "resources" => {
+                    if seen & 1024 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1024;
+                    field_resources = Some(decode_offer_resources(r)?);
+                }
+                "options" => {
+                    if seen & 2048 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2048;
+                    field_options = decode_list(r, decode_offer_option)?;
+                }
                 _ => {
                     return r.refuse("unknown_field");
                 }
@@ -5360,6 +5717,23 @@ fn decode_model_offer(r: &mut Reader) -> ::std::result::Result<ModelOffer, Refus
     if field_terms.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = field_files.len();
     if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    let n = field_license_url.len();
+    if n != 0 && !(1..=2048).contains(&n) { return r.refuse("bad_value"); }
+    if field_license_url.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_source_page.len();
+    if n != 0 && !(1..=2048).contains(&n) { return r.refuse("bad_value"); }
+    if field_source_page.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_sizes.len();
+    if n > 32 { return r.refuse("bad_value"); }
+    for oa_element in field_sizes.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_sizes.iter() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    }
+    let n = field_options.len();
+    if n > 16 { return r.refuse("bad_value"); }
     Ok(ModelOffer {
         model: field_model,
         title: field_title,
@@ -5368,6 +5742,11 @@ fn decode_model_offer(r: &mut Reader) -> ::std::result::Result<ModelOffer, Refus
         license: field_license,
         terms: field_terms,
         files: field_files,
+        license_url: field_license_url,
+        source_page: field_source_page,
+        sizes: field_sizes,
+        resources: field_resources,
+        options: field_options,
     })
 }
 
@@ -10497,6 +10876,42 @@ impl JsonRecord for OfferFile {
     }
 }
 
+impl JsonRecord for OfferResources {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_offer_resources(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_offer_resources(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for OfferOption {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_offer_option(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_offer_option(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for ModelOffer {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -11263,9 +11678,40 @@ fn service_check_offer_file(v: &OfferFile) -> ::std::result::Result<(), Refusal>
     if v.name.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = v.sources.len();
     if !(1..=16).contains(&n) { return r.refuse("bad_value"); }
+    let n = v.path.len();
+    if n != 0 && !(1..=512).contains(&n) { return r.refuse("bad_value"); }
+    if v.path.chars().any(char::is_control) { return r.refuse("bad_value"); }
     service_check_oa_imported2(&v.artifact)?;
     for value in &v.sources {
         service_check_oa_imported3(value)?;
+    }
+    Ok(())
+}
+
+fn service_check_offer_resources(v: &OfferResources) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    if let Some(oa_value) = v.base {
+    if !(0..=9223372036854775807).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    if let Some(oa_value) = v.peak {
+    if !(0..=9223372036854775807).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    Ok(())
+}
+
+fn service_check_offer_option(v: &OfferOption) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.name.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.name.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.values.len();
+    if !(1..=32).contains(&n) { return r.refuse("bad_value"); }
+    for oa_element in v.values.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in v.values.iter() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
     }
     Ok(())
 }
@@ -11298,8 +11744,31 @@ fn service_check_model_offer(v: &ModelOffer) -> ::std::result::Result<(), Refusa
     if v.terms.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = v.files.len();
     if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    let n = v.license_url.len();
+    if n != 0 && !(1..=2048).contains(&n) { return r.refuse("bad_value"); }
+    if v.license_url.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.source_page.len();
+    if n != 0 && !(1..=2048).contains(&n) { return r.refuse("bad_value"); }
+    if v.source_page.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.sizes.len();
+    if n > 32 { return r.refuse("bad_value"); }
+    for oa_element in v.sizes.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in v.sizes.iter() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    }
+    let n = v.options.len();
+    if n > 16 { return r.refuse("bad_value"); }
     for value in &v.files {
         service_check_offer_file(value)?;
+    }
+    if let Some(value) = &v.resources {
+        service_check_offer_resources(value)?;
+    }
+    for value in &v.options {
+        service_check_offer_option(value)?;
     }
     Ok(())
 }
@@ -12652,6 +13121,120 @@ pub fn encode_offer_file_document(v: &OfferFile) -> ::std::result::Result<::std:
 
 pub fn decode_offer_file_document(data: &[u8]) -> ::std::result::Result<OfferFile, Refusal> {
     let (v, n) = decode_offer_file_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_offer_resources(v: &OfferResources, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_offer_resources(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_offer_resources_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OfferResources, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_offer_resources(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_offer_resources(v: &OfferResources, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_offer_resources(v, depth)?;
+    decode_offer_resources_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_offer_resources_at(v: &OfferResources, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_offer_resources(v, depth)?;
+    decode_offer_resources_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_offer_resources_document(v: &OfferResources) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_offer_resources_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_offer_resources_document(data: &[u8]) -> ::std::result::Result<OfferResources, Refusal> {
+    let (v, n) = decode_offer_resources_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_offer_option(v: &OfferOption, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_offer_option(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_offer_option_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OfferOption, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_offer_option(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_offer_option(v: &OfferOption, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_offer_option(v, depth)?;
+    decode_offer_option_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_offer_option_at(v: &OfferOption, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_offer_option(v, depth)?;
+    decode_offer_option_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_offer_option_document(v: &OfferOption) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_offer_option_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_offer_option_document(data: &[u8]) -> ::std::result::Result<OfferOption, Refusal> {
+    let (v, n) = decode_offer_option_at(data, 0, DEPTH_LIMIT)?;
     let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
     r.skip_ws();
     if r.pos != data.len() {
@@ -14978,6 +15561,30 @@ pub mod internal {
 
     pub fn encode_offer_file_at(v: &super::OfferFile, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_offer_file_at(v, depth)
+    }
+
+    pub fn decode_offer_resources_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OfferResources, usize), super::Refusal> {
+        super::decode_offer_resources_at(data, depth, limit)
+    }
+
+    pub fn check_offer_resources(v: &super::OfferResources, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_offer_resources(v, depth, limit)
+    }
+
+    pub fn encode_offer_resources_at(v: &super::OfferResources, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_offer_resources_at(v, depth)
+    }
+
+    pub fn decode_offer_option_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OfferOption, usize), super::Refusal> {
+        super::decode_offer_option_at(data, depth, limit)
+    }
+
+    pub fn check_offer_option(v: &super::OfferOption, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_offer_option(v, depth, limit)
+    }
+
+    pub fn encode_offer_option_at(v: &super::OfferOption, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_offer_option_at(v, depth)
     }
 
     pub fn decode_model_offer_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ModelOffer, usize), super::Refusal> {

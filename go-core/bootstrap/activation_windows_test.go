@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openabstractions/abstraction-facade/go-core/ownpublisher"
 	"io"
 	"os"
 	"os/exec"
@@ -55,10 +56,9 @@ func (f *fakeActivation) env(stat func(string) (os.FileInfo, error)) activationE
 		},
 		now: func() time.Time { return fixedNow },
 		verify: func(*os.File) (identity.Code, identity.Proof, error) {
-			return identity.Code{Trusted: true, Organization: runtimeSignerOrganization, CommonName: runtimeSignerCommonName, Country: runtimeSignerCountry}, identity.ProofBound, nil
+			return ownpublisher.WindowsRelease(), identity.ProofBound, nil
 		},
 		machineOwned: func(string) error { return errors.New("user-writable") },
-		developer:    func() bool { return false },
 	}
 }
 
@@ -181,7 +181,7 @@ func TestActivationOfARealProgramCopy(t *testing.T) {
 	t.Setenv("OA_ACTIVATION_HELPER", record)
 	selection := Selection{Server: listen.ServerExpectation{Program: program}}
 	env := systemActivationEnv()
-	env.developer = func() bool { return true } // this unsigned copy is a preview build
+	env.machineOwned = func(string) error { return nil } // this unsigned copy stands in for a machine install
 	run := env.run
 	env.run = func(ctx context.Context, program string, args ...string) (string, int, error) {
 		return run(ctx, program, append([]string{"-test.run=^TestActivationHelperProcess$", "--"}, args...)...)
@@ -247,7 +247,6 @@ func TestActivationRefusesAnImageWithoutOASignature(t *testing.T) {
 		env := systemActivationEnv()
 		ran := false
 		env.run = func(context.Context, string, ...string) (string, int, error) { ran = true; return "", 0, nil }
-		env.developer = func() bool { return false }
 		err := activateWith(context.Background(), Selection{Server: listen.ServerExpectation{Program: c.program}}, env)
 		if !errors.Is(err, ErrActivationRefused) || !strings.Contains(err.Error(), c.want) || ran {
 			t.Fatalf("%s: %v ran=%v", name, err, ran)
@@ -271,7 +270,6 @@ func TestUnsignedActivationNeedsAnAdministratorOwnedFolder(t *testing.T) {
 	env := systemActivationEnv()
 	ran := 0
 	env.run = func(context.Context, string, ...string) (string, int, error) { ran++; return "", 0, nil }
-	env.developer = func() bool { return false }
 	selection := Selection{Server: listen.ServerExpectation{Program: program}}
 	err := activateWith(context.Background(), selection, env)
 	if !errors.Is(err, ErrActivationRefused) || !strings.Contains(err.Error(), "administrator-owned") || ran != 0 {
@@ -325,5 +323,43 @@ func TestActivationStartsTheHeldFinalPath(t *testing.T) {
 	}
 	if len(fake.runs) != 1 || fake.runs[0][0] != program {
 		t.Fatalf("runs %v, want %s", fake.runs, program)
+	}
+}
+
+// A development-signed image stands only through identity's developer-machine
+// rule. Its verdict starts the runtime; an untrusted root the rule refused
+// names the untrusted root, and a bad digest starts nothing.
+func TestUntrustedRootActivationFollowsTheDeveloperMachineRule(t *testing.T) {
+	if windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("elevated: activation refuses this token before the signature check")
+	}
+	program := copyProgram(t, os.Args[0], func([]byte) {})
+	selection := Selection{Server: listen.ServerExpectation{Program: program}}
+	cases := []struct {
+		name  string
+		code  identity.Code
+		proof identity.Proof
+		want  string
+	}{
+		{"developer machine", identity.Code{Status: identity.StatusDeveloperMachine, DevMachine: true}, identity.ProofUnsigned, ""},
+		{"untrusted root refused", identity.Code{Status: identity.StatusUntrustedRoot}, identity.ProofInvalid, "untrusted root"},
+		{"bad digest", identity.Code{Status: "signed, but the file has been modified since it was signed"}, identity.ProofInvalid, "not trusted"},
+	}
+	for _, c := range cases {
+		env := systemActivationEnv()
+		env.machineOwned = func(string) error { return nil }
+		env.verify = func(*os.File) (identity.Code, identity.Proof, error) { return c.code, c.proof, nil }
+		ran := 0
+		env.run = func(context.Context, string, ...string) (string, int, error) { ran++; return "", 0, nil }
+		err := activateWith(context.Background(), selection, env)
+		if c.want == "" {
+			if err != nil || ran != 1 {
+				t.Fatalf("%s: %v ran=%d", c.name, err, ran)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrActivationRefused) || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "carries no signature") || ran != 0 {
+			t.Fatalf("%s: %v ran=%d", c.name, err, ran)
+		}
 	}
 }

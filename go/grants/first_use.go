@@ -3,6 +3,7 @@ package grants
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	"slices"
 	"strings"
@@ -154,18 +155,29 @@ const (
 	// RuleCompleted is the occurrence receipt confirmed at the freshly listed
 	// revision. Current permits never establish this proof.
 	RuleCompleted = "completed"
+	// RuleChanged: another edit set or removed a target's rule while the answer
+	// was being written. That newer rule stays and the answer wrote nothing.
+	RuleChanged = "changed"
 )
 
 // FirstUseRuleState reads the rule an answered first-use question names and
-// reports RuleWritten, RuleNotWritten, or the rights service's read outcome
+// reports RuleWritten, RuleNotWritten, RuleChanged for an opposite rule set
+// after the answer, or the rights service's read outcome
 // when it could not tell (forbidden, unavailable, invalid). A transport error
 // reads unavailable. A record FirstUseRule refuses reads invalid.
 func FirstUseRuleState(ctx context.Context, policy RuleReader, account string, record askclient.RecordMetadata) string {
 	rules := FirstUseRules(account, record)
-	return firstUseRulesState(ctx, policy, rules)
+	return firstUseRulesState(ctx, policy, rules, record.Answered)
 }
 
-func firstUseRulesState(ctx context.Context, policy RuleReader, rules []rights.PolicyRule) string {
+// setAfter reports whether a rule's set_at is later than an answer's time.
+func setAfter(setAt, answered string) bool {
+	set, setErr := time.Parse(time.RFC3339Nano, setAt)
+	at, atErr := time.Parse(time.RFC3339Nano, answered)
+	return setErr == nil && atErr == nil && set.After(at)
+}
+
+func firstUseRulesState(ctx context.Context, policy RuleReader, rules []rights.PolicyRule, answered string) string {
 	if len(rules) == 0 {
 		return "invalid"
 	}
@@ -178,6 +190,8 @@ func firstUseRulesState(ctx context.Context, policy RuleReader, rules []rights.P
 			return "unavailable"
 		case read.Outcome == rights.RuleReadOutcomeFound && read.Record != nil && read.Record.Rule.Permit == rule.Permit:
 			continue
+		case read.Outcome == rights.RuleReadOutcomeFound && read.Record != nil && setAfter(read.Record.SetAt, answered):
+			return RuleChanged
 		case read.Outcome == rights.RuleReadOutcomeFound || read.Outcome == rights.RuleReadOutcomeExpired || read.Outcome == rights.RuleReadOutcomeUnknown:
 			return RuleNotWritten
 		default:
@@ -205,8 +219,8 @@ func ListedFirstUseRuleState(ctx context.Context, questions QuestionReader, poli
 	if read.Outcome != askclient.OperatorQuestionOutcomeFound || read.Record == nil || details.Permission == nil {
 		return "invalid"
 	}
-	state := firstUseRulesState(ctx, policy, FirstUsePermissionRules(account, *read.Record, *details.Permission))
-	if state != RuleNotWritten {
+	state := firstUseRulesState(ctx, policy, FirstUsePermissionRules(account, *read.Record, *details.Permission), read.Record.Answered)
+	if state != RuleNotWritten && state != RuleChanged {
 		return state
 	}
 	if read.AnsweredBy != nil && *read.AnsweredBy == askclient.AnswererResponder {
@@ -239,12 +253,16 @@ type Answered struct {
 // runtime's first-use question, writes the rule the option names for account:
 // allow writes the exact permit, never writes the exact deny, and refuse writes
 // nothing (research/rights-defaults/DECISION.md §2). The rule is written at the
-// revision listed just before, with FirstUseWhy, and a conflict is reported,
-// never retried. The answer is recorded only while the question is pending
+// revision listed just before, with FirstUseWhy. Another rights edit
+// between the list and the write moves the revision, and the write lists again
+// within ruleRevisionAttempts. A target whose rule another edit set or removed
+// meanwhile reads RuleChanged and stays as it is. An answer whose rule did not land is logged
+// with its cause. The answer is recorded only while the question is pending
 // (ASK-O8): an answered question reads conflict, the same option included,
 // and no rule is written. RetryFirstUseRule writes a rule that did not land.
 // The question service grants nothing.
 func AnswerQuestion(ctx context.Context, questions QuestionOperator, policy RuleOperator, account, id, option string) (Answered, error) {
+	before := rulesBeforeAnswer(ctx, questions, policy, account, id, option)
 	decision, err := questions.AnswerQuestionIfPendingContext(ctx, id, option)
 	result := Answered{Decision: decision}
 	if err != nil || decision.Outcome != askclient.OperatorDecisionOutcomeAnswered || decision.Record == nil {
@@ -265,9 +283,89 @@ func AnswerQuestion(ctx context.Context, questions QuestionOperator, policy Rule
 	if read.Outcome != askclient.OperatorQuestionOutcomeFound || read.Record == nil || read.Record.ID != id || read.Record.Option != option || details.Permission == nil {
 		return result, errors.New("asks: the answered permission occurrence is unavailable")
 	}
-	result, err = writeFirstUseRule(ctx, policy, account, result, *details.Permission)
+	answered, write := result, firstUseWrite{policy: policy, account: account, permission: *details.Permission, before: before}
+	for attempt := 1; ; attempt++ {
+		result, err = write.run(ctx, answered)
+		if err == nil || ctx.Err() != nil || attempt == firstUseWriteAttempts {
+			break
+		}
+		// A failed exchange leaves the rights connection unusable; the
+		// next attempt opens a fresh one within the caller's lifetime.
+		slog.Warn("asks: the answer's rule write failed; retrying on a fresh rights connection", "question_id", id, "attempt", attempt, "error", PermissionErrorClass(err))
+		if fresh, ok := policy.(RuleReconnector); ok {
+			fresh.Reconnect()
+		}
+	}
+	if err != nil {
+		slog.Error("asks: the answer was recorded and its rule was not written", "question_id", id, "option", option, "error", PermissionErrorClass(err))
+	} else if cause := unwrittenCause(result); cause != "" {
+		slog.Error("asks: the answer was recorded and its rule was not written", "question_id", id, "option", option, "outcome", cause)
+	}
 	result.NotSaved = firstUseAllowReleased(ctx, detailsReader, account, id, result, err)
 	return result, err
+}
+
+// rulesBeforeAnswer reads the rules an Allow or Never is about to replace, so
+// a rule set as the answer is recorded reads as newer. The read takes at most
+// releaseReadBudget and half of what is left of ctx. Without a full read it
+// returns nil, and the rule write reads them after the answer.
+func rulesBeforeAnswer(ctx context.Context, questions QuestionOperator, policy RuleOperator, account, id, option string) []rights.RuleRead {
+	details, ok := questions.(typedpermission.DetailsReader)
+	reader, checked := policy.(RuleReader)
+	if !ok || !checked || option != "allow" && option != "never" {
+		return nil
+	}
+	budget := releaseReadBudget
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)/2)
+	}
+	bounded, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	question, err := readQuestionDetails(bounded, details, account, id)
+	if err != nil || question.Permission == nil || question.Question.Question.Record == nil {
+		return nil
+	}
+	record := *question.Question.Question.Record
+	if record.Key != asks.FirstUseKey || record.Option != "" {
+		return nil
+	}
+	record.Option = option
+	reads, _, err := readTargetRules(bounded, reader, FirstUsePermissionRules(account, record, *question.Permission))
+	if err != nil {
+		if fresh, ok := policy.(RuleReconnector); ok {
+			fresh.Reconnect()
+		}
+		return nil
+	}
+	return reads
+}
+
+// firstUseWriteAttempts bounds the rule writes AnswerQuestion makes for one
+// answer when the rights connection fails.
+const firstUseWriteAttempts = 3
+
+// ruleRevisionAttempts bounds the writes of one answer's rule while other
+// rights edits keep moving the policy revision.
+const ruleRevisionAttempts = 8
+
+// unwrittenCause is the rights service's word for an answer's rule that is
+// not on record, or empty when the answer writes none or its rule landed.
+func unwrittenCause(result Answered) string {
+	switch {
+	case result.Rule == nil || result.RuleOutcome == RuleCompleted:
+		return ""
+	case result.RuleOutcome != "":
+		return result.RuleOutcome
+	case result.Edit != nil && result.Edit.Outcome != rights.PolicyEditOutcomeApplied:
+		return result.Edit.Outcome.String()
+	}
+	return ""
+}
+
+// RuleReconnector is a RuleOperator that drops its rights connection, so the
+// next call opens a fresh one.
+type RuleReconnector interface {
+	Reconnect()
 }
 
 // firstUseAllowReleased reads, after an Allow's rule did not save, whether
@@ -289,7 +387,10 @@ func firstUseAllowReleased(ctx context.Context, questions typedpermission.Detail
 // forbidden and unavailable keep their words. Decision carries the recorded
 // record when the read found an answer. An Allow reconciles its native receipt:
 // conflict at the freshly listed revision is RuleCompleted. Other conflicts
-// relist within three attempts, without recording another answer.
+// relist within ruleRevisionAttempts, without recording another answer. A
+// retry is the person's decision at the time they ask for it: it replaces the
+// targets' rules as they stand when it starts, and a rule set or removed
+// after that stays and reads RuleChanged.
 func RetryFirstUseRule(ctx context.Context, questions QuestionReader, policy RuleOperator, account, id string) (Answered, error) {
 	detailsReader, ok := questions.(typedpermission.DetailsReader)
 	if !ok {
@@ -323,47 +424,129 @@ func RetryFirstUseRule(ctx context.Context, questions QuestionReader, policy Rul
 	if details.Permission == nil {
 		return result, nil
 	}
-	for attempt := 0; attempt < 3; attempt++ {
-		result, err = writeFirstUseRule(ctx, policy, account, Answered{Decision: result.Decision}, *details.Permission)
-		if err != nil || result.RuleOutcome == RuleCompleted || result.Edit == nil || result.Edit.Outcome != rights.PolicyEditOutcomeConflict {
-			break
-		}
-	}
+	write := firstUseWrite{policy: policy, account: account, permission: *details.Permission}
+	result, err = write.run(ctx, result)
 	result.NotSaved = firstUseAllowReleased(ctx, detailsReader, account, id, result, err)
 	return result, err
 }
 
-// writeFirstUseRule writes the answer's one or two exact rules in one rights
-// edit. A paired answer cannot leave only its write grant behind.
-func writeFirstUseRule(ctx context.Context, policy RuleOperator, account string, result Answered, permission asks.PermissionRequest) (Answered, error) {
-	rules := FirstUsePermissionRules(account, *result.Decision.Record, permission)
+// firstUseWrite is one answer's rule write. before holds each target's rule as
+// it was before the write first listed the policy; it stays the same across
+// conflicts and fresh connections.
+type firstUseWrite struct {
+	policy     RuleOperator
+	account    string
+	permission asks.PermissionRequest
+	before     []rights.RuleRead
+}
+
+// run writes the answer's rules. A conflict from another rights edit lists
+// the policy again. Every write is conditional on a revision at which each
+// target still held its rule from before, or already held the answer's own; a
+// target that another edit set or removed reads RuleChanged and is left as it
+// is. A RuleOperator without RuleReader has no such check and writes once.
+func (w *firstUseWrite) run(ctx context.Context, answered Answered) (Answered, error) {
+	rules := FirstUsePermissionRules(w.account, *answered.Decision.Record, w.permission)
 	if len(rules) == 0 {
-		return result, nil
+		return answered, nil
 	}
-	rule := rules[0]
-	result.Rule = &rule
+	answered.Rule = &rules[0]
+	if len(rules) == 2 {
+		answered.Paired = &rules[1]
+	}
+	reader, checked := w.policy.(RuleReader)
+	if checked && w.before == nil {
+		before, outcome, err := readTargetRules(ctx, reader, rules)
+		if err != nil || outcome != "" {
+			answered.RuleOutcome = outcome
+			return answered, err
+		}
+		w.before = before
+	}
+	for attempt := 1; ; attempt++ {
+		result, moved, err := w.once(ctx, reader, answered, rules)
+		if err != nil || !moved || !checked || attempt == ruleRevisionAttempts || ctx.Err() != nil {
+			return result, err
+		}
+	}
+}
+
+// readTargetRules reads the rule on every target. outcome is the rights
+// service's word when one could not be read.
+func readTargetRules(ctx context.Context, reader RuleReader, rules []rights.PolicyRule) (reads []rights.RuleRead, outcome string, err error) {
+	for _, rule := range rules {
+		read, err := reader.ReadRuleContext(ctx, rule.Subject, rule.Action, rule.Resource)
+		if err != nil {
+			return nil, "", err
+		}
+		switch read.Outcome {
+		case rights.RuleReadOutcomeFound, rights.RuleReadOutcomeExpired, rights.RuleReadOutcomeUnknown:
+			reads = append(reads, read)
+		default:
+			return nil, read.Outcome.String(), nil
+		}
+	}
+	return reads, "", nil
+}
+
+// sameTargetRule reports whether a target still holds its rule from before,
+// or already holds the lasting rule the answer writes. An expired rule decides
+// nothing and any later edit removes it, so it reads as no rule.
+func sameTargetRule(before, now rights.RuleRead, answer rights.PolicyRule) bool {
+	for _, read := range []*rights.RuleRead{&before, &now} {
+		if read.Outcome == rights.RuleReadOutcomeExpired {
+			*read = rights.RuleRead{Outcome: rights.RuleReadOutcomeUnknown}
+		}
+	}
+	if now.Outcome == rights.RuleReadOutcomeFound && now.Record != nil && now.Record.Rule.Permit == answer.Permit && now.Record.Expires == "" {
+		return true
+	}
+	if before.Outcome != now.Outcome || before.Record == nil || now.Record == nil {
+		return before.Outcome == now.Outcome && before.Record == nil && now.Record == nil
+	}
+	return *before.Record == *now.Record
+}
+
+// once writes the answer's one or two exact rules in one rights edit. A paired
+// answer cannot leave only its write grant behind. moved reports that another
+// edit moved the policy revision and nothing was written.
+func (w *firstUseWrite) once(ctx context.Context, reader RuleReader, result Answered, rules []rights.PolicyRule) (_ Answered, moved bool, _ error) {
+	policy, rule := w.policy, rules[0]
 	page, err := policy.ListPolicyContext(ctx, "", 1)
 	if err != nil {
-		return result, err
+		return result, false, err
 	}
 	if page.Outcome != rights.PolicyPageOutcomePage {
 		result.RuleOutcome = page.Outcome.String()
-		return result, nil
+		return result, false, nil
 	}
 	if page.Revision == "" {
 		result.RuleOutcome = rights.PolicyEditOutcomeUnavailable.String()
-		return result, nil
+		return result, false, nil
+	}
+	if slices.ContainsFunc(w.before, func(read rights.RuleRead) bool { return read.Revision != page.Revision }) {
+		now, outcome, err := readTargetRules(ctx, reader, rules)
+		if err != nil || outcome != "" {
+			result.RuleOutcome = outcome
+			return result, false, err
+		}
+		for i, read := range now {
+			if !sameTargetRule(w.before[i], read, rules[i]) {
+				result.RuleOutcome = RuleChanged
+				return result, false, nil
+			}
+		}
+		if slices.ContainsFunc(now, func(read rights.RuleRead) bool { return read.Revision != page.Revision }) {
+			result.Edit = &rights.PolicyEdit{Outcome: rights.PolicyEditOutcomeConflict, Revision: now[0].Revision}
+			return result, true, nil
+		}
 	}
 	var edit rights.PolicyEdit
-	if len(rules) == 2 {
-		paired := rules[1]
-		result.Paired = &paired
-	}
 	if result.Decision.Record.Option == "allow" {
 		apply, supported := policy.(firstUseAllowOperator)
 		if !supported {
 			result.RuleOutcome = rights.PolicyEditOutcomeUnavailable.String()
-			return result, errors.New("rights: first-use Allow completion is unavailable")
+			return result, false, errors.New("rights: first-use Allow completion is unavailable")
 		}
 		edit, err = apply.ApplyFirstUseAllowContext(ctx, page.Revision, result.Decision.Record.ID)
 	} else if len(rules) == 2 {
@@ -372,7 +555,7 @@ func writeFirstUseRule(ctx context.Context, policy RuleOperator, account string,
 		edit, err = policy.SetRuleForContext(ctx, page.Revision, rule, 0, FirstUseWhy)
 	}
 	if err != nil {
-		return result, err
+		return result, false, err
 	}
 	result.Edit = &edit
 	if result.Decision.Record.Option == "allow" && edit.Outcome == rights.PolicyEditOutcomeConflict && edit.Revision == page.Revision {
@@ -383,5 +566,5 @@ func writeFirstUseRule(ctx context.Context, policy RuleOperator, account string,
 		pairedEdit.Current = nil
 		result.PairedEdit = &pairedEdit
 	}
-	return result, nil
+	return result, edit.Outcome == rights.PolicyEditOutcomeConflict && result.RuleOutcome != RuleCompleted, nil
 }

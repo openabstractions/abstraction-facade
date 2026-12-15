@@ -54,9 +54,14 @@ type ArchiveInstall struct {
 	// ZIP names every entry "./<path>".
 	Prefix string
 	// Excluded are archive entries, without Prefix, that the review keeps
-	// out of the tree; they are never read. Every other archive file entry
+	// out of the tree; they are never read. An entry outside Prefix is
+	// excluded by its full name. Every other archive file entry
 	// must be a manifest file.
 	Excluded []string
+	// ExcludedFolders are archive folders, by full name without a trailing
+	// slash, whose entries are never read, such as another build's folder in
+	// a package archive, whose tree manifest lists files no pin names.
+	ExcludedFolders []string
 	// Extra are files the provider writes into the tree beside the
 	// archive's, by tree path, such as Lemonade's version.txt. Each must be a
 	// manifest file whose size and SHA-256 its bytes have, and no archive
@@ -608,8 +613,11 @@ type archiveEntry struct {
 	regular  bool
 	size     int64
 	modified time.Time
-	zip      *zip.File // a ZIP entry
-	index    int       // a tar entry's position in the stream
+	// exec is the entry's executable permission bits; a POSIX extract
+	// keeps them so a program stays runnable.
+	exec  fs.FileMode
+	zip   *zip.File // a ZIP entry
+	index int       // a tar entry's position in the stream
 }
 
 // openedArchive is a verified archive and its entries in archive order.
@@ -644,7 +652,15 @@ func planEntries(r *openedArchive, in ArchiveInstall, m Manifest) (entryPlan, er
 	plan := entryPlan{archive: r, derive: in.Derive != nil}
 	seen := map[string]bool{}
 	for _, e := range r.entries {
+		if inExcludedFolder(e.name, in.ExcludedFolders) {
+			continue
+		}
 		name, ok := strings.CutPrefix(e.name, in.Prefix)
+		if !ok && excluded[nameKey(e.name)] {
+			// An entry outside Prefix that Excluded names, such as a
+			// package's oa-engine.json beside its build folder, is never read.
+			continue
+		}
 		if !ok {
 			return entryPlan{}, archiveRefusal("entry %q lacks the prefix %q", e.name, in.Prefix)
 		}
@@ -699,6 +715,19 @@ func planEntries(r *openedArchive, in ArchiveInstall, m Manifest) (entryPlan, er
 	return plan, nil
 }
 
+// inExcludedFolder reports an entry name at or below one of folders, compared
+// as the file system compares names.
+func inExcludedFolder(name string, folders []string) bool {
+	key := nameKey(strings.TrimSuffix(name, "/"))
+	for _, f := range folders {
+		folder := nameKey(f)
+		if key == folder || strings.HasPrefix(key, folder+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // extract reads every planned entry through a reader bounded by its size,
 // hashing it and, with a stage, writing it there with O_EXCL. A pinned entry
 // must equal its manifest file; a derived one is recorded.
@@ -706,7 +735,7 @@ func extract(ctx context.Context, plan entryPlan, stage string, p *progress) (Ma
 	var m Manifest
 	add := func(i int, src io.Reader) error {
 		want := plan.files[i]
-		got, err := extractOne(ctx, src, plan.entries[i].modified, want, stage, p)
+		got, err := extractOne(ctx, src, plan.entries[i].modified, plan.entries[i].exec, want, stage, p)
 		if err != nil {
 			return err
 		}
@@ -751,7 +780,7 @@ func extract(ctx context.Context, plan entryPlan, stage string, p *progress) (Ma
 	return m, nil
 }
 
-func extractOne(ctx context.Context, src io.Reader, modified time.Time, want File, stage string, p *progress) (string, error) {
+func extractOne(ctx context.Context, src io.Reader, modified time.Time, exec fs.FileMode, want File, stage string, p *progress) (string, error) {
 	h := sha256.New()
 	var sink io.Writer = h
 	var out *os.File
@@ -762,7 +791,7 @@ func extractOne(ctx context.Context, src io.Reader, modified time.Time, want Fil
 			return "", err
 		}
 		var err error
-		if out, err = os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err != nil {
+		if out, err = os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644|exec&0o111); err != nil {
 			return "", err
 		}
 		sink = io.MultiWriter(h, out)
@@ -849,7 +878,8 @@ func tarEntries(file *os.File, size int64) ([]archiveEntry, error) {
 			return archiveRefusal("an entry has no name")
 		}
 		entries = append(entries, archiveEntry{name: h.Name, dir: h.Typeflag == tar.TypeDir,
-			regular: h.Typeflag == tar.TypeReg || h.Typeflag == '\x00', size: h.Size, modified: h.ModTime, index: index})
+			regular: h.Typeflag == tar.TypeReg || h.Typeflag == '\x00', size: h.Size, modified: h.ModTime,
+			exec: fs.FileMode(h.Mode) & 0o111, index: index})
 		return nil
 	})
 	return entries, err
@@ -890,7 +920,7 @@ func verifiedArchive(ctx context.Context, file *os.File, a PinnedArchive, p *pro
 	}
 	for _, e := range reader.File {
 		opened.entries = append(opened.entries, archiveEntry{name: e.Name, dir: e.Mode().IsDir(), regular: e.Mode().IsRegular(),
-			size: int64(e.UncompressedSize64), modified: e.Modified, zip: e})
+			size: int64(e.UncompressedSize64), modified: e.Modified, exec: e.Mode().Perm() & 0o111, zip: e})
 	}
 	return opened, nil
 }

@@ -406,6 +406,7 @@ The Applications directory and its receiving operations are experimental.
 | `abstraction.facade/application.message_retain` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/box-chats@1#Open`, `abstraction.facade/box-chats@1#RetainChats` | `none` | served in compiled context |
 | `abstraction.facade/application.message_start` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Observe`, `abstraction.facade/applications@3#ObserveLocalHost` | `none` | served in compiled context |
+| `abstraction.facade/application.receive` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register`, `abstraction.facade/applications@3#Register` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.register_self` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register` | `none` | served in compiled context |
 | `abstraction.facade/command.commit` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.commit` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |

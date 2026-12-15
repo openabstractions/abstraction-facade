@@ -25,16 +25,27 @@ and resolution of that exact older profile reports `incompatible`.
   `register_self` never covers another program's. A title that reads as
   OpenAbstractions (`applications.ReservedApplicationTitle` in `go/service/applications`) is invalid, reason
   `title`, on both paths; an entry stored earlier keeps loading.
-  A program registers a name Setup's catalogue lists, compared folded
-  (`applications.SameFoldedName`), itself only when it proves the publisher
-  the catalogue names for it (rights RIGHTS-A6 item 3); any other program
-  reads `forbidden` with reason `program`. On `applications@3` a roster
-  declaration's exact name keeps its own rule: it registers itself only
-  from its OA-signed connector image. Every other name is first come, and
-  Apps names the program the platform proved and its publisher for every
-  entry.
-  Registration raises no person question; rights decide it, the entry is
-  registered and Apps lists it (architect ruling 2026-12-12 rights-v2 §4).
+  A registered program receives messages under its name. Every
+  registration, by the program itself or by an operator for it, and an
+  elevated caller's alike, checks the name for the program it names. The
+  name is the person's grant: the exclusive
+  `abstraction.facade/application.receive` permit on `app:<name>`. A name
+  another program holds, or one the person blocked for this program, reads
+  `forbidden` with reason `name`. A name nobody holds reads `forbidden` with
+  reason `name_pending` and asks the person once; the person has not
+  answered yet, and the program registers again after the answer. This holds
+  for every caller, the Panel included. On a machine whose desktop shell runs
+  elevated, so no popup can ask the person, an elevated caller of the
+  account registering its own name is the exception: the elevated-callers default
+  decides it with no question, the permit is written and logged, and the
+  app's Rights page shows it with Remove. An elevated caller still cannot
+  take a name another program holds. A signed program whose Connect
+  wrote its name for its publisher registers again under that name. After
+  Allow it registers with no further question. The program that holds the
+  name registers it again with no question. Removing the registration, by
+  the program, its uninstall or the person, frees the name and keeps the
+  program's other rules. Apps names the program the platform proved and its
+  publisher for every entry.
   `Register` is create-only and records the image the platform proved for
   the registering connection: a signed image by its signer, an unsigned one
   by its SHA-256 and size. The same program registering its name again

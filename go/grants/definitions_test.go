@@ -103,8 +103,8 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 			t.Fatal("lookup claims an unserved operation")
 		}
 	}
-	if len(PermissionDefinitions()) != 60 {
-		t.Fatal("expected 60 definitions including the self-only Holds action, the person-only message full-tools rule, the boxed app message retention, the download operator's two actions, the model borrow and the resource lend")
+	if len(PermissionDefinitions()) != 61 {
+		t.Fatal("expected 61 definitions including the self-only Holds action, the person-only message full-tools rule, the boxed app message retention, the download operator's two actions, the model borrow, the resource lend and the receiver name")
 	}
 	read, ok := PermissionDefinition(host.ConfigKeyReadAction)
 	if !ok || read.OwnerContract != "abstraction.config/reader@2" || read.FirstUse != wire.PermissionFirstUseNone || len(read.EnforcedBy) != 2 {
@@ -208,5 +208,19 @@ func TestMessageFullToolsIsPersonOnlyAndNeverAsked(t *testing.T) {
 	}
 	if FirstUseTier(ApplicationMessageFullToolsAction, "app:codex", TierFacts{}) == asks.TierRoutine {
 		t.Fatal("an answerer could allow full tool use for a peer")
+	}
+}
+
+// The catalog the runtime composes holds application.receive as exclusive.
+func TestRuntimeCatalogHoldsReceiveExclusive(t *testing.T) {
+	catalog, err := SelectorPermissionDefinitions(SelectorServices{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !catalog.Exclusive(ApplicationReceiveAction) {
+		t.Fatal("the runtime catalog does not hold application.receive as exclusive")
+	}
+	if catalog.Exclusive(ApplicationMessageAction) {
+		t.Fatal("the runtime catalog holds application.message as exclusive")
 	}
 }

@@ -857,3 +857,29 @@ func TestArchiveCancellationKeepsTheStartedStage(t *testing.T) {
 	}
 	absent(t, root, in.Tree.Record)
 }
+
+// A package archive's other build folder is skipped whole, including files
+// only that build's tree manifest lists.
+func TestInstallFromArchiveSkipsExcludedFolders(t *testing.T) {
+	a := writeArchive(t,
+		zipEntry{name: "oa-engine.json", content: "{}"},
+		zipEntry{name: "windows-x64-cpu/llama-server.exe", content: "server"},
+		zipEntry{name: "windows-x64-cpu/ggml.dll", content: "ggml"},
+		zipEntry{name: "windows-x64-vulkan/", dir: true},
+		zipEntry{name: "windows-x64-vulkan/lib/only-in-its-tree.dll", content: "tree"})
+	base := archiveTestDir(t)
+	root := filepath.Join(base, "pkg", "windows-x64-cpu")
+	in := ArchiveInstall{Archive: a, Prefix: "windows-x64-cpu/", Excluded: []string{"oa-engine.json"},
+		Tree: Tree{Name: "cpu", Root: root, Manifest: pinnedFiles(map[string]string{"llama-server.exe": "server", "ggml.dll": "ggml"}), Record: filepath.Join(base, "state", "cpu.files")}}
+	v := NewVerifier(Options{ACL: newFakeACL()})
+	if _, err := v.InstallFromArchive(t.Context(), in); err == nil {
+		t.Fatal("an unpinned file in another build's folder was accepted")
+	}
+	in.ExcludedFolders = []string{"windows-x64-vulkan"}
+	if _, err := v.InstallFromArchive(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, root); got != "ggml.dll,llama-server.exe" {
+		t.Fatalf("installed %s", got)
+	}
+}

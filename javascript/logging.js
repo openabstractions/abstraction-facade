@@ -14,8 +14,8 @@
 // delivery is bounded by writeTimeout (defaultWriteTimeoutMs,
 // 5000 ms). A record that can never be delivered, because it
 // does not encode (Refusal) or the native connector refused it before sending
-// for exceeding a frame (its FrameError, status ipcInvalidArgument, nothing
-// transferred), is
+// for exceeding a frame (its FrameError, status ipcInvalidArgument or
+// ipcTooLarge, nothing transferred), is
 // counted failed and leaves the queue, and the next record goes at once: no
 // rebind, no transition, failing unchanged. write() cuts a message longer than
 // maxMessageBytes (16384) bytes of UTF-8 on a character boundary and
@@ -30,7 +30,7 @@
 import {EventEmitter} from 'node:events';
 import {ResolutionError} from "./index.js";
 import {newRecord, newAttestation, Refusal, defaultAsyncCapacity, defaultInitialBackoffMs, defaultMaxBackoffMs, defaultWriteTimeoutMs, writerBackoffJitterPercent, levelWarn, defaultCloseTimeoutMs, maxMessageBytes, writerGapMessage} from "./js/abstraction/logging/client/index.mjs";
-import {ipcInvalidArgument} from "./js/abstraction/ipc/constants/index.mjs";
+import {ipcInvalidArgument, ipcTooLarge} from "./js/abstraction/ipc/constants/index.mjs";
 export {start} from "./js/abstraction/logging/adopt.mjs";
 
 export const gapMessage = writerGapMessage;
@@ -75,7 +75,7 @@ async function undeliverable(error) {
   if (error instanceof Refusal) return true;
   const FrameError = await frameErrorClass();
   return FrameError !== null && error instanceof FrameError &&
-    error.status === ipcInvalidArgument && error.transferred === 0;
+    (error.status === ipcInvalidArgument || error.status === ipcTooLarge) && error.transferred === 0;
 }
 
 const utf8 = new TextEncoder();

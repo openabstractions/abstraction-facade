@@ -17,6 +17,7 @@ import (
 	"github.com/openabstractions/abstraction-identity/go/trustedpath"
 
 	"github.com/openabstractions/abstraction-facade/go-core/childproc"
+	"github.com/openabstractions/abstraction-facade/go-core/ownpublisher"
 )
 
 type activationEnv struct {
@@ -31,9 +32,6 @@ type activationEnv struct {
 	// machineOwned reports nil when only SYSTEM, Administrators and
 	// TrustedInstaller own and can change the program and its folders.
 	machineOwned func(string) error
-	// developer reports a developer machine, where unsigned per-user
-	// preview builds run as well.
-	developer func() bool
 }
 
 func systemActivationEnv() activationEnv {
@@ -48,7 +46,6 @@ func systemActivationEnv() activationEnv {
 		machineOwned: func(program string) error {
 			return trustedpath.CheckExecutable(program, trustedpath.MachineOwners())
 		},
-		developer: identity.DeveloperMachine,
 	}
 }
 
@@ -163,43 +160,44 @@ func activateWith(ctx context.Context, selection Selection, env activationEnv) e
 	return startOutcome(status, strings.Join(strings.Fields(output), " "), program)
 }
 
-// The release runtime's Authenticode signer: the O, CN and C of OA's code
-// signing certificate. Windows' trust policy vouches for the chain.
-const (
-	runtimeSignerOrganization = "Open Source Developer"
-	runtimeSignerCommonName   = "Open Source Developer Reinis Lusis"
-	runtimeSignerCountry      = "LV"
-)
-
-// runtimeSignatureAdmits decides whether the held runtime image may start. A
-// release image carries an embedded signature Windows accepted, from OA's
-// signer. An image with no signature starts when unsigned admits it. A
-// tampered, foreign-signed or unreadable image starts nowhere.
-func runtimeSignatureAdmits(code identity.Code, proof identity.Proof, err error, unsigned func() error) error {
+// runtimeSignatureAdmits decides whether the held runtime image may start.
+// A signed image starts only when it is OA's (ownpublisher.Signed): OA's
+// release signature that Windows accepted, or a development key the
+// machine's trust list holds for OA's development publisher. An image with
+// no signature starts when unsigned admits it; an intact one under a root
+// this machine does not trust stands only through identity's developer-machine
+// rule, and untrusted names why that rule refused it. A tampered, foreign-signed
+// or unreadable image starts nowhere.
+func runtimeSignatureAdmits(code identity.Code, proof identity.Proof, err error, unsigned, untrusted func() error) error {
 	switch {
 	case err != nil:
 		return fmt.Errorf("its signature could not be read: %w", err)
 	case proof == identity.ProofUnsigned:
 		return unsigned()
+	case proof == identity.ProofInvalid && code.Status == identity.StatusUntrustedRoot:
+		if reason := untrusted(); reason != nil {
+			return fmt.Errorf("its signature has an untrusted root, and %w", reason)
+		}
+		return errors.New("its signature has an untrusted root, and its certificate is not a valid code-signing certificate")
+	case ownpublisher.Signed(identity.ImageEvidence{Code: code, Proof: proof}):
+		return nil
+	case code.DevPublisher != "":
+		return fmt.Errorf("its development key does not stand for %s", ownpublisher.DevPublisher)
 	case proof != identity.ProofBound || !code.Trusted || code.Catalog:
 		return fmt.Errorf("its signature is not trusted: %s", code.Status)
-	case code.Organization != runtimeSignerOrganization || code.CommonName != runtimeSignerCommonName || code.Country != runtimeSignerCountry:
-		return fmt.Errorf("it is signed by %q, not by OpenAbstractions", code.Subject)
 	}
-	return nil
+	return fmt.Errorf("it is signed by %q, not by OpenAbstractions", code.Subject)
 }
 
 // unsignedAdmits starts an unsigned runtime only where no user can have
 // changed it: the file and every folder above it are owned and writable only
 // by SYSTEM, Administrators and TrustedInstaller, as in a machine install.
-// A developer machine, which only an administrator makes one, also starts an
-// unsigned per-user install.
 func unsignedAdmits(program string, env activationEnv) error {
 	owned := env.machineOwned(program)
-	if owned == nil || env.developer() {
+	if owned == nil {
 		return nil
 	}
-	return fmt.Errorf("it carries no signature and sits in a folder other users can change (%v); unsigned runtimes start only from an administrator-owned folder or on a developer machine", owned)
+	return fmt.Errorf("it carries no signature and sits in a folder other users can change (%v); unsigned runtimes start only from an administrator-owned folder. Sign development builds with a key from openabstractions dev trust", owned)
 }
 
 // windowlessImageName is the host image `openabstractions.exe start`
@@ -210,7 +208,7 @@ const windowlessImageName = "openabstractionsw.exe"
 // by the folder its final path names.
 func admitHeld(held *os.File, final string, env activationEnv) error {
 	code, proof, err := env.verify(held)
-	return runtimeSignatureAdmits(code, proof, err, func() error { return unsignedAdmits(final, env) })
+	return runtimeSignatureAdmits(code, proof, err, func() error { return unsignedAdmits(final, env) }, func() error { return identity.DeveloperMachine(windows.Handle(held.Fd())) })
 }
 
 // holdProgram opens path for reading and lets others only read it, so the

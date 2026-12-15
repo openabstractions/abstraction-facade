@@ -154,6 +154,7 @@ occurrence while preserving other chats on the shared Applications instance.
 Old cleanup cannot withdraw the new exact instance. Replaced owners cannot renew
 or retain body access. ApplicationPresence.Interfaces supplies no suppression
 or chat authority. Deprecated InboxOpen (kept) retains its original ownership behavior.
+The enrollment identity belongs to the app place and ends at removal.
 
 SendChat seals actual source occurrence and canonical return context separately
 in immutable acceptance. Fresh acceptance requires that exact source's current
@@ -306,12 +307,15 @@ that account, receiving program and chat. It ends at the first of:
 It writes no Messages, Rights or Asks rule.
 
 Pacing:
-- One question is open per receiving program. A second request answers
-  `pending` with that question's id.
-- After Not now or an unanswered close, that receiving chat's requests answer
-  `not_allowed` without a question for 10 minutes.
-- At most four questions are open across programs. Further requests answer
-  `unavailable`.
+- One question is open per chat pair. A repeat for the same pair answers
+  `pending` with its own question's id; another chat pair gets its own
+  question and id. A caller gets only its own question's id.
+- Questions appear one popup at a time, one after another. At most four
+  questions are open per receiving program and 16 per account. At either
+  limit the call answers `pending` without a question id.
+- After Not now, including closing the popup, that chat pair asks again in 10
+  minutes. An unanswered question starts no pause: it answers `pending`, and
+  the next need asks again.
 
 Tests: `TestMessagesFullToolsOnlyThePersonAllowsOneThreadFor24Hours`,
 `TestMessagesFullToolsEndsWithAnInboxAndPacesNotNow`,

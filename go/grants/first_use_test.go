@@ -247,7 +247,9 @@ func (r ruleRecord) ReadRuleContext(context.Context, rights.Subject, string, str
 // a read the rights service refused keeps its word.
 func TestAFirstUseRuleStateComparesTheRuleOnRecord(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "python_embeded", "python.exe")
-	allowed := askclient.RecordMetadata{ID: "q1", Key: asks.FirstUseKey, About: program, Text: program + " wants to abstraction.model/lookup on hf", Option: "allow"}
+	allowed := askclient.RecordMetadata{ID: "q1", Key: asks.FirstUseKey, About: program, Text: program + " wants to abstraction.model/lookup on hf", Option: "allow", Answered: "2026-12-18T17:53:02.162Z"}
+	older := &rights.RuleRecord{Rule: rights.PolicyRule{Permit: false}, SetAt: "2026-12-18T17:53:02.161Z"}
+	newer := &rights.RuleRecord{Rule: rights.PolicyRule{Permit: false}, SetAt: "2026-12-18T17:53:02.163Z"}
 	permit := &rights.RuleRecord{Rule: rights.PolicyRule{Permit: true}}
 	deny := &rights.RuleRecord{Rule: rights.PolicyRule{Permit: false}}
 	for _, c := range []struct {
@@ -256,6 +258,8 @@ func TestAFirstUseRuleStateComparesTheRuleOnRecord(t *testing.T) {
 	}{
 		{ruleRecord{read: rights.RuleRead{Outcome: rights.RuleReadOutcomeFound, Record: permit}}, RuleWritten},
 		{ruleRecord{read: rights.RuleRead{Outcome: rights.RuleReadOutcomeFound, Record: deny}}, RuleNotWritten},
+		{ruleRecord{read: rights.RuleRead{Outcome: rights.RuleReadOutcomeFound, Record: older}}, RuleNotWritten},
+		{ruleRecord{read: rights.RuleRead{Outcome: rights.RuleReadOutcomeFound, Record: newer}}, RuleChanged},
 		{ruleRecord{read: rights.RuleRead{Outcome: rights.RuleReadOutcomeUnknown}}, RuleNotWritten},
 		{ruleRecord{read: rights.RuleRead{Outcome: rights.RuleReadOutcomeExpired, Record: permit}}, RuleNotWritten},
 		{ruleRecord{read: rights.RuleRead{Outcome: rights.RuleReadOutcomeForbidden}}, "forbidden"},

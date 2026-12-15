@@ -59,6 +59,9 @@ type Options struct {
 	// ConfigEditPolicy narrows user-rung replacement to authorized callers, for
 	// example ConfigEditPolicyFromRights. Nil keeps same-account Program proof.
 	ConfigEditPolicy configservice.EditPolicy
+	// ConfigKeyEditPolicy narrows typed user-rung replacement per changed
+	// key. Nil leaves every key to ConfigEditPolicy.
+	ConfigKeyEditPolicy configservice.KeyEditPolicy
 	// ConfigTyped binds typed reads to actual native registration evidence and
 	// supplies provider-owned dynamic defaults/restart snapshots. Nil ReadPolicy
 	// refuses every typed key; it confers no provider authority by name.
@@ -588,6 +591,11 @@ func Listen(options Options) (*Host, error) {
 		}
 		if options.ConfigEditPolicy != nil {
 			if err = c.EnableEditPolicy(options.ConfigEditPolicy); err != nil {
+				return nil, errors.Join(err, h.Close())
+			}
+		}
+		if options.ConfigKeyEditPolicy != nil {
+			if err = c.EnableKeyEditPolicy(options.ConfigKeyEditPolicy); err != nil {
 				return nil, errors.Join(err, h.Close())
 			}
 		}

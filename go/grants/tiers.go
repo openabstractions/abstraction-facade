@@ -25,6 +25,10 @@ const (
 	// (default-policy D5). No tier row names it, so it is sensitive.
 	RouterInventoryAction    = "abstraction.router/inventory.read"
 	ApplicationMessageAction = "abstraction.facade/application.message"
+	// ApplicationReceiveAction on app:<name> is the person's grant that an
+	// app receives messages under that name. It is exclusive: one app at
+	// most holds a name.
+	ApplicationReceiveAction = "abstraction.facade/application.receive"
 	// ApplicationMessageRetainAction keeps a proven boxed app's own chat roster.
 	ApplicationMessageRetainAction = "abstraction.facade/application.message_retain"
 	// ApplicationMessageFullToolsAction is the receiving agent's own rule on

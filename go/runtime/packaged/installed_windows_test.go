@@ -48,11 +48,13 @@ func TestOpenInstalledImageHoldsAnInstalledProgram(t *testing.T) {
 			t.Fatal(c.family, err)
 		}
 		defer image.Close()
-		if err := osPackageRoot(image.Program()[:len(image.Program())-len(c.program)-1]); err != nil {
+		_, volumeRoot, err := packageRoot()
+		if err != nil {
 			t.Fatal(err)
 		}
-		if err := osPackageRoot(image.holds[0].FileID().Path()); err != nil {
-			t.Fatalf("held root: %v", err)
+		held, err := heldVolumePath(image.holds[0])
+		if err != nil || underPackageRoot(volumeRoot, held) != nil {
+			t.Fatalf("held root %s under %s: %v", held, volumeRoot, err)
 		}
 		t.Logf("held %s", image.Program())
 		return

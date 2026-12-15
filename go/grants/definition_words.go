@@ -80,6 +80,9 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 		}
 		name := strings.TrimPrefix(resource, "app:")
 		return "send messages", "to " + definitionQuote(name) + ", which receives them as tasks in its own chat and can act on them, also while you are away", true
+	case ApplicationReceiveAction:
+		name := strings.TrimPrefix(resource, "app:")
+		return "use the name", definitionQuote(name) + "; other apps reach it by that name, and no other app can take it", true
 	case rights.MetaAnswerAction:
 		return "answer routine questions and the choices apps share with it", "for you", true
 	case credentials.ActionApply:
@@ -100,7 +103,7 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 		// caller has it (ModelUseWords); the engine is never named.
 		return "use models", "", true
 	case RouterInventoryAction:
-		return "see available models and servers", "", true
+		return "list available models", "", true
 	case ModelLookupAction:
 		if definitionPlainName(resource) {
 			return "look up models", "in the model registry " + definitionQuote(resource), true

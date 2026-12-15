@@ -2239,19 +2239,43 @@ type ModelRecipe struct {
 
 // One file of a model offer. role is the model part's role, name is for
 // display, and artifact fixes the digest and positive size. sources are the
-// exact ordered sources of its Download request.
+// exact ordered sources of its Download request. path is where the provider
+// reads the file, slash-separated and relative to its model root; a path that
+// is absolute or has an empty, . or .. segment is invalid. It is launch data
+// and grants nothing.
 type OfferFile struct {
 	Role     string
 	Name     string
 	Artifact oaImported2
 	Sources  []oaImported3
+	Path     string
+}
+
+// What a launch of an offered model needs, as launch data that grants nothing.
+// base is the bytes a launch of the model leases, and peak its measured peak
+// commit in bytes.
+type OfferResources struct {
+	Base *int64
+	Peak *int64
+}
+
+// One choice a person may make for an offered model: its name and the values it
+// takes. It is launch data the engine reads and grants nothing.
+type OfferOption struct {
+	Name   string
+	Values []string
 }
 
 // A model offered by a declared engine. model uses the name its recipe uses
 // when installed, title is display text, engine names its EngineFact, and
 // modalities name its uses. license is an SPDX identifier or the terms' name.
 // terms is the licence URL when the licence is not an SPDX identifier. Every
-// file is required. An offer conveys no readiness or download authority.
+// file is required. license_url is the page of the licence text and source_page
+// the model's publisher page, both display data. sizes are the output sizes the
+// model makes, each WIDTHxHEIGHT as an image request spells its size. resources
+// are what a launch of the model leases, and options the choices a person may
+// make for it, both launch data. An offer conveys no readiness or download
+// authority, and none of its fields grants anything.
 type ModelOffer struct {
 	Model      string
 	Title      string
@@ -2260,6 +2284,11 @@ type ModelOffer struct {
 	License    string
 	Terms      string
 	Files      []OfferFile
+	LicenseURL string
+	SourcePage string
+	Sizes      []string
+	Resources  *OfferResources
+	Options    []OfferOption
 }
 
 // Complete model offers decoded from models.json in an admitted provider
@@ -3396,6 +3425,14 @@ func encOfferFile(out []byte, v *OfferFile, depth int) []byte {
 	if n := len(v.Sources); n < 1 || n > 16 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
+	if n := len(v.Path); n != 0 && (n < 1 || n > 512) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Path {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -3420,6 +3457,94 @@ func encOfferFile(out []byte, v *OfferFile, depth int) []byte {
 	out = esc(out, "sources")
 	out = append(out, ':', ' ')
 	out = encList(out, v.Sources, depth+1, encOAImported3)
+	if v.Path != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "path")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Path)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOfferResources(out []byte, v *OfferResources, depth int) []byte {
+	if v.Base != nil {
+		if *v.Base < 0 || *v.Base > 9223372036854775807 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if v.Peak != nil {
+		if *v.Peak < 0 || *v.Peak > 9223372036854775807 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	first := true
+	if v.Base != nil {
+		first = false
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "base")
+		out = append(out, ':', ' ')
+		out = num(out, *v.Base)
+	}
+	if v.Peak != nil {
+		if !first {
+			out = append(out, ',')
+		}
+		first = false
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "peak")
+		out = append(out, ':', ' ')
+		out = num(out, *v.Peak)
+	}
+	if !first {
+		out = append(out, '\n')
+		out = pad(out, depth)
+	}
+	return append(out, '}')
+}
+
+func encOfferOption(out []byte, v *OfferOption, depth int) []byte {
+	if n := len(v.Name); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Values); n < 1 || n > 32 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Values {
+		if n := len(oaElement); n < 1 || n > 64 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Values {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "name")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Name)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "values")
+	out = append(out, ':', ' ')
+	out = strs(out, v.Values, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -3484,6 +3609,40 @@ func encModelOffer(out []byte, v *ModelOffer, depth int) []byte {
 	if n := len(v.Files); n < 1 || n > 64 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
+	if n := len(v.LicenseURL); n != 0 && (n < 1 || n > 2048) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.LicenseURL {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.SourcePage); n != 0 && (n < 1 || n > 2048) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.SourcePage {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Sizes); n > 32 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Sizes {
+		if n := len(oaElement); n < 1 || n > 64 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Sizes {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	if n := len(v.Options); n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -3528,6 +3687,46 @@ func encModelOffer(out []byte, v *ModelOffer, depth int) []byte {
 	out = esc(out, "files")
 	out = append(out, ':', ' ')
 	out = encList(out, v.Files, depth+1, encOfferFile)
+	if v.LicenseURL != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "license_url")
+		out = append(out, ':', ' ')
+		out = esc(out, v.LicenseURL)
+	}
+	if v.SourcePage != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "source_page")
+		out = append(out, ':', ' ')
+		out = esc(out, v.SourcePage)
+	}
+	if len(v.Sizes) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "sizes")
+		out = append(out, ':', ' ')
+		out = strs(out, v.Sizes, depth+1)
+	}
+	if v.Resources != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "resources")
+		out = append(out, ':', ' ')
+		out = encOfferResources(out, v.Resources, depth+1)
+	}
+	if len(v.Options) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "options")
+		out = append(out, ':', ' ')
+		out = encList(out, v.Options, depth+1, encOfferOption)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -8280,6 +8479,16 @@ func (r *reader) decodeOfferFile() (*OfferFile, error) {
 					return nil, err
 				}
 				v.Sources = x
+			case "path":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Path = x
 			default:
 				return nil, r.refuse("unknown_field")
 			}
@@ -8316,6 +8525,182 @@ func (r *reader) decodeOfferFile() (*OfferFile, error) {
 	}
 	if n := len(v.Sources); n < 1 || n > 16 {
 		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Path); n != 0 && (n < 1 || n > 512) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Path {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOfferResources() (*OfferResources, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OfferResources{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "base":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.Base = &x
+			case "peak":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.Peak = &x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if v.Base != nil {
+		if *v.Base < 0 || *v.Base > 9223372036854775807 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if v.Peak != nil {
+		if *v.Peak < 0 || *v.Peak > 9223372036854775807 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOfferOption() (*OfferOption, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OfferOption{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "name":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Name = x
+			case "values":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Values = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Name); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Name {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Values); n < 1 || n > 32 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Values {
+		if n := len(oaElement); n < 1 || n > 64 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Values {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
+		}
 	}
 	return v, nil
 }
@@ -8418,6 +8803,56 @@ func (r *reader) decodeModelOffer() (*ModelOffer, error) {
 					return nil, err
 				}
 				v.Files = x
+			case "license_url":
+				if seen&128 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 128
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.LicenseURL = x
+			case "source_page":
+				if seen&256 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 256
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.SourcePage = x
+			case "sizes":
+				if seen&512 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 512
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Sizes = x
+			case "resources":
+				if seen&1024 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1024
+				x, err := r.decodeOfferResources()
+				if err != nil {
+					return nil, err
+				}
+				v.Resources = x
+			case "options":
+				if seen&2048 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2048
+				x, err := decodeList(r, (*reader).decodeOfferOption)
+				if err != nil {
+					return nil, err
+				}
+				v.Options = x
 			default:
 				return nil, r.refuse("unknown_field")
 			}
@@ -8492,6 +8927,40 @@ func (r *reader) decodeModelOffer() (*ModelOffer, error) {
 		}
 	}
 	if n := len(v.Files); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.LicenseURL); n != 0 && (n < 1 || n > 2048) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.LicenseURL {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.SourcePage); n != 0 && (n < 1 || n > 2048) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.SourcePage {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Sizes); n > 32 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Sizes {
+		if n := len(oaElement); n < 1 || n > 64 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Sizes {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	if n := len(v.Options); n > 16 {
 		return nil, r.refuse("bad_value")
 	}
 	return v, nil
@@ -15300,6 +15769,20 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encOfferFile(nil, v, 0), nil
+	case OfferResources:
+		return encOfferResources(nil, &v, 0), nil
+	case *OfferResources:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOfferResources(nil, v, 0), nil
+	case OfferOption:
+		return encOfferOption(nil, &v, 0), nil
+	case *OfferOption:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOfferOption(nil, v, 0), nil
 	case ModelOffer:
 		return encModelOffer(nil, &v, 0), nil
 	case *ModelOffer:
@@ -15707,6 +16190,34 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeOfferFile()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OfferResources:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOfferResources()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OfferOption:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOfferOption()
 		if err != nil {
 			return err
 		}
@@ -17590,7 +18101,7 @@ func (d *RegistryV3Dispatcher) ServiceContract() string { return "abstraction.fa
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *RegistryV3Dispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:878f5fb3e102e19aabfd3cad3d5e65e93397ab6d5d1b873e00dcf4429592de2e"
+	return "sha256:fe0778746bb877a39b0cf54651b7bf4753735a716bf958fbba1382174c12cb2a"
 }
 func (d *RegistryV3Dispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -18089,6 +18600,16 @@ func DecodeOfferFileAt(in []byte,depth,limit int)(*OfferFile,int,error){r:=&read
 func EncodeOfferFileAt(v *OfferFile,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOfferFile(nil,v,depth);if _,_,e:=DecodeOfferFileAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeOfferFile(v *OfferFile)[]byte{return append(EncodeOfferFileAt(v,0),"\n"...)}
 func DecodeOfferFile(in []byte)(*OfferFile,error){v,n,e:=DecodeOfferFileAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOfferResourcesAt(in []byte,depth,limit int)(*OfferResources,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOfferResources();return v,r.pos,e}
+func EncodeOfferResourcesAt(v *OfferResources,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOfferResources(nil,v,depth);if _,_,e:=DecodeOfferResourcesAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOfferResources(v *OfferResources)[]byte{return append(EncodeOfferResourcesAt(v,0),"\n"...)}
+func DecodeOfferResources(in []byte)(*OfferResources,error){v,n,e:=DecodeOfferResourcesAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOfferOptionAt(in []byte,depth,limit int)(*OfferOption,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOfferOption();return v,r.pos,e}
+func EncodeOfferOptionAt(v *OfferOption,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOfferOption(nil,v,depth);if _,_,e:=DecodeOfferOptionAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOfferOption(v *OfferOption)[]byte{return append(EncodeOfferOptionAt(v,0),"\n"...)}
+func DecodeOfferOption(in []byte)(*OfferOption,error){v,n,e:=DecodeOfferOptionAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeModelOfferAt(in []byte,depth,limit int)(*ModelOffer,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeModelOffer();return v,r.pos,e}
 func EncodeModelOfferAt(v *ModelOffer,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encModelOffer(nil,v,depth);if _,_,e:=DecodeModelOfferAt(out,depth,1000);e!=nil{panic(e)};return out}

@@ -717,19 +717,43 @@ struct ModelRecipe {
 
 // One file of a model offer. role is the model part's role, name is for
 // display, and artifact fixes the digest and positive size. sources are the
-// exact ordered sources of its Download request.
+// exact ordered sources of its Download request. path is where the provider
+// reads the file, slash-separated and relative to its model root; a path that
+// is absolute or has an empty, . or .. segment is invalid. It is launch data
+// and grants nothing.
 struct OfferFile {
     std::string role;
     std::string name;
     ::abstraction::download::request::Artifact artifact;
     std::vector<::abstraction::download::request::Source> sources;
+    std::string path;
+};
+
+// What a launch of an offered model needs, as launch data that grants nothing.
+// base is the bytes a launch of the model leases, and peak its measured peak
+// commit in bytes.
+struct OfferResources {
+    std::optional<std::int64_t> base;
+    std::optional<std::int64_t> peak;
+};
+
+// One choice a person may make for an offered model: its name and the values it
+// takes. It is launch data the engine reads and grants nothing.
+struct OfferOption {
+    std::string name;
+    std::vector<std::string> values;
 };
 
 // A model offered by a declared engine. model uses the name its recipe uses
 // when installed, title is display text, engine names its EngineFact, and
 // modalities name its uses. license is an SPDX identifier or the terms' name.
 // terms is the licence URL when the licence is not an SPDX identifier. Every
-// file is required. An offer conveys no readiness or download authority.
+// file is required. license_url is the page of the licence text and source_page
+// the model's publisher page, both display data. sizes are the output sizes the
+// model makes, each WIDTHxHEIGHT as an image request spells its size. resources
+// are what a launch of the model leases, and options the choices a person may
+// make for it, both launch data. An offer conveys no readiness or download
+// authority, and none of its fields grants anything.
 struct ModelOffer {
     std::string model;
     std::string title;
@@ -738,6 +762,11 @@ struct ModelOffer {
     std::string license;
     std::string terms;
     std::vector<OfferFile> files;
+    std::string license_url;
+    std::string source_page;
+    std::vector<std::string> sizes;
+    std::optional<OfferResources> resources;
+    std::vector<OfferOption> options;
 };
 
 // Complete model offers decoded from models.json in an admitted provider
@@ -1607,6 +1636,8 @@ inline void enc_engine_fact(std::string&, const EngineFact&, int);
 inline void enc_recipe_object(std::string&, const RecipeObject&, int);
 inline void enc_model_recipe(std::string&, const ModelRecipe&, int);
 inline void enc_offer_file(std::string&, const OfferFile&, int);
+inline void enc_offer_resources(std::string&, const OfferResources&, int);
+inline void enc_offer_option(std::string&, const OfferOption&, int);
 inline void enc_model_offer(std::string&, const ModelOffer&, int);
 inline void enc_model_offers(std::string&, const ModelOffers&, int);
 inline void enc_scoped_model(std::string&, const ScopedModel&, int);
@@ -1966,6 +1997,8 @@ inline void enc_offer_file(std::string& out, const OfferFile& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.name.size()); n < 1ULL || n > 256ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.name.size(); ++i) { const auto c = static_cast<unsigned char>(v.name[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.name.size() && static_cast<unsigned char>(v.name[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     if (const auto n = static_cast<std::uint64_t>(v.sources.size()); n < 1ULL || n > 16ULL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.path.size()); n != 0 && (n < 1ULL || n > 512ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.path.size(); ++i) { const auto c = static_cast<unsigned char>(v.path[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.path.size() && static_cast<unsigned char>(v.path[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     out += '{';
     out += '\n';
     pad(out, depth + 1);
@@ -1990,6 +2023,71 @@ inline void enc_offer_file(std::string& out, const OfferFile& v, int depth) {
     esc(out, "sources");
     out += ": ";
     enc_list<::abstraction::download::request::Source>(out, v.sources, depth + 1, enc_oa_imported3);
+    if (!v.path.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "path");
+        out += ": ";
+        esc(out, v.path);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_offer_resources(std::string& out, const OfferResources& v, int depth) {
+    if (v.base.has_value()) {
+    if (*v.base < 0LL || *v.base > 9223372036854775807LL) throw Refusal("bad_value",0);
+    }
+    if (v.peak.has_value()) {
+    if (*v.peak < 0LL || *v.peak > 9223372036854775807LL) throw Refusal("bad_value",0);
+    }
+    out += '{';
+    bool first = true;
+    if (v.base.has_value()) {
+        first = false;
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "base");
+        out += ": ";
+        num(out, *v.base);
+    }
+    if (v.peak.has_value()) {
+        if (!first) out += ',';
+        first = false;
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "peak");
+        out += ": ";
+        num(out, *v.peak);
+    }
+    if (!first) { out += '\n'; pad(out, depth); }
+    out += '}';
+}
+
+inline void enc_offer_option(std::string& out, const OfferOption& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.name.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.name.size(); ++i) { const auto c = static_cast<unsigned char>(v.name[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.name.size() && static_cast<unsigned char>(v.name[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.values.size()); n < 1ULL || n > 32ULL) throw Refusal("bad_value",0);
+    for (const auto& oaElement : v.values) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    }
+    for (const auto& oaElement : v.values) {
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "name");
+    out += ": ";
+    esc(out, v.name);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "values");
+    out += ": ";
+    strs(out, v.values, depth + 1);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -2014,6 +2112,18 @@ inline void enc_model_offer(std::string& out, const ModelOffer& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.terms.size()); n != 0 && (n < 1ULL || n > 4096ULL)) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.terms.size(); ++i) { const auto c = static_cast<unsigned char>(v.terms[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.terms.size() && static_cast<unsigned char>(v.terms[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     if (const auto n = static_cast<std::uint64_t>(v.files.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.license_url.size()); n != 0 && (n < 1ULL || n > 2048ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.license_url.size(); ++i) { const auto c = static_cast<unsigned char>(v.license_url[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.license_url.size() && static_cast<unsigned char>(v.license_url[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_page.size()); n != 0 && (n < 1ULL || n > 2048ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.source_page.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_page[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_page.size() && static_cast<unsigned char>(v.source_page[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.sizes.size()); n > 32ULL) throw Refusal("bad_value",0);
+    for (const auto& oaElement : v.sizes) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    }
+    for (const auto& oaElement : v.sizes) {
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    }
+    if (const auto n = static_cast<std::uint64_t>(v.options.size()); n > 16ULL) throw Refusal("bad_value",0);
     out += '{';
     out += '\n';
     pad(out, depth + 1);
@@ -2058,6 +2168,46 @@ inline void enc_model_offer(std::string& out, const ModelOffer& v, int depth) {
     esc(out, "files");
     out += ": ";
     enc_list<OfferFile>(out, v.files, depth + 1, enc_offer_file);
+    if (!v.license_url.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "license_url");
+        out += ": ";
+        esc(out, v.license_url);
+    }
+    if (!v.source_page.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "source_page");
+        out += ": ";
+        esc(out, v.source_page);
+    }
+    if (!v.sizes.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "sizes");
+        out += ": ";
+        strs(out, v.sizes, depth + 1);
+    }
+    if (v.resources.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "resources");
+        out += ": ";
+        enc_offer_resources(out, *v.resources, depth + 1);
+    }
+    if (!v.options.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "options");
+        out += ": ";
+        enc_list<OfferOption>(out, v.options, depth + 1, enc_offer_option);
+    }
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -4784,6 +4934,8 @@ inline EngineFact decode_engine_fact(Reader& r);
 inline RecipeObject decode_recipe_object(Reader& r);
 inline ModelRecipe decode_model_recipe(Reader& r);
 inline OfferFile decode_offer_file(Reader& r);
+inline OfferResources decode_offer_resources(Reader& r);
+inline OfferOption decode_offer_option(Reader& r);
 inline ModelOffer decode_model_offer(Reader& r);
 inline ModelOffers decode_model_offers(Reader& r);
 inline ScopedModel decode_scoped_model(Reader& r);
@@ -5266,6 +5418,10 @@ inline OfferFile decode_offer_file(Reader& r) {
                 if (seen & 8u) r.refuse("duplicate_field");
                 seen |= 8u;
                 v.sources = decode_list<::abstraction::download::request::Source>(r, decode_oa_imported3);
+            } else if (key == "path") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.path = r.str();
             } else {
                 r.refuse("unknown_field");
             }
@@ -5283,6 +5439,100 @@ inline OfferFile decode_offer_file(Reader& r) {
     if (const auto n = static_cast<std::uint64_t>(v.name.size()); n < 1ULL || n > 256ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.name.size(); ++i) { const auto c = static_cast<unsigned char>(v.name[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.name.size() && static_cast<unsigned char>(v.name[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.sources.size()); n < 1ULL || n > 16ULL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.path.size()); n != 0 && (n < 1ULL || n > 512ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.path.size(); ++i) { const auto c = static_cast<unsigned char>(v.path[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.path.size() && static_cast<unsigned char>(v.path[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline OfferResources decode_offer_resources(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OfferResources v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "base") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.base = r.integer(INT64_MIN, INT64_MAX);
+            } else if (key == "peak") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.peak = r.integer(INT64_MIN, INT64_MAX);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if (v.base.has_value()) {
+    if (*v.base < 0LL || *v.base > 9223372036854775807LL) r.refuse("bad_value");
+    }
+    if (v.peak.has_value()) {
+    if (*v.peak < 0LL || *v.peak > 9223372036854775807LL) r.refuse("bad_value");
+    }
+    return v;
+}
+
+inline OfferOption decode_offer_option(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OfferOption v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "name") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.name = r.str();
+            } else if (key == "values") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.values = r.str_list();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.name.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.name.size(); ++i) { const auto c = static_cast<unsigned char>(v.name[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.name.size() && static_cast<unsigned char>(v.name[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.values.size()); n < 1ULL || n > 32ULL) r.refuse("bad_value");
+    for (const auto& oaElement : v.values) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    }
+    for (const auto& oaElement : v.values) {
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    }
     return v;
 }
 
@@ -5330,6 +5580,26 @@ inline ModelOffer decode_model_offer(Reader& r) {
                 if (seen & 64u) r.refuse("duplicate_field");
                 seen |= 64u;
                 v.files = decode_list<OfferFile>(r, decode_offer_file);
+            } else if (key == "license_url") {
+                if (seen & 128u) r.refuse("duplicate_field");
+                seen |= 128u;
+                v.license_url = r.str();
+            } else if (key == "source_page") {
+                if (seen & 256u) r.refuse("duplicate_field");
+                seen |= 256u;
+                v.source_page = r.str();
+            } else if (key == "sizes") {
+                if (seen & 512u) r.refuse("duplicate_field");
+                seen |= 512u;
+                v.sizes = r.str_list();
+            } else if (key == "resources") {
+                if (seen & 1024u) r.refuse("duplicate_field");
+                seen |= 1024u;
+                v.resources = decode_offer_resources(r);
+            } else if (key == "options") {
+                if (seen & 2048u) r.refuse("duplicate_field");
+                seen |= 2048u;
+                v.options = decode_list<OfferOption>(r, decode_offer_option);
             } else {
                 r.refuse("unknown_field");
             }
@@ -5360,6 +5630,18 @@ inline ModelOffer decode_model_offer(Reader& r) {
     if (const auto n = static_cast<std::uint64_t>(v.terms.size()); n != 0 && (n < 1ULL || n > 4096ULL)) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.terms.size(); ++i) { const auto c = static_cast<unsigned char>(v.terms[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.terms.size() && static_cast<unsigned char>(v.terms[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.files.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.license_url.size()); n != 0 && (n < 1ULL || n > 2048ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.license_url.size(); ++i) { const auto c = static_cast<unsigned char>(v.license_url[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.license_url.size() && static_cast<unsigned char>(v.license_url[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_page.size()); n != 0 && (n < 1ULL || n > 2048ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.source_page.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_page[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_page.size() && static_cast<unsigned char>(v.source_page[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.sizes.size()); n > 32ULL) r.refuse("bad_value");
+    for (const auto& oaElement : v.sizes) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    }
+    for (const auto& oaElement : v.sizes) {
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    }
+    if (const auto n = static_cast<std::uint64_t>(v.options.size()); n > 16ULL) r.refuse("bad_value");
     return v;
 }
 
@@ -8845,6 +9127,36 @@ template <> inline OfferFile from_json<OfferFile>(std::string_view data) {
     return v;
 }
 
+inline std::string to_json(const OfferResources& v) {
+    std::string out;
+    detail::enc_offer_resources(out, v, 0);
+    return out;
+}
+
+template <> inline OfferResources from_json<OfferResources>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    OfferResources v = detail::decode_offer_resources(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const OfferOption& v) {
+    std::string out;
+    detail::enc_offer_option(out, v, 0);
+    return out;
+}
+
+template <> inline OfferOption from_json<OfferOption>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    OfferOption v = detail::decode_offer_option(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const ModelOffer& v) {
     std::string out;
     detail::enc_model_offer(out, v, 0);
@@ -9750,7 +10062,7 @@ struct RegistryV3Dispatcher:FrameWriter,FrameExchanger{RegistryV3&handler;explic
 template<class H,class=decltype(static_cast<RegistryV3&>(*static_cast<H*>(nullptr)))>explicit RegistryV3Dispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/registry@3",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:878f5fb3e102e19aabfd3cad3d5e65e93397ab6d5d1b873e00dcf4429592de2e";}
+std::string describe_service_definition_hash()const{return "sha256:fe0778746bb877a39b0cf54651b7bf4753735a716bf958fbba1382174c12cb2a";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/registry@3")throw DispatchError("unknown_service");
 if(v.method=="Registrations"){
@@ -9973,6 +10285,20 @@ inline std::string encode_offer_file_at(const OfferFile& v,int depth){detail::Re
 }  // namespace detail
 inline std::string encode_offer_file(const OfferFile& v){return detail::encode_offer_file_at(v,0)+"\n";}
 inline OfferFile decode_offer_file(std::string_view in){std::size_t n=0;auto v=detail::decode_offer_file_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline OfferResources decode_offer_resources_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_offer_resources(r);consumed=r.pos;return v;}
+inline std::string encode_offer_resources_at(const OfferResources& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_offer_resources(out,v,depth);std::size_t n=0;decode_offer_resources_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_offer_resources(const OfferResources& v){return detail::encode_offer_resources_at(v,0)+"\n";}
+inline OfferResources decode_offer_resources(std::string_view in){std::size_t n=0;auto v=detail::decode_offer_resources_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline OfferOption decode_offer_option_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_offer_option(r);consumed=r.pos;return v;}
+inline std::string encode_offer_option_at(const OfferOption& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_offer_option(out,v,depth);std::size_t n=0;decode_offer_option_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_offer_option(const OfferOption& v){return detail::encode_offer_option_at(v,0)+"\n";}
+inline OfferOption decode_offer_option(std::string_view in){std::size_t n=0;auto v=detail::decode_offer_option_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline ModelOffer decode_model_offer_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_model_offer(r);consumed=r.pos;return v;}

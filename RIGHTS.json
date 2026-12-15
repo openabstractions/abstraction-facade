@@ -239,6 +239,32 @@
     },
     {
       "definition": {
+        "action": "abstraction.facade/application.receive",
+        "owner_contract": "abstraction.facade/applications@2",
+        "operations": [
+          "abstraction.facade/applications@2#Register",
+          "abstraction.facade/applications@3#Register"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "string (exact app:\u003cname\u003e)",
+        "enforced_by": [
+          "abstraction.facade/applications@2",
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Receive messages that other apps send to the named address. Only one app holds a name.",
+        "lifecycle": "One program and one exact name in the receiving account. It stays until the person removes it or the app is uninstalled; an unsigned app's new file asks again.",
+        "first_use": "exact",
+        "served": true
+      },
+      "label": "abstraction.facade/application.receive",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One program and one exact name in the receiving account. It stays until the person removes it or the app is uninstalled; an unsigned app's new file asks again.",
+      "all_effect": "",
+      "request_type": "string (exact app:\u003cname\u003e)"
+    },
+    {
+      "definition": {
         "action": "abstraction.facade/application.register_self",
         "owner_contract": "abstraction.facade/applications@2",
         "operations": [

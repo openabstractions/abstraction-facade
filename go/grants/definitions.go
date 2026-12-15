@@ -29,6 +29,10 @@ const (
 	NotificationPostResource = "account"
 )
 
+// ExclusiveActions are the actions of which at most one subject holds a
+// permit on any one resource.
+var ExclusiveActions = []string{ApplicationReceiveAction}
+
 var permissionDefinitions = buildPermissionDefinitions()
 
 const holdsSelfResourceProfile = "abstraction.storage/holds-self@1"
@@ -109,6 +113,10 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			Operations: []string{"abstraction.facade/messages@1#Send"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (exact app:<registered-agent>)",
 			EnforcedBy: []string{"abstraction.facade/messages@1"}, Disclosure: "Send messages to the named agent, which receives them as tasks in its own chat and can act on them, also while you are away.",
 			Lifecycle: "One exact sender program to one registered kept receiver; person-only consent. No account-wide default. Revocation ends delivery and refuses queued messages. Messages grant no rights and answer no questions.", FirstUse: wire.PermissionFirstUseExact, Served: true},
+		{Action: ApplicationReceiveAction, OwnerContract: "abstraction.facade/applications@2",
+			Operations: []string{"abstraction.facade/applications@2#Register", "abstraction.facade/applications@3#Register"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (exact app:<name>)",
+			EnforcedBy: []string{"abstraction.facade/applications@2", "abstraction.facade/applications@3"}, Disclosure: "Receive messages that other apps send to the named address. Only one app holds a name.",
+			Lifecycle: "One program and one exact name in the receiving account. It stays until the person removes it or the app is uninstalled; an unsigned app's new file asks again.", FirstUse: wire.PermissionFirstUseExact, Served: true},
 		{Action: "abstraction.facade/application.read", OwnerContract: "abstraction.facade/applications@2",
 			Operations: []string{"abstraction.facade/applications@2#Observe", "abstraction.facade/applications@3#ObserveLocalHost"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.facade/applications@2", "abstraction.facade/applications@3"}, Disclosure: "Read filtered directory/presence.",
@@ -231,7 +239,7 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 		rights.LegacyExactResourceProfile:   legacyResource,
 		credentials.NamedUseResourceProfile: credentialResource,
 		holdsSelfResourceProfile:            func(resource string) bool { return resource == "self" },
-	})
+	}, rights.WithExclusiveActions(ExclusiveActions...))
 	if err != nil {
 		panic(err)
 	}
@@ -268,6 +276,9 @@ func FirstUseMode(action, resource string) wire.PermissionFirstUse {
 		}
 	}
 	if action == ApplicationMessageAction && !applicationMessageResource(resource) && !pairedMessageResource(resource) {
+		return wire.PermissionFirstUseNone
+	}
+	if action == ApplicationReceiveAction && !applicationMessageResource(resource) {
 		return wire.PermissionFirstUseNone
 	}
 	if action == JobSubmitAction && resource == "abstraction.job/acceptance@1" {

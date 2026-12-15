@@ -29,7 +29,7 @@ func PermissionNotSavedBody(app string) string { return app + " will ask again."
 var classedSentinels = []error{
 	rights.ErrMetaHolderUnavailable, rights.ErrNoMetaRule, rights.ErrMetaTarget, rights.ErrMetaHolder,
 	rights.ErrPermissionUnavailable, rights.ErrDecisionStateMissing, rights.ErrNoService, rights.ErrRuleDeadline,
-	rights.ErrNotGranted,
+	rights.ErrNotGranted, rights.ErrExclusiveHeld,
 }
 
 // PermissionErrorClass names why a permission save failed, for diagnostics:

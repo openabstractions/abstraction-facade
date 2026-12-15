@@ -2,7 +2,9 @@ package grants
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	asks "github.com/openabstractions/abstraction-asks/go"
@@ -26,7 +28,10 @@ func (p *receiptRetryPolicy) ListPolicyContext(context.Context, string, int64) (
 	if p.unavailableSecond && p.lists == 2 {
 		return rights.PolicyPage{Outcome: rights.PolicyPageOutcomeUnavailable}, nil
 	}
-	return rights.PolicyPage{Outcome: rights.PolicyPageOutcomePage, Revision: []string{"r1", "r2", "r3"}[p.lists-1]}, nil
+	return rights.PolicyPage{Outcome: rights.PolicyPageOutcomePage, Revision: fmt.Sprintf("r%d", p.lists)}, nil
+}
+func (p *receiptRetryPolicy) ReadRuleContext(context.Context, rights.Subject, string, string) (rights.RuleRead, error) {
+	return rights.RuleRead{Outcome: rights.RuleReadOutcomeUnknown, Revision: fmt.Sprintf("r%d", max(p.lists, 1))}, nil
 }
 func (p *receiptRetryPolicy) ApplyFirstUseAllowContext(context.Context, string, string) (rights.PolicyEdit, error) {
 	reply := p.replies[p.calls]
@@ -53,8 +58,8 @@ func TestRetryFirstUseReceiptCompletionAndBoundedStaleRevision(t *testing.T) {
 				if name == "empty-revision" {
 					rev = ""
 				}
-				p.replies = []rights.PolicyEdit{{Outcome: rights.PolicyEditOutcomeConflict, Revision: rev}, {Outcome: rights.PolicyEditOutcomeConflict, Revision: rev}, {Outcome: rights.PolicyEditOutcomeConflict, Revision: rev}}
-				wantCalls = 3
+				p.replies = slices.Repeat([]rights.PolicyEdit{{Outcome: rights.PolicyEditOutcomeConflict, Revision: rev}}, ruleRevisionAttempts)
+				wantCalls = ruleRevisionAttempts
 				wantCompleted = false
 			case "unavailable":
 				p.replies = []rights.PolicyEdit{{Outcome: rights.PolicyEditOutcomeUnavailable}}

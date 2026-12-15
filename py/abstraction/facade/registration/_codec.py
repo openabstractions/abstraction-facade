@@ -363,12 +363,35 @@ class ModelRecipe:
 class OfferFile:
     """One file of a model offer. role is the model part's role, name is for
     display, and artifact fixes the digest and positive size. sources are the
-    exact ordered sources of its Download request."""
+    exact ordered sources of its Download request. path is where the provider
+    reads the file, slash-separated and relative to its model root; a path that
+    is absolute or has an empty, . or .. segment is invalid. It is launch data
+    and grants nothing."""
 
     role: str = ""
     name: str = ""
     artifact: _dependency_request.Artifact = dataclasses.field(default_factory=_Imported2)
     sources: list[_dependency_request.Source] = dataclasses.field(default_factory=list)
+    path: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class OfferResources:
+    """What a launch of an offered model needs, as launch data that grants nothing.
+    base is the bytes a launch of the model leases, and peak its measured peak
+    commit in bytes."""
+
+    base: int | None = None
+    peak: int | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class OfferOption:
+    """One choice a person may make for an offered model: its name and the values
+    it takes. It is launch data the engine reads and grants nothing."""
+
+    name: str = ""
+    values: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -377,7 +400,12 @@ class ModelOffer:
     when installed, title is display text, engine names its EngineFact, and
     modalities name its uses. license is an SPDX identifier or the terms' name.
     terms is the licence URL when the licence is not an SPDX identifier. Every
-    file is required. An offer conveys no readiness or download authority."""
+    file is required. license_url is the page of the licence text and
+    source_page the model's publisher page, both display data. sizes are the
+    output sizes the model makes, each WIDTHxHEIGHT as an image request spells
+    its size. resources are what a launch of the model leases, and options the
+    choices a person may make for it, both launch data. An offer conveys no
+    readiness or download authority, and none of its fields grants anything."""
 
     model: str = ""
     title: str = ""
@@ -386,6 +414,11 @@ class ModelOffer:
     license: str = ""
     terms: str = ""
     files: list[OfferFile] = dataclasses.field(default_factory=list)
+    license_url: str = ""
+    source_page: str = ""
+    sizes: list[str] = dataclasses.field(default_factory=list)
+    resources: OfferResources | None = None
+    options: list[OfferOption] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1461,6 +1494,10 @@ def _write_offer_file(out, v, depth):
     if isinstance(v.sources, list):
         _size = len(v.sources)
         if _size < 1 or _size > 16: raise Refusal("bad_value", 0)
+    if isinstance(v.path, str):
+        _size = len(v.path.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 512): raise Refusal("bad_value", 0)
+    if isinstance(v.path, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.path): raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -1485,6 +1522,81 @@ def _write_offer_file(out, v, depth):
     _esc(out, "sources")
     out += b": "
     _write_list(out, v.sources, depth + 1, _write_oa_imported3)
+    if v.path:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "path")
+        out += b": "
+        _esc(out, v.path)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_offer_resources(out, v, depth):
+    if v.base is not None and type(v.base) is not int: raise Refusal("wrong_type", 0)
+    if v.base is not None and not (-9223372036854775808 <= v.base <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if v.peak is not None and type(v.peak) is not int: raise Refusal("wrong_type", 0)
+    if v.peak is not None and not (-9223372036854775808 <= v.peak <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if v.base is not None:
+        if type(v.base) is not int: raise Refusal("wrong_type", 0)
+        if v.base < 0 or v.base > 9223372036854775807: raise Refusal("bad_value", 0)
+    if v.peak is not None:
+        if type(v.peak) is not int: raise Refusal("wrong_type", 0)
+        if v.peak < 0 or v.peak > 9223372036854775807: raise Refusal("bad_value", 0)
+    out += b"{"
+    first = True
+    if v.base is not None:
+        first = False
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "base")
+        out += b": "
+        _num(out, v.base)
+    if v.peak is not None:
+        if not first:
+            out += b","
+        first = False
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "peak")
+        out += b": "
+        _num(out, v.peak)
+    if not first:
+        out += b"\n"
+        _pad(out, depth)
+    out += b"}"
+
+
+def _write_offer_option(out, v, depth):
+    if isinstance(v.name, str):
+        _size = len(v.name.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.name, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise Refusal("bad_value", 0)
+    if isinstance(v.values, list):
+        _size = len(v.values)
+        if _size < 1 or _size > 32: raise Refusal("bad_value", 0)
+    if isinstance(v.values, list):
+        for oa_element in v.values:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.values, list):
+        for oa_element in v.values:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "name")
+    out += b": "
+    _esc(out, v.name)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "values")
+    out += b": "
+    _strs(out, v.values, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -1525,6 +1637,28 @@ def _write_model_offer(out, v, depth):
     if isinstance(v.files, list):
         _size = len(v.files)
         if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.license_url, str):
+        _size = len(v.license_url.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 2048): raise Refusal("bad_value", 0)
+    if isinstance(v.license_url, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.license_url): raise Refusal("bad_value", 0)
+    if isinstance(v.source_page, str):
+        _size = len(v.source_page.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 2048): raise Refusal("bad_value", 0)
+    if isinstance(v.source_page, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_page): raise Refusal("bad_value", 0)
+    if isinstance(v.sizes, list):
+        _size = len(v.sizes)
+        if _size > 32: raise Refusal("bad_value", 0)
+    if isinstance(v.sizes, list):
+        for oa_element in v.sizes:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.sizes, list):
+        for oa_element in v.sizes:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.options, list):
+        _size = len(v.options)
+        if _size > 16: raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -1568,6 +1702,41 @@ def _write_model_offer(out, v, depth):
     _esc(out, "files")
     out += b": "
     _write_list(out, v.files, depth + 1, _write_offer_file)
+    if v.license_url:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "license_url")
+        out += b": "
+        _esc(out, v.license_url)
+    if v.source_page:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "source_page")
+        out += b": "
+        _esc(out, v.source_page)
+    if v.sizes:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "sizes")
+        out += b": "
+        _strs(out, v.sizes, depth + 1)
+    if v.resources is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "resources")
+        out += b": "
+        _write_offer_resources(out, v.resources, depth + 1)
+    if v.options:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "options")
+        out += b": "
+        _write_list(out, v.options, depth + 1, _write_offer_option)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4859,6 +5028,11 @@ def _read_offer_file(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.sources = _read_list(r, _read_oa_imported3)
+            elif key == "path":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.path = r.string()
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -4879,6 +5053,111 @@ def _read_offer_file(r):
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise r.refuse("bad_value")
     _size = len(v.sources)
     if _size < 1 or _size > 16: raise r.refuse("bad_value")
+    _size = len(v.path.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 512): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.path): raise r.refuse("bad_value")
+    return v
+
+
+def _read_offer_resources(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OfferResources()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "base":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.base = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "peak":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.peak = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if v.base is not None:
+        if v.base < 0 or v.base > 9223372036854775807: raise r.refuse("bad_value")
+    if v.peak is not None:
+        if v.peak < 0 or v.peak > 9223372036854775807: raise r.refuse("bad_value")
+    return v
+
+
+def _read_offer_option(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OfferOption()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "name":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.name = r.string()
+            elif key == "values":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.values = r.str_list()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.name.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise r.refuse("bad_value")
+    _size = len(v.values)
+    if _size < 1 or _size > 32: raise r.refuse("bad_value")
+    if isinstance(v.values, list):
+        for oa_element in v.values:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if isinstance(v.values, list):
+        for oa_element in v.values:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
     return v
 
 
@@ -4936,6 +5215,31 @@ def _read_model_offer(r):
                     raise r.refuse("duplicate_field")
                 seen |= 64
                 v.files = _read_list(r, _read_offer_file)
+            elif key == "license_url":
+                if seen & 128:
+                    raise r.refuse("duplicate_field")
+                seen |= 128
+                v.license_url = r.string()
+            elif key == "source_page":
+                if seen & 256:
+                    raise r.refuse("duplicate_field")
+                seen |= 256
+                v.source_page = r.string()
+            elif key == "sizes":
+                if seen & 512:
+                    raise r.refuse("duplicate_field")
+                seen |= 512
+                v.sizes = r.str_list()
+            elif key == "resources":
+                if seen & 1024:
+                    raise r.refuse("duplicate_field")
+                seen |= 1024
+                v.resources = _read_offer_resources(r)
+            elif key == "options":
+                if seen & 2048:
+                    raise r.refuse("duplicate_field")
+                seen |= 2048
+                v.options = _read_list(r, _read_offer_option)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -4974,6 +5278,23 @@ def _read_model_offer(r):
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.terms): raise r.refuse("bad_value")
     _size = len(v.files)
     if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    _size = len(v.license_url.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 2048): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.license_url): raise r.refuse("bad_value")
+    _size = len(v.source_page.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 2048): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_page): raise r.refuse("bad_value")
+    _size = len(v.sizes)
+    if _size > 32: raise r.refuse("bad_value")
+    if isinstance(v.sizes, list):
+        for oa_element in v.sizes:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if isinstance(v.sizes, list):
+        for oa_element in v.sizes:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.options)
+    if _size > 16: raise r.refuse("bad_value")
     return v
 
 
@@ -8536,6 +8857,8 @@ _JSON_RECORDS = {
     RecipeObject: (_write_recipe_object, _read_recipe_object),
     ModelRecipe: (_write_model_recipe, _read_model_recipe),
     OfferFile: (_write_offer_file, _read_offer_file),
+    OfferResources: (_write_offer_resources, _read_offer_resources),
+    OfferOption: (_write_offer_option, _read_offer_option),
     ModelOffer: (_write_model_offer, _read_model_offer),
     ModelOffers: (_write_model_offers, _read_model_offers),
     ScopedModel: (_write_scoped_model, _read_scoped_model),
@@ -8928,8 +9251,10 @@ _SERVICE_RECORDS = {
     "EngineFact": (EngineFact, [("id", "string", "never"), ("name", "string", "never"), ("version", "string", "zero"), ]),
     "RecipeObject": (RecipeObject, [("role", "string", "never"), ("digest", "string", "never"), ("store", "string", "never"), ("object", "string", "never"), ]),
     "ModelRecipe": (ModelRecipe, [("model", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("objects", "list<RecipeObject>", "never"), ]),
-    "OfferFile": (OfferFile, [("role", "string", "never"), ("name", "string", "never"), ("artifact", "OAImported2", "never"), ("sources", "list<OAImported3>", "never"), ]),
-    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ]),
+    "OfferFile": (OfferFile, [("role", "string", "never"), ("name", "string", "never"), ("artifact", "OAImported2", "never"), ("sources", "list<OAImported3>", "never"), ("path", "string", "zero"), ]),
+    "OfferResources": (OfferResources, [("base", "i64", "absent"), ("peak", "i64", "absent"), ]),
+    "OfferOption": (OfferOption, [("name", "string", "never"), ("values", "list<string>", "never"), ]),
+    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ("license_url", "string", "zero"), ("source_page", "string", "zero"), ("sizes", "list<string>", "zero"), ("resources", "OfferResources", "absent"), ("options", "list<OfferOption>", "zero"), ]),
     "ModelOffers": (ModelOffers, [("offers", "list<ModelOffer>", "never"), ]),
     "ScopedModel": (ScopedModel, [("modality", "string", "never"), ("model", "string", "never"), ]),
     "RequiredExtension": (RequiredExtension, [("modality", "string", "never"), ("key", "string", "never"), ]),
@@ -9636,8 +9961,10 @@ _NAMED_RECORDS = {
     "EngineFact": (EngineFact, [("id", "string", "never"), ("name", "string", "never"), ("version", "string", "zero"), ]),
     "RecipeObject": (RecipeObject, [("role", "string", "never"), ("digest", "string", "never"), ("store", "string", "never"), ("object", "string", "never"), ]),
     "ModelRecipe": (ModelRecipe, [("model", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("objects", "list<RecipeObject>", "never"), ]),
-    "OfferFile": (OfferFile, [("role", "string", "never"), ("name", "string", "never"), ("artifact", "OAImported2", "never"), ("sources", "list<OAImported3>", "never"), ]),
-    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ]),
+    "OfferFile": (OfferFile, [("role", "string", "never"), ("name", "string", "never"), ("artifact", "OAImported2", "never"), ("sources", "list<OAImported3>", "never"), ("path", "string", "zero"), ]),
+    "OfferResources": (OfferResources, [("base", "i64", "absent"), ("peak", "i64", "absent"), ]),
+    "OfferOption": (OfferOption, [("name", "string", "never"), ("values", "list<string>", "never"), ]),
+    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ("license_url", "string", "zero"), ("source_page", "string", "zero"), ("sizes", "list<string>", "zero"), ("resources", "OfferResources", "absent"), ("options", "list<OfferOption>", "zero"), ]),
     "ModelOffers": (ModelOffers, [("offers", "list<ModelOffer>", "never"), ]),
     "ScopedModel": (ScopedModel, [("modality", "string", "never"), ("model", "string", "never"), ]),
     "RequiredExtension": (RequiredExtension, [("modality", "string", "never"), ("key", "string", "never"), ]),
@@ -9756,6 +10083,14 @@ def _check_model_recipe(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_offer_file(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("OfferFile", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_offer_resources(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OfferResources", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_offer_option(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OfferOption", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_model_offer(v, depth=0, limit=_DEPTH_LIMIT):
@@ -10151,6 +10486,76 @@ def encode_offer_file(v):
 
 def decode_offer_file(data):
     v, n = _decode_offer_file_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_offer_resources_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_offer_resources(r)
+    return v, r.pos
+
+
+def _encode_offer_resources_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_offer_resources(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_offer_resources(out, v, depth)
+    _decode_offer_resources_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_offer_resources(v):
+    return _encode_offer_resources_at(v, 0) + "\n".encode()
+
+
+def decode_offer_resources(data):
+    v, n = _decode_offer_resources_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_offer_option_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_offer_option(r)
+    return v, r.pos
+
+
+def _encode_offer_option_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_offer_option(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_offer_option(out, v, depth)
+    _decode_offer_option_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_offer_option(v):
+    return _encode_offer_option_at(v, 0) + "\n".encode()
+
+
+def decode_offer_option(data):
+    v, n = _decode_offer_option_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()
