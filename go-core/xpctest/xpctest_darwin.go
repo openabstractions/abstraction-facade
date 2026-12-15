@@ -170,10 +170,15 @@ func testDeadline() (time.Time, bool) {
 // inJob sends the job's output to the caller's terminal and records run's
 // exit status for it.
 func inJob(run func() int) int {
-	if os.Getenv(outEnv) == "" {
+	out, status := os.Getenv(outEnv), os.Getenv(statusEnv)
+	if out == "" {
 		return run()
 	}
-	if conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", os.Getenv(outEnv)); err == nil {
+	// Processes the tests start inherit the job's namespace and keep their
+	// own output and exit status: only the job itself reports to the caller.
+	os.Unsetenv(outEnv)
+	os.Unsetenv(statusEnv)
+	if conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", out); err == nil {
 		if f, err := conn.(*net.UnixConn).File(); err == nil {
 			unix.Dup2(int(f.Fd()), 1)
 			unix.Dup2(int(f.Fd()), 2)
@@ -183,7 +188,7 @@ func inJob(run func() int) int {
 	}
 	endWithCaller()
 	code := run()
-	os.WriteFile(os.Getenv(statusEnv), []byte(strconv.Itoa(code)), 0600)
+	os.WriteFile(status, []byte(strconv.Itoa(code)), 0600)
 	return code
 }
 
