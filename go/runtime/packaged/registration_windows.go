@@ -71,6 +71,9 @@ func Registrations(ctx context.Context, familyName string) ([]Registration, erro
 		if err != nil {
 			return nil, err
 		}
+		if !mainPackage(name) {
+			continue
+		}
 		actual, ok := identity.PackageFamily(name)
 		if !ok || !strings.EqualFold(actual, familyName) {
 			return nil, errors.New("packaged: registered product family changed")
@@ -117,4 +120,12 @@ func registeredPath(name string) (string, error) {
 		return "", syscall.Errno(status)
 	}
 	return windows.UTF16ToString(buffer), nil
+}
+
+// mainPackage reports a full name, Name_Version_Architecture_ResourceId_
+// PublisherId, with no resource ID: resource packages and bundles share their
+// main package's family and hold no programs.
+func mainPackage(fullName string) bool {
+	parts := strings.Split(fullName, "_")
+	return len(parts) == 5 && parts[3] == ""
 }

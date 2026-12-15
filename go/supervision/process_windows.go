@@ -24,6 +24,22 @@ const attributeJobList = 0x0002000d
 // inside the AppContainer its SECURITY_CAPABILITIES names (FAC-P3).
 const attributeSecurityCapabilities = 0x00020009
 
+// preferSystem32Images is PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32_ALWAYS_ON
+// (winbase.h): the child resolves a DLL name in System32 before its own
+// folder, so a DLL placed beside a contained program is never loaded in
+// place of the system's.
+const preferSystem32Images uint64 = 1 << 60
+
+// imageLoadPolicy is the PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY value a
+// start passes, and whether it passes one: a contained start that sets
+// PreferSystemImages prefers System32 images.
+func imageLoadPolicy(o Options) (uint64, bool) {
+	if o.Container == "" || !o.PreferSystemImages {
+		return 0, false
+	}
+	return preferSystem32Images, true
+}
+
 // securityCapabilities is SECURITY_CAPABILITIES: the AppContainer's SID and
 // its capabilities: Options.AppCapability's, or none.
 type securityCapabilities struct {
@@ -824,7 +840,7 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	for _, h := range o.Inherit {
 		list = append(list, windows.Handle(h))
 	}
-	attrs, err := windows.NewProcThreadAttributeList(3)
+	attrs, err := windows.NewProcThreadAttributeList(4)
 	if err != nil {
 		return nil, err
 	}
@@ -840,6 +856,7 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	// no other (FAC-P3).
 	var capabilities securityCapabilities
 	var granted []windows.SIDAndAttributes
+	mitigation, _ := imageLoadPolicy(o)
 	if container != nil {
 		if capability != nil {
 			granted = append(granted, windows.SIDAndAttributes{Sid: capability, Attributes: windows.SE_GROUP_ENABLED})
@@ -850,6 +867,9 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 		}
 		if err = attrs.Update(attributeSecurityCapabilities, unsafe.Pointer(&capabilities), unsafe.Sizeof(capabilities)); err != nil {
 			return nil, fmt.Errorf("%w: the AppContainer attribute: %v", ErrContainer, err)
+		}
+		if err = attrs.Update(windows.PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, unsafe.Pointer(&mitigation), unsafe.Sizeof(mitigation)); err != nil {
+			return nil, fmt.Errorf("%w: the image load policy: %v", ErrContainer, err)
 		}
 	}
 	si := windows.StartupInfoEx{StartupInfo: windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfoEx{})), Flags: windows.STARTF_USESTDHANDLES, StdInput: handles[0], StdOutput: handles[1], StdErr: handles[2]}, ProcThreadAttributeList: attrs.List()}

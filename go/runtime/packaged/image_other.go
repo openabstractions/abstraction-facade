@@ -25,6 +25,9 @@ func Registrations(context.Context, string) ([]Registration, error) {
 func OpenImage(context.Context, string, string) (*Image, error) {
 	return nil, errors.New("packaged: native registered files unavailable on this platform")
 }
+func OpenInstalledImage(context.Context, string, string) (*Image, error) {
+	return nil, errors.New("packaged: native registered files unavailable on this platform")
+}
 func MatchImage(context.Context, string, string, string) (*Image, bool, error) {
 	return nil, false, errors.New("packaged: native registered files unavailable on this platform")
 }

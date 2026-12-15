@@ -58,6 +58,12 @@ type Options struct {
 	// Start refuses, with ErrContainer, an AppCapability without Container
 	// and a name that is no box app name (FAC-P3).
 	AppCapability string
+	// PreferSystemImages makes a contained start resolve DLL names in
+	// System32 before the program's own folder
+	// (PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32_ALWAYS_ON).
+	// Box programs set it. Engines keep the default, because they may ship
+	// their own, newer runtime DLLs. It has no effect without Container.
+	PreferSystemImages bool
 	// AllowBreakaway lets a process of the tree leave the job when it starts
 	// a child with CREATE_BREAKAWAY_FROM_JOB (JOB_OBJECT_LIMIT_BREAKAWAY_OK;
 	// silent breakaway is never set). Only the runtime host sets it, for the

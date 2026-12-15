@@ -12,6 +12,7 @@ import (
 
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/fileid"
+	"github.com/openabstractions/abstraction-storage/go/layout"
 	"golang.org/x/sys/windows"
 )
 
@@ -60,6 +61,36 @@ func closeHandles(handles []fileid.Handle) error {
 // relative component uses canonical Beneath/RefuseLinks; directories retain
 // read/write sharing without delete, and the regular file shares read only.
 func OpenImage(ctx context.Context, family, relative string) (*Image, error) {
+	return openRegisteredImage(ctx, family, relative, func(Registration) error { return nil })
+}
+
+// OpenInstalledImage is OpenImage for a package the OS installed into its
+// package root, %ProgramFiles%\WindowsApps. A package registered in
+// development mode from a loose folder, or installed on another volume, is
+// refused: its files are writable by the account or by other admins' tools.
+func OpenInstalledImage(ctx context.Context, family, relative string) (*Image, error) {
+	return openRegisteredImage(ctx, family, relative, func(r Registration) error { return osPackageRoot(r.Path) })
+}
+
+// osPackageRoot refuses a package folder outside %ProgramFiles%\WindowsApps.
+func osPackageRoot(path string) error {
+	programFiles, err := layout.ProgramFiles()
+	if err != nil {
+		return err
+	}
+	return underPackageRoot(filepath.Join(programFiles, "WindowsApps"), path)
+}
+
+// underPackageRoot admits a path naming one folder directly inside root,
+// compared by name through identity's path owner; it opens nothing.
+func underPackageRoot(root, path string) error {
+	if !fileid.PathNameWithin(path, root) || !fileid.SamePathName(filepath.Dir(path), filepath.Clean(root)) {
+		return fmt.Errorf("packaged: %s is outside the OS package root %s", path, root)
+	}
+	return nil
+}
+
+func openRegisteredImage(ctx context.Context, family, relative string, admit func(Registration) error) (*Image, error) {
 	rows, err := Registrations(ctx, family)
 	if err != nil {
 		return nil, err
@@ -70,9 +101,17 @@ func OpenImage(ctx context.Context, family, relative string) (*Image, error) {
 	if len(rows) != 1 {
 		return nil, errors.New("packaged: registered product is ambiguous")
 	}
+	if err := admit(rows[0]); err != nil {
+		return nil, err
+	}
 	i, err := openImage(ctx, rows[0], relative)
 	if err != nil {
 		return nil, err
+	}
+	final := rows[0]
+	final.Path = i.holds[0].FileID().Path()
+	if err := admit(final); err != nil {
+		return nil, errors.Join(err, i.Close())
 	}
 	if err := i.Check(ctx); err != nil {
 		return nil, errors.Join(err, i.Close())
