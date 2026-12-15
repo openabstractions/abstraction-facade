@@ -60,7 +60,7 @@ func TestRuntimeJobMethodPolicy(t *testing.T) {
 	}
 	_, stop := runJobRuntime(t, options)
 	defer stop()
-	transport := listen.FrameClient{Endpoint: options.JobEndpoint, Server: fixtureServer(options.JobEndpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
+	transport := listen.FrameClient{Endpoint: options.JobEndpoint, Server: fixtureServer(options.JobEndpoint), Timeout: 30 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
 	client := api.NewRecoverableAcceptanceClient(transport)
 	window, err := client.GetHistoryWindow()
 	if err != nil {

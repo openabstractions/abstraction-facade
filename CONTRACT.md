@@ -154,7 +154,7 @@ occurrence while preserving other chats on the shared Applications instance.
 Old cleanup cannot withdraw the new exact instance. Replaced owners cannot renew
 or retain body access. ApplicationPresence.Interfaces supplies no suppression
 or chat authority. Deprecated InboxOpen (kept) retains its original ownership behavior.
-The enrollment identity belongs to the app place and ends at removal.
+The enrollment identity belongs to the app place. The person's Turn off holds it, and removal ends it.
 
 SendChat seals actual source occurrence and canonical return context separately
 in immutable acceptance. Fresh acceptance requires that exact source's current
@@ -1252,6 +1252,10 @@ and answers the earlier call `applied`. The runtime holds up to 32 instances.
 A caller beyond the limit receives `unavailable` with reason `hold_limit` and
 renews with `Announce`. An instance that has ended or is no longer current
 answers `stale`.
+
+`Announce` by a program whose app the person turned off answers `forbidden`
+with reason `app:not_turned_on`, as `InboxOpen` does. Another program that
+announces the same name gets `forbidden` with no reason.
 
 Caller close, exact announcing process exit, loss of `application.announce`,
 `Withdraw`, and runtime shutdown all end the held presence through the existing

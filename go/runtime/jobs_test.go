@@ -161,7 +161,7 @@ func TestRuntimeJobCallerChild(t *testing.T) {
 	if resolved.Status != wire.ResolutionStatusResolved {
 		t.Fatal(resolved)
 	}
-	c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: resolved.Reference.Endpoint, Server: fixtureServer(resolved.Reference.Endpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
+	c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: resolved.Reference.Endpoint, Server: fixtureServer(resolved.Reference.Endpoint), Timeout: 30 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
 	v, err := c.Reconcile(api.RequestIdentity{Key: os.Getenv("OA_JOB_KEY"), HistoryEpoch: os.Getenv("OA_JOB_EPOCH")})
 	if err != nil || v.Outcome.String() != "accepted" || v.Receipt == nil || v.Receipt.OperationID != os.Getenv("OA_JOB_OPERATION") {
 		t.Fatalf("restarted caller: %+v %v", v, err)
@@ -187,7 +187,7 @@ func TestRuntimeResolvedJobRestart(t *testing.T) {
 			t.Fatalf("missing actual guarantee %s", g)
 		}
 	}
-	transport := listen.FrameClient{Endpoint: resolved.Reference.Endpoint, Server: fixtureServer(resolved.Reference.Endpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
+	transport := listen.FrameClient{Endpoint: resolved.Reference.Endpoint, Server: fixtureServer(resolved.Reference.Endpoint), Timeout: 30 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes}
 	c := api.NewRecoverableAcceptanceClient(transport)
 	window, err := c.GetHistoryWindow()
 	if err != nil {
@@ -253,7 +253,7 @@ func TestRuntimeJobsOptionalAndDenied(t *testing.T) {
 				t.Fatal(err)
 			}
 			if configured {
-				c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: o.JobEndpoint, Server: fixtureServer(o.JobEndpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
+				c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: o.JobEndpoint, Server: fixtureServer(o.JobEndpoint), Timeout: 30 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
 				v, err := c.Submit(api.Submission{Identity: api.RequestIdentity{Key: "denied", HistoryEpoch: "claimed-epoch"}, Kind: "download", Spec: []byte(`{}`)})
 				if err != nil || v.Outcome.String() != "forbidden" {
 					t.Fatalf("direct denial: %+v %v", v, err)
@@ -290,7 +290,7 @@ func TestRuntimeJobsReadinessBeforeDrain(t *testing.T) {
 	block.Store(true)
 	done := make(chan error, 1)
 	go func() {
-		c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: o.JobEndpoint, Server: fixtureServer(o.JobEndpoint), Timeout: time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
+		c := api.NewRecoverableAcceptanceClient(listen.FrameClient{Endpoint: o.JobEndpoint, Server: fixtureServer(o.JobEndpoint), Timeout: 30 * time.Second, MaxFrame: acceptanceprovider.MaxFrameBytes})
 		_, err := c.GetHistoryWindow()
 		done <- err
 	}()

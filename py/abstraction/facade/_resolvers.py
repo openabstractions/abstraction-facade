@@ -117,7 +117,7 @@ class _Resolvers:
     def resolve_applications_operator(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.applications/operator@1. Operator-only applications service."""
         from abstraction.facade.applications import ApplicationsOperatorClient
-        binding = self.resolve_service(APPLICATIONS_OPERATOR_CONTRACT, guarantees=guarantees, scope=scope)
+        binding = self.resolve_service(APPLICATIONS_OPERATOR_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return ApplicationsOperatorClient(binding)
 
     def resolve_messages(self, *, guarantees=(), scope: Scope = Scope.ANY):

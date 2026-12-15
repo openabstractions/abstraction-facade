@@ -15,6 +15,16 @@ import {join} from 'node:path';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
+// The runtime isolation sets ABSTRACTION_RUNTIME_ENDPOINT, which turns
+// activation off; a test of activation runs with the variable unset.
+async function withoutRuntimeEndpoint(body) {
+  const saved=process.env.ABSTRACTION_RUNTIME_ENDPOINT;
+  delete process.env.ABSTRACTION_RUNTIME_ENDPOINT;
+  try { await body(); } finally {
+    if(saved===undefined)delete process.env.ABSTRACTION_RUNTIME_ENDPOINT;else process.env.ABSTRACTION_RUNTIME_ENDPOINT=saved;
+  }
+}
+
 test('typed factories and generic binding retain generated profile clients', async () => {
   const profiles=Object.values({...protocol,...machines}).filter(value=>value?.wireName&&value?.Client);
   const connector={connect(){throw new Error('surface inspection must not connect');},supports(){return true;}};
@@ -102,7 +112,7 @@ test('resolver forwards timed bytes through one binding and retains the caller d
   assert.equal(calls[0].options.sessions,true);
 });
 
-test('fresh default absence requests activation once with the same expectation and deadline', async () => {
+test('fresh default absence requests activation once with the same expectation and deadline', async () => withoutRuntimeEndpoint(async () => {
   const connector=new Scripted(served),server={principalKind:2,principal:'1000',program:'/runtime'};
   const deadline=performance.now()+1000,calls=[],activations=[];
   connector.selectRuntime=async()=>server;
@@ -118,7 +128,7 @@ test('fresh default absence requests activation once with the same expectation a
   assert.equal(calls.length,2);assert.equal(activations.length,1);
   assert.deepEqual(activations[0].expected,server);
   assert.equal(activations[0].options.deadline,deadline);assert.equal(calls[1].deadline,deadline);
-});
+}));
 
 test('native Node/Bun selected default activates only after a proven initial open failure', {
   skip: !['win32','linux'].includes(process.platform) || !process.env.OA_FACADE_NATIVE_TEST_CONNECTOR,
@@ -159,7 +169,7 @@ test('native Node/Bun selected default activates only after a proven initial ope
   }
 });
 
-test('explicit, zero-count write/read/empty-unknown, partial, untrusted and upgrade failures remain terminal', async () => {
+test('explicit, zero-count write/read/empty-unknown, partial, untrusted and upgrade failures remain terminal', async () => withoutRuntimeEndpoint(async () => {
   for(const [endpoint,status,transferred,outcome,phase] of [['resolver',10,0,1,'open'],[null,3,0,1,'write'],
       [null,3,0,1,'read'],[null,3,0,1,'empty request acceptance unknown'],[null,3,0,1,'old feature set'],
       [null,3,1,1,'partial write'],[null,8,0,1,'proof'],[null,10,0,3,'open']]) {
@@ -170,7 +180,7 @@ test('explicit, zero-count write/read/empty-unknown, partial, untrusted and upgr
     await assert.rejects(new Machine(endpoint,{connector}).resolveService(served.contract),error=>error.status==='runtime_unavailable');
     assert.equal(calls,1,phase);assert.equal(activated,endpoint===null&&status===10?1:0,phase);
   }
-});
+}));
 
 test('typed open proof retains selected-default, environment, XPC, platform and cancellation guards', async () => {
   const saved=process.env.ABSTRACTION_RUNTIME_ENDPOINT;

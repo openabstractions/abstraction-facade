@@ -4,7 +4,12 @@
 // No name, folder or catalogue entry answers it.
 package ownpublisher
 
-import identity "github.com/openabstractions/abstraction-identity"
+import (
+	"crypto/x509"
+	"encoding/base64"
+
+	identity "github.com/openabstractions/abstraction-identity"
+)
 
 type authenticodeSubject struct {
 	organization, commonName, country string
@@ -40,4 +45,24 @@ func Signed(ev identity.ImageEvidence) bool {
 // signer signed on Windows, with a chain Windows trusts.
 func WindowsRelease() identity.Code {
 	return identity.Code{Trusted: true, Organization: windowsSigner.organization, CommonName: windowsSigner.commonName, Country: windowsSigner.country}
+}
+
+// LinuxReleaseAnchor is the issuing CA of OA's release certificate and the
+// certificate's DER subject, which identity's SetReleaseSigner takes for
+// Linux programs' detached release signatures. Both are empty while the
+// signing record holds no CA.
+func LinuxReleaseAnchor() ([]*x509.Certificate, []byte) {
+	der, err := base64.StdEncoding.DecodeString(linuxReleaseCA)
+	if err != nil || len(der) == 0 {
+		return nil, nil
+	}
+	ca, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, nil
+	}
+	subject, err := base64.StdEncoding.DecodeString(linuxReleaseSubject)
+	if err != nil || len(subject) == 0 {
+		return nil, nil
+	}
+	return []*x509.Certificate{ca}, subject
 }

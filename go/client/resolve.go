@@ -243,6 +243,9 @@ func (m *Machine) ResolveApplicationsOperator(ctx context.Context, need Requirem
 	if err != nil {
 		return nil, err
 	}
+	// A caller's time limit gains the longest wait a method of abstraction.applications/operator@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return facadeapplicationswire.NewApplicationsOperatorClient(transport), nil
 }
 

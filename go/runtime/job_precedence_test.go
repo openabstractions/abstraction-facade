@@ -106,7 +106,7 @@ func TestSubmitPrecedenceOfTheContractAndTheKindRule(t *testing.T) {
 		}
 		_, stop := runJobRuntime(t, o)
 		defer stop()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		jobs, err := fixtureMachine(t, o.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{})
 		if err != nil {

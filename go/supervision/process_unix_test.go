@@ -24,6 +24,13 @@ import (
 // program of a tree.
 const unixRole = "OA_SUPERVISION_UNIX_ROLE"
 
+// waitForKill keeps a helper running until it is killed. A timer holds it: the
+// Go runtime ends a program whose goroutines all block for good with code 2.
+func waitForKill() {
+	time.Sleep(5 * time.Minute)
+	os.Exit(9)
+}
+
 // TestUnixHelper is the started program, by role. It does nothing in a
 // test run of its own.
 func TestUnixHelper(t *testing.T) {
@@ -32,12 +39,12 @@ func TestUnixHelper(t *testing.T) {
 		return
 	case "sleeper":
 		// Ends when killed.
-		select {}
+		waitForKill()
 	case "parent":
 		// Starts a grandchild in its own group, prints its id and waits.
 		child := startSelf(t, "sleeper", false)
 		fmt.Println(child)
-		select {}
+		waitForKill()
 	case "parent-exits":
 		child := startSelf(t, "sleeper", false)
 		fmt.Println(child)
@@ -48,7 +55,7 @@ func TestUnixHelper(t *testing.T) {
 	case "parent-setsid":
 		child := startSelf(t, "sleeper", true)
 		fmt.Println(child)
-		select {}
+		waitForKill()
 	case "setsid-self":
 		// Leaves the group with a session of its own, then waits.
 		if _, err := syscall.Setsid(); err != nil {
@@ -56,7 +63,7 @@ func TestUnixHelper(t *testing.T) {
 			os.Exit(6)
 		}
 		fmt.Println("left")
-		select {}
+		waitForKill()
 	case "orphaner":
 		// A middle helper starts a sleeper and exits; the sleeper's parent
 		// becomes init. Prints the sleeper's id and waits.
@@ -70,7 +77,7 @@ func TestUnixHelper(t *testing.T) {
 		//unchecked: the middle helper exits by itself
 		_ = cmd.Wait()
 		fmt.Println(line)
-		select {}
+		waitForKill()
 	case "middle":
 		fmt.Println(startSelf(t, "sleeper", false))
 		os.Exit(0)
@@ -98,7 +105,7 @@ func TestUnixHelper(t *testing.T) {
 		in.Close()
 		grandchild := readLine(t, out)
 		fmt.Println(p.PID(), grandchild)
-		select {}
+		waitForKill()
 	}
 }
 
