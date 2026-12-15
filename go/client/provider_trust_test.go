@@ -35,7 +35,7 @@ func (r providerResolver) Resolve(req wire.ResolveRequest) (wire.ResolveResult, 
 func TestResolvedProviderRetainsIndependentTrust(t *testing.T) {
 	for _, mode := range []string{"installed-profile", "explicit-policy", "wrong-program", "wrong-principal"} {
 		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			ctx, cancel := testContext(t)
 			defer cancel()
 			endpoint := func(name string) string {
 				if runtime.GOOS == "windows" {
@@ -171,7 +171,7 @@ func TestResolvedProviderRetainsIndependentTrust(t *testing.T) {
 // The copied helper is an actual different executable at the returned endpoint.
 // The normal installed-runtime profile must refuse it without policy overrides.
 func TestDefaultProviderRejectsOtherImage(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := testContext(t)
 	defer cancel()
 	exe, err := os.Executable()
 	if err != nil {

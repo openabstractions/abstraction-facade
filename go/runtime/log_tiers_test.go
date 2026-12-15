@@ -1,7 +1,6 @@
 package runtime_test
 
 import (
-	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -70,19 +69,14 @@ func TestTieredLoggingAbsorbsFloodsAndKeepsOtherAppsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := testContext(t)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- h.Serve(ctx) }()
 	defer func() {
 		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Error("runtime did not stop")
+		if err := <-done; err != nil {
+			t.Error(err)
 		}
 	}()
 	machine := client.New(options.Endpoint)
@@ -114,11 +108,11 @@ func TestTieredLoggingAbsorbsFloodsAndKeepsOtherAppsHistory(t *testing.T) {
 	}
 	waitAdmitted := func(image string, n int64) {
 		t.Helper()
-		for deadline := time.Now().Add(30 * time.Second); ; {
+		for {
 			if program := programOf(image); program != "" && sink.TierStats().Applications[program].Admitted >= n {
 				return
 			}
-			if time.Now().After(deadline) {
+			if ctx.Err() != nil {
 				t.Fatalf("records from %s did not arrive: %+v", image, sink.TierStats())
 			}
 			time.Sleep(5 * time.Millisecond)
