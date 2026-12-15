@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,9 @@ import (
 // A resolved Go operator registers an action no definition lists, a storage
 // enforcement point enforces it, and the rule's expiry and provenance read back.
 func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("Program process/path evidence is not implemented on macOS")
+	}
 	const registered = "fixture.app/content.read"
 	body := bytes.Repeat([]byte("registered-action-content"), 400)
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(body))

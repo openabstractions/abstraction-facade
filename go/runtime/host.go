@@ -382,6 +382,17 @@ func (h *Host) CollectJobPartials(ctx context.Context, now time.Time, minAge tim
 	return h.jobs.collectPartials(ctx, now, minAge)
 }
 
+// DiscardJobPartial removes the unfinished bytes of one ended failed or
+// cancelled operation now, so the person gets the disk space back without
+// waiting for the retention grace. A result, a running operation and bytes
+// with another name are never removed.
+func (h *Host) DiscardJobPartial(ctx context.Context, operationID string) ([]acceptanceprovider.TmpRemoval, error) {
+	if h == nil || h.jobs == nil || h.jobs.provider == nil {
+		return nil, nil
+	}
+	return h.jobs.discardPartial(ctx, operationID)
+}
+
 // StartupErrors returns the provider startup failures Listen found, in order.
 // They are the errors also passed to Options.OnError, and they are kept when
 // OnError is nil. Each failed provider's contracts stay registered and resolve

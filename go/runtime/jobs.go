@@ -77,6 +77,17 @@ func (h *jobHost) collectPartials(ctx context.Context, now time.Time, minAge tim
 	return h.provider.CollectEndedPartials(ctx, now, minAge)
 }
 
+// discardPartial holds the host/root lifetime through the person's discard of
+// one ended failed or cancelled operation's partial file.
+func (h *jobHost) discardPartial(ctx context.Context, operationID string) ([]acceptanceprovider.TmpRemoval, error) {
+	h.lifecycle.Lock()
+	defer h.lifecycle.Unlock()
+	if h.closed {
+		return nil, errors.New("runtime jobs: collection host is closed")
+	}
+	return h.provider.DiscardEndedPartial(ctx, operationID)
+}
+
 // jobRootWait is how long a starting runtime waits for a predecessor that
 // still drains the same store: the drain bound and the time its last leases
 // take to lapse and its root to close.

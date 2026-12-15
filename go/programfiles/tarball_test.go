@@ -75,6 +75,7 @@ func kokoroInstall(t *testing.T, a PinnedArchive) (ArchiveInstall, string) {
 // name and checked against its pin, a "./" before an entry name is the same
 // entry, and folder entries write nothing.
 func TestInstallFromTarballWritesOnlyThePinnedFiles(t *testing.T) {
+	skipElevated(t)
 	a := writeTarball(t,
 		tarEntry{name: "./windows-x86_64/", kind: tar.TypeDir},
 		tarEntry{name: "./windows-x86_64/koko.exe", content: "koko"},

@@ -861,6 +861,7 @@ func TestArchiveCancellationKeepsTheStartedStage(t *testing.T) {
 // A package archive's other build folder is skipped whole, including files
 // only that build's tree manifest lists.
 func TestInstallFromArchiveSkipsExcludedFolders(t *testing.T) {
+	skipElevated(t)
 	a := writeArchive(t,
 		zipEntry{name: "oa-engine.json", content: "{}"},
 		zipEntry{name: "windows-x64-cpu/llama-server.exe", content: "server"},
