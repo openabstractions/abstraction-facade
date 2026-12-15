@@ -100,31 +100,12 @@ func followMethod(service, method string) bool {
 	return acceptanceprovider.LongPollMethod(service, method)
 }
 
-// jobConnectionBudget retains the ordinary framing/method budget. Only the
-// generated dispatcher's validated FollowWork or FollowJob call can release
-// that guard.
+// jobConnectionBudget gives a job connection its host's shutdown context and
+// the method policy. A call runs until its caller's deadline, its close or
+// shutdown (IPC-D6); a long poll bounds its own wait by its declared limit.
 func jobConnectionBudget(parent context.Context, policy acceptanceprovider.MethodPolicy) (context.Context, acceptanceprovider.MethodPolicy, func()) {
-	call, cancel := context.WithTimeout(parent, 35*time.Second)
-	ordinary, finishOrdinary := context.WithTimeout(call, 5*time.Second)
-	stopOrdinary := context.AfterFunc(ordinary, cancel)
-	deadline, _ := ordinary.Deadline()
-	following := false
+	call, cancel := context.WithCancel(parent)
 	bounded := func(ctx context.Context, peer *identity.Peer, service, method string) error {
-		if followMethod(service, method) {
-			if !following {
-				if ordinary.Err() != nil || !time.Now().Before(deadline) || !stopOrdinary() {
-					cancel()
-					return context.DeadlineExceeded
-				}
-				following = true
-			}
-		} else {
-			// Keep the validated method context, including SubmitKind, while
-			// retaining the ordinary connection's fixed deadline.
-			bounded, finish := context.WithDeadline(ctx, deadline)
-			defer finish()
-			ctx = bounded
-		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -138,7 +119,7 @@ func jobConnectionBudget(parent context.Context, policy acceptanceprovider.Metho
 		}
 		return nil
 	}
-	return call, bounded, func() { stopOrdinary(); finishOrdinary(); cancel() }
+	return call, bounded, cancel
 }
 
 // listenJobsAfterDrain is listenJobs for a runtime that may replace one still

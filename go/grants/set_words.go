@@ -12,7 +12,7 @@ import (
 // Permissions with the same head and tail join their objects into one
 // phrase; many is the head that reads with more than one object.
 type setPhrase struct {
-	head, many, object, tail string
+	head, many, object, tail, manyTail string
 }
 
 func (p setPhrase) text(objects []string) string {
@@ -24,8 +24,11 @@ func (p setPhrase) text(objects []string) string {
 	if len(objects) > 0 {
 		parts = append(parts, joinWords(objects))
 	}
-	if p.tail != "" {
-		parts = append(parts, p.tail)
+	if tail := p.tail; tail != "" {
+		if len(objects) > 1 && p.manyTail != "" {
+			tail = p.manyTail
+		}
+		parts = append(parts, tail)
 	}
 	return strings.Join(parts, " ")
 }
@@ -96,8 +99,9 @@ var servedWords = map[string]string{
 	credentials.ActionSecretMetadataRead:           "see the details of your saved keys",
 }
 
-// sourceTitles are the names a person knows the model sources by where they
-// differ from the source's own name.
+// sourceTitles are the names a person knows the hosted model services by
+// where they differ from the service's own name. Saved-key words use only
+// these.
 var sourceTitles = map[string]string{"hf": "Hugging Face", "huggingface": "Hugging Face",
 	"openrouter": "OpenRouter", "deepseek": "DeepSeek", "openai": "OpenAI"}
 
@@ -112,6 +116,15 @@ func sourceTitle(name string) string {
 		return strings.ToUpper(name[:1]) + name[1:]
 	}
 	return definitionQuote(name)
+}
+
+// savedKeyWords asks to use one saved key: by the service's display name
+// where it is known ("use your saved DeepSeek key"), else by its name.
+func savedKeyWords(name string) string {
+	if title, ok := sourceTitles[strings.ToLower(name)]; ok {
+		return "use your saved " + title + " key"
+	}
+	return "use your saved key " + definitionQuote(name)
 }
 
 // outputWords names what an app saves under each output resource.
@@ -143,6 +156,9 @@ func personPhrase(action, resource string) (setPhrase, bool) {
 		}
 	case credentials.ActionApply:
 		if value, ok := credentials.ParseResource(resource); ok {
+			if title, known := sourceTitles[strings.ToLower(value.Name)]; known {
+				return setPhrase{head: "use your saved", object: title, tail: "key", manyTail: "keys"}, true
+			}
 			return setPhrase{head: "use your saved key", many: "use your saved keys", object: definitionQuote(value.Name)}, true
 		}
 		return setPhrase{}, false

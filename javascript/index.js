@@ -1,6 +1,6 @@
 import {EndpointClient,ResolverClient} from './js/abstraction/facade/index.mjs';
 // The frame bounds and call budget of identity.thrift (abstraction-ipc IPC-F1, IPC-D1).
-import {ipcClientMaxFrame,ipcDefaultCallBudgetMs,ipcDefaultMaxFrame} from './js/abstraction/ipc/constants/index.mjs';
+import {ipcClientMaxFrame,ipcDefaultMaxFrame} from './js/abstraction/ipc/constants/index.mjs';
 // Optional native evidence proves initial open failure before protocol writes.
 const activationOpenIoError=10;
 /** The status of a resolution that selected or reached no runtime. */
@@ -47,9 +47,15 @@ export function validateReference(request, result, lookedFor=null) {
     throw refused('invalid_resolution');
   return Object.freeze({...ref,guarantees:Object.freeze([...ref.guarantees])});
 }
+/** The caller's end for one call: its deadline, its timeout from now, or null for none (IPC-D1). */
+function endOf(waiting) {
+  return waiting.deadline??(waiting.timeout===null?null:performance.now()+waiting.timeout);
+}
+/** A client library fills no time limit (IPC-D1): without timeout or deadline a call ends
+ * only at its caller's cancellation or the connection's close. */
 function options(value={}) {
-  const result={timeout:ipcDefaultCallBudgetMs,deadline:null,cancellation:null,maxFrame:ipcDefaultMaxFrame,...value};
-  if(!Number.isFinite(result.timeout)||result.timeout<0||result.timeout>0xffffffff ||
+  const result={timeout:null,deadline:null,cancellation:null,maxFrame:ipcDefaultMaxFrame,...value};
+  if(result.timeout!==null&&(!Number.isFinite(result.timeout)||result.timeout<0||result.timeout>0xffffffff) ||
       result.deadline!==null&&!Number.isFinite(result.deadline) ||
       !Number.isInteger(result.maxFrame)||result.maxFrame<1||result.maxFrame>ipcClientMaxFrame)
     throw new TypeError('invalid waiting or frame bounds');
@@ -70,7 +76,7 @@ export class Binding {
   }
   #transport() {
     return this.connector.connect(this.endpoint,{...this.waiting,
-      deadline:this.waiting.deadline??performance.now()+this.waiting.timeout});
+      deadline:endOf(this.waiting)});
   }
   writeFrame(frame) { return this.#transport().writeFrame(frame); }
   exchangeFrame(frame) { return this.#transport().exchangeFrame(frame); }
@@ -83,7 +89,7 @@ export class Binding {
   }
   callScope() {
     return new Binding(this.connector,this.endpoint,{...this.waiting,
-      deadline:this.waiting.deadline??performance.now()+this.waiting.timeout},this.reference);
+      deadline:endOf(this.waiting)},this.reference);
   }
   withWaiting({deadline=null,cancellation=null}={}) {
     return new Binding(this.connector,this.endpoint,{...this.waiting,deadline,cancellation},this.reference);
@@ -120,7 +126,7 @@ export class Machine {
    * The resolver binding. For the installed runtime it selects the runtime's identity and
    * endpoint, and rejects with ResolutionError when neither can be selected.
    */
-  async resolverBinding() { return (await this.#resolver(null,null,this.#waiting.deadline??performance.now()+this.#waiting.timeout)).binding; }
+  async resolverBinding() { return (await this.#resolver(null,null,endOf(this.#waiting))).binding; }
   /** The resolver binding under `end`, and the waiting every binding of this resolution carries. */
   async #resolver(capability,contract,end) {
     if(this.#binding!==null)return {binding:this.#binding,waiting:this.#waiting};
@@ -152,7 +158,7 @@ export class Machine {
     return {binding:new Binding(this.#connector,endpoint,waiting),waiting,selectedDefault};
   }
   /** Select once. Reusable default calls each receive a fresh waiting budget. */
-  /** waitMs is the longest wait one call of the service takes; each call's budget is the call budget plus waitMs. */
+  /** waitMs is the longest wait one call of the service takes; a caller's timeout grows by waitMs. */
   async resolveService(contract,{guarantees=[],scope='any',maxFrame=this.#waiting.maxFrame,waitMs=0}={}) {
     if(typeof contract!=='string'||!contract.includes('/')||!distinct(guarantees)||!['any','local','remote'].includes(scope) ||
         !Number.isSafeInteger(waitMs)||waitMs<0)
@@ -160,7 +166,7 @@ export class Machine {
     const capability=contract.split('/')[0];
     const request={capability,contracts:[contract],guarantees:[...guarantees],scope};
     // Selection and the resolver exchange share one budget.
-    const end=this.#waiting.deadline??performance.now()+this.#waiting.timeout;
+    const end=endOf(this.#waiting);
     const {binding,waiting,selectedDefault}=await this.#resolver(capability,contract,end);
     const lookedFor=this.#endpoint===null?`the installed runtime at ${binding.endpoint}`:`the explicit endpoint ${binding.endpoint}`;
     // The resolver endpoint serves sessions (FRAMING.md "Sessions"): a connector
@@ -195,7 +201,7 @@ export class Machine {
             refused.status=activationOpenIoError;refused.transferred=0;throw refused;
           }
           resolver=new Binding(binding.connector,binding.endpoint,
-            {...binding.waiting,deadline:Math.min(end,performance.now()+2000),cancellation:waiting.cancellation,sessions:true},binding.reference);
+            {...binding.waiting,deadline:end===null?performance.now()+2000:Math.min(end,performance.now()+2000),cancellation:waiting.cancellation,sessions:true},binding.reference);
         } catch(retry) {
           const terminal=retry instanceof Unreached?retry.cause:retry;
           if(this.#waiting.cancellation?.aborted)throw terminal;
@@ -215,7 +221,7 @@ export class Machine {
     const ref=validateReference(request,result,lookedFor);
     if(!this.#connector.supports(ref.scope,ref.transport))
       throw new ResolutionError('unsupported_transport',{capability,contract,lookedFor});
-    return new Binding(this.#connector,ref.endpoint,{...waiting,maxFrame,timeout:waiting.timeout+waitMs},ref);
+    return new Binding(this.#connector,ref.endpoint,{...waiting,maxFrame,timeout:waiting.timeout===null?null:waiting.timeout+waitMs},ref);
   }
   /**
    * abstraction.facade/endpoint@1 Describe on one local endpoint: the services it hosts and each
@@ -226,7 +232,7 @@ export class Machine {
   }
   /** One explicit budget covering resolution and all calls derived from the scope. */
   callScope() {
-    const deadline=this.#waiting.deadline??performance.now()+this.#waiting.timeout;
+    const deadline=endOf(this.#waiting);
     return new Machine(this.#endpoint,{connector:this.#connector,...this.#waiting,deadline});
   }
 }

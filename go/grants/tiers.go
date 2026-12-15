@@ -116,7 +116,7 @@ var FirstUseTierClasses = []TierClass{
 	{asks.TierSensitive, "download a model", func(action, resource string, _ TierFacts) bool {
 		return action == JobSubmitAction && resource == "job:download"
 	}},
-	{asks.TierSensitive, "lend your model files to another app", func(action, _ string, _ TierFacts) bool {
+	{asks.TierSensitive, "run your models in an engine", func(action, _ string, _ TierFacts) bool {
 		return action == LendAction
 	}},
 }

@@ -65,7 +65,7 @@ public:
     // expected_owner is the persisted acceptance logical owner after restart;
     // it is not the facade registration's provider identifier. Without it,
     // get_history_window or the first valid accepted receipt establishes the pin.
-    explicit JobsClient(std::string endpoint, std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs,
+    explicit JobsClient(std::string endpoint, std::uint32_t timeout_ms = ipc::kNoCallLimit,
                         std::vector<std::string> required_guarantees = {}, std::string expected_owner = {})
         : endpoint_(std::move(endpoint)), transport_(endpoint_, timeout_ms, kMaxFrameBytes), timeout_ms_(timeout_ms),
           required_(std::move(required_guarantees)), owner_(std::make_shared<OwnerState>(std::move(expected_owner))) {
@@ -75,7 +75,7 @@ public:
 
     JobsClient(std::string endpoint, ipc::Deadline deadline,
                std::vector<std::string> required_guarantees = {}, std::string expected_owner = {})
-        : JobsClient(std::move(endpoint), ipc::kDefaultCallBudgetMs, std::move(required_guarantees), std::move(expected_owner)) {
+        : JobsClient(std::move(endpoint), ipc::kNoCallLimit, std::move(required_guarantees), std::move(expected_owner)) {
         transport_ = ipc::FrameTransport(endpoint_, deadline, kMaxFrameBytes);
         deadline_ = deadline;
     }
@@ -352,11 +352,11 @@ private:
             throw job_api::ServiceError("invalid_acceptance", "mismatched or insufficient receipt");
         bind_owner(r.logical_owner);
     }
-    // A follow holds the reply for up to wait_ms, so its exchange gets the
-    // call budget plus that wait. A caller's absolute deadline still caps it.
+    // A follow holds the reply for up to wait_ms, so a caller's timeout
+    // gets that wait added; no timeout stays no limit. A caller's absolute deadline still caps it.
     ipc::FrameTransport follow_transport(std::int64_t wait_ms) const {
         const auto wait = static_cast<std::uint32_t>(std::clamp<std::int64_t>(wait_ms, 0, kMaxFollowWaitMs));
-        auto result = ipc::FrameTransport(endpoint_, timeout_ms_ + wait, kMaxFrameBytes)
+        auto result = ipc::FrameTransport(endpoint_, timeout_ms_ == ipc::kNoCallLimit ? ipc::kNoCallLimit : timeout_ms_ + wait, kMaxFrameBytes)
                           .with_cancellation(cancellation_).with_server_expectation(server_);
         return deadline_ ? result.with_call_deadline(*deadline_) : result;
     }
@@ -368,7 +368,7 @@ private:
     }
     std::string endpoint_;
     ipc::FrameTransport transport_;
-    std::uint32_t timeout_ms_ = ipc::kDefaultCallBudgetMs;
+    std::uint32_t timeout_ms_ = ipc::kNoCallLimit;
     std::optional<ipc::Deadline> deadline_;
     ipc::CancellationToken cancellation_;
  std::optional<ipc::ServerExpectation> server_;

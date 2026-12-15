@@ -97,10 +97,10 @@ test('generated resolveRegistry binds registry@1 and sends the caller scope, def
   assert.deepEqual(connector.resolves.map(call => call.request.scope), ['any', 'local']);
 });
 
-// RULINGS-2026-11-24-generated-only-2.md, 1, "Transport budgets": a resolver
-// returning a generated client whose service waits binds each call with the
-// call budget plus the longest wait; registry@1 Observe waits up to 30 s.
-test('a waiting service binds the call budget plus its longest wait', async () => {
+// RULING-2026-12-22-call-budget.md decision 3: a caller's timeout grows by the
+// service's longest wait (registry@1 Observe waits up to 30 s); without one the
+// library adds no limit.
+test('a waiting service adds its longest wait to the caller\'s timeout and fills none', async () => {
   const reply = {version: 1, service: 'abstraction.facade/resolver@1', method: 'Resolve', ok: true, payload: {value: {status: 'resolved',
     reference: {provider: 'openabstractions.user-runtime', capability: 'abstraction.facade', contract: registryContract, guarantees: [],
       scope: 'local', transport: 'oa-framed-local@1', endpoint: 'registry-endpoint'}}}};
@@ -112,7 +112,9 @@ test('a waiting service binds the call budget plus its longest wait', async () =
   assert.equal(options[0].waitMs, 30000);
   const plain = await machine.resolveService(registryContract);
   const waiting = await machine.resolveService(registryContract, {waitMs: 30000});
-  assert.equal(waiting.waiting.timeout, plain.waiting.timeout + 30000);
-  assert.ok(waiting.waiting.timeout > 35000 - 1);
+  assert.equal(plain.waiting.timeout, null);
+  assert.equal(waiting.waiting.timeout, null);
+  const timed = new Machine('resolver', {connector, timeout: 2000});
+  assert.equal((await timed.resolveService(registryContract, {waitMs: 30000})).waiting.timeout, 32000);
   await assert.rejects(machine.resolveService(registryContract, {waitMs: -1}), TypeError);
 });

@@ -23,7 +23,7 @@ func TestSetWordsInferenceBundle(t *testing.T) {
 		permit(ContentWriteAction, "output:video"),
 	}
 	words, missing := SetWords(rules)
-	want := "use AI models from OpenRouter and DeepSeek, use your saved keys “openrouter” and “deepseek” and save the pictures and videos it makes and read them back"
+	want := "use AI models from OpenRouter and DeepSeek, use your saved OpenRouter and DeepSeek keys and save the pictures and videos it makes and read them back"
 	if missing != nil || words != want {
 		t.Fatalf("SetWords = %q, %v; want %q", words, missing, want)
 	}

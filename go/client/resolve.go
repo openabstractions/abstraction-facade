@@ -126,8 +126,9 @@ func (m *Machine) ResolveRegistry(ctx context.Context, need Requirements) (*faca
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.facade/registry@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.facade/registry@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return facadewire.NewRegistryClient(transport), nil
 }
 
@@ -137,8 +138,9 @@ func (m *Machine) ResolveRegistryV2(ctx context.Context, need Requirements) (*fa
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.facade/registry@2 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.facade/registry@2 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return facadewire.NewRegistryV2Client(transport), nil
 }
 
@@ -148,8 +150,9 @@ func (m *Machine) ResolveApplicationsV2(ctx context.Context, need Requirements) 
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.facade/applications@2 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.facade/applications@2 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return facadewire.NewApplicationsClient(transport), nil
 }
 
@@ -159,8 +162,9 @@ func (m *Machine) ResolveApplicationsV3(ctx context.Context, need Requirements) 
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.facade/applications@3 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.facade/applications@3 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return facadeapplicationswire.NewApplicationsClient(transport), nil
 }
 
@@ -245,8 +249,9 @@ func (m *Machine) ResolveMachines(ctx context.Context, need Requirements) (*faca
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.facade/machines@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.facade/machines@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return facademachineswire.NewMachineControlClient(transport), nil
 }
 
@@ -256,8 +261,9 @@ func (m *Machine) ResolveMessages(ctx context.Context, need Requirements) (*faca
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.facade/messages@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.facade/messages@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return facademessageswire.NewMessagesClient(transport), nil
 }
 
@@ -276,8 +282,9 @@ func (m *Machine) ResolveRegistryV3(ctx context.Context, need Requirements) (*fa
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.facade/registry@3 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.facade/registry@3 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return facaderegistrationwire.NewRegistryV3Client(transport), nil
 }
 
@@ -359,8 +366,9 @@ func (m *Machine) ResolveAsksPresenter(ctx context.Context, need Requirements) (
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.asks/presenter@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.asks/presenter@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return askspresenterwire.NewPresenterClient(transport), nil
 }
 
@@ -424,8 +432,9 @@ func (m *Machine) ResolveConfigObserverV2(ctx context.Context, need Requirements
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.config/observer@2 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.config/observer@2 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return configwire.NewConfigObserverV2Client(transport), nil
 }
 
@@ -480,8 +489,9 @@ func (m *Machine) ResolveCredentialsManager(ctx context.Context, need Requiremen
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.credentials/manager@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+120000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.credentials/manager@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(120000 * time.Millisecond)
 	return credentialsapiwire.NewManagerClient(transport), nil
 }
 
@@ -707,8 +717,9 @@ func (m *Machine) ResolveLoggingObserver(ctx context.Context, need Requirements)
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.logging/observer@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.logging/observer@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return loggingwire.NewHistoryObserverClient(transport), nil
 }
 
@@ -718,8 +729,9 @@ func (m *Machine) ResolveLoggingReaderV2(ctx context.Context, need Requirements)
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.logging/reader@2 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.logging/reader@2 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return loggingwire.NewApplicationHistoryReaderClient(transport), nil
 }
 
@@ -729,8 +741,9 @@ func (m *Machine) ResolveLoggingObserverV2(ctx context.Context, need Requirement
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.logging/observer@2 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.logging/observer@2 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return loggingwire.NewApplicationHistoryObserverClient(transport), nil
 }
 
@@ -740,8 +753,9 @@ func (m *Machine) ResolveLoggingSourceReader(ctx context.Context, need Requireme
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.logging/source-reader@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.logging/source-reader@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return loggingwire.NewSourceReaderClient(transport), nil
 }
 
@@ -751,8 +765,9 @@ func (m *Machine) ResolveLoggingPackage(ctx context.Context, need Requirements) 
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.logging/package@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.logging/package@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return loggingwire.NewPackagerClient(transport), nil
 }
 
@@ -762,8 +777,9 @@ func (m *Machine) ResolveLoggingView(ctx context.Context, need Requirements) (*l
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.logging/view@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.logging/view@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return loggingwire.NewViewReaderClient(transport), nil
 }
 
@@ -926,8 +942,9 @@ func (m *Machine) ResolveStorageRemovalInventory(ctx context.Context, need Requi
 	if err != nil {
 		return nil, err
 	}
-	// The call budget plus the longest wait a method of abstraction.storage/inventory-source@1 takes.
-	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
+	// A caller's time limit gains the longest wait a method of abstraction.storage/inventory-source@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
 	return storagecontentwire.NewInventorySourceClient(transport), nil
 }
 

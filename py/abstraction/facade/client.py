@@ -4,7 +4,7 @@ import os
 import sys
 import time
 from abstraction.ipc import FrameTransport, Library, FrameError, TIMEOUT, CANCELLED, IO_ERROR, OPEN_IO_ERROR, ServerExpectation
-from abstraction.ipc.constants import IPC_CLIENT_MAX_FRAME, IPC_DEFAULT_CALL_BUDGET_MS, IPC_DEFAULT_MAX_FRAME
+from abstraction.ipc.constants import IPC_CLIENT_MAX_FRAME, IPC_DEFAULT_MAX_FRAME
 import abstraction.facade as wire
 from abstraction.facade import Scope
 from abstraction.facade._resolvers import _Resolvers
@@ -92,7 +92,7 @@ class Binding(FrameTransport):
                        max_frame=self.max_frame, server=self.server, sessions=self.sessions)
 
     def call_scope(self):
-        deadline = self.deadline if self.deadline is not None else time.monotonic() + self.timeout
+        deadline = _end(self.timeout, self.deadline)
         return Binding(self.library, self.endpoint.decode("utf-8"), reference=self._reference,
                        timeout=self.timeout, deadline=deadline, cancellation=self.cancellation,
                        max_frame=self.max_frame, server=self.server, sessions=self.sessions)
@@ -117,10 +117,21 @@ def reference(binding):
     return None
 
 
+def _end(timeout, deadline):
+    """The caller's end for one call: its deadline, its timeout from now, or None for none (IPC-D1)."""
+    if deadline is not None:
+        return deadline
+    return time.monotonic() + timeout if timeout else None
+
+
 class Machine(_Resolvers):
-    def __init__(self, endpoint=None, library=None, *, timeout=IPC_DEFAULT_CALL_BUDGET_MS / 1000, deadline=None,
+    def __init__(self, endpoint=None, library=None, *, timeout=0, deadline=None,
                  cancellation=None, server=None, provider_trust=None):
         """Default discovery verifies the selected installed runtime and providers.
+
+        timeout is seconds per call, and 0 adds no limit: the library fills none
+        (IPC-D1). A call without a limit ends at the caller's cancellation or the
+        connection's close.
 
         Explicit endpoints retain compatibility unless server is supplied.
         provider_trust may select independent configured trust for other hosts.
@@ -152,8 +163,8 @@ class Machine(_Resolvers):
         abstraction.facade/resolver@1 names it. The binding carries the
         reference naming the provider that answered; the capability accessors
         in _resolvers bind the same way and construct their typed client.
-        wait_ms is the longest wait one call of the service takes; each call's
-        budget is the call budget plus wait_ms."""
+        wait_ms is the longest wait one call of the service takes; a caller's
+        timeout grows by wait_ms, and no timeout stays none."""
         capability, separator, profile = contract.partition("/") if isinstance(contract, str) else ("", "", "")
         if not capability or not separator or not profile or type(wait_ms) is not int or wait_ms < 0:
             raise ValueError("invalid resolution requirements")
@@ -178,9 +189,7 @@ class Machine(_Resolvers):
         request = wire.ResolveRequest(capability=capability,
                                       contracts=[contract],
                                       guarantees=guarantees, scope=scope)
-        end = self._options["deadline"]
-        if end is None:
-            end = time.monotonic() + self._options["timeout"]
+        end = _end(self._options["timeout"], self._options["deadline"])
         options = dict(self._options, deadline=end)
         server, endpoint = self._server, self._endpoint
         selected_default = False
@@ -217,7 +226,7 @@ class Machine(_Resolvers):
                     diagnostic = ("runtime upgrade in progress" if outcome == 3 else
                                   "runtime activation refused")
                     raise FrameError(IO_ERROR, diagnostic) from absent
-                result = resolve(dict(options, deadline=min(end, time.monotonic() + 2)))
+                result = resolve(dict(options, deadline=time.monotonic() + 2 if end is None else min(end, time.monotonic() + 2)))
         except FrameError as error:
             # The caller's own cancellation stays a transport outcome.
             if error.status == CANCELLED:
@@ -241,8 +250,8 @@ class Machine(_Resolvers):
             server = self._provider_trust(ref)
             if not isinstance(server, ServerExpectation):
                 raise ValueError("provider_trust must return independent server expectation")
-        if time.monotonic() >= end:
+        if end is not None and time.monotonic() >= end:
             raise FrameError(TIMEOUT, "resolution deadline expired")
         return Binding(self._library, ref.endpoint, reference=ref, server=server,
                        max_frame=IPC_CLIENT_MAX_FRAME if capability == "abstraction.job" else IPC_DEFAULT_MAX_FRAME,
-                       **dict(self._options, timeout=self._options["timeout"] + wait_ms / 1000))
+                       **dict(self._options, timeout=self._options["timeout"] and self._options["timeout"] + wait_ms / 1000))

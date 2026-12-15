@@ -86,7 +86,9 @@ int main(int argc, char** argv) {
     }
     if (mode == "no_query") {
         for (const auto* endpoint : {"q134-fixture", "xpc:q134-fixture"}) {
-            ipc::FrameTransport forced(endpoint);
+            // A single exchange needs the feature query; channels are the
+            // default since 5f07b75e49 and need none.
+            auto forced = ipc::FrameTransport(endpoint).with_sessions(false);
             facade::EndpointClient client(forced);
             try {
                 (void)client.describe();

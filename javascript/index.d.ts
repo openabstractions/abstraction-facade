@@ -4,7 +4,8 @@ import type { Description, ResolveRequest, ResolveResult, ServiceReference } fro
 /** Waiting and frame bounds a machine or binding applies to each call. */
 export interface WaitingOptions {
   /** Per-call budget in milliseconds when no deadline is fixed. Default: the transport's call budget, five seconds (IPC-D1). */
-  timeout?: number;
+  /** Milliseconds for each call; null or absent adds no limit (IPC-D1). */
+  timeout?: number | null;
   /** A fixed `performance.now()` deadline shared by every call. */
   deadline?: number | null;
   cancellation?: AbortSignal | null;
@@ -38,9 +39,9 @@ export interface Connector {
    * Every connection of that resolution carries it as `server`. A connector that verifies identity
    * inside `connect()` omits this method.
    */
-  selectRuntime?(options: { timeout: number; deadline: number; cancellation: AbortSignal | null }): Promise<ServerExpectation>;
+  selectRuntime?(options: { timeout: number | null; deadline: number | null; cancellation: AbortSignal | null }): Promise<ServerExpectation>;
   /** Optional bounded request after a selected default resolver's zero-sent I/O failure. */
-  activateRuntime?(expected: ServerExpectation, options: { timeout: number; deadline: number; cancellation: AbortSignal | null }): Promise<0 | 1 | 2 | 3 | 4>;
+  activateRuntime?(expected: ServerExpectation, options: { timeout: number | null; deadline: number | null; cancellation: AbortSignal | null }): Promise<0 | 1 | 2 | 3 | 4>;
   /** The platform the installed runtime would run on, as `process.platform` names it. Defaults to `process.platform`. */
   readonly platform?: string;
 }

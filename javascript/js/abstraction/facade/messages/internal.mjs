@@ -150,6 +150,8 @@ export const WakeBlocked = Object.freeze({
   HelperMissing: "helper_missing",
   WakeFailed: "wake_failed",
   WakeUnsupported: "wake_unsupported",
+  AppClosed: "app_closed",
+  HopLimit: "hop_limit",
 });
 
 export const DeliveryObservationOutcome = Object.freeze({

@@ -350,57 +350,89 @@ func TestRuntimeJobLogicalOwnerReadsAlreadyOpenManagedProvider(t *testing.T) {
 }
 
 func TestRuntimeJobConnectionBoundAndClose(t *testing.T) {
+	// A connection still sending its request holds no place; what bounds
+	// one caller's many half-sent requests is its charge for unread
+	// connections, which the branch 091/declared-waits brings.
 	o := socketJobOptions(t)
 	if assertDarwinNativeSocketRefusal(t, o) {
 		return
 	}
+	entered, free := make(chan struct{}, 128), make(chan struct{}, 128)
+	stop := make(chan struct{})
+	var stopOnce sync.Once
+	release := func() { stopOnce.Do(func() { close(stop) }) }
+	defer release()
+	// Once a place frees, decisions pass: one call may take several.
+	var holding, passing atomic.Bool
+	o.JobPolicy = func(*identity.Peer) bool {
+		if !holding.Load() || passing.Load() {
+			return true
+		}
+		entered <- struct{}{}
+		select {
+		case <-free:
+		case <-stop:
+		}
+		return true
+	}
 	h, _ := runJobRuntime(t, o)
-	// Start a single-exchange frame but leave its one-byte body incomplete.
-	// Sessions classifies the connection from the first header byte before it
-	// delivers the call to jobHost.Serve; an idle raw socket is still waiting
-	// for that protocol byte and has not reached the job connection bound.
-	openIncompleteFrame := func() net.Conn {
-		c, err := listen.Dial(o.JobEndpoint)
-		if err != nil {
-			t.Fatal(err)
+	ctx, cancel := testContext(t)
+	defer cancel()
+	holding.Store(true)
+	ended := make(chan error, 128)
+	// Each call on a connection of its own, so all reach the host at once.
+	call := func() {
+		go func() {
+			transport := listen.FrameClient{Endpoint: o.JobEndpoint, Server: fixtureServer(o.JobEndpoint), MaxFrame: acceptanceprovider.MaxFrameBytes,
+				Dialer: func(context.Context, string) (net.Conn, error) { return listen.Dial(o.JobEndpoint) }}
+			_, err := api.NewRecoverableAcceptanceClient(transport).GetHistoryWindow()
+			ended <- err
+		}()
+	}
+	places := cap(h.jobs.slots)
+	for range places {
+		call()
+	}
+	for i := range places {
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatalf("%d of %d calls were dispatched", i, places)
 		}
-		if n, err := c.Write([]byte{0, 0, 0, 1}); err != nil || n != 4 {
-			c.Close()
-			t.Fatalf("write incomplete frame header: wrote %d bytes: %v", n, err)
+	}
+	// The next call is whole and waits in the line: it is dispatched when a
+	// place frees, and not before.
+	call()
+	select {
+	case <-entered:
+		t.Fatalf("a call past the %d places was dispatched while all were held", places)
+	case err := <-ended:
+		t.Fatalf("a call ended before a place freed: %v", err)
+	default:
+	}
+	passing.Store(true)
+	free <- struct{}{}
+	// The freed call and the one that waited in the line both run to their end.
+	for i := range 2 {
+		select {
+		case err := <-ended:
+			if err != nil {
+				t.Fatalf("call %d after a place freed: %v", i, err)
+			}
+		case <-ctx.Done():
+			t.Fatal("the call that waited in the line did not run after a place freed")
 		}
-		return c
 	}
-	var connections []net.Conn
-	defer func() {
-		for _, c := range connections {
-			c.Close()
-		}
-	}()
-	for i := 0; i < 64; i++ {
-		connections = append(connections, openIncompleteFrame())
-	}
-	deadline := time.Now().Add(time.Second)
-	for len(h.jobs.slots) != 64 {
-		if time.Now().After(deadline) {
-			t.Fatalf("active connections=%d", len(h.jobs.slots))
-		}
-		time.Sleep(time.Millisecond)
-	}
-	extra := openIncompleteFrame()
-	defer extra.Close()
-	extra.SetDeadline(time.Now().Add(time.Second))
-	var one [1]byte
-	if _, err := extra.Read(one[:]); err == nil {
-		t.Fatal("over-limit connection remained admitted")
-	}
-	if len(h.jobs.slots) > 64 {
-		t.Fatal("connection limit exceeded")
-	}
+	// Closing the job host ends the running calls and one still arriving.
+	passing.Store(false)
+	call()
 	h.jobs.Close()
-	for _, c := range connections {
-		c.SetDeadline(time.Now().Add(time.Second))
-		if _, err := c.Read(one[:]); err == nil {
-			t.Fatal("incomplete frame survived close")
+	release()
+	for i := range places {
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			t.Fatalf("%d of %d calls ended when the job host closed", i, places)
 		}
 	}
 }

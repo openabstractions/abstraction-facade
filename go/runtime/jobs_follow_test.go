@@ -216,33 +216,17 @@ func TestRuntimeJobFollowCapacityReturnsAfterPolicyAndCancellation(t *testing.T)
 	}
 }
 
-func TestJobConnectionBudgetKeepsOrdinaryAndBoundsFollow(t *testing.T) {
+func TestJobConnectionBudgetAddsNoTimeLimit(t *testing.T) {
 	var observed context.Context
 	ctx, policy, close := jobConnectionBudget(t.Context(), func(ctx context.Context, _ *identity.Peer, _, _ string) error { observed = ctx; return nil })
 	defer close()
-	if err := policy(ctx, nil, "abstraction.job/operations@1", "ObserveWork"); err != nil {
-		t.Fatal(err)
-	}
-	deadline, ok := observed.Deadline()
-	if !ok || time.Until(deadline) <= 0 || time.Until(deadline) > 5*time.Second {
-		t.Fatal("ordinary budget changed", deadline)
-	}
-	if err := policy(ctx, nil, "abstraction.job/operations@1", "FollowWork"); err != nil {
-		t.Fatal(err)
-	}
-	deadline, ok = observed.Deadline()
-	if !ok || time.Until(deadline) <= 30*time.Second || time.Until(deadline) > 35*time.Second {
-		t.Fatal("follow budget unbounded", deadline)
-	}
-	if err := policy(ctx, nil, "abstraction.job/operations@1", "FollowWork"); err != nil {
-		t.Fatal("recheck revived guard", err)
-	}
-	if err := policy(ctx, nil, "abstraction.job/operations@1", "ReadResult"); err != nil {
-		t.Fatal(err)
-	}
-	deadline, _ = observed.Deadline()
-	if time.Until(deadline) > 5*time.Second {
-		t.Fatal("follow changed other methods", deadline)
+	for _, method := range []string{"ObserveWork", "FollowWork", "ReadResult"} {
+		if err := policy(ctx, nil, "abstraction.job/operations@1", method); err != nil {
+			t.Fatal(method, err)
+		}
+		if deadline, ok := observed.Deadline(); ok {
+			t.Fatal(method, "has a receiver deadline", deadline)
+		}
 	}
 }
 
@@ -251,7 +235,7 @@ func TestJobConnectionBudgetCannotReviveExpiredGuardOrGrantOperator(t *testing.T
 	cancel()
 	ctx, policy, close := jobConnectionBudget(parent, nil)
 	defer close()
-	if err := policy(ctx, nil, "abstraction.job/operations@1", "FollowWork"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := policy(ctx, nil, "abstraction.job/operations@1", "FollowWork"); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	live, plain, finish := jobConnectionBudget(t.Context(), nil)

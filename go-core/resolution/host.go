@@ -6,7 +6,6 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
 	"github.com/openabstractions/abstraction-identity/listen"
@@ -115,7 +114,7 @@ func (h *Host) Serve(ctx context.Context) error {
 			defer h.workers.Done()
 			defer release()
 			defer conn.Close()
-			callCtx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
+			callCtx, cancel := context.WithCancel(h.ctx)
 			defer cancel()
 			if err := HandleConnection(callCtx, conn, h.catalog.Load(), h.policy); err != nil && h.OnError != nil && h.ctx.Err() == nil {
 				h.OnError(err)

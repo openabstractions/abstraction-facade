@@ -298,8 +298,10 @@ pub mod wake_blocked {
     pub const HELPER_MISSING: &str = "helper_missing";
     pub const WAKE_FAILED: &str = "wake_failed";
     pub const WAKE_UNSUPPORTED: &str = "wake_unsupported";
+    pub const APP_CLOSED: &str = "app_closed";
+    pub const HOP_LIMIT: &str = "hop_limit";
     /// Every name this definition declares, in declaration order.
-    pub const ALL: [&str; 5] = [HELPER_UNSIGNED, HELPER_OTHER_PUBLISHER, HELPER_MISSING, WAKE_FAILED, WAKE_UNSUPPORTED];
+    pub const ALL: [&str; 7] = [HELPER_UNSIGNED, HELPER_OTHER_PUBLISHER, HELPER_MISSING, WAKE_FAILED, WAKE_UNSUPPORTED, APP_CLOSED, HOP_LIMIT];
 }
 
 /// The closed vocabulary DeliveryObservationOutcome. A reader refuses a name it does not list.

@@ -119,43 +119,39 @@ mod tests {
     #[test]
     fn ordinary_and_resolver_connections_keep_their_raw_routes() {
         use std::{
-            io::{ErrorKind, Read, Write},
+            io::{Read, Write},
             os::unix::net::UnixListener,
             thread,
             time::{SystemTime, UNIX_EPOCH},
         };
 
         const SESSION: u32 = 0x80000000;
+        const CHANNEL_OPEN: u32 = 0xBFFFFFFE;
+        const ONE_EXCHANGE: u32 = 0x60000000;
         const REQUEST: &[u8] = b"\0raw\xff";
         const REPLY: &[u8] = b"ack";
-        const BUDGET: Duration = abstraction_ipc::DEFAULT_CALL_BUDGET;
-        const POLL: Duration = Duration::from_millis(5);
-
         let path = std::env::temp_dir().join(format!(
             "oa-raw-route-{}-{}",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         let listener = UnixListener::bind(&path).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let end = Instant::now() + BUDGET;
+        // The calls carry no limit (IPC-D1): each ends at the fixture's reply.
         let worker = thread::spawn(move || {
-            for expected_session in [0, SESSION] {
-                let mut peer = loop {
-                    match listener.accept() {
-                        Ok((peer, _)) => break peer,
-                        Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                            assert!(Instant::now() < end, "raw fixture accept deadline");
-                            thread::sleep(POLL);
-                        }
-                        Err(error) => panic!("raw fixture accept: {error}"),
-                    }
-                };
-                peer.set_read_timeout(Some(BUDGET)).unwrap();
-                peer.set_write_timeout(Some(BUDGET)).unwrap();
+            for _ in 0..2 {
+                let (mut peer, _) = listener.accept().expect("raw fixture accept");
                 let mut header = [0; 4];
                 peer.read_exact(&mut header).unwrap();
-                assert_eq!(u32::from_be_bytes(header), expected_session | REQUEST.len() as u32);
+                // The native library opens a channel first (IPC-S7); this
+                // fixture serves one exchange per connection.
+                let mut word = u32::from_be_bytes(header);
+                if word == CHANNEL_OPEN {
+                    peer.write_all(&ONE_EXCHANGE.to_be_bytes()).unwrap();
+                    peer.read_exact(&mut header).unwrap();
+                    word = u32::from_be_bytes(header);
+                }
+                let expected_session = word & SESSION;
+                assert_eq!(word, expected_session | REQUEST.len() as u32);
                 if expected_session == SESSION {
                     peer.write_all(&SESSION.to_be_bytes()).unwrap();
                 }
@@ -168,9 +164,9 @@ mod tests {
         });
         let endpoint = path.to_str().unwrap();
         let connector = NativeConnector::default();
-        let ordinary = connector.connect(endpoint, Some(end), None, 512)
+        let ordinary = connector.connect(endpoint, None, None, 512)
             .and_then(|transport| transport.exchange_frame(REQUEST));
-        let resolver = connector.connect_resolver(endpoint, Some(end), None, 512)
+        let resolver = connector.connect_resolver(endpoint, None, None, 512)
             .and_then(|transport| transport.exchange_frame(REQUEST));
         let observed = worker.join();
         std::fs::remove_file(&path).unwrap();
@@ -185,7 +181,7 @@ mod tests {
         use abstraction_facade_service::wire::{Endpoint, EndpointClient, FrameTransport};
         use std::{
             cell::RefCell,
-            io::{ErrorKind, Read, Write},
+            io::{Read, Write},
             os::unix::net::{UnixListener, UnixStream},
             path::Path,
             thread,
@@ -197,8 +193,8 @@ mod tests {
         const HELLO: u32 = 0xBFFFFFFF;
         const ACCEPT: u32 = 0xA0000000;
         const LENGTH: u32 = 0x3FFFFFFF;
-        const BUDGET: Duration = abstraction_ipc::DEFAULT_CALL_BUDGET;
-        const POLL: Duration = Duration::from_millis(5);
+        // The caller's own limit on the capability call, forwarded as timeout_ms.
+        const CALLER: Duration = Duration::from_secs(30);
 
         struct Plain(RefCell<Vec<u8>>);
         impl FrameTransport for Plain {
@@ -230,23 +226,20 @@ mod tests {
             let path = std::env::temp_dir().join(format!("oa-describe-{}-{}",
                 std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
             let listener = UnixListener::bind(&path).unwrap();
-            listener.set_nonblocking(true).unwrap();
-            let end = Instant::now() + BUDGET;
+            let end = Instant::now() + CALLER;
             let worker = thread::spawn(move || {
-                let mut peer = loop {
-                    match listener.accept() {
-                        Ok((peer, _)) => break peer,
-                        Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                            assert!(Instant::now() < end, "typed call did not connect");
-                            thread::sleep(POLL);
-                        }
-                        Err(error) => panic!("typed fixture accept: {error}"),
-                    }
-                };
-                peer.set_read_timeout(Some(BUDGET)).unwrap();
-                peer.set_write_timeout(Some(BUDGET)).unwrap();
-                let opening = read_header(&mut peer);
-                assert_eq!(opening == HELLO, timed_prefix);
+                let (mut peer, _) = listener.accept().expect("typed fixture accept");
+                let mut opening = read_header(&mut peer);
+                // A channel opening (IPC-S7) is answered with one exchange per
+                // connection; the capability bit says whether timeout_ms is read.
+                let channel = opening == 0xBFFFFFFE;
+                if channel {
+                    let answer: u32 = 0x60000000 | if capability { 1 } else { 0 };
+                    peer.write_all(&answer.to_be_bytes()).unwrap();
+                    opening = read_header(&mut peer);
+                }
+                let negotiated = channel || opening == HELLO;
+                assert_eq!(negotiated, timed_prefix);
                 let header = if opening == HELLO {
                     let answer = ACCEPT | if capability { 1 } else { 0 };
                     peer.write_all(&answer.to_be_bytes()).unwrap();
@@ -254,14 +247,14 @@ mod tests {
                 } else {
                     opening
                 };
-                assert_eq!(header & SESSION != 0, timed_prefix);
+                assert_eq!(header & SESSION != 0, timed_prefix && !channel);
                 let length = (header & LENGTH) as usize;
                 assert!(length <= 512);
                 let mut request = vec![0; length];
                 peer.read_exact(&mut request).unwrap();
                 peer.write_all(&(REPLY.len() as u32).to_be_bytes()).unwrap();
                 peer.write_all(REPLY).unwrap();
-                (opening == HELLO, request)
+                (negotiated, request)
             });
             let endpoint = path.to_str().unwrap();
             let machine = Machine::new(endpoint);
@@ -277,7 +270,7 @@ mod tests {
                 let (prefix, remainder) = request.rsplit_once(",\n  \"timeout_ms\": ").unwrap();
                 assert_eq!(format!("{prefix}\n}}").as_bytes(), plain.as_slice());
                 let remaining: u128 = remainder.strip_suffix("\n}").unwrap().parse().unwrap();
-                assert!((1..=BUDGET.as_millis()).contains(&remaining));
+                assert!((1..=CALLER.as_millis()).contains(&remaining));
             } else {
                 assert_eq!(request, plain);
             }

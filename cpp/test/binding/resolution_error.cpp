@@ -43,6 +43,19 @@ class ResolverPipe {
             b += n; count -= n;
         }
     }
+    // Reads one request header as a receiver that serves one exchange per
+    // connection (IPC-S1, IPC-S6, IPC-S7): it answers a channel opening or a
+    // hello and reads the plain header that follows, and declines a session
+    // opening with 0. C++ clients open channels by default since 5f07b75e49.
+    static unsigned plain_header(HANDLE p) {
+        auto word=[&]{unsigned char h[4];io(p,h,4,false);return (unsigned(h[0])<<24)|(unsigned(h[1])<<16)|(unsigned(h[2])<<8)|h[3];};
+        auto put=[&](unsigned v){unsigned char h[4]={static_cast<unsigned char>(v>>24),static_cast<unsigned char>(v>>16),static_cast<unsigned char>(v>>8),static_cast<unsigned char>(v)};io(p,h,4,true);};
+        unsigned h=word();
+        if(h==0xBFFFFFFEu){put(0x60000000u);h=word();}  // channel_open: one exchange per connection (IPC-S7)
+        else if(h==0xBFFFFFFFu){put(1u<<29);h=word();}
+        else if(h&0x80000000u){put(0);h&=0x3FFFFFFFu;}
+        return h;
+    }
 public:
     std::string endpoint;
     ResolverPipe(f::Resolver& handler, unsigned exchanges) {
@@ -55,8 +68,7 @@ public:
                 f::ResolverDispatcher dispatcher(handler);
                 for (unsigned i = 0; i < exchanges; ++i) {
                     if (!ConnectNamedPipe(pipe_, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED) return;
-                    unsigned char h[4]; io(pipe_, h, 4, false);
-                    const unsigned n = (unsigned(h[0]) << 24) | (unsigned(h[1]) << 16) | (unsigned(h[2]) << 8) | h[3];
+                    const unsigned n = plain_header(pipe_);
                     std::string frame(n, '\0'); io(pipe_, frame.data(), n, false);
                     auto reply = dispatcher.exchange_frame(frame);
                     const unsigned r = static_cast<unsigned>(reply.size());

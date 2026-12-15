@@ -37,7 +37,8 @@ enum UndeliveredReason {
 }(unknown="grant",reader="display")
 enum WakeBlocked {
  1: helper_unsigned 2: helper_other_publisher 3: helper_missing 4: wake_failed 5: wake_unsupported
-}(unknown="grant",reader="display",doc="Why OA cannot wake a chat now, read for display. wake_unsupported: the chat's agent program has no way to start a turn; the message waits in the chat's inbox and the chat reads it at its next turn. Only a later successful wake clears it.")
+ 6: app_closed 7: hop_limit
+}(unknown="grant",reader="display",doc="Why OA cannot wake a chat now, read for display. wake_unsupported: the chat's agent program has no way to start a turn; the message waits in the chat's inbox and the chat reads it at its next turn. app_closed: the app closed right after OA opened it; the message is kept and arrives when the person opens the app. hop_limit: agents had already opened each other as often as one request allows, so OA opens no app for it; the message is kept and arrives when the app is opened. Only a later successful wake clears it.")
 enum DeliveryObservationOutcome {
  1: observed 2: unknown 3: invalid 4: forbidden 5: unavailable
 }(unknown="refuse",reader="act")

@@ -2,6 +2,7 @@
 // returned, read-only, so an application can name the provider that served it.
 // bind_service supplies the reference and the transport explicitly, so this
 // case needs no resolver and no provider endpoint.
+#include <string_view>
 #include <abstraction/facade/resolution.hpp>
 #include <iostream>
 #include <stdexcept>
@@ -13,10 +14,10 @@ static void require(bool value, const char* what) { if (!value) throw std::runti
 
 // A transport the generated client is constructed with and never calls here.
 struct SilentTransport {
-    std::string exchange_frame(const std::string&) const {
+    std::string exchange_frame(std::string_view) const {
         throw std::runtime_error("the reference is read without a call");
     }
-    void write_frame(const std::string&) const {
+    void write_frame(std::string_view) const {
         throw std::runtime_error("the reference is read without a call");
     }
 };

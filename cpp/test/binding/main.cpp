@@ -1,3 +1,4 @@
+#include <future>
 #include "log_record.hpp"
 #include <abstraction/facade/client.hpp>
 #include <functional>
@@ -59,6 +60,19 @@ class SingleFrame {
         while(count){DWORD n=0;BOOL ok=write?WriteFile(p,b,count,&n,nullptr):ReadFile(p,b,count,&n,nullptr);
           if(!ok||!n)throw std::runtime_error("fixture pipe I/O failed");b+=n;count-=n;}
     }
+    // Reads one request header as a receiver that serves one exchange per
+    // connection (IPC-S1, IPC-S6, IPC-S7): it answers a channel opening or a
+    // hello and reads the plain header that follows, and declines a session
+    // opening with 0. C++ clients open channels by default since 5f07b75e49.
+    static unsigned plain_header(HANDLE p) {
+        auto word=[&]{unsigned char h[4];io(p,h,4,false);return (unsigned(h[0])<<24)|(unsigned(h[1])<<16)|(unsigned(h[2])<<8)|h[3];};
+        auto put=[&](unsigned v){unsigned char h[4]={static_cast<unsigned char>(v>>24),static_cast<unsigned char>(v>>16),static_cast<unsigned char>(v>>8),static_cast<unsigned char>(v)};io(p,h,4,true);};
+        unsigned h=word();
+        if(h==0xBFFFFFFEu){put(0x60000000u);h=word();}  // channel_open: one exchange per connection (IPC-S7)
+        else if(h==0xBFFFFFFFu){put(1u<<29);h=word();}
+        else if(h&0x80000000u){put(0);h&=0x3FFFFFFFu;}
+        return h;
+    }
 public:
     std::string endpoint;
     explicit SingleFrame(std::function<std::string(const std::string&)> fn, unsigned exchanges=1) {
@@ -68,8 +82,7 @@ public:
         require(pipe_!=INVALID_HANDLE_VALUE);
         worker_=std::thread([this,fn,exchanges]{try{for(unsigned exchange=0;exchange<exchanges;++exchange){
           if(!ConnectNamedPipe(pipe_,nullptr)&&GetLastError()!=ERROR_PIPE_CONNECTED)throw std::runtime_error("connect fixture");
-          unsigned char h[4];io(pipe_,h,4,false);
-          auto n=(unsigned(h[0])<<24)|(unsigned(h[1])<<16)|(unsigned(h[2])<<8)|h[3];require(n<=f::JobsClient::kMaxFrameBytes);
+          auto n=plain_header(pipe_);require(n<=f::JobsClient::kMaxFrameBytes);
           std::string frame(n,'\0');io(pipe_,frame.data(),n,false);auto reply=fn(frame);
           if(!reply.empty()){n=static_cast<unsigned>(reply.size());unsigned char rh[4]={static_cast<unsigned char>(n>>24),static_cast<unsigned char>(n>>16),static_cast<unsigned char>(n>>8),static_cast<unsigned char>(n)};io(pipe_,rh,4,true);io(pipe_,reply.data(),n,true);FlushFileBuffers(pipe_);}
           DisconnectNamedPipe(pipe_);
@@ -534,6 +547,37 @@ void job_call_budget() {
     bootstrap.finish();selected.finish();
     require(admission.submits==1&&admission.reconciles==3&&admission.cancellations==0);
 }
+// RULING-2026-12-22-call-budget.md decision 3: a call without a limit
+// outlives the old default budget, and ends by the caller's cancellation or
+// the connection's close.
+void calls_without_a_limit() {
+    namespace ipc=abstraction::ipc;
+    {
+        SingleFrame late([](const std::string& frame){
+            std::this_thread::sleep_for(std::chrono::milliseconds(ipc::kDefaultCallBudgetMs+1000));return frame;});
+        require(ipc::FrameTransport(late.endpoint,ipc::kNoCallLimit).with_sessions(false).exchange_frame("late")=="late");
+        late.finish();
+    }
+    {
+        std::promise<void> read;auto arrived=read.get_future();std::promise<void> release;auto ended=release.get_future();
+        SingleFrame held([&](const std::string&){read.set_value();ended.wait();return std::string{};});
+        ipc::CancellationSource source;
+        std::thread stop([&]{arrived.wait();source.cancel();});
+        bool cancelled=false;
+        try{ipc::FrameTransport(held.endpoint,ipc::kNoCallLimit).with_sessions(false).with_cancellation(source.token()).exchange_frame("held");}
+        catch(const ipc::FrameError& e){cancelled=e.status==ipc::Status::Cancelled;}
+        stop.join();release.set_value();held.finish();
+        require(cancelled);
+    }
+    {
+        SingleFrame closing([](const std::string&){return std::string{};});  // reads the request, closes, no reply
+        bool ended=false;
+        try{ipc::FrameTransport(closing.endpoint,ipc::kNoCallLimit).with_sessions(false).exchange_frame("closed");}
+        catch(const ipc::FrameError& e){ended=e.status==ipc::Status::Disconnected||e.status==ipc::Status::IoError;}
+        closing.finish();
+        require(ended);
+    }
+}
 void call_budgets() {
     using namespace std::chrono_literals;
     for(const std::string cap:{"logging","config","router"}) {
@@ -633,6 +677,7 @@ int main(int argc,char**argv){try{
  config_editor();
  status_observation();
  call_budgets();
+ calls_without_a_limit();
  selected_endpoints();
  selected_endpoints(true);
  job_copy();

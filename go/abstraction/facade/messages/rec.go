@@ -573,11 +573,13 @@ const (
 	WakeBlockedHelperMissing        WakeBlocked = "helper_missing"
 	WakeBlockedWakeFailed           WakeBlocked = "wake_failed"
 	WakeBlockedWakeUnsupported      WakeBlocked = "wake_unsupported"
+	WakeBlockedAppClosed            WakeBlocked = "app_closed"
+	WakeBlockedHopLimit             WakeBlocked = "hop_limit"
 )
 
 // WakeBlockedValues returns every member of WakeBlocked in declaration order, in a new slice.
 func WakeBlockedValues() []WakeBlocked {
-	return []WakeBlocked{WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported}
+	return []WakeBlocked{WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported, WakeBlockedAppClosed, WakeBlockedHopLimit}
 }
 
 // IsKnown reports whether v is a declared member of WakeBlocked.
@@ -586,7 +588,7 @@ func (v WakeBlocked) IsKnown() bool { return v.Known() }
 // Known reports whether v is a member of WakeBlocked.
 func (v WakeBlocked) Known() bool {
 	switch v {
-	case WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported:
+	case WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported, WakeBlockedAppClosed, WakeBlockedHopLimit:
 		return true
 	}
 	return false
@@ -19132,7 +19134,7 @@ func (d *MessagesDispatcher) ServiceContract() string { return "abstraction.faca
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *MessagesDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:ce7a29d2e376e5681e4d83f67caf5d989a902d6f14184830280c4a4febea269d"
+	return "sha256:cf2afd4381d5a84e64c7852a87c1a51d9abf7a6b84c0f1488564fd9280b01fd9"
 }
 func (d *MessagesDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)

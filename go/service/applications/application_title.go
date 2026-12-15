@@ -31,6 +31,13 @@ func TitleReadsAs(title, name string) bool {
 	return prefix != "" && strings.HasPrefix(foldTitle(title), prefix)
 }
 
+// TitleContains reports a title that, folded, holds the folded name
+// anywhere ("My 0pen Abstractions" holds "openabstractions").
+func TitleContains(title, name string) bool {
+	folded := foldTitle(name)
+	return folded != "" && strings.Contains(foldTitle(title), folded)
+}
+
 // titleConfusables are characters that read as the Latin letters of
 // "openabstractions" and of the catalogue apps' names: letters of other
 // scripts and small capitals, which NFKC keeps

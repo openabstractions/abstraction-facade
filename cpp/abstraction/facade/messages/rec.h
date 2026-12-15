@@ -145,12 +145,14 @@ inline constexpr std::string_view kUndeliveredReasonLost = "lost";
 inline constexpr std::string_view kUndeliveredReasonUnconfirmed = "unconfirmed";
 inline constexpr std::string_view kUndeliveredReasonReceiverGone = "receiver_gone";
 
-inline const std::vector<std::string> kWakeBlockedNames = {"helper_unsigned", "helper_other_publisher", "helper_missing", "wake_failed", "wake_unsupported"};
+inline const std::vector<std::string> kWakeBlockedNames = {"helper_unsigned", "helper_other_publisher", "helper_missing", "wake_failed", "wake_unsupported", "app_closed", "hop_limit"};
 inline constexpr std::string_view kWakeBlockedHelperUnsigned = "helper_unsigned";
 inline constexpr std::string_view kWakeBlockedHelperOtherPublisher = "helper_other_publisher";
 inline constexpr std::string_view kWakeBlockedHelperMissing = "helper_missing";
 inline constexpr std::string_view kWakeBlockedWakeFailed = "wake_failed";
 inline constexpr std::string_view kWakeBlockedWakeUnsupported = "wake_unsupported";
+inline constexpr std::string_view kWakeBlockedAppClosed = "app_closed";
+inline constexpr std::string_view kWakeBlockedHopLimit = "hop_limit";
 
 enum class DeliveryObservationOutcome : std::int32_t {
     Observed = 1,
@@ -10487,7 +10489,7 @@ struct MessagesDispatcher:FrameWriter,FrameExchanger{Messages&handler;explicit M
 template<class H,class=decltype(static_cast<Messages&>(*static_cast<H*>(nullptr)))>explicit MessagesDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/messages@1",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:ce7a29d2e376e5681e4d83f67caf5d989a902d6f14184830280c4a4febea269d";}
+std::string describe_service_definition_hash()const{return "sha256:cf2afd4381d5a84e64c7852a87c1a51d9abf7a6b84c0f1488564fd9280b01fd9";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/messages@1")throw DispatchError("unknown_service");
 if(v.method=="ObserveDelivery"){

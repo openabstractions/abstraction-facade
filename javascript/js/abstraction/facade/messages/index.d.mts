@@ -775,7 +775,7 @@ export type View = (typeof View)[keyof typeof View];
 export declare const View: Readonly<{ Body: "body"; Headers: "headers" }>;
 
 export type WakeBlocked = (typeof WakeBlocked)[keyof typeof WakeBlocked];
-export declare const WakeBlocked: Readonly<{ HelperUnsigned: "helper_unsigned"; HelperOtherPublisher: "helper_other_publisher"; HelperMissing: "helper_missing"; WakeFailed: "wake_failed"; WakeUnsupported: "wake_unsupported" }>;
+export declare const WakeBlocked: Readonly<{ HelperUnsigned: "helper_unsigned"; HelperOtherPublisher: "helper_other_publisher"; HelperMissing: "helper_missing"; WakeFailed: "wake_failed"; WakeUnsupported: "wake_unsupported"; AppClosed: "app_closed"; HopLimit: "hop_limit" }>;
 
 export type WakeOutcome = (typeof WakeOutcome)[keyof typeof WakeOutcome];
 export declare const WakeOutcome: Readonly<{ Accepted: "accepted"; Unsupported: "unsupported"; NotFound: "not_found"; Unavailable: "unavailable"; Invalid: "invalid"; Forbidden: "forbidden" }>;

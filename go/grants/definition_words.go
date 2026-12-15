@@ -93,14 +93,14 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 		if !valid {
 			return "", "", false
 		}
-		return "use the credential " + definitionQuote(value.Name), "through its registered services and websites", true
+		return savedKeyWords(value.Name), "", true
 	case ContentRemoveAction:
 		return "remove models and files", "from this computer", true
 	case LendAction:
 		if name, valid := strings.CutPrefix(resource, "engine:"); valid && definitionPlainName(name) {
-			return "lend a model", "to the engine " + definitionQuote(name), true
+			return "run its models", "in " + definitionQuote(name), true
 		}
-		return "lend a model", "to an engine", true
+		return "run its models", "in an engine", true
 	case CompleteAction:
 		// The kinds of models come from the host's declaration where the
 		// caller has it (ModelUseWords); the engine is never named.
@@ -109,7 +109,7 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 		return "list available models", "", true
 	case ModelLookupAction:
 		if definitionPlainName(resource) {
-			return "look up models", "in the model registry " + definitionQuote(resource), true
+			return "look up models", "at " + sourceTitle(resource), true
 		}
 		return "look up models", "", true
 	case JobSubmitAction:

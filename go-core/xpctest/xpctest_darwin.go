@@ -58,9 +58,9 @@ func runJob() (code int, ok bool) {
 	if err != nil {
 		return unavailable(err)
 	}
-	domain := "gui/" + strconv.Itoa(os.Getuid())
-	if text, err := exec.Command("/bin/launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
-		return unavailable(fmt.Errorf("launchctl bootstrap: %v: %s", err, strings.TrimSpace(string(text))))
+	domain, err := bootstrapJob(plist)
+	if err != nil {
+		return unavailable(err)
 	}
 	defer exec.Command("/bin/launchctl", "bootout", domain+"/"+label).Run()
 	// An interrupted caller still removes its job.
@@ -214,4 +214,20 @@ func endWithCaller() {
 			}
 		}
 	}()
+}
+
+// bootstrapJob loads the job in the person's GUI domain, or in their user
+// domain when the account has no GUI session (a login over ssh while another
+// account holds the console), and names the domain it used.
+func bootstrapJob(plist string) (string, error) {
+	uid := strconv.Itoa(os.Getuid())
+	var answers []string
+	for _, domain := range []string{"gui/" + uid, "user/" + uid} {
+		text, err := exec.Command("/bin/launchctl", "bootstrap", domain, plist).CombinedOutput()
+		if err == nil {
+			return domain, nil
+		}
+		answers = append(answers, fmt.Sprintf("%s: %v: %s", domain, err, strings.TrimSpace(string(text))))
+	}
+	return "", fmt.Errorf("launchctl bootstrap: %s", strings.Join(answers, "; "))
 }

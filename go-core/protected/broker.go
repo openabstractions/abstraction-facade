@@ -344,7 +344,7 @@ func (b *Broker) Serve(parent context.Context, l listen.Listener) error {
 }
 
 func (b *Broker) serveConn(parent context.Context, c listen.Conn) {
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	call, err := listen.ReceiveFramed(ctx, c, listen.Program, MaxFrame)
 	if err != nil {
@@ -354,7 +354,7 @@ func (b *Broker) serveConn(parent context.Context, c listen.Conn) {
 	peer, err := call.Peer()
 	out := refusal("caller identity unavailable")
 	if err == nil {
-		out = b.Exchange(ctx, peer, call.Frame)
+		out = b.Exchange(call.WaitContext(), peer, call.Frame)
 	}
 	//unchecked: a helper that left before its reply has nothing to read; its ticket keeps its state
 	call.Reply(out)

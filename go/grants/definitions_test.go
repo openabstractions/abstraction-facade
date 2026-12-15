@@ -186,7 +186,7 @@ func TestCredentialDefinitionAdmitsOnlyExactNamedUseAndExplainsSlotLifetime(t *t
 			t.Fatal("valid named Use refused")
 		}
 		verb, object, ok := FirstUseWords(credentials.ActionApply, resource)
-		if !ok || !strings.Contains(verb, "credential") || object == "" {
+		if !ok || !strings.Contains(verb, "saved key") || object != "" {
 			t.Fatal("named Use explanation missing")
 		}
 		text := FirstUseDefinitionDetails(credentials.ActionApply, resource)

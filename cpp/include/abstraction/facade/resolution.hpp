@@ -174,9 +174,9 @@ inline ServiceReference local_binding(const ResolveRequest& request, const Resol
 // resolve (observation) never activate.
 class ResolutionClient {
 public:
-    ResolutionClient() : endpoint_(runtime_endpoint()), timeout_(ipc::kDefaultCallBudgetMs), selection_(std::make_shared<Selection>()) {}
+    ResolutionClient() : endpoint_(runtime_endpoint()), timeout_(ipc::kNoCallLimit), selection_(std::make_shared<Selection>()) {}
     explicit ResolutionClient(std::string endpoint,
-                              std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs)
+                              std::uint32_t timeout_ms = ipc::kNoCallLimit)
         : endpoint_(std::move(endpoint)), timeout_(timeout_ms) {}
 
     ResolutionClient with_cancellation(ipc::CancellationToken token) const {
@@ -194,8 +194,12 @@ public:
     }
     ipc::CancellationToken cancellation() const {return cancellation_;}
     std::uint32_t timeout() const { return timeout_; }
+    // The caller's timeout as an end; kNoCallLimit gives none (IPC-D1).
+    ipc::Deadline call_end(ipc::Deadline from) const {
+        return timeout_==ipc::kNoCallLimit?ipc::Deadline::max():from+std::chrono::milliseconds(timeout_);
+    }
     ResolveResult resolve(const ResolveRequest& request) const {
-        return resolve(request, ipc::Clock::now() + std::chrono::milliseconds(timeout_));
+        return resolve(request, call_end(ipc::Clock::now()));
     }
     ResolveResult resolve(const ResolveRequest& request, ipc::Deadline deadline) const {
         validate_resolve_request(request);
@@ -207,12 +211,13 @@ public:
     // Resolves and binds one local reference. Every outcome that yields no
     // service throws ResolutionError naming the capability, the contract and
     // what was looked for; see ResolutionError for the exceptions.
-    // An activation without a caller deadline runs within kDefaultActivationBudget.
+    // An activation without a caller deadline runs within kDefaultActivationBudget,
+    // the start's readiness limit; the resolve calls carry only the caller's limit.
     ServiceReference bind_local(const ResolveRequest& request) const {
         const auto started=ipc::Clock::now();
-        const auto first=started+std::chrono::milliseconds(timeout_);
-        const auto budget=selection_&&activation_supported()?started+kDefaultActivationBudget:first;
-        return bind_local(request,std::min(first,budget),budget);
+        const auto first=call_end(started);
+        const auto budget=selection_&&activation_supported()?std::min(first,started+kDefaultActivationBudget):first;
+        return bind_local(request,first,budget);
     }
     ServiceReference bind_local(const ResolveRequest& request, ipc::Deadline deadline) const {
         return bind_local(request, deadline, deadline);
@@ -380,7 +385,7 @@ BoundService<Service, ipc::FrameTransport> resolve_service(
 // abstraction.facade/endpoint@1 Describe on one local endpoint: the services it
 // hosts and each one's readiness. The description's program is the provider's
 // own claim; pass a server expectation to bind the server.
-inline Description describe_endpoint(const std::string& endpoint, std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs,
+inline Description describe_endpoint(const std::string& endpoint, std::uint32_t timeout_ms = ipc::kNoCallLimit,
         std::optional<ipc::ServerExpectation> server = std::nullopt) {
     auto transport = ipc::FrameTransport(endpoint, timeout_ms, ipc::kDefaultMaxFrame);
     if (server) transport = std::move(transport).with_server_expectation(server);

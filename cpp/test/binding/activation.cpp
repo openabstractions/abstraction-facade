@@ -56,14 +56,17 @@ static oa_ipc_status activate_native(const oa_ipc_server_expectation* expected,u
     return state.activation;
 }
 struct Reply { std::string bytes; };
-static oa_ipc_status session_native(const char*,size_t,uint32_t timeout,oa_ipc_cancellation*,const oa_ipc_server_expectation*,
+static oa_ipc_status session_native(const char* endpoint,size_t endpoint_length,uint32_t timeout,oa_ipc_cancellation*,const oa_ipc_server_expectation*,
     const void* frame,size_t length,uint32_t,uint32_t flags,oa_ipc_reply** reply,size_t* sent){
     ++state.sessions;*reply=nullptr;*sent=0;
 #ifdef __APPLE__
     *sent=state.sent;return state.session;
 #else
-    if(!(flags & OA_IPC_CALL_SINGLE_EXCHANGE)){*sent=state.sent;return state.session;}
-    require((flags & ~uint32_t(OA_IPC_CALL_REPORT_OPEN_FAILURE))==OA_IPC_CALL_SINGLE_EXCHANGE,"ordinary resolver uses native single exchange");
+    // A transport the test opens on "fixture" sees the scenario's session status.
+    if(std::string(endpoint,endpoint_length)=="fixture"){*sent=state.sent;return state.session;}
+    // The resolver calls through a channel, the C++ default since 5f07b75e49
+    // (RULING-2026-12-12-ipc-transport.md B4), or a single exchange.
+    require((flags & ~uint32_t(OA_IPC_CALL_REPORT_OPEN_FAILURE | OA_IPC_CALL_SINGLE_EXCHANGE))==0,"ordinary resolver uses the native session call");
     ++state.opens;state.open_budgets.push_back(timeout);
     if(!state.ready)return state.opening==OA_IPC_IO_ERROR && (flags & OA_IPC_CALL_REPORT_OPEN_FAILURE)
         ? OA_IPC_OPEN_IO_ERROR : state.opening;
@@ -156,8 +159,6 @@ int main(){try{
     catch(const f::ActivationError& error){unsupported=error.kind==f::ActivationError::Kind::Unsupported;}
     require(unsupported&&!state.activations&&!state.sessions&&!state.opens,"Mac explicit activation remains unsupported");
 #else
-    reset();state.single_feature=false;unavailable([]{(void)f::Machine{}.resolve_logging_sink();});
-    require(!state.opens&&!state.sessions&&!state.activations,"old native single-exchange feature refuses before I/O");
     reset();state.open_feature=false;unavailable([]{(void)f::Machine{}.resolve_logging_sink();});
     require(state.opens==1&&!state.activations,"old native open-phase feature supplies no activation proof");
     reset();state.open_feature=false;state.ready=true;(void)f::Machine{}.resolve_logging_sink();

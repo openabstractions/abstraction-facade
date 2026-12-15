@@ -173,6 +173,8 @@ class WakeBlocked(_StrEnum):
     HELPER_MISSING = "helper_missing"
     WAKE_FAILED = "wake_failed"
     WAKE_UNSUPPORTED = "wake_unsupported"
+    APP_CLOSED = "app_closed"
+    HOP_LIMIT = "hop_limit"
 
 
 class DeliveryObservationOutcome(_StrEnum):

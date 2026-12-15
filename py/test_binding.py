@@ -17,6 +17,10 @@ from abstraction.facade.jobs import Jobs, restore_jobs
 import abstraction.facade as wire
 
 
+# A caller's own timeout in seconds; the value only tells it apart from the wait.
+CALLER_TIMEOUT = 7
+
+
 class CapabilitySurfaceTests(unittest.TestCase):
     def test_pure_facade_import_keeps_rights_optional(self):
         result = subprocess.run([sys.executable, "-B", "-c",
@@ -123,7 +127,7 @@ class BindingTests(unittest.TestCase):
                 patch("abstraction.facade.client.wire.ResolverClient", side_effect=resolver):
             with self.assertRaises(ResolutionError): Machine(library=self.lib, deadline=11).resolve_logging_sink()
         self.assertEqual(len(calls), 2)
-        self.assertEqual(activation, [(self.expected, dict(timeout=5.0, deadline=11, cancellation=None))])
+        self.assertEqual(activation, [(self.expected, dict(timeout=0, deadline=11, cancellation=None))])
         self.assertEqual(calls[1].deadline, 11)
 
     def test_activation_excludes_explicit_partial_untrusted_and_override(self):
@@ -176,14 +180,16 @@ class BindingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid resolution requirements"):
             machine._bind("abstraction.logging", "abstraction.logging/sink@1", (), "local")
 
-    def test_waiting_resolvers_bind_the_call_budget_plus_the_longest_wait(self):
-        # RULINGS-2026-11-24-generated-only-2.md, 1, "Transport budgets": an
-        # observe(wait_ms=30000) call is bounded by 5 s plus 30 s, a call that
-        # does not wait by the 5 s call budget alone.
+    def test_waiting_resolvers_add_the_longest_wait_to_the_callers_timeout(self):
+        # RULING-2026-12-22-call-budget.md decision 3: the library fills no
+        # limit; a caller's timeout grows by an observe's wait_ms (30 s).
         with patch("abstraction.config.ConfigObserverClient", side_effect=lambda transport: transport),                 patch("abstraction.logging.HistoryObserverClient", side_effect=lambda transport: transport):
-            machine = Machine(library=self.lib)
-            budget = machine._options["timeout"]
-            self.assertEqual(budget, 5)
+            unlimited = Machine(library=self.lib)
+            self.assertEqual(unlimited._options["timeout"], 0)
+            self.assertEqual(unlimited.resolve_config_observer().timeout, 0)
+            self.assertIsNone(unlimited.resolve_service("abstraction.logging/sink@1").deadline)
+            budget = CALLER_TIMEOUT
+            machine = Machine(library=self.lib, timeout=budget)
             for name in ("resolve_config_observer", "resolve_logging_observer"):
                 with self.subTest(resolver=name):
                     self.assertEqual(getattr(machine, name)().timeout, budget + 30)

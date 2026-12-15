@@ -66,7 +66,7 @@ job_api::InventoryObservation inventory_observation(Call call, const std::string
 // initial reply starts a new enumeration; this client never retries implicitly.
 class JobInventoryClient : public job_api::JobInventory {
 public:
-    explicit JobInventoryClient(std::string endpoint, std::uint32_t timeout_ms = ipc::kDefaultCallBudgetMs)
+    explicit JobInventoryClient(std::string endpoint, std::uint32_t timeout_ms = ipc::kNoCallLimit)
         : endpoint_(std::move(endpoint)), transport_(endpoint_, timeout_ms, JobsClient::kMaxFrameBytes), timeout_ms_(timeout_ms), owner_(std::make_shared<Owner>()) {}
     JobInventoryClient(std::string endpoint, ipc::Deadline deadline)
         : endpoint_(std::move(endpoint)), transport_(endpoint_, deadline, JobsClient::kMaxFrameBytes), deadline_(deadline), owner_(std::make_shared<Owner>()) {}
@@ -105,7 +105,7 @@ public:
     // earlier provider throws ServiceError code unsupported.
     job_api::InventoryObservation observe_inventory(const std::string& after, const std::int64_t& wait_ms) override {
         job_detail::observe_bounds(after, wait_ms);
-        auto transport = ipc::FrameTransport(endpoint_, timeout_ms_ + static_cast<std::uint32_t>(wait_ms), JobsClient::kMaxFrameBytes)
+        auto transport = ipc::FrameTransport(endpoint_, timeout_ms_ == ipc::kNoCallLimit ? ipc::kNoCallLimit : timeout_ms_ + static_cast<std::uint32_t>(wait_ms), JobsClient::kMaxFrameBytes)
                              .with_cancellation(cancellation_).with_server_expectation(server_);
         if (deadline_) transport = transport.with_call_deadline(*deadline_);
         job_api::JobInventoryClient<ipc::FrameTransport> client(transport);
@@ -116,7 +116,7 @@ private:
     ipc::CancellationToken cancellation_;
  std::optional<ipc::ServerExpectation> server_;
     ipc::FrameTransport transport_;
-    std::uint32_t timeout_ms_ = ipc::kDefaultCallBudgetMs;
+    std::uint32_t timeout_ms_ = ipc::kNoCallLimit;
     std::optional<ipc::Deadline> deadline_;
     struct Owner { std::mutex mutex; std::string value; };
     std::shared_ptr<Owner> owner_;
