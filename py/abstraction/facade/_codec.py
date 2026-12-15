@@ -3377,13 +3377,15 @@ class Refusal(ValueError):
 
 
 class _Reader:
-    __slots__ = ("buf", "pos", "depth", "limit")
+    __slots__ = ("buf", "pos", "depth", "proven", "proven_end", "limit")
 
     def __init__(self, buf):
         self.buf = buf
         self.pos = 0
         self.depth = 0
         self.limit = _DEPTH_LIMIT
+        self.proven = 0
+        self.proven_end = 0
 
     def refuse(self, word):
         return Refusal(word, self.pos)
@@ -10478,7 +10480,6 @@ def _encode_resolve_request_at(v, depth):
     _check_resolve_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_resolve_request(out, v, depth)
-    _decode_resolve_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10513,7 +10514,6 @@ def _encode_service_reference_at(v, depth):
     _check_service_reference(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_service_reference(out, v, depth)
-    _decode_service_reference_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10548,7 +10548,6 @@ def _encode_resolve_result_at(v, depth):
     _check_resolve_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_resolve_result(out, v, depth)
-    _decode_resolve_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10583,7 +10582,6 @@ def _encode_bootstrap_observation_at(v, depth):
     _check_bootstrap_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_bootstrap_observation(out, v, depth)
-    _decode_bootstrap_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10618,7 +10616,6 @@ def _encode_capability_observation_at(v, depth):
     _check_capability_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_capability_observation(out, v, depth)
-    _decode_capability_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10653,7 +10650,6 @@ def _encode_runtime_observation_at(v, depth):
     _check_runtime_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_runtime_observation(out, v, depth)
-    _decode_runtime_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10688,7 +10684,6 @@ def _encode_caller_attribute_at(v, depth):
     _check_caller_attribute(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_caller_attribute(out, v, depth)
-    _decode_caller_attribute_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10723,7 +10718,6 @@ def _encode_caller_observation_at(v, depth):
     _check_caller_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_caller_observation(out, v, depth)
-    _decode_caller_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10758,7 +10752,6 @@ def _encode_service_state_at(v, depth):
     _check_service_state(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_service_state(out, v, depth)
-    _decode_service_state_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10793,7 +10786,6 @@ def _encode_description_at(v, depth):
     _check_description(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_description(out, v, depth)
-    _decode_description_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10828,7 +10820,6 @@ def _encode_remote_trust_at(v, depth):
     _check_remote_trust(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_remote_trust(out, v, depth)
-    _decode_remote_trust_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10863,7 +10854,6 @@ def _encode_declaration_ceiling_at(v, depth):
     _check_declaration_ceiling(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_ceiling(out, v, depth)
-    _decode_declaration_ceiling_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10898,7 +10888,6 @@ def _encode_declaration_host_at(v, depth):
     _check_declaration_host(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_host(out, v, depth)
-    _decode_declaration_host_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10933,7 +10922,6 @@ def _encode_declaration_extension_at(v, depth):
     _check_declaration_extension(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_extension(out, v, depth)
-    _decode_declaration_extension_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10968,7 +10956,6 @@ def _encode_declaration_at(v, depth):
     _check_declaration(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration(out, v, depth)
-    _decode_declaration_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11003,7 +10990,6 @@ def _encode_declaration_with_extensions_at(v, depth):
     _check_declaration_with_extensions(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_with_extensions(out, v, depth)
-    _decode_declaration_with_extensions_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11038,7 +11024,6 @@ def _encode_host_reading_at(v, depth):
     _check_host_reading(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_host_reading(out, v, depth)
-    _decode_host_reading_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11073,7 +11058,6 @@ def _encode_declaration_state_at(v, depth):
     _check_declaration_state(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_state(out, v, depth)
-    _decode_declaration_state_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11108,7 +11092,6 @@ def _encode_declaration_list_at(v, depth):
     _check_declaration_list(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_list(out, v, depth)
-    _decode_declaration_list_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11143,7 +11126,6 @@ def _encode_declaration_change_at(v, depth):
     _check_declaration_change(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_change(out, v, depth)
-    _decode_declaration_change_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11178,7 +11160,6 @@ def _encode_declaration_observation_at(v, depth):
     _check_declaration_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_observation(out, v, depth)
-    _decode_declaration_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11213,7 +11194,6 @@ def _encode_declaration_state_v2_at(v, depth):
     _check_declaration_state_v2(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_state_v2(out, v, depth)
-    _decode_declaration_state_v2_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11248,7 +11228,6 @@ def _encode_declaration_list_v2_at(v, depth):
     _check_declaration_list_v2(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_list_v2(out, v, depth)
-    _decode_declaration_list_v2_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11283,7 +11262,6 @@ def _encode_declaration_observation_v2_at(v, depth):
     _check_declaration_observation_v2(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_declaration_observation_v2(out, v, depth)
-    _decode_declaration_observation_v2_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11318,7 +11296,6 @@ def _encode_pinned_declaration_at(v, depth):
     _check_pinned_declaration(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_pinned_declaration(out, v, depth)
-    _decode_pinned_declaration_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11353,7 +11330,6 @@ def _encode_pinned_declaration_state_at(v, depth):
     _check_pinned_declaration_state(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_pinned_declaration_state(out, v, depth)
-    _decode_pinned_declaration_state_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11388,7 +11364,6 @@ def _encode_pinned_declaration_list_at(v, depth):
     _check_pinned_declaration_list(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_pinned_declaration_list(out, v, depth)
-    _decode_pinned_declaration_list_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11423,7 +11398,6 @@ def _encode_pinned_declaration_observation_at(v, depth):
     _check_pinned_declaration_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_pinned_declaration_observation(out, v, depth)
-    _decode_pinned_declaration_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11458,7 +11432,6 @@ def _encode_provider_standing_at(v, depth):
     _check_provider_standing(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_provider_standing(out, v, depth)
-    _decode_provider_standing_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11493,7 +11466,6 @@ def _encode_provider_standing_list_at(v, depth):
     _check_provider_standing_list(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_provider_standing_list(out, v, depth)
-    _decode_provider_standing_list_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11528,7 +11500,6 @@ def _encode_application_interface_at(v, depth):
     _check_application_interface(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_interface(out, v, depth)
-    _decode_application_interface_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11563,7 +11534,6 @@ def _encode_application_activation_recipe_at(v, depth):
     _check_application_activation_recipe(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_activation_recipe(out, v, depth)
-    _decode_application_activation_recipe_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11598,7 +11568,6 @@ def _encode_application_descriptor_at(v, depth):
     _check_application_descriptor(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_descriptor(out, v, depth)
-    _decode_application_descriptor_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11633,7 +11602,6 @@ def _encode_application_context_at(v, depth):
     _check_application_context(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_context(out, v, depth)
-    _decode_application_context_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11668,7 +11636,6 @@ def _encode_application_presence_at(v, depth):
     _check_application_presence(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_presence(out, v, depth)
-    _decode_application_presence_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11703,7 +11670,6 @@ def _encode_application_instance_at(v, depth):
     _check_application_instance(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_instance(out, v, depth)
-    _decode_application_instance_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11738,7 +11704,6 @@ def _encode_application_entry_at(v, depth):
     _check_application_entry(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_entry(out, v, depth)
-    _decode_application_entry_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11773,7 +11738,6 @@ def _encode_application_change_at(v, depth):
     _check_application_change(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_change(out, v, depth)
-    _decode_application_change_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11808,7 +11772,6 @@ def _encode_application_page_at(v, depth):
     _check_application_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_page(out, v, depth)
-    _decode_application_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11843,7 +11806,6 @@ def _encode_application_activation_result_at(v, depth):
     _check_application_activation_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_activation_result(out, v, depth)
-    _decode_application_activation_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11878,7 +11840,6 @@ def _encode_application_start_at(v, depth):
     _check_application_start(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_start(out, v, depth)
-    _decode_application_start_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11913,7 +11874,6 @@ def _encode_application_start_page_at(v, depth):
     _check_application_start_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_start_page(out, v, depth)
-    _decode_application_start_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 

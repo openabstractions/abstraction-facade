@@ -1,6 +1,7 @@
 // The application-model records are importable through the package's own
 // "./appmodel" export (CONTRACT.md "Application model", FAC-M1).
 // From javascript/: node --test test/appmodel.test.mjs
+import '../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {decode, decodeGatewayCall, decodeInvocation, gatewayTools, versions} from '@openabstractions/facade/appmodel';

@@ -1,6 +1,7 @@
 // ResolvedSink under a sink outage [LOG-S12, LOG-S13], including the shared
 // conformance/faults/sink-outage fixture every language runs.
 // From javascript/: node --test test/logging.test.mjs
+import '../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import {register} from 'node:module';

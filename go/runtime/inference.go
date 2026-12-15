@@ -89,10 +89,20 @@ func (h *Host) addInferenceCandidate(options Options) {
 			if err := v3.BindChatV3LogicalOwner(owner); err != nil {
 				h.startupErrors = append(h.startupErrors, fmt.Errorf("runtime inference chat@3 startup: %w", err))
 			} else {
-				h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
-					Provider: "openabstractions.user-runtime", Capability: "abstraction.inference", Contract: new(inferencewire.ChatV3Dispatcher).ServiceContract(),
-					Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.InferenceEndpoint, Guarantees: []string{InferenceLocalGuarantee},
-				}})
+				// chat@4 runs on the same operations as chat@3. The hosted
+				// endpoint serves both beside chat@1.
+				for _, contract := range []string{new(inferencewire.ChatV3Dispatcher).ServiceContract(), new(inferencewire.ChatV4Dispatcher).ServiceContract()} {
+					h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+						Provider: "openabstractions.user-runtime", Capability: "abstraction.inference", Contract: contract,
+						Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.InferenceEndpoint, Guarantees: []string{InferenceLocalGuarantee},
+					}})
+					if options.InferenceRemoteEndpoint != "" {
+						h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+							Provider: "openabstractions.user-runtime.remote", Capability: "abstraction.inference", Contract: contract,
+							Scope: wire.ScopeRemote, Transport: resolution.LocalTransport, Endpoint: options.InferenceRemoteEndpoint, Guarantees: []string{InferenceHostedGuarantee},
+						}})
+					}
+				}
 			}
 		}
 	}

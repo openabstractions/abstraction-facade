@@ -115,6 +115,7 @@
 <tr><td><code>FeatureName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>InstanceName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>PanelCommandName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 3..128 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>ProgramFileName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..255 UTF-8 bytes</code></td></tr>
 </tbody></table></div>
 <h2 id="structs">Structs <span class="tag">[DEF-T1]</span></h2>
 <p class="meta">A field is required, or says when it is omitted <span class="tag">[DEF-A4]</span>. Each struct says on its own what it does with a field name it has never heard of <span class="tag">[DEF-A7]</span>. A wire name never moves; where a language must spell it differently the field says so <span class="tag">[DEF-A2]</span>.</p>
@@ -409,6 +410,7 @@
 <tr><td>7</td><td><code>pane</code></td><td><code>PanelPane</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>8</td><td><code>inputs</code></td><td><code>list&lt;PanelInput&gt;</code></td><td>optional · omitted when zero; length ..4 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>9</td><td><code>commands</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..16 entries; element [] length 3..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>10</td><td><code>description</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..200 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-PanelDeclaration"><code>PanelDeclaration</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -436,6 +438,7 @@
 <tr><td>4</td><td><code>tested</code></td><td><code>TestedVersions</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>5</td><td><code>package_family</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>6</td><td><code>bundle_id</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..255 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>7</td><td><code>programs</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..8 entries; element [] length 1..255 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-BoxWidening"><code>BoxWidening</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>

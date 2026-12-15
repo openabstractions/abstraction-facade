@@ -10,14 +10,19 @@ import (
 var ErrUnsupported = errors.New("supervision: process-tree containment unavailable on this platform")
 
 // ErrInherit is Start's refusal of an Options.Inherit list: a handle that is
-// zero, closed, not inheritable or named twice (FAC-P1).
+// zero, closed, not inheritable or named twice.
 var ErrInherit = errors.New("supervision: inherited handle refused")
+
+// ErrNetworkDeny is Start's refusal of Options.DenyNetwork: the kernel
+// refused the deny, or the platform has none for this start. The program
+// never starts without the deny instead.
+var ErrNetworkDeny = errors.New("supervision: the kernel's network deny is unavailable")
 
 // Options describes a foreign child. Callers retain ownership of standard files.
 // ForceTimeout bounds descendant confirmation after Stop or natural parent exit.
 //
 // Inherit names further handles the child receives at the same values,
-// beside its standard handles (FAC-P1). Each MUST be an open, inheritable
+// beside its standard handles. Each MUST be an open, inheritable
 // handle of this process, named once; Start refuses any other before it
 // creates anything. The caller keeps ownership and may close them once Start
 // returns, since the child holds its own copies. The child inherits no other
@@ -25,12 +30,14 @@ var ErrInherit = errors.New("supervision: inherited handle refused")
 type Options struct {
 	Executable string
 	// Args uses Windows CommandLineToArgvW quoting. Programs with another
-	// parser, such as cmd.exe and batch files, require WindowsCmdLine.
+	// parser, such as cmd.exe and batch files, require WindowsCmdLine. On
+	// Linux and macOS Args are passed unquoted after the program, which is
+	// argv[0].
 	Args []string
 	// WindowsCmdLine is the full Windows command line, including argv[0],
 	// passed unchanged to CreateProcess. It requires empty Args. Executable
 	// still selects the application; the command line cannot select another
-	// executable. Start is unsupported outside Windows.
+	// executable. Linux and macOS refuse it by name.
 	WindowsCmdLine        string
 	Env                   []string
 	Dir                   string
@@ -45,7 +52,7 @@ type Options struct {
 	// Container, when not empty, is the string form of one AppContainer's
 	// SID (S-1-15-2- and seven numbers): the child starts inside that
 	// AppContainer, with no capability but AppCapability's, in the same
-	// CreateProcess that puts it in the job (FAC-P3). Its profile must
+	// CreateProcess that puts it in the job. Its profile must
 	// exist, and Env must name LOCALAPPDATA, which Windows requires of a
 	// contained start. Start refuses any other SID with ErrContainer before
 	// it creates anything, and never starts the child uncontained instead.
@@ -56,7 +63,7 @@ type Options struct {
 	// (ruling 49 item 1); the per-machine install names that capability on
 	// the system drive's root and the profiles folder (provider kit KIT-S7).
 	// Start refuses, with ErrContainer, an AppCapability without Container
-	// and a name that is no box app name (FAC-P3).
+	// and a name that is no box app name.
 	AppCapability string
 	// PreferSystemImages makes a contained start resolve DLL names in
 	// System32 before the program's own folder
@@ -68,13 +75,20 @@ type Options struct {
 	// a child with CREATE_BREAKAWAY_FROM_JOB (JOB_OBJECT_LIMIT_BREAKAWAY_OK;
 	// silent breakaway is never set). Only the runtime host sets it, for the
 	// OA service, whose owned application launch outlives a service restart
-	// (FAC-P5). Providers, engines and contained starts keep the default;
+	//. Providers, engines and contained starts keep the default;
 	// Start refuses it with Container.
 	AllowBreakaway bool
 	// InheritConsole keeps this process's console for a user-owned interactive
 	// child. The default creates a hidden child, as provider launches require.
 	// It creates no new console and changes no process-tree ownership.
 	InheritConsole bool
+	// DenyNetwork starts the program where the kernel refuses every network
+	// socket it or a child opens; AF_UNIX path sockets and inherited
+	// descriptors cross the deny. Linux starts it in its own user and
+	// network namespace, macOS under a sandbox profile denying network. On
+	// Windows the AppContainer is the deny, and DenyNetwork without
+	// Container is refused with ErrNetworkDeny.
+	DenyNetwork bool
 	// BeforeRun, when set, runs once the first process exists, suspended and
 	// already in its job, before its first instruction (Windows). It receives
 	// a handle to the job with JOB_OBJECT_QUERY access alone, which is the
@@ -82,8 +96,8 @@ type Options struct {
 	// there, so every process of the box is proven a member of the box's job
 	// from its first call (architect ruling 40, second addendum). An error
 	// ends the start: the job is terminated and Start returns the error.
-	// Start refuses it with a retained start and with AllowBreakaway; Start
-	// is unsupported on other platforms.
+	// Start refuses it with a retained start and with AllowBreakaway, and
+	// on Linux and macOS by name.
 	BeforeRun func(job uintptr) error
 }
 
@@ -123,5 +137,5 @@ const ContainerCapabilitySID = "S-1-15-3-1024-2690631898-1187214994-1895821874-1
 // ErrContainer is Start's refusal of an Options.Container that is not one
 // AppContainer's SID, of an AppCapability that is no box app name or comes
 // without a container, or of a contained start whose environment does not
-// name LOCALAPPDATA (FAC-P3).
+// name LOCALAPPDATA.
 var ErrContainer = errors.New("supervision: contained start refused")

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	cas "github.com/openabstractions/abstraction-cas/go"
-	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
 	"github.com/openabstractions/abstraction-storage/go/layout"
 )
 
@@ -23,8 +22,8 @@ type runtimeReadyChannel struct {
 	name   string
 }
 
-// PublishRuntimeReady publishes a wake hint after the installed runtime has
-// initialized its listeners. The runtime instance claim serializes writers.
+// PublishRuntimeReady publishes a wake hint on the channel of endpoint, the
+// endpoint the runtime serves, after it has initialized its listeners. The runtime instance claim serializes writers.
 // The hint does not establish process identity or capability readiness.
 func PublishRuntimeReady(ctx context.Context, endpoint string) error {
 	channel, err := selectedRuntimeReadyChannel(endpoint)
@@ -35,7 +34,8 @@ func PublishRuntimeReady(ctx context.Context, endpoint string) error {
 }
 
 // WatchRuntimeReady arms one notification for the next observed publication
-// on the installed endpoint, with a marker readback after arming. A change
+// on endpoint's channel, the endpoint the caller's calls go to, with a marker
+// readback after arming. A change
 // delivers one value and closes the channel. If the source stops first, the
 // channel closes without a value. Cleanup joins the source and reports errors.
 // Arm before probing the endpoint. After a wake, arm again before re-proving
@@ -49,14 +49,10 @@ func WatchRuntimeReady(ctx context.Context, endpoint string) (<-chan struct{}, f
 }
 
 func selectedRuntimeReadyChannel(endpoint string) (runtimeReadyChannel, error) {
-	installed, err := bootstrap.InstalledEndpoint("runtime-v1")
-	if err != nil {
-		return runtimeReadyChannel{}, err
+	if endpoint == "" {
+		return runtimeReadyChannel{}, errors.New("bootstrap: readiness hint requires a runtime endpoint")
 	}
-	if endpoint != installed {
-		return runtimeReadyChannel{}, errors.New("bootstrap: readiness hint requires the installed runtime endpoint")
-	}
-	channel, err := installedRuntimeReadyChannel(endpoint)
+	channel, err := runtimeReadyChannelOf(endpoint)
 	if err != nil {
 		return runtimeReadyChannel{}, err
 	}

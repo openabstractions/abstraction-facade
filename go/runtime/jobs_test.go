@@ -352,7 +352,7 @@ func TestRuntimeJobLogicalOwnerReadsAlreadyOpenManagedProvider(t *testing.T) {
 func TestRuntimeJobConnectionBoundAndClose(t *testing.T) {
 	// A connection still sending its request holds no place; what bounds
 	// one caller's many half-sent requests is its charge for unread
-	// connections, which the branch 091/declared-waits brings.
+	// connections.
 	o := socketJobOptions(t)
 	if assertDarwinNativeSocketRefusal(t, o) {
 		return

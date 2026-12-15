@@ -5,6 +5,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
@@ -34,6 +35,7 @@ import (
 	router "github.com/openabstractions/abstraction-router/go"
 	routerservice "github.com/openabstractions/abstraction-router/go/service"
 	storage "github.com/openabstractions/abstraction-storage/go"
+	storageapi "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	storageservice "github.com/openabstractions/abstraction-storage/go/service"
 )
 
@@ -125,6 +127,20 @@ type Options struct {
 	// positive StorageWriteLimit in bytes.
 	StorageWritePolicy storageservice.Policy
 	StorageWriteLimit  int64
+	// StorageStaging lets a request input profile stage and keep uploads
+	// admitted on proof of their bytes; nil stages every upload in Storage.
+	StorageStaging storageservice.StagingFor
+	// StorageRoom frees a staging profile's objects before an upload is
+	// refused for want of disk space; it needs StorageStaging.
+	StorageRoom storageservice.RoomMaker
+	// StorageSources serves a profile's own objects through content-reader.
+	StorageSources storageservice.SourceFor
+	// StoragePresent answers Missing for StorageSources' objects.
+	StoragePresent storageservice.PresentFor
+	// StorageCallers decides reader and writer calls per named caller in
+	// place of the Policy, staging, room and present callbacks above; it
+	// lets StorageServicesFor serve a caller without a local process.
+	StorageCallers *storageservice.CallerHooks
 	// StorageWriteRecordPath is the absolute service-owned file of writer request
 	// identities, required with the writer. StorageWriteRecords selects its atomic
 	// state provider; nil uses a bounded CAS file store.
@@ -259,6 +275,14 @@ type Options struct {
 	// JobOfferRequestLookup supplies the local delivery owner with Job's check
 	// for an accepted offer operation before the executor can deliver work.
 	JobOfferRequestLookup func(func(context.Context, string) ([]byte, bool, error))
+	// JobSuccessor supplies the runtime with Job's submission of an
+	// operation's accepted arguments again, in its owner's scope, for work
+	// the runtime itself starts again (acceptanceprovider SubmitSuccessor).
+	JobSuccessor func(func(context.Context, string, map[string]json.RawMessage) (string, jobapi.AcceptanceOutcome, error))
+	// JobOperationProgram supplies the runtime with the program that owns
+	// an operation, as Job authenticated it (acceptanceprovider
+	// OperationProgram).
+	JobOperationProgram func(func(string) (string, bool))
 	// JobResultLinked hears each name LinkResult makes; nil
 	// hears nothing. It must return at once.
 	JobResultLinked func(acceptanceprovider.ResultLinked)
@@ -398,6 +422,15 @@ func (h *Host) DiscardJobPartial(ctx context.Context, operationID string) ([]acc
 // They are the errors also passed to Options.OnError, and they are kept when
 // OnError is nil. Each failed provider's contracts stay registered and resolve
 // not_ready.
+// StorageServicesFor serves the storage reader and writer to a caller the
+// host names itself, such as a paired key; nil without a storage endpoint.
+func (h *Host) StorageServicesFor(ctx context.Context, caller storageservice.Caller) []storageapi.ServedService {
+	if h == nil || h.storage == nil {
+		return nil
+	}
+	return h.storage.ServicesFor(ctx, caller)
+}
+
 func (h *Host) StartupErrors() []error {
 	return append([]error(nil), h.startupErrors...)
 }
@@ -634,6 +667,12 @@ func Listen(options Options) (*Host, error) {
 			if options.JobOfferRequestLookup != nil {
 				options.JobOfferRequestLookup(h.jobs.provider.AcceptedOfferRequest)
 			}
+			if options.JobSuccessor != nil {
+				options.JobSuccessor(h.jobs.provider.SubmitSuccessor)
+			}
+			if options.JobOperationProgram != nil {
+				options.JobOperationProgram(h.jobs.provider.OperationProgram)
+			}
 		}
 	}
 	if options.ModelRegistry != nil {
@@ -716,6 +755,11 @@ func Listen(options Options) (*Host, error) {
 			startupErrors = append(startupErrors, fmt.Errorf("runtime storage startup: %w", err))
 		} else {
 			h.storage.OnError = options.OnError
+			if options.StorageSources != nil {
+				if err := h.storage.EnableSources(options.StorageSources, options.StoragePresent); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
 			if options.StorageWritePolicy != nil {
 				records := options.StorageWriteRecords
 				if records == nil {
@@ -724,10 +768,25 @@ func Listen(options Options) (*Host, error) {
 				if err := h.storage.EnableWriter(options.StorageWritePolicy, options.StorageWriteLimit, records, options.StorageWriteRecordPath); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
+				if options.StorageStaging != nil {
+					if err := h.storage.EnableStaging(options.StorageStaging); err != nil {
+						return nil, errors.Join(err, h.Close())
+					}
+					if options.StorageRoom != nil {
+						if err := h.storage.EnableRoom(options.StorageRoom); err != nil {
+							return nil, errors.Join(err, h.Close())
+						}
+					}
+				}
 				if options.StorageWriterGuard != nil {
 					if err := h.storage.EnableWriterGuard(*options.StorageWriterGuard); err != nil {
 						startupErrors = append(startupErrors, fmt.Errorf("runtime storage write guard startup: %w", err))
 					}
+				}
+			}
+			if options.StorageCallers != nil {
+				if err := h.storage.EnableCallers(*options.StorageCallers); err != nil {
+					return nil, errors.Join(err, h.Close())
 				}
 			}
 			if options.StorageChangesPolicy != nil {

@@ -41,6 +41,18 @@ func escByte(out []byte, c byte) []byte {
 	return append(out, c)
 }
 
+// reserve makes room for n more bytes, at least doubling: append grows a
+// large buffer by a quarter, and a frame of long strings would otherwise
+// leave about four times its size behind.
+func reserve(out []byte, n int) []byte {
+	if cap(out)-len(out) >= n {
+		return out
+	}
+	grown := make([]byte, len(out), 2*cap(out)+n)
+	copy(grown, out)
+	return grown
+}
+
 func num(out []byte, n int64) []byte {
 	if n == 0 {
 		return append(out, '0')
@@ -147,7 +159,7 @@ func rawmap(out []byte, m map[string]Raw, depth int) []byte {
 }
 
 func esc(out []byte, s string) []byte {
-	out = append(out, '"')
+	out = append(reserve(out, len(s)+2), '"')
 	for i := 0; i < len(s); i++ {
 		out = escByte(out, s[i])
 	}
@@ -2461,12 +2473,22 @@ type ChatBinding struct {
 
 // opened binds one presence context to its actual retained native process. held
 // identifies the registered holder. Same owner/status preserves revision.
-// Handles and context labels grant no authority.
+// Handles and context labels grant no authority. reason is set only with
+// forbidden and unavailable: forbidden names why the caller's own process or
+// app is refused (caller:another_account, caller:another_session,
+// caller:no_session_fact, caller:low_integrity, caller:sandboxed,
+// caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on),
+// and unavailable names the fact the runtime could not read this time
+// (unread:binding, unread:process, unread:subject, unread:caller_session,
+// unread:runtime_session). It is one fixed word, never a path, pid, session
+// number or error text, and it grants nothing. A reader that does not know a
+// word acts on the outcome alone.
 type InboxChange struct {
 	Outcome      Outcome
 	Revision     string
 	Holder       string
 	OpenedUnixMs int64
+	Reason       string
 }
 
 // Typed native chat open result. Empty chat_id opens only the actual source and
@@ -2476,13 +2498,23 @@ type InboxChange struct {
 // on the native receiving instance and repeat the same source claim to open it.
 // opened confirms exact native ownership. Labels, titles and returned addresses
 // grant no authority. Legacy source/return routes lacking durable host-chat
-// association remain unadopted and retain exact custody.
+// association remain unadopted and retain exact custody. reason is set only
+// with forbidden and unavailable: forbidden names why the caller's own process
+// or app is refused (caller:another_account, caller:another_session,
+// caller:no_session_fact, caller:low_integrity, caller:sandboxed,
+// caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on),
+// and unavailable names the fact the runtime could not read this time
+// (unread:binding, unread:process, unread:subject, unread:caller_session,
+// unread:runtime_session). It is one fixed word, never a path, pid, session
+// number or error text, and it grants nothing. A reader that does not know a
+// word acts on the outcome alone.
 type ChatInboxChange struct {
 	Outcome      Outcome
 	Context      string
 	Revision     string
 	Holder       string
 	OpenedUnixMs int64
+	Reason       string
 }
 
 // program is the registered app resource, not an executable path. status is
@@ -2740,11 +2772,17 @@ type BoxChatsResult struct {
 // TurnWake takes as wake. The integration starts the new turn so that its first
 // messages call is TurnWake with it, which marks the turn as woken, and the
 // turn then reads the message. chat is the chat as the agent program last
-// reported it through InboxOpenChat, given so the integration can find and
-// resume that chat; it is data, and no field of it names a program, argument or
-// permission. limit_host_tools true: the turn must run with the agent program's
-// own tools limited to reading and replying until the person allows more
-// through RequestFullTools.
+// reported it through InboxOpenChat, or, for a chat first found by its
+// integration's chat listing, as that listing reported it, given so the
+// integration can find and resume that chat; it is data, and no field of it
+// names a program, argument or permission. limit_host_tools true: the turn must
+// run with the agent program's own tools limited to reading and replying until
+// the person allows more through RequestFullTools. An integration that also
+// offers the verb wake_end takes the same request there and answers once the
+// turn its wake started for that context and pointer has ended: applied when
+// the program exited with code 0 and its own result reported success, otherwise
+// unavailable with reason ended:exit, ended:result, ended:killed, or
+// unknown_turn when it started no such turn.
 type WakeRequest struct {
 	Context        string
 	Pointer        string
@@ -2756,6 +2794,32 @@ type WakeRequest struct {
 type WakeResult struct {
 	Outcome WakeOutcome
 	Reason  string
+}
+
+// One chat of the agent program, as its integration lists it. chat is set as
+// the chat's own helper would report it through InboxOpenChat. updated_unix_ms
+// is the last time the program changed the chat. cwd is the chat's working
+// folder as the program records it, used for display and grouping. It starts
+// nothing, and when chat.launch is present it is the same folder.
+type ListedChat struct {
+	Chat          ChatBinding
+	UpdatedUnixMs int64
+	Cwd           string
+}
+
+// Asks an agent integration's instance for its program's chats, newest first.
+// An empty cursor starts at the newest chat, and any other cursor is the one
+// the previous ChatsResult returned.
+type ChatsRequest struct {
+	Cursor string
+}
+
+// One page of chats, newest first. An empty cursor means the listing is
+// complete. The page holds as many chats as fit in one instance frame. The
+// total has no limit.
+type ChatsResult struct {
+	Chats  []ListedChat
+	Cursor string
 }
 
 // The one refusal record every OA service carries beside a refusing outcome
@@ -4077,6 +4141,14 @@ func encInboxChange(out []byte, v *InboxChange, depth int) []byte {
 			panic(&Refusal{Word: "bad_value", Offset: 0})
 		}
 	}
+	if n := len(v.Reason); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
 	if !(v.Outcome).Known() {
 		panic(&Refusal{Word: "bad_enum", Offset: 0})
 	}
@@ -4104,6 +4176,14 @@ func encInboxChange(out []byte, v *InboxChange, depth int) []byte {
 	out = esc(out, "opened_unix_ms")
 	out = append(out, ':', ' ')
 	out = num(out, v.OpenedUnixMs)
+	if v.Reason != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "reason")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Reason)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -4130,6 +4210,14 @@ func encChatInboxChange(out []byte, v *ChatInboxChange, depth int) []byte {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
 	for _, c := range v.Holder {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Reason); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Reason {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
 			panic(&Refusal{Word: "bad_value", Offset: 0})
 		}
@@ -4167,6 +4255,14 @@ func encChatInboxChange(out []byte, v *ChatInboxChange, depth int) []byte {
 	out = esc(out, "opened_unix_ms")
 	out = append(out, ':', ' ')
 	out = num(out, v.OpenedUnixMs)
+	if v.Reason != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "reason")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Reason)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -5355,6 +5451,98 @@ func encWakeResult(out []byte, v *WakeResult, depth int) []byte {
 	out = esc(out, "reason")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Reason)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encListedChat(out []byte, v *ListedChat, depth int) []byte {
+	if v.UpdatedUnixMs < 1 || v.UpdatedUnixMs > 9223372036854775807 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Cwd); n != 0 && (n < 1 || n > 4096) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Cwd {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "chat")
+	out = append(out, ':', ' ')
+	out = encChatBinding(out, &v.Chat, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "updated_unix_ms")
+	out = append(out, ':', ' ')
+	out = num(out, v.UpdatedUnixMs)
+	if v.Cwd != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "cwd")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Cwd)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encChatsRequest(out []byte, v *ChatsRequest, depth int) []byte {
+	if n := len(v.Cursor); n > 512 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	first := true
+	if v.Cursor != "" {
+		first = false
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "cursor")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Cursor)
+	}
+	if !first {
+		out = append(out, '\n')
+		out = pad(out, depth)
+	}
+	return append(out, '}')
+}
+
+func encChatsResult(out []byte, v *ChatsResult, depth int) []byte {
+	if n := len(v.Chats); n > 1024 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Cursor); n > 512 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "chats")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Chats, depth+1, encListedChat)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "cursor")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Cursor)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6845,6 +7033,10 @@ type reader struct {
 	depth   int
 	limit   int
 	ceiling int
+	// proven is the max_encoded a check proved for the value that ends
+	// before provenEnd; a nested value with a limit at least as large is
+	// no larger and is not scanned again.
+	proven, provenEnd int
 }
 
 func (r *reader) depthLimit() int {
@@ -6886,33 +7078,65 @@ func (r *reader) enter() error {
 	return nil
 }
 
+// str reads a string in one copy: a string without escapes is its own
+// spelling, and one with escapes decodes into a buffer of its spelled length,
+// which no decoding exceeds.
 func (r *reader) str() (string, error) {
 	if r.at() != '"' {
 		return "", r.refuse("wrong_type")
 	}
 	r.pos++
-	var out []byte
+	start := r.pos
+	escaped, err := r.scanString()
+	if err != nil {
+		return "", err
+	}
+	end := r.pos
+	if !escaped {
+		return string(r.buf[start : end-1]), nil
+	}
+	out := make([]byte, 0, end-1-start)
+	for r.pos = start; r.pos < end-1; {
+		if r.buf[r.pos] != '\\' {
+			out = append(out, r.buf[r.pos])
+			r.pos++
+			continue
+		}
+		if out, err = r.escape(out); err != nil {
+			return "", err
+		}
+	}
+	r.pos = end
+	return string(out), nil
+}
+
+// scanString checks a string's spelling after its opening quote and moves
+// past its closing quote, allocating nothing. Escapes decode to valid UTF-8
+// and are ASCII as spelled, so the spelled bytes are valid UTF-8 exactly when
+// the decoded ones are.
+func (r *reader) scanString() (escaped bool, err error) {
+	start := r.pos
 	for {
 		if r.pos >= len(r.buf) {
-			return "", r.refuse("malformed")
+			return false, r.refuse("malformed")
 		}
 		c := r.buf[r.pos]
 		switch {
 		case c == '"':
 			r.pos++
-			if !validUTF8(out) {
-				return "", r.refuse("bad_string")
+			if !validUTF8(r.buf[start : r.pos-1]) {
+				return false, r.refuse("bad_string")
 			}
-			return string(out), nil
+			return escaped, nil
 		case c < 0x20:
-			return "", r.refuse("bad_string")
+			return false, r.refuse("bad_string")
 		case c == '\\':
-			var err error
-			if out, err = r.escape(out); err != nil {
-				return "", err
+			escaped = true
+			var scratch [4]byte
+			if _, err := r.escape(scratch[:0]); err != nil {
+				return false, err
 			}
 		default:
-			out = append(out, c)
 			r.pos++
 		}
 	}
@@ -7218,7 +7442,11 @@ func (r *reader) skipValue() error {
 // re-emits. A number is walked, never converted, so a value no host type holds
 // survives the reader that carried it.
 func (r *reader) skipString() error {
-	_, err := r.str()
+	if r.at() != '"' {
+		return r.refuse("wrong_type")
+	}
+	r.pos++
+	_, err := r.scanString()
 	return err
 }
 
@@ -7608,6 +7836,9 @@ func (c *compactEncodedCounter) check(out []byte, limit int) {
 }
 
 func (r *reader) checkEncodedSize(limit int) error {
+	if r.proven > 0 && limit >= r.proven && r.pos < r.provenEnd {
+		return nil
+	}
 	depth, quoted, escaped, count := r.depth, false, false, 0
 	for i := r.pos; i < len(r.buf); i++ {
 		if i-r.pos >= 1048576 {
@@ -7641,6 +7872,7 @@ func (r *reader) checkEncodedSize(limit int) error {
 			case '}', ']':
 				depth--
 				if depth <= r.depth {
+					r.proven, r.provenEnd = limit, i
 					return nil
 				}
 			}
@@ -9719,6 +9951,16 @@ func (r *reader) decodeInboxChange() (*InboxChange, error) {
 					return nil, err
 				}
 				v.OpenedUnixMs = x
+			case "reason":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -9758,6 +10000,14 @@ func (r *reader) decodeInboxChange() (*InboxChange, error) {
 		return nil, r.refuse("bad_value")
 	}
 	for _, c := range v.Holder {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Reason); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Reason {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
 			return nil, r.refuse("bad_value")
 		}
@@ -9851,6 +10101,16 @@ func (r *reader) decodeChatInboxChange() (*ChatInboxChange, error) {
 					return nil, err
 				}
 				v.OpenedUnixMs = x
+			case "reason":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -9898,6 +10158,14 @@ func (r *reader) decodeChatInboxChange() (*ChatInboxChange, error) {
 		return nil, r.refuse("bad_value")
 	}
 	for _, c := range v.Holder {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Reason); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Reason {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
 			return nil, r.refuse("bad_value")
 		}
@@ -12352,6 +12620,260 @@ func (r *reader) decodeWakeResult() (*WakeResult, error) {
 	}
 	if !(v.Outcome).Known() {
 		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeListedChat() (*ListedChat, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ListedChat{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "chat":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeChatBinding()
+				if err != nil {
+					return nil, err
+				}
+				v.Chat = *x
+			case "updated_unix_ms":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.UpdatedUnixMs = x
+			case "cwd":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cwd = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if v.UpdatedUnixMs < 1 || v.UpdatedUnixMs > 9223372036854775807 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Cwd); n != 0 && (n < 1 || n > 4096) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Cwd {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeChatsRequest() (*ChatsRequest, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ChatsRequest{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "cursor":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cursor = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if n := len(v.Cursor); n > 512 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeChatsResult() (*ChatsResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ChatsResult{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "chats":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := decodeList(r, (*reader).decodeListedChat)
+				if err != nil {
+					return nil, err
+				}
+				v.Chats = x
+			case "cursor":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cursor = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Chats); n > 1024 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Cursor); n > 512 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Cursor {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
 	}
 	return v, nil
 }
@@ -16791,6 +17313,27 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encWakeResult(nil, v, 0), nil
+	case ListedChat:
+		return encListedChat(nil, &v, 0), nil
+	case *ListedChat:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encListedChat(nil, v, 0), nil
+	case ChatsRequest:
+		return encChatsRequest(nil, &v, 0), nil
+	case *ChatsRequest:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encChatsRequest(nil, v, 0), nil
+	case ChatsResult:
+		return encChatsResult(nil, &v, 0), nil
+	case *ChatsResult:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encChatsResult(nil, v, 0), nil
 	case EndpointRefusalDetail:
 		return encEndpointRefusalDetail(nil, &v, 0), nil
 	case *EndpointRefusalDetail:
@@ -17331,6 +17874,48 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeWakeResult()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ListedChat:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeListedChat()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ChatsRequest:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeChatsRequest()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ChatsResult:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeChatsResult()
 		if err != nil {
 			return err
 		}
@@ -19134,7 +19719,7 @@ func (d *MessagesDispatcher) ServiceContract() string { return "abstraction.faca
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *MessagesDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:cf2afd4381d5a84e64c7852a87c1a51d9abf7a6b84c0f1488564fd9280b01fd9"
+	return "sha256:d0368dd619a1758a44a2bffa4d0342e0f01599ad26d9b233a0270c352cdc9ade"
 }
 func (d *MessagesDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -19399,6 +19984,22 @@ func (d *MessagesDispatcher) ExchangeFrameContext(ctx context.Context, frame []b
 		r.ws()
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		if w, ok := ctx.Value("openabstractions.declared-wait").(interface {
+			DeclaredWait(time.Duration, func(bool) error) error
+		}); ok {
+			var payload Raw
+			err = w.DeclaredWait(time.Duration(args.WaitMs)*time.Millisecond, func(expired bool) error {
+				if expired {
+					args.WaitMs = 0
+				}
+				h, done := d.handler(ctx, v)
+				defer done()
+				var e error
+				payload, e = d.invokeWait(h, args)
+				return e
+			})
+			return serviceReply(v, payload, err)
 		}
 		h, done := d.handler(ctx, v)
 		defer done()
@@ -20855,3 +21456,18 @@ func DecodeWakeResultAt(in []byte,depth,limit int)(*WakeResult,int,error){r:=&re
 func EncodeWakeResultAt(v *WakeResult,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encWakeResult(nil,v,depth);if _,_,e:=DecodeWakeResultAt(out,depth,64);e!=nil{panic(e)};return out}
 func EncodeWakeResult(v *WakeResult)[]byte{return append(EncodeWakeResultAt(v,0),"\n"...)}
 func DecodeWakeResult(in []byte)(*WakeResult,error){v,n,e:=DecodeWakeResultAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeListedChatAt(in []byte,depth,limit int)(*ListedChat,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeListedChat();return v,r.pos,e}
+func EncodeListedChatAt(v *ListedChat,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encListedChat(nil,v,depth);if _,_,e:=DecodeListedChatAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeListedChat(v *ListedChat)[]byte{return append(EncodeListedChatAt(v,0),"\n"...)}
+func DecodeListedChat(in []byte)(*ListedChat,error){v,n,e:=DecodeListedChatAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeChatsRequestAt(in []byte,depth,limit int)(*ChatsRequest,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeChatsRequest();return v,r.pos,e}
+func EncodeChatsRequestAt(v *ChatsRequest,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encChatsRequest(nil,v,depth);if _,_,e:=DecodeChatsRequestAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeChatsRequest(v *ChatsRequest)[]byte{return append(EncodeChatsRequestAt(v,0),"\n"...)}
+func DecodeChatsRequest(in []byte)(*ChatsRequest,error){v,n,e:=DecodeChatsRequestAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeChatsResultAt(in []byte,depth,limit int)(*ChatsResult,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeChatsResult();return v,r.pos,e}
+func EncodeChatsResultAt(v *ChatsResult,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encChatsResult(nil,v,depth);if _,_,e:=DecodeChatsResultAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeChatsResult(v *ChatsResult)[]byte{return append(EncodeChatsResultAt(v,0),"\n"...)}
+func DecodeChatsResult(in []byte)(*ChatsResult,error){v,n,e:=DecodeChatsResultAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}

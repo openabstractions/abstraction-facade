@@ -670,8 +670,10 @@ class PanelSection:
     every fillable command. settings requires 1..16 keys, each declared in the
     manifest's settings. pane requires pane. agent takes none of context, keys,
     pane and inputs. A member its kind does not use refuses registration. setup
-    also shows the section in Setup's card for the app. A declaration grants
-    nothing; reads and calls keep their own rights."""
+    also shows the section in Setup's card for the app. description is one plain
+    sentence shown under the section's title, only on the declaring app's own
+    page; it is untrusted app text, shown escaped. A declaration grants nothing;
+    reads and calls keep their own rights."""
 
     id: str = ""
     title: str = ""
@@ -682,6 +684,7 @@ class PanelSection:
     pane: PanelPane | None = None
     inputs: list[PanelInput] = dataclasses.field(default_factory=list)
     commands: list[str] = dataclasses.field(default_factory=list)
+    description: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -717,12 +720,16 @@ class AgentHost:
     amendment 1). program is a clean relative path under the account's local
     application data. signer is the vendor's P-06 Authenticode key,
     authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-    names the vendor's per-user uninstall entry. tested is the range of host
-    versions the integration was tested on; the integration publishes the
-    version it reads as property host_version of entity host in its connection
-    context. Outside tested, or with that version empty or absent, the
-    integration's features that read host internals show off_untested and the
-    runtime calls no wake. Reading a declaration grants nothing."""
+    names the vendor's per-user uninstall entry. programs are the file names of
+    the host's other programs, each signed by signer, such as a command-line
+    program beside a desktop app. A program with one of these names and a valid
+    signature of signer joins this app at its place, as the host program does. A
+    name is a file name, with no folder. tested is the range of host versions
+    the integration was tested on; the integration publishes the version it
+    reads as property host_version of entity host in its connection context.
+    Outside tested, or with that version empty or absent, the integration's
+    features that read host internals show off_untested and the runtime calls no
+    wake. Reading a declaration grants nothing."""
 
     program: str = ""
     signer: str = ""
@@ -730,6 +737,7 @@ class AgentHost:
     tested: TestedVersions | None = None
     package_family: str = ""
     bundle_id: str = ""
+    programs: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -2574,6 +2582,10 @@ def _write_panel_section(out, v, depth):
     if isinstance(v.commands, list):
         for oa_element in v.commands:
             if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.description, str):
+        _size = len(v.description.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 200): raise Refusal("bad_value", 0)
+    if isinstance(v.description, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.description): raise Refusal("bad_value", 0)
     if not isinstance(v.kind, str):
         raise Refusal("wrong_type", 0)
     out += b"{"
@@ -2636,6 +2648,13 @@ def _write_panel_section(out, v, depth):
         _esc(out, "commands")
         out += b": "
         _strs(out, v.commands, depth + 1)
+    if v.description:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "description")
+        out += b": "
+        _esc(out, v.description)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2703,6 +2722,14 @@ def _write_agent_host(out, v, depth):
         _size = len(v.bundle_id.encode("utf-8", "surrogatepass"))
         if _size != 0 and (_size < 1 or _size > 255): raise Refusal("bad_value", 0)
     if isinstance(v.bundle_id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.bundle_id): raise Refusal("bad_value", 0)
+    if isinstance(v.programs, list):
+        _size = len(v.programs)
+        if _size > 8: raise Refusal("bad_value", 0)
+    if isinstance(v.programs, list):
+        for oa_element in v.programs:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 255: raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2743,6 +2770,13 @@ def _write_agent_host(out, v, depth):
         _esc(out, "bundle_id")
         out += b": "
         _esc(out, v.bundle_id)
+    if v.programs:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "programs")
+        out += b": "
+        _strs(out, v.programs, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4030,13 +4064,15 @@ class Refusal(ValueError):
 
 
 class _Reader:
-    __slots__ = ("buf", "pos", "depth", "limit")
+    __slots__ = ("buf", "pos", "depth", "proven", "proven_end", "limit")
 
     def __init__(self, buf):
         self.buf = buf
         self.pos = 0
         self.depth = 0
         self.limit = _DEPTH_LIMIT
+        self.proven = 0
+        self.proven_end = 0
 
     def refuse(self, word):
         return Refusal(word, self.pos)
@@ -4512,6 +4548,7 @@ class _CompactEncodedCounter:
             elif b == 0x22: self.quoted = True
 
 def _check_encoded_size(r, limit):
+    if r.proven and limit >= r.proven and r.pos < r.proven_end: return
     depth, quoted, escaped, count = r.depth, False, False, 0
     for i in range(r.pos, min(len(r.buf), r.pos + 1048577)):
         if i-r.pos >= 1048576: raise r.refuse("encoded_size")
@@ -4529,7 +4566,9 @@ def _check_encoded_size(r, limit):
             if depth > 1000: raise r.refuse("depth_exceeded")
         elif c in (0x7d, 0x5d):
             depth -= 1
-            if depth <= r.depth: return
+            if depth <= r.depth:
+                r.proven, r.proven_end = limit, i
+                return
 
 
 def _read_producer_check(r):
@@ -6498,6 +6537,11 @@ def _read_panel_section(r):
                     raise r.refuse("duplicate_field")
                 seen |= 256
                 v.commands = r.str_list()
+            elif key == "description":
+                if seen & 512:
+                    raise r.refuse("duplicate_field")
+                seen |= 512
+                v.description = r.string()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -6542,6 +6586,9 @@ def _read_panel_section(r):
     if isinstance(v.commands, list):
         for oa_element in v.commands:
             if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.description.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 200): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.description): raise r.refuse("bad_value")
     v.kind = _open_enum(PanelSectionKind, v.kind)
     return v
 
@@ -6695,6 +6742,11 @@ def _read_agent_host(r):
                     raise r.refuse("duplicate_field")
                 seen |= 32
                 v.bundle_id = r.string()
+            elif key == "programs":
+                if seen & 64:
+                    raise r.refuse("duplicate_field")
+                seen |= 64
+                v.programs = r.str_list()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -6725,6 +6777,12 @@ def _read_agent_host(r):
     _size = len(v.bundle_id.encode("utf-8", "surrogatepass"))
     if _size != 0 and (_size < 1 or _size > 255): raise r.refuse("bad_value")
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.bundle_id): raise r.refuse("bad_value")
+    _size = len(v.programs)
+    if _size > 8: raise r.refuse("bad_value")
+    if isinstance(v.programs, list):
+        for oa_element in v.programs:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 255: raise r.refuse("bad_value")
     return v
 
 
@@ -9272,10 +9330,10 @@ _SERVICE_RECORDS = {
     "SettingDeclaration": (SettingDeclaration, [("key", "string", "never"), ("kind", "enum", "never"), ("description", "string", "never"), ("minimum", "i64", "absent"), ("maximum", "i64", "absent"), ("choices", "list<string>", "zero"), ("lockable", "bool", "zero"), ("default_boolean", "bool", "zero"), ("default_number", "i64", "absent"), ("default_text", "string", "absent"), ]),
     "PanelInput": (PanelInput, [("command", "string", "never"), ("member", "string", "never"), ("source", "enum", "never"), ]),
     "PanelPane": (PanelPane, [("bundle", "string", "never"), ("sha256", "string", "never"), ("api", "string", "never"), ]),
-    "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ]),
+    "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ("description", "string", "zero"), ]),
     "PanelDeclaration": (PanelDeclaration, [("sections", "list<PanelSection>", "never"), ]),
     "TestedVersions": (TestedVersions, [("lowest", "string", "never"), ("highest", "string", "never"), ]),
-    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ]),
+    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ("programs", "list<string>", "zero"), ]),
     "BoxWidening": (BoxWidening, [("kind", "string", "never"), ("reason", "string", "never"), ]),
     "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ]),
     "AgentWake": (AgentWake, [("limits_host_tools", "bool", "never"), ]),
@@ -9982,10 +10040,10 @@ _NAMED_RECORDS = {
     "SettingDeclaration": (SettingDeclaration, [("key", "string", "never"), ("kind", "enum", "never"), ("description", "string", "never"), ("minimum", "i64", "absent"), ("maximum", "i64", "absent"), ("choices", "list<string>", "zero"), ("lockable", "bool", "zero"), ("default_boolean", "bool", "zero"), ("default_number", "i64", "absent"), ("default_text", "string", "absent"), ]),
     "PanelInput": (PanelInput, [("command", "string", "never"), ("member", "string", "never"), ("source", "enum", "never"), ]),
     "PanelPane": (PanelPane, [("bundle", "string", "never"), ("sha256", "string", "never"), ("api", "string", "never"), ]),
-    "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ]),
+    "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ("description", "string", "zero"), ]),
     "PanelDeclaration": (PanelDeclaration, [("sections", "list<PanelSection>", "never"), ]),
     "TestedVersions": (TestedVersions, [("lowest", "string", "never"), ("highest", "string", "never"), ]),
-    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ]),
+    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ("programs", "list<string>", "zero"), ]),
     "BoxWidening": (BoxWidening, [("kind", "string", "never"), ("reason", "string", "never"), ]),
     "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ]),
     "AgentWake": (AgentWake, [("limits_host_tools", "bool", "never"), ]),
@@ -10266,7 +10324,6 @@ def _encode_producer_check_at(v, depth):
     _check_producer_check(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_producer_check(out, v, depth)
-    _decode_producer_check_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10301,7 +10358,6 @@ def _encode_service_state_at(v, depth):
     _check_service_state(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_service_state(out, v, depth)
-    _decode_service_state_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10336,7 +10392,6 @@ def _encode_description_at(v, depth):
     _check_description(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_description(out, v, depth)
-    _decode_description_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10371,7 +10426,6 @@ def _encode_engine_fact_at(v, depth):
     _check_engine_fact(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_engine_fact(out, v, depth)
-    _decode_engine_fact_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10406,7 +10460,6 @@ def _encode_recipe_object_at(v, depth):
     _check_recipe_object(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_recipe_object(out, v, depth)
-    _decode_recipe_object_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10441,7 +10494,6 @@ def _encode_model_recipe_at(v, depth):
     _check_model_recipe(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_model_recipe(out, v, depth)
-    _decode_model_recipe_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10476,7 +10528,6 @@ def _encode_offer_file_at(v, depth):
     _check_offer_file(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_offer_file(out, v, depth)
-    _decode_offer_file_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10511,7 +10562,6 @@ def _encode_offer_resources_at(v, depth):
     _check_offer_resources(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_offer_resources(out, v, depth)
-    _decode_offer_resources_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10546,7 +10596,6 @@ def _encode_offer_option_at(v, depth):
     _check_offer_option(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_offer_option(out, v, depth)
-    _decode_offer_option_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10581,7 +10630,6 @@ def _encode_model_offer_at(v, depth):
     _check_model_offer(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_model_offer(out, v, depth)
-    _decode_model_offer_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10616,7 +10664,6 @@ def _encode_model_offers_at(v, depth):
     _check_model_offers(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_model_offers(out, v, depth)
-    _decode_model_offers_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10651,7 +10698,6 @@ def _encode_scoped_model_at(v, depth):
     _check_scoped_model(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_scoped_model(out, v, depth)
-    _decode_scoped_model_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10686,7 +10732,6 @@ def _encode_required_extension_at(v, depth):
     _check_required_extension(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_required_extension(out, v, depth)
-    _decode_required_extension_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10721,7 +10766,6 @@ def _encode_provider_facet_at(v, depth):
     _check_provider_facet(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_provider_facet(out, v, depth)
-    _decode_provider_facet_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10756,7 +10800,6 @@ def _encode_server_facet_at(v, depth):
     _check_server_facet(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_server_facet(out, v, depth)
-    _decode_server_facet_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10791,7 +10834,6 @@ def _encode_remote_facet_at(v, depth):
     _check_remote_facet(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_remote_facet(out, v, depth)
-    _decode_remote_facet_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10826,7 +10868,6 @@ def _encode_host_recipe_at(v, depth):
     _check_host_recipe(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_host_recipe(out, v, depth)
-    _decode_host_recipe_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10861,7 +10902,6 @@ def _encode_activation_verb_at(v, depth):
     _check_activation_verb(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_activation_verb(out, v, depth)
-    _decode_activation_verb_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10896,7 +10936,6 @@ def _encode_requested_permission_at(v, depth):
     _check_requested_permission(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_requested_permission(out, v, depth)
-    _decode_requested_permission_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10931,7 +10970,6 @@ def _encode_network_requirement_at(v, depth):
     _check_network_requirement(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_network_requirement(out, v, depth)
-    _decode_network_requirement_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -10966,7 +11004,6 @@ def _encode_model_need_at(v, depth):
     _check_model_need(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_model_need(out, v, depth)
-    _decode_model_need_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11001,7 +11038,6 @@ def _encode_needs_at(v, depth):
     _check_needs(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_needs(out, v, depth)
-    _decode_needs_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11036,7 +11072,6 @@ def _encode_chooser_at(v, depth):
     _check_chooser(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_chooser(out, v, depth)
-    _decode_chooser_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11071,7 +11106,6 @@ def _encode_choosers_at(v, depth):
     _check_choosers(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choosers(out, v, depth)
-    _decode_choosers_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11106,7 +11140,6 @@ def _encode_setting_declaration_at(v, depth):
     _check_setting_declaration(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_setting_declaration(out, v, depth)
-    _decode_setting_declaration_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11141,7 +11174,6 @@ def _encode_panel_input_at(v, depth):
     _check_panel_input(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_panel_input(out, v, depth)
-    _decode_panel_input_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11176,7 +11208,6 @@ def _encode_panel_pane_at(v, depth):
     _check_panel_pane(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_panel_pane(out, v, depth)
-    _decode_panel_pane_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11211,7 +11242,6 @@ def _encode_panel_section_at(v, depth):
     _check_panel_section(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_panel_section(out, v, depth)
-    _decode_panel_section_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11246,7 +11276,6 @@ def _encode_panel_declaration_at(v, depth):
     _check_panel_declaration(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_panel_declaration(out, v, depth)
-    _decode_panel_declaration_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11281,7 +11310,6 @@ def _encode_tested_versions_at(v, depth):
     _check_tested_versions(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_tested_versions(out, v, depth)
-    _decode_tested_versions_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11316,7 +11344,6 @@ def _encode_agent_host_at(v, depth):
     _check_agent_host(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_agent_host(out, v, depth)
-    _decode_agent_host_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11351,7 +11378,6 @@ def _encode_box_widening_at(v, depth):
     _check_box_widening(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_box_widening(out, v, depth)
-    _decode_box_widening_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11386,7 +11412,6 @@ def _encode_box_declaration_at(v, depth):
     _check_box_declaration(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_box_declaration(out, v, depth)
-    _decode_box_declaration_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11421,7 +11446,6 @@ def _encode_agent_wake_at(v, depth):
     _check_agent_wake(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_agent_wake(out, v, depth)
-    _decode_agent_wake_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11456,7 +11480,6 @@ def _encode_panel_manifest_at(v, depth):
     _check_panel_manifest(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_panel_manifest(out, v, depth)
-    _decode_panel_manifest_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11491,7 +11514,6 @@ def _encode_manifest_at(v, depth):
     _check_manifest(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_manifest(out, v, depth)
-    _decode_manifest_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11526,7 +11548,6 @@ def _encode_application_facet_at(v, depth):
     _check_application_facet(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_facet(out, v, depth)
-    _decode_application_facet_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11561,7 +11582,6 @@ def _encode_registration_spec_at(v, depth):
     _check_registration_spec(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_registration_spec(out, v, depth)
-    _decode_registration_spec_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11596,7 +11616,6 @@ def _encode_publisher_at(v, depth):
     _check_publisher(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_publisher(out, v, depth)
-    _decode_publisher_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11631,7 +11650,6 @@ def _encode_application_reading_at(v, depth):
     _check_application_reading(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_reading(out, v, depth)
-    _decode_application_reading_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11666,7 +11684,6 @@ def _encode_facet_reference_at(v, depth):
     _check_facet_reference(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_facet_reference(out, v, depth)
-    _decode_facet_reference_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11701,7 +11718,6 @@ def _encode_registration_at(v, depth):
     _check_registration(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_registration(out, v, depth)
-    _decode_registration_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11736,7 +11752,6 @@ def _encode_cleanup_at(v, depth):
     _check_cleanup(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_cleanup(out, v, depth)
-    _decode_cleanup_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11771,7 +11786,6 @@ def _encode_removal_receipt_at(v, depth):
     _check_removal_receipt(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_removal_receipt(out, v, depth)
-    _decode_removal_receipt_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11806,7 +11820,6 @@ def _encode_change_at(v, depth):
     _check_change(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_change(out, v, depth)
-    _decode_change_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11841,7 +11854,6 @@ def _encode_page_at(v, depth):
     _check_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_page(out, v, depth)
-    _decode_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11876,7 +11888,6 @@ def _encode_provider_offers_at(v, depth):
     _check_provider_offers(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_provider_offers(out, v, depth)
-    _decode_provider_offers_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11911,7 +11922,6 @@ def _encode_offers_page_at(v, depth):
     _check_offers_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_offers_page(out, v, depth)
-    _decode_offers_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 

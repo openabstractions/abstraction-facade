@@ -3,6 +3,7 @@
 // (697417a698, ruling 49.9), application causes (c6fd061396, ruling 211378baa5),
 // by_person and detail (a86fa11510, ruling 2026-11-27) and generated Python
 // bindings (1e885a4f27).
+import '../../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {existsSync, readdirSync, readFileSync} from 'node:fs';

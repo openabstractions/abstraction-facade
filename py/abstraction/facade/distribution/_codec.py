@@ -358,13 +358,15 @@ class Refusal(ValueError):
 
 
 class _Reader:
-    __slots__ = ("buf", "pos", "depth", "limit")
+    __slots__ = ("buf", "pos", "depth", "proven", "proven_end", "limit")
 
     def __init__(self, buf):
         self.buf = buf
         self.pos = 0
         self.depth = 0
         self.limit = _DEPTH_LIMIT
+        self.proven = 0
+        self.proven_end = 0
 
     def refuse(self, word):
         return Refusal(word, self.pos)
@@ -1126,7 +1128,6 @@ def _encode_core_pin_at(v, depth):
     _check_core_pin(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_core_pin(out, v, depth)
-    _decode_core_pin_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -1161,7 +1162,6 @@ def _encode_pinned_setup_at(v, depth):
     _check_pinned_setup(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_pinned_setup(out, v, depth)
-    _decode_pinned_setup_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -1196,7 +1196,6 @@ def _encode_setup_signer_at(v, depth):
     _check_setup_signer(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_setup_signer(out, v, depth)
-    _decode_setup_signer_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -1231,7 +1230,6 @@ def _encode_pinned_module_at(v, depth):
     _check_pinned_module(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_pinned_module(out, v, depth)
-    _decode_pinned_module_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -1266,7 +1264,6 @@ def _encode_pinned_asset_at(v, depth):
     _check_pinned_asset(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_pinned_asset(out, v, depth)
-    _decode_pinned_asset_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 

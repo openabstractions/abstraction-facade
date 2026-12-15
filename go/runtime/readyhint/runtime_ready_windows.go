@@ -20,7 +20,9 @@ func currentUserSID() (string, error) {
 	return user.User.Sid.String(), nil
 }
 
-func installedRuntimeReadyChannel(endpoint string) (runtimeReadyChannel, error) {
+// runtimeReadyChannelOf keys the event and marker by session, account and
+// the whole endpoint.
+func runtimeReadyChannelOf(endpoint string) (runtimeReadyChannel, error) {
 	var session uint32
 	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session); err != nil {
 		return runtimeReadyChannel{}, err

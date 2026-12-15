@@ -73,6 +73,7 @@ inline constexpr std::string_view kDownloadOperatorContract = "abstraction.downl
 inline constexpr std::string_view kInferenceChatContract = "abstraction.inference/chat@1";
 inline constexpr std::string_view kInferenceChatV2Contract = "abstraction.inference/chat@2";
 inline constexpr std::string_view kInferenceChatV3Contract = "abstraction.inference/chat@3";
+inline constexpr std::string_view kInferenceChatV4Contract = "abstraction.inference/chat@4";
 inline constexpr std::string_view kInferencePreloadContract = "abstraction.inference/preload@1";
 inline constexpr std::string_view kInferenceEmbedContract = "abstraction.inference/embed@1";
 inline constexpr std::string_view kInferenceTranscriptionContract = "abstraction.inference/transcription@1";
@@ -431,6 +432,14 @@ inline auto resolve_inference_chat_v3(const ResolutionClient& resolver, std::vec
 }
 inline auto resolve_inference_chat_v3(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
     return resolve_service<::abstraction::inference::api::ChatV3Service>(resolver, guarantees, scope, deadline);
+}
+
+// resolve_inference_chat_v4 binds abstraction.inference/chat@4. The chat service, version 4: reasoning levels max and on, stored message lists and text parts by digest.
+inline auto resolve_inference_chat_v4(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
+    return resolve_service<::abstraction::inference::api::ChatV4Service>(resolver, guarantees, scope, std::uint32_t{30000});
+}
+inline auto resolve_inference_chat_v4(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
+    return resolve_service<::abstraction::inference::api::ChatV4Service>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_inference_preload binds abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: a coding assistant's first answer on a local 35B model took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead.
@@ -1061,6 +1070,12 @@ public:
     }
     auto resolve_inference_chat_v3(std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) const {
         return facade::resolve_inference_chat_v3(resolver(), std::move(guarantees), scope, deadline);
+    }
+    auto resolve_inference_chat_v4(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
+        return facade::resolve_inference_chat_v4(resolver(), std::move(guarantees), scope);
+    }
+    auto resolve_inference_chat_v4(std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) const {
+        return facade::resolve_inference_chat_v4(resolver(), std::move(guarantees), scope, deadline);
     }
     auto resolve_inference_preload(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
         return facade::resolve_inference_preload(resolver(), std::move(guarantees), scope);

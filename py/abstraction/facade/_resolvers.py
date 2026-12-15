@@ -41,6 +41,7 @@ DOWNLOAD_OPERATOR_CONTRACT = "abstraction.download/operator@1"
 INFERENCE_CHAT_CONTRACT = "abstraction.inference/chat@1"
 INFERENCE_CHAT_V2_CONTRACT = "abstraction.inference/chat@2"
 INFERENCE_CHAT_V3_CONTRACT = "abstraction.inference/chat@3"
+INFERENCE_CHAT_V4_CONTRACT = "abstraction.inference/chat@4"
 INFERENCE_PRELOAD_CONTRACT = "abstraction.inference/preload@1"
 INFERENCE_EMBED_CONTRACT = "abstraction.inference/embed@1"
 INFERENCE_TRANSCRIPTION_CONTRACT = "abstraction.inference/transcription@1"
@@ -298,6 +299,12 @@ class _Resolvers:
         from abstraction.inference.client import ChatV3
         binding = self.resolve_service(INFERENCE_CHAT_V3_CONTRACT, guarantees=guarantees, scope=scope)
         return ChatV3(binding)
+
+    def resolve_inference_chat_v4(self, *, guarantees=(), scope: Scope = Scope.ANY):
+        """Bind abstraction.inference/chat@4. The chat service, version 4: reasoning levels max and on, stored message lists and text parts by digest."""
+        from abstraction.inference.api import ChatV4Client
+        binding = self.resolve_service(INFERENCE_CHAT_V4_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
+        return ChatV4Client(binding)
 
     def resolve_inference_preload(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: a coding assistant's first answer on a local 35B model took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead."""

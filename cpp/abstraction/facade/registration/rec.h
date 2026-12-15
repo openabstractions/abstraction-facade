@@ -980,8 +980,9 @@ struct PanelPane {
 // requires 1..16 keys, each declared in the manifest's settings. pane requires
 // pane. agent takes none of context, keys, pane and inputs. A member its kind
 // does not use refuses registration. setup also shows the section in Setup's
-// card for the app. A declaration grants nothing; reads and calls keep their
-// own rights.
+// card for the app. description is one plain sentence shown under the section's
+// title, only on the declaring app's own page; it is untrusted app text, shown
+// escaped. A declaration grants nothing; reads and calls keep their own rights.
 struct PanelSection {
     std::string id;
     std::string title;
@@ -992,6 +993,7 @@ struct PanelSection {
     std::optional<PanelPane> pane;
     std::vector<PanelInput> inputs;
     std::vector<std::string> commands;
+    std::string description;
 };
 
 // The Panel sections an app's signed manifest declares, at most 16, rendered
@@ -1021,12 +1023,16 @@ struct TestedVersions {
 // amendment 1). program is a clean relative path under the account's local
 // application data. signer is the vendor's P-06 Authenticode key,
 // authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-// names the vendor's per-user uninstall entry. tested is the range of host
-// versions the integration was tested on; the integration publishes the version
-// it reads as property host_version of entity host in its connection context.
-// Outside tested, or with that version empty or absent, the integration's
-// features that read host internals show off_untested and the runtime calls no
-// wake. Reading a declaration grants nothing.
+// names the vendor's per-user uninstall entry. programs are the file names of
+// the host's other programs, each signed by signer, such as a command-line
+// program beside a desktop app. A program with one of these names and a valid
+// signature of signer joins this app at its place, as the host program does. A
+// name is a file name, with no folder. tested is the range of host versions the
+// integration was tested on; the integration publishes the version it reads as
+// property host_version of entity host in its connection context. Outside
+// tested, or with that version empty or absent, the integration's features that
+// read host internals show off_untested and the runtime calls no wake. Reading
+// a declaration grants nothing.
 struct AgentHost {
     std::string program;
     std::string signer;
@@ -1034,6 +1040,7 @@ struct AgentHost {
     std::optional<TestedVersions> tested;
     std::string package_family;
     std::string bundle_id;
+    std::vector<std::string> programs;
 };
 
 // An adopter box's ancestor-attributes or write-attributes widening and the
@@ -2906,6 +2913,8 @@ inline void enc_panel_section(std::string& out, const PanelSection& v, int depth
     for (const auto& oaElement : v.commands) {
     for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     }
+    if (const auto n = static_cast<std::uint64_t>(v.description.size()); n != 0 && (n < 1ULL || n > 200ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.description.size(); ++i) { const auto c = static_cast<unsigned char>(v.description[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.description.size() && static_cast<unsigned char>(v.description[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     out += '{';
     out += '\n';
     pad(out, depth + 1);
@@ -2972,6 +2981,14 @@ inline void enc_panel_section(std::string& out, const PanelSection& v, int depth
         out += ": ";
         strs(out, v.commands, depth + 1);
     }
+    if (!v.description.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "description");
+        out += ": ";
+        esc(out, v.description);
+    }
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3023,6 +3040,10 @@ inline void enc_agent_host(std::string& out, const AgentHost& v, int depth) {
     for (std::size_t i = 0; i < v.package_family.size(); ++i) { const auto c = static_cast<unsigned char>(v.package_family[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.package_family.size() && static_cast<unsigned char>(v.package_family[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     if (const auto n = static_cast<std::uint64_t>(v.bundle_id.size()); n != 0 && (n < 1ULL || n > 255ULL)) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.bundle_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.bundle_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.bundle_id.size() && static_cast<unsigned char>(v.bundle_id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.programs.size()); n > 8ULL) throw Refusal("bad_value",0);
+    for (const auto& oaElement : v.programs) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 255ULL) throw Refusal("bad_value",0);
+    }
     out += '{';
     out += '\n';
     pad(out, depth + 1);
@@ -3066,6 +3087,14 @@ inline void enc_agent_host(std::string& out, const AgentHost& v, int depth) {
         esc(out, "bundle_id");
         out += ": ";
         esc(out, v.bundle_id);
+    }
+    if (!v.programs.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "programs");
+        out += ": ";
+        strs(out, v.programs, depth + 1);
     }
     out += '\n';
     pad(out, depth);
@@ -4528,6 +4557,8 @@ struct Reader {
     int depth = 0;
     int limit = 0;
     int ceiling = 0;
+    // The max_encoded a check proved for the value ending before proven_end.
+    mutable std::size_t proven = 0, proven_end = 0;
     int depth_limit() const {int own=ceiling>0?ceiling:kDepthLimit;return limit>0&&limit<own?limit:own;}
 
     [[noreturn]] void refuse(const char* word) const { throw Refusal(word, pos); }
@@ -4911,6 +4942,7 @@ inline std::string write_timestamp(std::string_view s) {
 }
 
 inline void check_encoded_size(const Reader& r, std::size_t limit) {
+    if (r.proven > 0 && limit >= r.proven && r.pos < r.proven_end) return;
     auto depth = r.depth; bool quoted = false, escaped = false; std::size_t count = 0;
     for (auto i = r.pos; i < r.buf.size(); ++i) {
         if (i-r.pos >= 1048576) r.refuse("encoded_size");
@@ -4923,7 +4955,7 @@ inline void check_encoded_size(const Reader& r, std::size_t limit) {
             else if (c == '"') quoted = false;
         } else if (c == '"') quoted = true;
         else if (c == '{' || c == '[') { if (++depth > r.depth_limit()) r.refuse("depth_exceeded"); }
-        else if (c == '}' || c == ']') { if (--depth <= r.depth) return; }
+        else if (c == '}' || c == ']') { if (--depth <= r.depth) { r.proven = limit; r.proven_end = i; return; } }
     }
 }
 
@@ -6654,6 +6686,10 @@ inline PanelSection decode_panel_section(Reader& r) {
                 if (seen & 256u) r.refuse("duplicate_field");
                 seen |= 256u;
                 v.commands = r.str_list();
+            } else if (key == "description") {
+                if (seen & 512u) r.refuse("duplicate_field");
+                seen |= 512u;
+                v.description = r.str();
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -6688,6 +6724,8 @@ inline PanelSection decode_panel_section(Reader& r) {
     for (const auto& oaElement : v.commands) {
     for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     }
+    if (const auto n = static_cast<std::uint64_t>(v.description.size()); n != 0 && (n < 1ULL || n > 200ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.description.size(); ++i) { const auto c = static_cast<unsigned char>(v.description[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.description.size() && static_cast<unsigned char>(v.description[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     return v;
 }
 
@@ -6815,6 +6853,10 @@ inline AgentHost decode_agent_host(Reader& r) {
                 if (seen & 32u) r.refuse("duplicate_field");
                 seen |= 32u;
                 v.bundle_id = r.str();
+            } else if (key == "programs") {
+                if (seen & 64u) r.refuse("duplicate_field");
+                seen |= 64u;
+                v.programs = r.str_list();
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -6838,6 +6880,10 @@ inline AgentHost decode_agent_host(Reader& r) {
     for (std::size_t i = 0; i < v.package_family.size(); ++i) { const auto c = static_cast<unsigned char>(v.package_family[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.package_family.size() && static_cast<unsigned char>(v.package_family[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.bundle_id.size()); n != 0 && (n < 1ULL || n > 255ULL)) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.bundle_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.bundle_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.bundle_id.size() && static_cast<unsigned char>(v.bundle_id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.programs.size()); n > 8ULL) r.refuse("bad_value");
+    for (const auto& oaElement : v.programs) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 255ULL) r.refuse("bad_value");
+    }
     return v;
 }
 

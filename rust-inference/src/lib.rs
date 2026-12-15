@@ -9,6 +9,8 @@ pub const INFERENCE_CHAT_CONTRACT: &str = "abstraction.inference/chat@1";
 pub const INFERENCE_CHAT_V2_CONTRACT: &str = "abstraction.inference/chat@2";
 /// The contract identity of resolve_inference_chat_v3.
 pub const INFERENCE_CHAT_V3_CONTRACT: &str = "abstraction.inference/chat@3";
+/// The contract identity of resolve_inference_chat_v4.
+pub const INFERENCE_CHAT_V4_CONTRACT: &str = "abstraction.inference/chat@4";
 /// The contract identity of resolve_inference_preload.
 pub const INFERENCE_PRELOAD_CONTRACT: &str = "abstraction.inference/preload@1";
 /// The contract identity of resolve_inference_embed.
@@ -51,6 +53,12 @@ pub trait InferenceMachine<C: abstraction_facade_service::Connector> {
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::ChatV3Client<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
+    /// Bind abstraction.inference/chat@4. The chat service, version 4: reasoning levels max and on, stored message lists and text parts by digest.
+    fn resolve_inference_chat_v4(
+        &self,
+        guarantees: Vec<String>,
+        scope: abstraction_facade_service::wire::Scope,
+    ) -> Result<wire::ChatV4Client<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
     /// Bind abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: a coding assistant's first answer on a local 35B model took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead.
     fn resolve_inference_preload(
         &self,
@@ -133,6 +141,13 @@ impl<C: abstraction_facade_service::Connector> InferenceMachine<C> for abstracti
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::ChatV3Client<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>> {
         Ok(wire::ChatV3Client::new(self.resolve_service(INFERENCE_CHAT_V3_CONTRACT, guarantees, scope)?))
+    }
+    fn resolve_inference_chat_v4(
+        &self,
+        guarantees: Vec<String>,
+        scope: abstraction_facade_service::wire::Scope,
+    ) -> Result<wire::ChatV4Client<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>> {
+        Ok(wire::ChatV4Client::new(self.resolve_service(INFERENCE_CHAT_V4_CONTRACT, guarantees, scope)?))
     }
     fn resolve_inference_preload(
         &self,

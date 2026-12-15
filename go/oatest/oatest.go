@@ -448,7 +448,7 @@ func (a *applications) Serve(ctx context.Context) error {
 			if err != nil {
 				return
 			}
-			reply, err := (&wire.ApplicationsDispatcher{Handler: applicationsReceiver{application: a.visible[Program(program)]}}).ExchangeFrame(call.Frame)
+			reply, err := (&wire.ApplicationsDispatcher{Handler: applicationsReceiver{application: a.visible[Program(program)]}}).ExchangeFrameContext(listen.CallContext(call), call.Frame)
 			if err == nil {
 				_ = call.Reply(reply)
 			}

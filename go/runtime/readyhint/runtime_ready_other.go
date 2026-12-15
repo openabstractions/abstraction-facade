@@ -9,7 +9,7 @@ import (
 
 var errRuntimeReadyUnsupported = errors.New("bootstrap: no native runtime readiness notification")
 
-func installedRuntimeReadyChannel(string) (runtimeReadyChannel, error) {
+func runtimeReadyChannelOf(string) (runtimeReadyChannel, error) {
 	return runtimeReadyChannel{}, errRuntimeReadyUnsupported
 }
 

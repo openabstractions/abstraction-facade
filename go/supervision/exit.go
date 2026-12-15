@@ -12,8 +12,12 @@ import (
 type Exit struct {
 	// Code is the parent's exit code. On Windows a crash ends a process
 	// with its exception status, for example 0xC0000005 for an access
-	// violation.
+	// violation. On Linux and macOS a parent a signal ended has Code 128
+	// plus the signal's number.
 	Code uint32
+	// Signal names the signal that ended the parent on Linux and macOS,
+	// for example "SIGSEGV", and is empty when the parent exited by itself.
+	Signal string
 	// Runtime is the parent's life, from its creation to its exit.
 	Runtime time.Duration
 	// Stopped is true when the supervisor's Stop ended the parent, and Code
@@ -57,7 +61,16 @@ func (e Exit) Crashed() bool {
 	if e.Stopped || e.Unknown != "" {
 		return false
 	}
+	if e.Signal != "" {
+		return crashSignals[e.Signal]
+	}
 	return e.Code >= 0xC0000000 || e.Code == 0x80000003
+}
+
+// crashSignals are the signals a program ends with when it faults.
+var crashSignals = map[string]bool{
+	"SIGSEGV": true, "SIGBUS": true, "SIGILL": true, "SIGFPE": true,
+	"SIGABRT": true, "SIGTRAP": true, "SIGSYS": true,
 }
 
 // statusNames are the exception statuses an engine is known to end with.
@@ -80,6 +93,9 @@ var statusNames = map[uint32]string{
 // STATUS_ACCESS_VIOLATION", the hex alone for a status not named here)
 // and as a decimal number otherwise.
 func (e Exit) Status() string {
+	if e.Signal != "" {
+		return fmt.Sprintf("%d %s", e.Code, e.Signal)
+	}
 	if !e.Crashed() {
 		return fmt.Sprintf("%d", e.Code)
 	}

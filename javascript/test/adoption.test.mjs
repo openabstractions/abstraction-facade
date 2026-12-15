@@ -1,6 +1,7 @@
 // The generated one-line adoption, start from @openabstractions/facade/logging,
 // and the generated installCrashHook [LOG-S11, LOG-S17, LOG-S18].
 // From javascript/: node --test test/adoption.test.mjs
+import '../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';

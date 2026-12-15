@@ -25,7 +25,7 @@ func HandleConnection(ctx context.Context, conn listen.Conn, catalog *Catalog, p
 	// The caller echo and the endpoint description need no peer policy. The
 	// description's resolver refuses every reference and is never called.
 	if name, err := wire.ServiceName(call.Frame); err == nil && (name == CallerService || name == wire.EndpointContract || name == wire.EndpointV2Contract) {
-		reply, err := wire.ServeEndpoint(call.Frame, "openabstractions", "",
+		reply, err := wire.ServeEndpointContext(listen.CallContext(call), call.Frame, "openabstractions", "",
 			&wire.ResolverDispatcher{Handler: catalog.ForCaller(func(wire.ServiceReference) bool { return false })},
 			&wire.CallerDispatcher{Handler: callerEcho{call}})
 		if err != nil {
@@ -41,7 +41,7 @@ func HandleConnection(ctx context.Context, conn listen.Conn, catalog *Catalog, p
 		return policy != nil && policy(peer, ref)
 	})
 	dispatch := wire.ResolverDispatcher{Handler: resolver}
-	reply, err := dispatch.ExchangeFrame(call.Frame)
+	reply, err := dispatch.ExchangeFrameContext(listen.CallContext(call), call.Frame)
 	if err != nil {
 		return err
 	}
@@ -82,6 +82,12 @@ type contextTransport struct {
 
 func (t contextTransport) ExchangeFrame(frame []byte) ([]byte, error) {
 	return t.transport.ExchangeFrameContext(t.ctx, frame)
+}
+
+// ExchangeFrameTimed carries the caller's remaining time to a server that
+// reads timeout_ms.
+func (t contextTransport) ExchangeFrameTimed(frame []byte, timed func(int64) ([]byte, error)) ([]byte, error) {
+	return t.transport.ExchangeFrameTimedContext(t.ctx, frame, timed)
 }
 
 func (c *Client) Resolve(ctx context.Context, request wire.ResolveRequest) (wire.ResolveResult, error) {

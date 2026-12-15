@@ -60,6 +60,14 @@ func EnrollmentWhy(name string) string {
 // Displaying an existing broad job record preserves its established caption;
 // FirstUseMode separately refuses admission for that contract-wide resource.
 func FirstUseWords(action, resource string) (verb, object string, ok bool) {
+	return FirstUseWordsTitled(action, resource, nil)
+}
+
+// FirstUseWordsTitled is FirstUseWords with the names a person knows model
+// sources by: title returns a source's title, or "" when it knows none, and
+// a nil title knows none. The question record never carries a title; the
+// caller that shows the question looks it up.
+func FirstUseWordsTitled(action, resource string, title func(name string) string) (verb, object string, ok bool) {
 	if action == JobSubmitAction && resource == "abstraction.job/acceptance@1" {
 		return "submit background work", "", true
 	}
@@ -98,18 +106,18 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 		return "remove models and files", "from this computer", true
 	case LendAction:
 		if name, valid := strings.CutPrefix(resource, "engine:"); valid && definitionPlainName(name) {
-			return "run its models", "in " + definitionQuote(name), true
+			return "run its models", "in " + sourceTitle(name, title), true
 		}
 		return "run its models", "in an engine", true
 	case CompleteAction:
 		// The kinds of models come from the host's declaration where the
 		// caller has it (ModelUseWords); the engine is never named.
-		return "use models", "", true
+		return "use AI models", "", true
 	case RouterInventoryAction:
-		return "list available models", "", true
+		return "list available AI models", "", true
 	case ModelLookupAction:
 		if definitionPlainName(resource) {
-			return "look up models", "at " + sourceTitle(resource), true
+			return "look up models", "at " + sourceTitle(resource, title), true
 		}
 		return "look up models", "", true
 	case JobSubmitAction:

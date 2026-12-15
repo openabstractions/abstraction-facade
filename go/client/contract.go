@@ -615,6 +615,8 @@ const VerificationUnverified = contract12.VerificationUnverified
 func VerificationValues() []Verification                 { return contract12.VerificationValues() }
 func ParseVerification(word string) (Verification, bool) { return contract12.ParseVerification(word) }
 
+type ChatV4Client = contract13.ChatV4Client
+type ChatV4Transport = contract13.ChatV4Transport
 type PreloaderClient = contract13.PreloaderClient
 type PreloaderTransport = contract13.PreloaderTransport
 type VideoClient = contract13.VideoClient

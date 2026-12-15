@@ -40,12 +40,16 @@ export interface ActivationVerb {
 // amendment 1). program is a clean relative path under the account's local
 // application data. signer is the vendor's P-06 Authenticode key,
 // authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-// names the vendor's per-user uninstall entry. tested is the range of host
-// versions the integration was tested on; the integration publishes the version
-// it reads as property host_version of entity host in its connection context.
-// Outside tested, or with that version empty or absent, the integration's
-// features that read host internals show off_untested and the runtime calls no
-// wake. Reading a declaration grants nothing.
+// names the vendor's per-user uninstall entry. programs are the file names of
+// the host's other programs, each signed by signer, such as a command-line
+// program beside a desktop app. A program with one of these names and a valid
+// signature of signer joins this app at its place, as the host program does. A
+// name is a file name, with no folder. tested is the range of host versions the
+// integration was tested on; the integration publishes the version it reads as
+// property host_version of entity host in its connection context. Outside
+// tested, or with that version empty or absent, the integration's features that
+// read host internals show off_untested and the runtime calls no wake. Reading
+// a declaration grants nothing.
 export interface AgentHost {
   program: string;
   signer: string;
@@ -53,6 +57,7 @@ export interface AgentHost {
   tested: TestedVersions | null;
   packageFamily: string;
   bundleId: string;
+  programs: string[];
 }
 
 // An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
@@ -507,8 +512,9 @@ export interface PanelPane {
 // requires 1..16 keys, each declared in the manifest's settings. pane requires
 // pane. agent takes none of context, keys, pane and inputs. A member its kind
 // does not use refuses registration. setup also shows the section in Setup's
-// card for the app. A declaration grants nothing; reads and calls keep their
-// own rights.
+// card for the app. description is one plain sentence shown under the section's
+// title, only on the declaring app's own page; it is untrusted app text, shown
+// escaped. A declaration grants nothing; reads and calls keep their own rights.
 export interface PanelSection {
   id: string;
   title: string;
@@ -519,6 +525,7 @@ export interface PanelSection {
   pane: PanelPane | null;
   inputs: PanelInput[];
   commands: string[];
+  description: string;
 }
 
 export type PanelSectionKind = (typeof PanelSectionKind)[keyof typeof PanelSectionKind];

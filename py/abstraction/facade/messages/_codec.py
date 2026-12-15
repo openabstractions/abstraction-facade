@@ -578,12 +578,22 @@ class ChatBinding:
 class InboxChange:
     """opened binds one presence context to its actual retained native process.
     held identifies the registered holder. Same owner/status preserves revision.
-    Handles and context labels grant no authority."""
+    Handles and context labels grant no authority. reason is set only with
+    forbidden and unavailable: forbidden names why the caller's own process or
+    app is refused (caller:another_account, caller:another_session,
+    caller:no_session_fact, caller:low_integrity, caller:sandboxed,
+    caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on),
+    and unavailable names the fact the runtime could not read this time
+    (unread:binding, unread:process, unread:subject, unread:caller_session,
+    unread:runtime_session). It is one fixed word, never a path, pid, session
+    number or error text, and it grants nothing. A reader that does not know a
+    word acts on the outcome alone."""
 
     outcome: Outcome | None = None
     revision: str = ""
     holder: str = ""
     opened_unix_ms: int = 0
+    reason: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -595,13 +605,23 @@ class ChatInboxChange:
     on the native receiving instance and repeat the same source claim to open
     it. opened confirms exact native ownership. Labels, titles and returned
     addresses grant no authority. Legacy source/return routes lacking durable
-    host-chat association remain unadopted and retain exact custody."""
+    host-chat association remain unadopted and retain exact custody. reason is
+    set only with forbidden and unavailable: forbidden names why the caller's
+    own process or app is refused (caller:another_account,
+    caller:another_session, caller:no_session_fact, caller:low_integrity,
+    caller:sandboxed, caller:no_program, caller:no_account, caller:no_binding,
+    app:not_turned_on), and unavailable names the fact the runtime could not
+    read this time (unread:binding, unread:process, unread:subject,
+    unread:caller_session, unread:runtime_session). It is one fixed word, never
+    a path, pid, session number or error text, and it grants nothing. A reader
+    that does not know a word acts on the outcome alone."""
 
     outcome: Outcome | None = None
     context: str = ""
     revision: str = ""
     holder: str = ""
     opened_unix_ms: int = 0
+    reason: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -895,11 +915,17 @@ class WakeRequest:
     TurnWake takes as wake. The integration starts the new turn so that its
     first messages call is TurnWake with it, which marks the turn as woken, and
     the turn then reads the message. chat is the chat as the agent program last
-    reported it through InboxOpenChat, given so the integration can find and
-    resume that chat; it is data, and no field of it names a program, argument
-    or permission. limit_host_tools true: the turn must run with the agent
-    program's own tools limited to reading and replying until the person allows
-    more through RequestFullTools."""
+    reported it through InboxOpenChat, or, for a chat first found by its
+    integration's chat listing, as that listing reported it, given so the
+    integration can find and resume that chat; it is data, and no field of it
+    names a program, argument or permission. limit_host_tools true: the turn
+    must run with the agent program's own tools limited to reading and replying
+    until the person allows more through RequestFullTools. An integration that
+    also offers the verb wake_end takes the same request there and answers once
+    the turn its wake started for that context and pointer has ended: applied
+    when the program exited with code 0 and its own result reported success,
+    otherwise unavailable with reason ended:exit, ended:result, ended:killed, or
+    unknown_turn when it started no such turn."""
 
     context: str = ""
     pointer: str = ""
@@ -913,6 +939,38 @@ class WakeResult:
 
     outcome: WakeOutcome | None = None
     reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class ListedChat:
+    """One chat of the agent program, as its integration lists it. chat is set as
+    the chat's own helper would report it through InboxOpenChat. updated_unix_ms
+    is the last time the program changed the chat. cwd is the chat's working
+    folder as the program records it, used for display and grouping. It starts
+    nothing, and when chat.launch is present it is the same folder."""
+
+    chat: ChatBinding = dataclasses.field(default_factory=ChatBinding)
+    updated_unix_ms: int = 0
+    cwd: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class ChatsRequest:
+    """Asks an agent integration's instance for its program's chats, newest first.
+    An empty cursor starts at the newest chat, and any other cursor is the one
+    the previous ChatsResult returned."""
+
+    cursor: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class ChatsResult:
+    """One page of chats, newest first. An empty cursor means the listing is
+    complete. The page holds as many chats as fit in one instance frame. The
+    total has no limit."""
+
+    chats: list[ListedChat] = dataclasses.field(default_factory=list)
+    cursor: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -2080,6 +2138,10 @@ def _write_inbox_change(out, v, depth):
         _size = len(v.holder.encode("utf-8", "surrogatepass"))
         if _size > 68: raise Refusal("bad_value", 0)
     if isinstance(v.holder, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.holder): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
     _closed_enum(Outcome, v.outcome)
     out += b"{"
     out += b"\n"
@@ -2105,6 +2167,13 @@ def _write_inbox_change(out, v, depth):
     _esc(out, "opened_unix_ms")
     out += b": "
     _num(out, v.opened_unix_ms)
+    if v.reason:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "reason")
+        out += b": "
+        _esc(out, v.reason)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2123,6 +2192,10 @@ def _write_chat_inbox_change(out, v, depth):
         _size = len(v.holder.encode("utf-8", "surrogatepass"))
         if _size > 68: raise Refusal("bad_value", 0)
     if isinstance(v.holder, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.holder): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
     _closed_enum(Outcome, v.outcome)
     out += b"{"
     out += b"\n"
@@ -2154,6 +2227,13 @@ def _write_chat_inbox_change(out, v, depth):
     _esc(out, "opened_unix_ms")
     out += b": "
     _num(out, v.opened_unix_ms)
+    if v.reason:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "reason")
+        out += b": "
+        _esc(out, v.reason)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -3131,6 +3211,82 @@ def _write_wake_result(out, v, depth):
     _esc(out, "reason")
     out += b": "
     _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_listed_chat(out, v, depth):
+    if type(v.updated_unix_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.updated_unix_ms < 1 or v.updated_unix_ms > 9223372036854775807: raise Refusal("bad_value", 0)
+    if isinstance(v.cwd, str):
+        _size = len(v.cwd.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 4096): raise Refusal("bad_value", 0)
+    if isinstance(v.cwd, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cwd): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "chat")
+    out += b": "
+    _write_chat_binding(out, v.chat, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "updated_unix_ms")
+    out += b": "
+    _num(out, v.updated_unix_ms)
+    if v.cwd:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "cwd")
+        out += b": "
+        _esc(out, v.cwd)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_chats_request(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 512: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    out += b"{"
+    first = True
+    if v.cursor:
+        first = False
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "cursor")
+        out += b": "
+        _esc(out, v.cursor)
+    if not first:
+        out += b"\n"
+        _pad(out, depth)
+    out += b"}"
+
+
+def _write_chats_result(out, v, depth):
+    if isinstance(v.chats, list):
+        _size = len(v.chats)
+        if _size > 1024: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 512: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "chats")
+    out += b": "
+    _write_list(out, v.chats, depth + 1, _write_listed_chat)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4400,13 +4556,15 @@ class Refusal(ValueError):
 
 
 class _Reader:
-    __slots__ = ("buf", "pos", "depth", "limit")
+    __slots__ = ("buf", "pos", "depth", "proven", "proven_end", "limit")
 
     def __init__(self, buf):
         self.buf = buf
         self.pos = 0
         self.depth = 0
         self.limit = _DEPTH_LIMIT
+        self.proven = 0
+        self.proven_end = 0
 
     def refuse(self, word):
         return Refusal(word, self.pos)
@@ -4866,6 +5024,7 @@ class _CompactEncodedCounter:
             elif b == 0x22: self.quoted = True
 
 def _check_encoded_size(r, limit):
+    if r.proven and limit >= r.proven and r.pos < r.proven_end: return
     depth, quoted, escaped, count = r.depth, False, False, 0
     for i in range(r.pos, min(len(r.buf), r.pos + 1048577)):
         if i-r.pos >= 1048576: raise r.refuse("encoded_size")
@@ -4883,7 +5042,9 @@ def _check_encoded_size(r, limit):
             if depth > 64: raise r.refuse("depth_exceeded")
         elif c in (0x7d, 0x5d):
             depth -= 1
-            if depth <= r.depth: return
+            if depth <= r.depth:
+                r.proven, r.proven_end = limit, i
+                return
 
 
 def _read_observe_delivery_result(r):
@@ -6052,6 +6213,11 @@ def _read_inbox_change(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.opened_unix_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "reason":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.reason = r.string()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -6073,6 +6239,9 @@ def _read_inbox_change(r):
     _size = len(v.holder.encode("utf-8", "surrogatepass"))
     if _size > 68: raise r.refuse("bad_value")
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.holder): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
     try:
         v.outcome = Outcome(v.outcome)
     except ValueError:
@@ -6125,6 +6294,11 @@ def _read_chat_inbox_change(r):
                     raise r.refuse("duplicate_field")
                 seen |= 16
                 v.opened_unix_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "reason":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.reason = r.string()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -6149,6 +6323,9 @@ def _read_chat_inbox_change(r):
     _size = len(v.holder.encode("utf-8", "surrogatepass"))
     if _size > 68: raise r.refuse("bad_value")
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.holder): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
     try:
         v.outcome = Outcome(v.outcome)
     except ValueError:
@@ -7511,6 +7688,156 @@ def _read_wake_result(r):
         v.outcome = WakeOutcome(v.outcome)
     except ValueError:
         raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_listed_chat(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ListedChat()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "chat":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.chat = _read_chat_binding(r)
+            elif key == "updated_unix_ms":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.updated_unix_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "cwd":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.cwd = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    if v.updated_unix_ms < 1 or v.updated_unix_ms > 9223372036854775807: raise r.refuse("bad_value")
+    _size = len(v.cwd.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 4096): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cwd): raise r.refuse("bad_value")
+    return v
+
+
+def _read_chats_request(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ChatsRequest()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 512: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    return v
+
+
+def _read_chats_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ChatsResult()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "chats":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.chats = _read_list(r, _read_listed_chat)
+            elif key == "cursor":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.cursor = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.chats)
+    if _size > 1024: raise r.refuse("bad_value")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 512: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
     return v
 
 
@@ -10091,6 +10418,9 @@ _JSON_RECORDS = {
     BoxChatsResult: (_write_box_chats_result, _read_box_chats_result),
     WakeRequest: (_write_wake_request, _read_wake_request),
     WakeResult: (_write_wake_result, _read_wake_result),
+    ListedChat: (_write_listed_chat, _read_listed_chat),
+    ChatsRequest: (_write_chats_request, _read_chats_request),
+    ChatsResult: (_write_chats_result, _read_chats_result),
     EndpointRefusalDetail: (_write_endpoint_refusal_detail, _read_endpoint_refusal_detail),
     EndpointProducerCheck: (_write_endpoint_producer_check, _read_endpoint_producer_check),
     EndpointServiceState: (_write_endpoint_service_state, _read_endpoint_service_state),
@@ -10467,8 +10797,8 @@ _SERVICE_RECORDS = {
     "FullToolsResult": (FullToolsResult, [("outcome", "enum", "never"), ("until_unix_ms", "i64", "zero"), ("question", "string", "zero"), ]),
     "ChatLaunch": (ChatLaunch, [("session", "string", "never"), ("origin", "enum", "never"), ("cwd", "string", "never"), ("mode", "enum", "never"), ]),
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
-    "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
-    "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
+    "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ("reason", "string", "zero"), ]),
+    "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ("reason", "string", "zero"), ]),
     "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ("last_exchanged_unix_ms", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
@@ -10487,6 +10817,9 @@ _SERVICE_RECORDS = {
     "BoxChatsResult": (BoxChatsResult, [("outcome", "enum", "never"), ("retained", "i64", "never"), ("retired", "i64", "never"), ]),
     "WakeRequest": (WakeRequest, [("context", "string", "never"), ("pointer", "string", "never"), ("chat", "ChatBinding", "never"), ("limit_host_tools", "bool", "never"), ]),
     "WakeResult": (WakeResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
+    "ListedChat": (ListedChat, [("chat", "ChatBinding", "never"), ("updated_unix_ms", "i64", "never"), ("cwd", "string", "zero"), ]),
+    "ChatsRequest": (ChatsRequest, [("cursor", "string", "zero"), ]),
+    "ChatsResult": (ChatsResult, [("chats", "list<ListedChat>", "never"), ("cursor", "string", "never"), ]),
     "EndpointRefusalDetail": (EndpointRefusalDetail, [("source", "enum", "never"), ("decision", "enum", "never"), ("ask", "enum", "never"), ("action", "string", "absent"), ("question", "string", "absent"), ("credential", "string", "absent"), ("retry_after_ms", "i64", "zero"), ]),
     "EndpointProducerCheck": (EndpointProducerCheck, [("kind", "string", "never"), ("copy", "string", "never"), ("state", "enum", "never"), ("reason", "string", "never"), ("checked", "string", "never"), ]),
     "EndpointServiceState": (EndpointServiceState, [("service", "string", "never"), ("readiness", "enum", "never"), ("reason", "string", "never"), ("guarantees", "list<string>", "never"), ("capabilities", "map<string,string>", "never"), ("definition_hash", "string", "never"), ]),
@@ -11662,8 +11995,8 @@ _NAMED_RECORDS = {
     "FullToolsResult": (FullToolsResult, [("outcome", "enum", "never"), ("until_unix_ms", "i64", "zero"), ("question", "string", "zero"), ]),
     "ChatLaunch": (ChatLaunch, [("session", "string", "never"), ("origin", "enum", "never"), ("cwd", "string", "never"), ("mode", "enum", "never"), ]),
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
-    "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
-    "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
+    "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ("reason", "string", "zero"), ]),
+    "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ("reason", "string", "zero"), ]),
     "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ("last_exchanged_unix_ms", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
@@ -11682,6 +12015,9 @@ _NAMED_RECORDS = {
     "BoxChatsResult": (BoxChatsResult, [("outcome", "enum", "never"), ("retained", "i64", "never"), ("retired", "i64", "never"), ]),
     "WakeRequest": (WakeRequest, [("context", "string", "never"), ("pointer", "string", "never"), ("chat", "ChatBinding", "never"), ("limit_host_tools", "bool", "never"), ]),
     "WakeResult": (WakeResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
+    "ListedChat": (ListedChat, [("chat", "ChatBinding", "never"), ("updated_unix_ms", "i64", "never"), ("cwd", "string", "zero"), ]),
+    "ChatsRequest": (ChatsRequest, [("cursor", "string", "zero"), ]),
+    "ChatsResult": (ChatsResult, [("chats", "list<ListedChat>", "never"), ("cursor", "string", "never"), ]),
 }
 
 
@@ -11880,6 +12216,18 @@ def _check_wake_result(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("WakeResult", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_listed_chat(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ListedChat", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_chats_request(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ChatsRequest", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_chats_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ChatsResult", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _decode_observe_delivery_result_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -11897,7 +12245,6 @@ def _encode_observe_delivery_result_at(v, depth):
     _check_observe_delivery_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_observe_delivery_result(out, v, depth)
-    _decode_observe_delivery_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11932,7 +12279,6 @@ def _encode_origin_claim_at(v, depth):
     _check_origin_claim(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_origin_claim(out, v, depth)
-    _decode_origin_claim_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -11967,7 +12313,6 @@ def _encode_remote_origin_at(v, depth):
     _check_remote_origin(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_remote_origin(out, v, depth)
-    _decode_remote_origin_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12002,7 +12347,6 @@ def _encode_message_ref_at(v, depth):
     _check_message_ref(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_message_ref(out, v, depth)
-    _decode_message_ref_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12037,7 +12381,6 @@ def _encode_inbox_query_at(v, depth):
     _check_inbox_query(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_inbox_query(out, v, depth)
-    _decode_inbox_query_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12072,7 +12415,6 @@ def _encode_send_request_at(v, depth):
     _check_send_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_send_request(out, v, depth)
-    _decode_send_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12107,7 +12449,6 @@ def _encode_chat_send_request_at(v, depth):
     _check_chat_send_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_chat_send_request(out, v, depth)
-    _decode_chat_send_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12142,7 +12483,6 @@ def _encode_send_result_at(v, depth):
     _check_send_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_send_result(out, v, depth)
-    _decode_send_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12177,7 +12517,6 @@ def _encode_prepare_request_at(v, depth):
     _check_prepare_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_prepare_request(out, v, depth)
-    _decode_prepare_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12212,7 +12551,6 @@ def _encode_prepare_result_at(v, depth):
     _check_prepare_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_prepare_result(out, v, depth)
-    _decode_prepare_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12247,7 +12585,6 @@ def _encode_stop_result_at(v, depth):
     _check_stop_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_stop_result(out, v, depth)
-    _decode_stop_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12282,7 +12619,6 @@ def _encode_turn_wake_result_at(v, depth):
     _check_turn_wake_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_turn_wake_result(out, v, depth)
-    _decode_turn_wake_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12317,7 +12653,6 @@ def _encode_full_tools_request_at(v, depth):
     _check_full_tools_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_full_tools_request(out, v, depth)
-    _decode_full_tools_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12352,7 +12687,6 @@ def _encode_full_tools_result_at(v, depth):
     _check_full_tools_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_full_tools_result(out, v, depth)
-    _decode_full_tools_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12387,7 +12721,6 @@ def _encode_chat_launch_at(v, depth):
     _check_chat_launch(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_chat_launch(out, v, depth)
-    _decode_chat_launch_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12422,7 +12755,6 @@ def _encode_chat_binding_at(v, depth):
     _check_chat_binding(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_chat_binding(out, v, depth)
-    _decode_chat_binding_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12457,7 +12789,6 @@ def _encode_inbox_change_at(v, depth):
     _check_inbox_change(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_inbox_change(out, v, depth)
-    _decode_inbox_change_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12492,7 +12823,6 @@ def _encode_chat_inbox_change_at(v, depth):
     _check_chat_inbox_change(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_chat_inbox_change(out, v, depth)
-    _decode_chat_inbox_change_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12527,7 +12857,6 @@ def _encode_inbox_at(v, depth):
     _check_inbox(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_inbox(out, v, depth)
-    _decode_inbox_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12562,7 +12891,6 @@ def _encode_agent_application_at(v, depth):
     _check_agent_application(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_agent_application(out, v, depth)
-    _decode_agent_application_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12597,7 +12925,6 @@ def _encode_program_chats_at(v, depth):
     _check_program_chats(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_program_chats(out, v, depth)
-    _decode_program_chats_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12632,7 +12959,6 @@ def _encode_loop_stop_at(v, depth):
     _check_loop_stop(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_loop_stop(out, v, depth)
-    _decode_loop_stop_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12667,7 +12993,6 @@ def _encode_loop_pair_at(v, depth):
     _check_loop_pair(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_loop_pair(out, v, depth)
-    _decode_loop_pair_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12702,7 +13027,6 @@ def _encode_loop_page_at(v, depth):
     _check_loop_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_loop_page(out, v, depth)
-    _decode_loop_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12737,7 +13061,6 @@ def _encode_loop_replies_edit_at(v, depth):
     _check_loop_replies_edit(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_loop_replies_edit(out, v, depth)
-    _decode_loop_replies_edit_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12772,7 +13095,6 @@ def _encode_loop_edit_result_at(v, depth):
     _check_loop_edit_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_loop_edit_result(out, v, depth)
-    _decode_loop_edit_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12807,7 +13129,6 @@ def _encode_inbox_page_at(v, depth):
     _check_inbox_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_inbox_page(out, v, depth)
-    _decode_inbox_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12842,7 +13163,6 @@ def _encode_header_at(v, depth):
     _check_header(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_header(out, v, depth)
-    _decode_header_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12877,7 +13197,6 @@ def _encode_message_at(v, depth):
     _check_message(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_message(out, v, depth)
-    _decode_message_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12912,7 +13231,6 @@ def _encode_page_at(v, depth):
     _check_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_page(out, v, depth)
-    _decode_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12947,7 +13265,6 @@ def _encode_box_chat_call_at(v, depth):
     _check_box_chat_call(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_box_chat_call(out, v, depth)
-    _decode_box_chat_call_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -12982,7 +13299,6 @@ def _encode_box_chat_reply_at(v, depth):
     _check_box_chat_reply(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_box_chat_reply(out, v, depth)
-    _decode_box_chat_reply_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -13017,7 +13333,6 @@ def _encode_box_chat_at(v, depth):
     _check_box_chat(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_box_chat(out, v, depth)
-    _decode_box_chat_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -13052,7 +13367,6 @@ def _encode_box_chats_result_at(v, depth):
     _check_box_chats_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_box_chats_result(out, v, depth)
-    _decode_box_chats_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -13087,7 +13401,6 @@ def _encode_wake_request_at(v, depth):
     _check_wake_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_wake_request(out, v, depth)
-    _decode_wake_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -13122,7 +13435,6 @@ def _encode_wake_result_at(v, depth):
     _check_wake_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_wake_result(out, v, depth)
-    _decode_wake_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -13132,6 +13444,108 @@ def encode_wake_result(v):
 
 def decode_wake_result(data):
     v, n = _decode_wake_result_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_listed_chat_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_listed_chat(r)
+    return v, r.pos
+
+
+def _encode_listed_chat_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_listed_chat(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_listed_chat(out, v, depth)
+    return bytes(out)
+
+
+def encode_listed_chat(v):
+    return _encode_listed_chat_at(v, 0) + "\n".encode()
+
+
+def decode_listed_chat(data):
+    v, n = _decode_listed_chat_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_chats_request_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_chats_request(r)
+    return v, r.pos
+
+
+def _encode_chats_request_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_chats_request(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_chats_request(out, v, depth)
+    return bytes(out)
+
+
+def encode_chats_request(v):
+    return _encode_chats_request_at(v, 0) + "\n".encode()
+
+
+def decode_chats_request(data):
+    v, n = _decode_chats_request_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_chats_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_chats_result(r)
+    return v, r.pos
+
+
+def _encode_chats_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_chats_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_chats_result(out, v, depth)
+    return bytes(out)
+
+
+def encode_chats_result(v):
+    return _encode_chats_result_at(v, 0) + "\n".encode()
+
+
+def decode_chats_result(data):
+    v, n = _decode_chats_result_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

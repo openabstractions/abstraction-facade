@@ -253,6 +253,12 @@ open idle asker chat gets its wake key as for a note. Reply to a question
 past its answer_by, cancelled or already answered is forbidden with reason
 `question_closed`; a reply to an asker whose app is no longer registered is
 unavailable with reason `receiver_removed`.
+A message to an app that is still registered and connected waits while its
+changed program waits for the person's Connect.
+A queued message whose permission was removed, such as one given to the
+app's earlier program, waits for permission and the person is asked about it
+again. When that question cannot be asked, the next message on the same pair
+asks it.
 
 Reply also answers a note addressed to this chat (S5 ruling,
 decisions/RULING-2026-11-22-S5-reply-only.md: a woken turn replies in its
@@ -1253,6 +1259,21 @@ presence-end path without a clean exit. Loss of the right answers `forbidden`.
 A held instance gives no operation authority. Each operation and message
 delivery keeps its own authorization check.
 
+A runtime publishes a ready signal on its endpoint's channel when its listeners
+are up and when its registration enrollments change; a client watches the
+channel of the endpoint its calls go to, and proves the runtime on that
+endpoint before it acts on a wake.
+
+**[FAC-PRES2] A process keeps the app it was started as.** A process whose
+program file was replaced while no runtime ran is identified by the image it
+started from: its file key is the app's previous image, it started before the
+new image was written, and the new image is the one the app continues with.
+It may announce, hold and open its own chats' inboxes until a process of the
+new image takes them over. The same holds for a process of the program an app's name moved from: it
+started before the move, in the runtime that made the move, and it may hold its
+own chats' inboxes until a process of the new program takes them over. Every
+other answer is given for the file it now runs.
+
 ## Local servers
 
 **[FAC-L1] An app declares only its own server.** `DeclareLocalHost` MUST
@@ -1442,10 +1463,12 @@ tools (S5, MCPG-R1). With `limit_host_tools` true the woken turn also limits
 the host's own tools to reading and replying until the person allows more.
 Every Messages start rule applies to a wake: the Messages start setting, the
 sender's start permit toward the receiver (asked once per direction and bound
-to the kept Panel manifest), the hop limit, the hourly reservation and the
+to the receiver's name and the question's sentence), the hop limit, the hourly reservation and the
 canonical attempt record. A wake reaches an existing chat only. The payload
 passes the generated `WakeRequest` reader before any reservation, and
-authority is rechecked at the call.
+authority is rechecked at the call. A closed chat has at most one woken turn
+at a time, which reads every waiting message, and another starts only for a
+message it left unread.
 
 **[FAC-AI4] When wake is on.** Wake is on for one sender, with
 `limit_host_tools` false, when the person's own rule
@@ -1465,7 +1488,9 @@ an app with an `agent` section, whose inbox is closed, reports
 is on. An app without `wake`, or with wake off, answers reason
 `receiver_closed`; the message waits for the chat. A wake answered
 `unsupported`, with any reason, marks the chat `wake_unsupported` until a
-later wake is accepted, and sends to it answer `receiver_closed`. Before the
+later wake is accepted, and sends to it answer `receiver_closed`. A wake
+answered `unavailable` with reason `not_started` makes sends to that chat
+answer `receiver_closed` until a later wake is accepted. Before the
 runtime's first decision for the app and sender it reports neither.
 
 **[FAC-AI6] Rights are the integration's own.** The helper image is the
@@ -1522,8 +1547,9 @@ program parses its command line differently, such as `cmd.exe` or a batch
 launcher, supplies the full `Options.WindowsCmdLine` with empty `Args`;
 `Start` refuses both together before creating a process. The command line
 is passed unchanged, while `Options.Executable` remains the explicit
-`CreateProcess` application name. Outside Windows `Start` returns
-`ErrUnsupported` for either form.
+`CreateProcess` application name. Outside Windows `Args` are passed
+unquoted after the program, which is argv[0], and `WindowsCmdLine` is refused
+by name (FAC-P6).
 
 **[FAC-P1] Inherited handles.** The child inherits exactly the handles its
 caller names in `Options.Inherit` and its three standard handles, all named
@@ -1535,8 +1561,9 @@ changes a caller's handle. The child receives each handle at the value the calle
 the caller keeps its own handle and may close it once `Start` returns. The
 job assignment stays part of `CreateProcess`. A provider host lends a model's
 read-only memory section to an engine this way
-(abstraction-inference CONTRACT.md INF-MS4). Outside Windows `Start` is
-unsupported.
+(abstraction-inference CONTRACT.md INF-MS4). On Linux and macOS the child
+receives each named descriptor at the same number; descriptors 0 to 2 are
+refused with `ErrInherit`, and `Lend` and `LendTo` return `ErrUnsupported`.
 
 **[FAC-P2] The tree's exit is observed.** Once `Wait` has returned,
 `Process.Exit` reports what the job saw of the ended tree: the parent's
@@ -1628,6 +1655,57 @@ returns once the job holds no process, or with `ctx`'s error, and
 `RetainedProcess.Stop` terminates every process of the job through its handle.
 The runtime waits for a woken turn's launch this way when the turn's authority
 ends, and stops it at the caller's deadline.
+
+**[FAC-P6] Supervision on Linux and macOS.** `Start` starts the program
+in a process group of its own, led by a keeper: `/bin/sh -c 'read -r x <&3;
+kill -s KILL 0'`, a root-owned interpreter at an absolute path, reading a
+pipe whose write end the supervisor alone holds, close-on-exec. When the
+supervisor's process ends by any cause the pipe closes and the keeper kills
+the group. The program joins the keeper's group before it runs.
+If the keeper has ended before the program joins its group, Start returns that error and starts no program.
+`Start` reads the program's start time before it returns; when it cannot,
+it ends the group and returns the error. `Stop` sends SIGKILL to the group,
+and `ForceTimeout` bounds the confirmation that the group is empty. `Wait`
+returns once the program has exited and the group is confirmed empty; a
+program that exits by itself ends the rest of its group. Membership is read
+only during that confirmation: `/proc/<pid>/stat` on Linux and
+`kern.proc.pgrp` on macOS. `Contains(pid, started)`: membership is by
+descent, because any process of the same session can join a process group
+with `setpgid`. The program itself answers true by its id and start time,
+in its group or after its own `setsid`; `Stop` signals its id as well as
+the group. Any other process answers true when all of these hold: one read
+of it gives `started` and the tree's group; its parent chain reaches the
+program's id with the program's start time, Linux reading each parent from
+`/proc/<pid>/stat` field 4 and macOS from `kinfo_proc` `e_ppid`, with that
+parent's start time in the same read; at every step the parent started no
+later than its child, since a younger parent is a reused id and the walk
+answers false; and a second read of the process, after the walk, gives the
+same start time and parent. It answers false for a sibling that joined the
+group from outside, for a helper whose parent ended and that now hangs
+under init or launchd, for the keeper, and for any read that fails.
+`Exit.Code` is the exit
+status, or 128 plus the signal's number when a signal ended the program,
+and `Exit.Signal` names that signal. `Exit.Stopped` is true when `Stop`
+came first and SIGKILL ended the program. `Exit.Crashed` is true for
+SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP and SIGSYS. The memory
+fields stay empty. Before it creates anything, `Start` refuses
+`ProcessMemoryLimit`, `WindowsCmdLine`, `Container`, `AppCapability`,
+`AllowBreakaway`, `BeforeRun` and `InheritConsole` with `ErrUnsupported`
+naming the option and the platform; `PreferSystemImages` is accepted. A
+keeper that ends before its tree leaves one log line naming the group.
+On Linux and macOS, supervision reaps the keeper and the program itself, and only once the group is confirmed empty. A process that ignores SIGCHLD, or waits for any child of its own, reaps them early and voids this promise.
+`Options.DenyNetwork` starts the program where the kernel refuses every
+network socket it or a child opens, with the meaning of provider kit
+KIT-P7: on Linux in its own user and network namespace, on macOS under
+`sandbox-exec` with a profile denying `network*` but AF_UNIX sockets. On
+Windows the AppContainer is the deny, and `DenyNetwork` without `Container`
+is refused. A refused deny fails the start with `ErrNetworkDeny`; the
+program never starts without it instead.
+A descendant that calls `setsid` or `setpgid` leaves the tree. Tests:
+`TestUnixStopEndsGroup`, `TestUnixSupervisorDeathEndsGroup`,
+`TestUnixParentExitEndsGroup`, `TestUnixContainsByStartTime`,
+`TestUnixUnsupportedOptionsNamed`, `TestUnixInheritSameNumber`,
+`TestUnixKeeperGoneBeforeProgramRefuses`.
 
 ## Protected operations
 
@@ -3268,7 +3346,11 @@ not_permitted with reason rights:not_granted without a consent question or
 application dispatch; a permit withdrawn while app_changes waits answers at
 the reply and releases no ChangeBatch. The open follow reads the startup
 context with this option, waits on app_changes with it, and does not retry
-through an ordinary read when the runtime refuses it.
+through an ordinary read when the runtime refuses it. When rights cannot
+answer, the read answers unavailable with reason rights. The person's bound Panel
+holding application.read on an application reads its binding tools of class
+read and its Commands without a stored command.read permit; a stored deny on
+command.read refuses it, and neither read asks the person.
 
 | tool | arguments | `structuredContent` | decided as (FAC-M19) |
 |---|---|---|---|

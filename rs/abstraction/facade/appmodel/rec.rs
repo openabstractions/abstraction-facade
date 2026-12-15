@@ -2726,6 +2726,8 @@ struct Reader<'a> {
     pos: usize,
     depth: i32,
     limit: i32,
+    // The max_encoded a check proved for the value ending before the second.
+    proven: ::std::cell::Cell<(usize, usize)>,
 }
 
 impl<'a> Reader<'a> {
@@ -3097,6 +3099,8 @@ impl CompactEncodedCounter {
 }
 
 fn check_encoded_size(r: &Reader<'_>, limit: usize) -> ::std::result::Result<(), Refusal> {
+    let (proven, proven_end) = r.proven.get();
+    if proven > 0 && limit >= proven && r.pos < proven_end { return Ok(()); }
     let mut depth = r.depth; let mut quoted = false; let mut escaped = false; let mut count: usize = 0;
     for i in r.pos..r.buf.len() {
         if i-r.pos >= 1048576 { return r.refuse("encoded_size"); }
@@ -3108,7 +3112,7 @@ fn check_encoded_size(r: &Reader<'_>, limit: usize) -> ::std::result::Result<(),
             if escaped { escaped = false; } else if c == b'\\' { escaped = true; } else if c == b'"' { quoted = false; }
         } else if c == b'"' { quoted = true; }
         else if c == b'{' || c == b'[' { depth += 1; if depth > 1000 { return r.refuse("depth_exceeded"); } }
-        else if c == b'}' || c == b']' { depth -= 1; if depth <= r.depth { return Ok(()); } }
+        else if c == b'}' || c == b']' { depth -= 1; if depth <= r.depth { r.proven.set((limit, i)); return Ok(()); } }
     }
     Ok(())
 }
@@ -6596,7 +6600,7 @@ fn decode_envelope(r: &mut Reader) -> ::std::result::Result<Envelope, Refusal> {
 }
 
 pub fn decode(data: &[u8]) -> ::std::result::Result<Envelope, Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     let v = decode_envelope(&mut r)?;
     r.skip_ws();
@@ -6624,7 +6628,7 @@ impl JsonRecord for ContextRef {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_context_ref(&mut r)?;
         r.skip_ws();
@@ -6642,7 +6646,7 @@ impl JsonRecord for ContextEntry {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_context_entry(&mut r)?;
         r.skip_ws();
@@ -6660,7 +6664,7 @@ impl JsonRecord for ContextPage {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_context_page(&mut r)?;
         r.skip_ws();
@@ -6678,7 +6682,7 @@ impl JsonRecord for KindField {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_kind_field(&mut r)?;
         r.skip_ws();
@@ -6696,7 +6700,7 @@ impl JsonRecord for Kind {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_kind(&mut r)?;
         r.skip_ws();
@@ -6714,7 +6718,7 @@ impl JsonRecord for Entity {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_entity(&mut r)?;
         r.skip_ws();
@@ -6732,7 +6736,7 @@ impl JsonRecord for Collection {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_collection(&mut r)?;
         r.skip_ws();
@@ -6750,7 +6754,7 @@ impl JsonRecord for Selection {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_selection(&mut r)?;
         r.skip_ws();
@@ -6768,7 +6772,7 @@ impl JsonRecord for ContextSnapshot {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_context_snapshot(&mut r)?;
         r.skip_ws();
@@ -6786,7 +6790,7 @@ impl JsonRecord for ReadRequest {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_read_request(&mut r)?;
         r.skip_ws();
@@ -6804,7 +6808,7 @@ impl JsonRecord for Change {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_change(&mut r)?;
         r.skip_ws();
@@ -6822,7 +6826,7 @@ impl JsonRecord for ChangesRequest {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_changes_request(&mut r)?;
         r.skip_ws();
@@ -6840,7 +6844,7 @@ impl JsonRecord for ChangeBatch {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_change_batch(&mut r)?;
         r.skip_ws();
@@ -6858,7 +6862,7 @@ impl JsonRecord for CommandSpec {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_command_spec(&mut r)?;
         r.skip_ws();
@@ -6876,7 +6880,7 @@ impl JsonRecord for ContextBounds {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_context_bounds(&mut r)?;
         r.skip_ws();
@@ -6894,7 +6898,7 @@ impl JsonRecord for Description {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_description(&mut r)?;
         r.skip_ws();
@@ -6912,7 +6916,7 @@ impl JsonRecord for DescriptionResult {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_description_result(&mut r)?;
         r.skip_ws();
@@ -6930,7 +6934,7 @@ impl JsonRecord for Invocation {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_invocation(&mut r)?;
         r.skip_ws();
@@ -6948,7 +6952,7 @@ impl JsonRecord for CommandResult {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_command_result(&mut r)?;
         r.skip_ws();
@@ -6966,7 +6970,7 @@ impl JsonRecord for Reveal {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_reveal(&mut r)?;
         r.skip_ws();
@@ -6984,7 +6988,7 @@ impl JsonRecord for UndoRequest {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_undo_request(&mut r)?;
         r.skip_ws();
@@ -7002,7 +7006,7 @@ impl JsonRecord for JobRequest {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_job_request(&mut r)?;
         r.skip_ws();
@@ -7020,7 +7024,7 @@ impl JsonRecord for DeclaredCommand {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_declared_command(&mut r)?;
         r.skip_ws();
@@ -7038,7 +7042,7 @@ impl JsonRecord for CommandDeclaration {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_command_declaration(&mut r)?;
         r.skip_ws();
@@ -7056,7 +7060,7 @@ impl JsonRecord for ApplicationsQuery {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_applications_query(&mut r)?;
         r.skip_ws();
@@ -7074,7 +7078,7 @@ impl JsonRecord for OpenHandleQuery {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_open_handle_query(&mut r)?;
         r.skip_ws();
@@ -7092,7 +7096,7 @@ impl JsonRecord for ListedInstance {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_listed_instance(&mut r)?;
         r.skip_ws();
@@ -7110,7 +7114,7 @@ impl JsonRecord for ListedApplication {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_listed_application(&mut r)?;
         r.skip_ws();
@@ -7128,7 +7132,7 @@ impl JsonRecord for ListedOpenVerb {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_listed_open_verb(&mut r)?;
         r.skip_ws();
@@ -7146,7 +7150,7 @@ impl JsonRecord for ApplicationOpenVerbs {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_application_open_verbs(&mut r)?;
         r.skip_ws();
@@ -7164,7 +7168,7 @@ impl JsonRecord for OpenHandle {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_open_handle(&mut r)?;
         r.skip_ws();
@@ -7182,7 +7186,7 @@ impl JsonRecord for ListedState {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_listed_state(&mut r)?;
         r.skip_ws();
@@ -7200,7 +7204,7 @@ impl JsonRecord for ApplicationListing {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_application_listing(&mut r)?;
         r.skip_ws();
@@ -7218,7 +7222,7 @@ impl JsonRecord for CommandsQuery {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_commands_query(&mut r)?;
         r.skip_ws();
@@ -7236,7 +7240,7 @@ impl JsonRecord for CommandListing {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_command_listing(&mut r)?;
         r.skip_ws();
@@ -7254,7 +7258,7 @@ impl JsonRecord for GatewayCall {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_gateway_call(&mut r)?;
         r.skip_ws();
@@ -7272,7 +7276,7 @@ impl JsonRecord for ApplicationCause {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_application_cause(&mut r)?;
         r.skip_ws();
@@ -7290,7 +7294,7 @@ impl JsonRecord for CallRecord {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_call_record(&mut r)?;
         r.skip_ws();
@@ -7308,7 +7312,7 @@ impl JsonRecord for Envelope {
         out
     }
     fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_envelope(&mut r)?;
         r.skip_ws();
@@ -7338,7 +7342,7 @@ fn named_encode_context_ref(v: &ContextRef, depth: i32) -> ::std::result::Result
 }
 
 fn decode_context_ref_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ContextRef, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7372,7 +7376,7 @@ pub fn encode_context_ref_document(v: &ContextRef) -> ::std::result::Result<::st
 
 pub fn decode_context_ref_document(data: &[u8]) -> ::std::result::Result<ContextRef, Refusal> {
     let (v, n) = decode_context_ref_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7395,7 +7399,7 @@ fn named_encode_context_entry(v: &ContextEntry, depth: i32) -> ::std::result::Re
 }
 
 fn decode_context_entry_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ContextEntry, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7429,7 +7433,7 @@ pub fn encode_context_entry_document(v: &ContextEntry) -> ::std::result::Result<
 
 pub fn decode_context_entry_document(data: &[u8]) -> ::std::result::Result<ContextEntry, Refusal> {
     let (v, n) = decode_context_entry_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7452,7 +7456,7 @@ fn named_encode_context_page(v: &ContextPage, depth: i32) -> ::std::result::Resu
 }
 
 fn decode_context_page_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ContextPage, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7486,7 +7490,7 @@ pub fn encode_context_page_document(v: &ContextPage) -> ::std::result::Result<::
 
 pub fn decode_context_page_document(data: &[u8]) -> ::std::result::Result<ContextPage, Refusal> {
     let (v, n) = decode_context_page_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7509,7 +7513,7 @@ fn named_encode_kind_field(v: &KindField, depth: i32) -> ::std::result::Result<:
 }
 
 fn decode_kind_field_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(KindField, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7543,7 +7547,7 @@ pub fn encode_kind_field_document(v: &KindField) -> ::std::result::Result<::std:
 
 pub fn decode_kind_field_document(data: &[u8]) -> ::std::result::Result<KindField, Refusal> {
     let (v, n) = decode_kind_field_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7566,7 +7570,7 @@ fn named_encode_kind(v: &Kind, depth: i32) -> ::std::result::Result<::std::vec::
 }
 
 fn decode_kind_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Kind, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7600,7 +7604,7 @@ pub fn encode_kind_document(v: &Kind) -> ::std::result::Result<::std::vec::Vec<u
 
 pub fn decode_kind_document(data: &[u8]) -> ::std::result::Result<Kind, Refusal> {
     let (v, n) = decode_kind_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7623,7 +7627,7 @@ fn named_encode_entity(v: &Entity, depth: i32) -> ::std::result::Result<::std::v
 }
 
 fn decode_entity_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Entity, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7657,7 +7661,7 @@ pub fn encode_entity_document(v: &Entity) -> ::std::result::Result<::std::vec::V
 
 pub fn decode_entity_document(data: &[u8]) -> ::std::result::Result<Entity, Refusal> {
     let (v, n) = decode_entity_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7680,7 +7684,7 @@ fn named_encode_collection(v: &Collection, depth: i32) -> ::std::result::Result<
 }
 
 fn decode_collection_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Collection, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7714,7 +7718,7 @@ pub fn encode_collection_document(v: &Collection) -> ::std::result::Result<::std
 
 pub fn decode_collection_document(data: &[u8]) -> ::std::result::Result<Collection, Refusal> {
     let (v, n) = decode_collection_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7737,7 +7741,7 @@ fn named_encode_selection(v: &Selection, depth: i32) -> ::std::result::Result<::
 }
 
 fn decode_selection_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Selection, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7771,7 +7775,7 @@ pub fn encode_selection_document(v: &Selection) -> ::std::result::Result<::std::
 
 pub fn decode_selection_document(data: &[u8]) -> ::std::result::Result<Selection, Refusal> {
     let (v, n) = decode_selection_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7794,7 +7798,7 @@ fn named_encode_context_snapshot(v: &ContextSnapshot, depth: i32) -> ::std::resu
 }
 
 fn decode_context_snapshot_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ContextSnapshot, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7828,7 +7832,7 @@ pub fn encode_context_snapshot_document(v: &ContextSnapshot) -> ::std::result::R
 
 pub fn decode_context_snapshot_document(data: &[u8]) -> ::std::result::Result<ContextSnapshot, Refusal> {
     let (v, n) = decode_context_snapshot_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7851,7 +7855,7 @@ fn named_encode_read_request(v: &ReadRequest, depth: i32) -> ::std::result::Resu
 }
 
 fn decode_read_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ReadRequest, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7885,7 +7889,7 @@ pub fn encode_read_request_document(v: &ReadRequest) -> ::std::result::Result<::
 
 pub fn decode_read_request_document(data: &[u8]) -> ::std::result::Result<ReadRequest, Refusal> {
     let (v, n) = decode_read_request_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7908,7 +7912,7 @@ fn named_encode_change(v: &Change, depth: i32) -> ::std::result::Result<::std::v
 }
 
 fn decode_change_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Change, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7942,7 +7946,7 @@ pub fn encode_change_document(v: &Change) -> ::std::result::Result<::std::vec::V
 
 pub fn decode_change_document(data: &[u8]) -> ::std::result::Result<Change, Refusal> {
     let (v, n) = decode_change_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -7965,7 +7969,7 @@ fn named_encode_changes_request(v: &ChangesRequest, depth: i32) -> ::std::result
 }
 
 fn decode_changes_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ChangesRequest, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -7999,7 +8003,7 @@ pub fn encode_changes_request_document(v: &ChangesRequest) -> ::std::result::Res
 
 pub fn decode_changes_request_document(data: &[u8]) -> ::std::result::Result<ChangesRequest, Refusal> {
     let (v, n) = decode_changes_request_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8022,7 +8026,7 @@ fn named_encode_change_batch(v: &ChangeBatch, depth: i32) -> ::std::result::Resu
 }
 
 fn decode_change_batch_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ChangeBatch, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8056,7 +8060,7 @@ pub fn encode_change_batch_document(v: &ChangeBatch) -> ::std::result::Result<::
 
 pub fn decode_change_batch_document(data: &[u8]) -> ::std::result::Result<ChangeBatch, Refusal> {
     let (v, n) = decode_change_batch_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8079,7 +8083,7 @@ fn named_encode_command_spec(v: &CommandSpec, depth: i32) -> ::std::result::Resu
 }
 
 fn decode_command_spec_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(CommandSpec, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8113,7 +8117,7 @@ pub fn encode_command_spec_document(v: &CommandSpec) -> ::std::result::Result<::
 
 pub fn decode_command_spec_document(data: &[u8]) -> ::std::result::Result<CommandSpec, Refusal> {
     let (v, n) = decode_command_spec_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8136,7 +8140,7 @@ fn named_encode_context_bounds(v: &ContextBounds, depth: i32) -> ::std::result::
 }
 
 fn decode_context_bounds_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ContextBounds, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8170,7 +8174,7 @@ pub fn encode_context_bounds_document(v: &ContextBounds) -> ::std::result::Resul
 
 pub fn decode_context_bounds_document(data: &[u8]) -> ::std::result::Result<ContextBounds, Refusal> {
     let (v, n) = decode_context_bounds_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8193,7 +8197,7 @@ fn named_encode_description(v: &Description, depth: i32) -> ::std::result::Resul
 }
 
 fn decode_description_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Description, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8227,7 +8231,7 @@ pub fn encode_description_document(v: &Description) -> ::std::result::Result<::s
 
 pub fn decode_description_document(data: &[u8]) -> ::std::result::Result<Description, Refusal> {
     let (v, n) = decode_description_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8250,7 +8254,7 @@ fn named_encode_description_result(v: &DescriptionResult, depth: i32) -> ::std::
 }
 
 fn decode_description_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(DescriptionResult, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8284,7 +8288,7 @@ pub fn encode_description_result_document(v: &DescriptionResult) -> ::std::resul
 
 pub fn decode_description_result_document(data: &[u8]) -> ::std::result::Result<DescriptionResult, Refusal> {
     let (v, n) = decode_description_result_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8307,7 +8311,7 @@ fn named_encode_invocation(v: &Invocation, depth: i32) -> ::std::result::Result<
 }
 
 fn decode_invocation_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Invocation, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8341,7 +8345,7 @@ pub fn encode_invocation_document(v: &Invocation) -> ::std::result::Result<::std
 
 pub fn decode_invocation_document(data: &[u8]) -> ::std::result::Result<Invocation, Refusal> {
     let (v, n) = decode_invocation_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8364,7 +8368,7 @@ fn named_encode_command_result(v: &CommandResult, depth: i32) -> ::std::result::
 }
 
 fn decode_command_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(CommandResult, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8398,7 +8402,7 @@ pub fn encode_command_result_document(v: &CommandResult) -> ::std::result::Resul
 
 pub fn decode_command_result_document(data: &[u8]) -> ::std::result::Result<CommandResult, Refusal> {
     let (v, n) = decode_command_result_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8421,7 +8425,7 @@ fn named_encode_reveal(v: &Reveal, depth: i32) -> ::std::result::Result<::std::v
 }
 
 fn decode_reveal_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Reveal, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8455,7 +8459,7 @@ pub fn encode_reveal_document(v: &Reveal) -> ::std::result::Result<::std::vec::V
 
 pub fn decode_reveal_document(data: &[u8]) -> ::std::result::Result<Reveal, Refusal> {
     let (v, n) = decode_reveal_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8478,7 +8482,7 @@ fn named_encode_undo_request(v: &UndoRequest, depth: i32) -> ::std::result::Resu
 }
 
 fn decode_undo_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(UndoRequest, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8512,7 +8516,7 @@ pub fn encode_undo_request_document(v: &UndoRequest) -> ::std::result::Result<::
 
 pub fn decode_undo_request_document(data: &[u8]) -> ::std::result::Result<UndoRequest, Refusal> {
     let (v, n) = decode_undo_request_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8535,7 +8539,7 @@ fn named_encode_job_request(v: &JobRequest, depth: i32) -> ::std::result::Result
 }
 
 fn decode_job_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(JobRequest, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8569,7 +8573,7 @@ pub fn encode_job_request_document(v: &JobRequest) -> ::std::result::Result<::st
 
 pub fn decode_job_request_document(data: &[u8]) -> ::std::result::Result<JobRequest, Refusal> {
     let (v, n) = decode_job_request_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8592,7 +8596,7 @@ fn named_encode_declared_command(v: &DeclaredCommand, depth: i32) -> ::std::resu
 }
 
 fn decode_declared_command_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(DeclaredCommand, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8626,7 +8630,7 @@ pub fn encode_declared_command_document(v: &DeclaredCommand) -> ::std::result::R
 
 pub fn decode_declared_command_document(data: &[u8]) -> ::std::result::Result<DeclaredCommand, Refusal> {
     let (v, n) = decode_declared_command_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8649,7 +8653,7 @@ fn named_encode_command_declaration(v: &CommandDeclaration, depth: i32) -> ::std
 }
 
 fn decode_command_declaration_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(CommandDeclaration, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8683,7 +8687,7 @@ pub fn encode_command_declaration_document(v: &CommandDeclaration) -> ::std::res
 
 pub fn decode_command_declaration_document(data: &[u8]) -> ::std::result::Result<CommandDeclaration, Refusal> {
     let (v, n) = decode_command_declaration_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8706,7 +8710,7 @@ fn named_encode_applications_query(v: &ApplicationsQuery, depth: i32) -> ::std::
 }
 
 fn decode_applications_query_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ApplicationsQuery, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8740,7 +8744,7 @@ pub fn encode_applications_query_document(v: &ApplicationsQuery) -> ::std::resul
 
 pub fn decode_applications_query_document(data: &[u8]) -> ::std::result::Result<ApplicationsQuery, Refusal> {
     let (v, n) = decode_applications_query_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8763,7 +8767,7 @@ fn named_encode_open_handle_query(v: &OpenHandleQuery, depth: i32) -> ::std::res
 }
 
 fn decode_open_handle_query_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OpenHandleQuery, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8797,7 +8801,7 @@ pub fn encode_open_handle_query_document(v: &OpenHandleQuery) -> ::std::result::
 
 pub fn decode_open_handle_query_document(data: &[u8]) -> ::std::result::Result<OpenHandleQuery, Refusal> {
     let (v, n) = decode_open_handle_query_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8820,7 +8824,7 @@ fn named_encode_listed_instance(v: &ListedInstance, depth: i32) -> ::std::result
 }
 
 fn decode_listed_instance_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ListedInstance, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8854,7 +8858,7 @@ pub fn encode_listed_instance_document(v: &ListedInstance) -> ::std::result::Res
 
 pub fn decode_listed_instance_document(data: &[u8]) -> ::std::result::Result<ListedInstance, Refusal> {
     let (v, n) = decode_listed_instance_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8877,7 +8881,7 @@ fn named_encode_listed_application(v: &ListedApplication, depth: i32) -> ::std::
 }
 
 fn decode_listed_application_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ListedApplication, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8911,7 +8915,7 @@ pub fn encode_listed_application_document(v: &ListedApplication) -> ::std::resul
 
 pub fn decode_listed_application_document(data: &[u8]) -> ::std::result::Result<ListedApplication, Refusal> {
     let (v, n) = decode_listed_application_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8934,7 +8938,7 @@ fn named_encode_listed_open_verb(v: &ListedOpenVerb, depth: i32) -> ::std::resul
 }
 
 fn decode_listed_open_verb_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ListedOpenVerb, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -8968,7 +8972,7 @@ pub fn encode_listed_open_verb_document(v: &ListedOpenVerb) -> ::std::result::Re
 
 pub fn decode_listed_open_verb_document(data: &[u8]) -> ::std::result::Result<ListedOpenVerb, Refusal> {
     let (v, n) = decode_listed_open_verb_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -8991,7 +8995,7 @@ fn named_encode_application_open_verbs(v: &ApplicationOpenVerbs, depth: i32) -> 
 }
 
 fn decode_application_open_verbs_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ApplicationOpenVerbs, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9025,7 +9029,7 @@ pub fn encode_application_open_verbs_document(v: &ApplicationOpenVerbs) -> ::std
 
 pub fn decode_application_open_verbs_document(data: &[u8]) -> ::std::result::Result<ApplicationOpenVerbs, Refusal> {
     let (v, n) = decode_application_open_verbs_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9048,7 +9052,7 @@ fn named_encode_open_handle(v: &OpenHandle, depth: i32) -> ::std::result::Result
 }
 
 fn decode_open_handle_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OpenHandle, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9082,7 +9086,7 @@ pub fn encode_open_handle_document(v: &OpenHandle) -> ::std::result::Result<::st
 
 pub fn decode_open_handle_document(data: &[u8]) -> ::std::result::Result<OpenHandle, Refusal> {
     let (v, n) = decode_open_handle_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9105,7 +9109,7 @@ fn named_encode_listed_state(v: &ListedState, depth: i32) -> ::std::result::Resu
 }
 
 fn decode_listed_state_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ListedState, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9139,7 +9143,7 @@ pub fn encode_listed_state_document(v: &ListedState) -> ::std::result::Result<::
 
 pub fn decode_listed_state_document(data: &[u8]) -> ::std::result::Result<ListedState, Refusal> {
     let (v, n) = decode_listed_state_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9162,7 +9166,7 @@ fn named_encode_application_listing(v: &ApplicationListing, depth: i32) -> ::std
 }
 
 fn decode_application_listing_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ApplicationListing, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9196,7 +9200,7 @@ pub fn encode_application_listing_document(v: &ApplicationListing) -> ::std::res
 
 pub fn decode_application_listing_document(data: &[u8]) -> ::std::result::Result<ApplicationListing, Refusal> {
     let (v, n) = decode_application_listing_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9219,7 +9223,7 @@ fn named_encode_commands_query(v: &CommandsQuery, depth: i32) -> ::std::result::
 }
 
 fn decode_commands_query_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(CommandsQuery, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9253,7 +9257,7 @@ pub fn encode_commands_query_document(v: &CommandsQuery) -> ::std::result::Resul
 
 pub fn decode_commands_query_document(data: &[u8]) -> ::std::result::Result<CommandsQuery, Refusal> {
     let (v, n) = decode_commands_query_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9276,7 +9280,7 @@ fn named_encode_command_listing(v: &CommandListing, depth: i32) -> ::std::result
 }
 
 fn decode_command_listing_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(CommandListing, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9310,7 +9314,7 @@ pub fn encode_command_listing_document(v: &CommandListing) -> ::std::result::Res
 
 pub fn decode_command_listing_document(data: &[u8]) -> ::std::result::Result<CommandListing, Refusal> {
     let (v, n) = decode_command_listing_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9333,7 +9337,7 @@ fn named_encode_gateway_call(v: &GatewayCall, depth: i32) -> ::std::result::Resu
 }
 
 fn decode_gateway_call_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(GatewayCall, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9367,7 +9371,7 @@ pub fn encode_gateway_call_document(v: &GatewayCall) -> ::std::result::Result<::
 
 pub fn decode_gateway_call_document(data: &[u8]) -> ::std::result::Result<GatewayCall, Refusal> {
     let (v, n) = decode_gateway_call_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9390,7 +9394,7 @@ fn named_encode_application_cause(v: &ApplicationCause, depth: i32) -> ::std::re
 }
 
 fn decode_application_cause_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ApplicationCause, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9424,7 +9428,7 @@ pub fn encode_application_cause_document(v: &ApplicationCause) -> ::std::result:
 
 pub fn decode_application_cause_document(data: &[u8]) -> ::std::result::Result<ApplicationCause, Refusal> {
     let (v, n) = decode_application_cause_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9447,7 +9451,7 @@ fn named_encode_call_record(v: &CallRecord, depth: i32) -> ::std::result::Result
 }
 
 fn decode_call_record_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(CallRecord, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9481,7 +9485,7 @@ pub fn encode_call_record_document(v: &CallRecord) -> ::std::result::Result<::st
 
 pub fn decode_call_record_document(data: &[u8]) -> ::std::result::Result<CallRecord, Refusal> {
     let (v, n) = decode_call_record_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");
@@ -9504,7 +9508,7 @@ fn named_encode_envelope(v: &Envelope, depth: i32) -> ::std::result::Result<::st
 }
 
 fn decode_envelope_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(Envelope, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
     if depth < 0 || limit < 1 {
         return r.refuse("depth_exceeded");
     }
@@ -9538,7 +9542,7 @@ pub fn encode_envelope_document(v: &Envelope) -> ::std::result::Result<::std::ve
 
 pub fn decode_envelope_document(data: &[u8]) -> ::std::result::Result<Envelope, Refusal> {
     let (v, n) = decode_envelope_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
         return r.refuse("trailing_bytes");

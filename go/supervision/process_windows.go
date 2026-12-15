@@ -704,6 +704,9 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	if strings.IndexByte(o.WindowsCmdLine, 0) >= 0 {
 		return nil, errors.New("supervision: NUL in Windows command line")
 	}
+	if o.DenyNetwork && o.Container == "" {
+		return nil, fmt.Errorf("%w: on Windows the AppContainer is the network deny; the start names none", ErrNetworkDeny)
+	}
 	if !retained && o.ForceTimeout <= 0 {
 		return nil, errors.New("supervision: positive force timeout required")
 	}

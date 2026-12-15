@@ -27,8 +27,11 @@ type boundDiscoveryInference struct {
 
 func (d *boundDiscoveryInference) BindChatV3LogicalOwner(owner string) error { return d.bind(owner) }
 
-func TestChat3DiscoveryBindsBeforeOneLocalCandidate(t *testing.T) {
+// chat@3 is advertised once its logical owner is bound: one candidate on the
+// ordinary endpoint and one on the hosted endpoint.
+func TestChat3DiscoveryBindsBeforeOneCandidatePerEndpoint(t *testing.T) {
 	contract := new(inferencewire.ChatV3Dispatcher).ServiceContract()
+	v4 := new(inferencewire.ChatV4Dispatcher).ServiceContract()
 	for _, mode := range []string{"unimplemented", "empty-owner", "bind-error", "ready"} {
 		t.Run(mode, func(t *testing.T) {
 			h := &Host{}
@@ -62,21 +65,31 @@ func TestChat3DiscoveryBindsBeforeOneLocalCandidate(t *testing.T) {
 				options.Inference = &provider.discoveryInference
 			}
 			h.addInferenceCandidate(options)
-			found, legacy := 0, 0
+			found, hosted, legacy := 0, 0, 0
 			for _, c := range h.candidates {
-				if c.Reference.Contract != contract {
-					legacy++
-					continue
-				}
-				found++
 				r := c.Reference
-				if !c.Ready || r.Provider != "openabstractions.user-runtime" || r.Capability != "abstraction.inference" || r.Scope != wire.ScopeLocal || r.Endpoint != "local" || len(r.Guarantees) != 1 || r.Guarantees[0] != InferenceLocalGuarantee {
-					t.Fatal(c)
+				switch {
+				case r.Contract == v4:
+				case r.Contract != contract:
+					legacy++
+				case r.Scope == wire.ScopeRemote:
+					hosted++
+					if !c.Ready || r.Provider != "openabstractions.user-runtime.remote" || r.Capability != "abstraction.inference" || r.Endpoint != "remote" || len(r.Guarantees) != 1 || r.Guarantees[0] != InferenceHostedGuarantee {
+						t.Fatal(c)
+					}
+				default:
+					found++
+					if !c.Ready || r.Provider != "openabstractions.user-runtime" || r.Capability != "abstraction.inference" || r.Scope != wire.ScopeLocal || r.Endpoint != "local" || len(r.Guarantees) != 1 || r.Guarantees[0] != InferenceLocalGuarantee {
+						t.Fatal(c)
+					}
 				}
 			}
 			want, wantCalls := 0, 1
 			if mode == "ready" {
 				want = 1
+			}
+			if hosted != want {
+				t.Fatal("hosted chat@3 candidates", hosted, "want", want)
 			}
 			if mode == "empty-owner" || mode == "unimplemented" {
 				wantCalls = 0

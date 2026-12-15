@@ -6,11 +6,28 @@ const HEX = "0123456789abcdef";
 const ENC = new TextEncoder();
 const SHORT = { 0x22: '\\"', 0x5c: "\\\\", 0x08: "\\b", 0x0c: "\\f", 0x0a: "\\n", 0x0d: "\\r", 0x09: "\\t" };
 
+// Out writes into one growing byte buffer; b is a view of the bytes written.
 class Out {
-  constructor() { this.b = []; }
-  byte(c) { this.b.push(c); }
-  ascii(s) { for (let i = 0; i < s.length; i++) this.b.push(s.charCodeAt(i)); }
-  bytes() { return Uint8Array.from(this.b); }
+  constructor() { this.buf = new Uint8Array(256); this.n = 0; }
+  get b() { return this.buf.subarray(0, this.n); }
+  room(k) {
+    if (this.n + k <= this.buf.length) return;
+    let size = this.buf.length * 2;
+    while (size < this.n + k) size *= 2;
+    const grown = new Uint8Array(size);
+    grown.set(this.buf.subarray(0, this.n));
+    this.buf = grown;
+  }
+  byte(c) { this.room(1); this.buf[this.n++] = c; }
+  ascii(s) { this.room(s.length); for (let i = 0; i < s.length; i++) this.buf[this.n++] = s.charCodeAt(i); }
+  // utf8 writes s as UTF-8 and returns the offset where it starts.
+  utf8(s) {
+    this.room(s.length * 3);
+    const at = this.n;
+    this.n += ENC.encodeInto(s, this.buf.subarray(at)).written;
+    return at;
+  }
+  bytes() { return this.buf.slice(0, this.n); }
 }
 
 function escByte(out, c) {
@@ -79,7 +96,14 @@ function rawmap(out, m, depth) {
 
 function esc(out, s) {
   out.byte(0x22);
-  for (const c of ENC.encode(s)) escByte(out, c);
+  const at = out.utf8(s), end = out.n;
+  let i = at;
+  while (i < end) { const c = out.buf[i]; if (c < 0x20 || c === 0x22 || c === 0x5c) break; i++; }
+  if (i < end) {
+    const rest = out.buf.slice(i, end);
+    out.n = i;
+    for (const c of rest) escByte(out, c);
+  }
   out.byte(0x22);
 }
 
@@ -1048,6 +1072,8 @@ function writeInboxChange(out, v, depth) {
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw new Refusal("bad_value",0);
   { const n = ENC.encode(v.holder).length; if (n > 68) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.holder)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw new Refusal("bad_value",0);
     if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw new Refusal("bad_enum",0); }
   out.byte(0x7b);
@@ -1074,6 +1100,14 @@ function writeInboxChange(out, v, depth) {
   esc(out, "opened_unix_ms");
   out.ascii(": ");
   num(out, v.openedUnixMs);
+  if (v.reason !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out.ascii(": ");
+    esc(out, v.reason);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -1086,6 +1120,8 @@ function writeChatInboxChange(out, v, depth) {
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw new Refusal("bad_value",0);
   { const n = ENC.encode(v.holder).length; if (n > 68) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.holder)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw new Refusal("bad_value",0);
     if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw new Refusal("bad_enum",0); }
   out.byte(0x7b);
@@ -1118,6 +1154,14 @@ function writeChatInboxChange(out, v, depth) {
   esc(out, "opened_unix_ms");
   out.ascii(": ");
   num(out, v.openedUnixMs);
+  if (v.reason !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out.ascii(": ");
+    esc(out, v.reason);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -2026,6 +2070,73 @@ function writeWakeResult(out, v, depth) {
   esc(out, "reason");
   out.ascii(": ");
   esc(out, v.reason);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeListedChat(out, v, depth) {
+  if (v.updatedUnixMs < 1n || v.updatedUnixMs > 9223372036854775807n) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.cwd).length; if (n !== 0 && (n < 1 || n > 4096)) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cwd)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "chat");
+  out.ascii(": ");
+  writeChatBinding(out, v.chat, depth + 1);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "updated_unix_ms");
+  out.ascii(": ");
+  num(out, v.updatedUnixMs);
+  if (v.cwd !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "cwd");
+    out.ascii(": ");
+    esc(out, v.cwd);
+  }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeChatsRequest(out, v, depth) {
+  { const n = ENC.encode(v.cursor).length; if (n > 512) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  let first = true;
+  if (v.cursor !== "") {
+    first = false;
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out.ascii(": ");
+    esc(out, v.cursor);
+  }
+  if (!first) { out.byte(0x0a); pad(out, depth); }
+  out.byte(0x7d);
+}
+
+function writeChatsResult(out, v, depth) {
+  { const n = v.chats.length; if (n > 1024) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.cursor).length; if (n > 512) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "chats");
+  out.ascii(": ");
+  writeList(out, v.chats, depth + 1, writeListedChat);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "cursor");
+  out.ascii(": ");
+  esc(out, v.cursor);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -3175,6 +3286,8 @@ export function encode(v) {
 
 // A BOM inside a JSON string is data, not a stream signature.
 const DEC = new TextDecoder("utf-8", {ignoreBOM: true});
+// STRICT refuses every byte sequence that is not well-formed UTF-8.
+const STRICT = new TextDecoder("utf-8", {ignoreBOM: true, fatal: true});
 const DEPTH_LIMIT = 64;
 const I64_DIGITS = 19;
 const UNESCAPE = { 0x22: 0x22, 0x5c: 0x5c, 0x2f: 0x2f, 0x62: 0x08, 0x66: 0x0c, 0x6e: 0x0a, 0x72: 0x0d, 0x74: 0x09 };
@@ -3219,7 +3332,7 @@ function validUtf8(b) {
 }
 
 class Reader {
-  constructor(buf) { this.buf = buf; this.pos = 0; this.depth = 0; this.limit = DEPTH_LIMIT; }
+  constructor(buf) { this.buf = buf; this.pos = 0; this.depth = 0; this.limit = DEPTH_LIMIT; this.proven = 0; this.provenEnd = 0; }
 
   refuse(word) { return new Refusal(word, this.pos); }
 
@@ -3237,7 +3350,22 @@ class Reader {
   string() {
     if (this.at() !== 0x22) throw this.refuse("wrong_type");
     this.pos++;
-    const out = [];
+    // A run without escapes or control bytes decodes in place.
+    const start = this.pos;
+    let end = start;
+    while (end < this.buf.length) {
+      const c = this.buf[end];
+      if (c === 0x22 || c === 0x5c || c < 0x20) break;
+      end++;
+    }
+    if (end < this.buf.length && this.buf[end] === 0x22) {
+      let text;
+      try { text = STRICT.decode(this.buf.subarray(start, end)); } catch { this.pos = end + 1; throw this.refuse("bad_string"); }
+      this.pos = end + 1;
+      return text;
+    }
+    const out = Array.from(this.buf.subarray(start, end));
+    this.pos = end;
     for (;;) {
       if (this.pos >= this.buf.length) throw this.refuse("malformed");
       const c = this.buf[this.pos];
@@ -3591,6 +3719,7 @@ class CompactEncodedCounter {
 }
 
 function checkEncodedSize(r, limit) {
+  if (r.proven > 0 && limit >= r.proven && r.pos < r.provenEnd) return;
   let depth = r.depth, quoted = false, escaped = false, count = 0;
   for (let i = r.pos; i < r.buf.length; i++) {
     if (i-r.pos >= 1048576) throw r.refuse("encoded_size");
@@ -3603,7 +3732,7 @@ function checkEncodedSize(r, limit) {
       else if (c === 0x22) quoted = false;
     } else if (c === 0x22) quoted = true;
     else if (c === 0x7b || c === 0x5b) { if (++depth > 64) throw r.refuse("depth_exceeded"); }
-    else if (c === 0x7d || c === 0x5d) { if (--depth <= r.depth) return; }
+    else if (c === 0x7d || c === 0x5d) { if (--depth <= r.depth) { r.proven = limit; r.provenEnd = i; return; } }
   }
 }
 
@@ -3777,9 +3906,18 @@ export function newChatBinding() {
 
 // opened binds one presence context to its actual retained native process. held
 // identifies the registered holder. Same owner/status preserves revision.
-// Handles and context labels grant no authority.
+// Handles and context labels grant no authority. reason is set only with
+// forbidden and unavailable: forbidden names why the caller's own process or
+// app is refused (caller:another_account, caller:another_session,
+// caller:no_session_fact, caller:low_integrity, caller:sandboxed,
+// caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on),
+// and unavailable names the fact the runtime could not read this time
+// (unread:binding, unread:process, unread:subject, unread:caller_session,
+// unread:runtime_session). It is one fixed word, never a path, pid, session
+// number or error text, and it grants nothing. A reader that does not know a
+// word acts on the outcome alone.
 export function newInboxChange() {
-  return { outcome: "", revision: "", holder: "", openedUnixMs: 0n };
+  return { outcome: "", revision: "", holder: "", openedUnixMs: 0n, reason: "" };
 }
 
 // Typed native chat open result. Empty chat_id opens only the actual source and
@@ -3789,9 +3927,18 @@ export function newInboxChange() {
 // on the native receiving instance and repeat the same source claim to open it.
 // opened confirms exact native ownership. Labels, titles and returned addresses
 // grant no authority. Legacy source/return routes lacking durable host-chat
-// association remain unadopted and retain exact custody.
+// association remain unadopted and retain exact custody. reason is set only
+// with forbidden and unavailable: forbidden names why the caller's own process
+// or app is refused (caller:another_account, caller:another_session,
+// caller:no_session_fact, caller:low_integrity, caller:sandboxed,
+// caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on),
+// and unavailable names the fact the runtime could not read this time
+// (unread:binding, unread:process, unread:subject, unread:caller_session,
+// unread:runtime_session). It is one fixed word, never a path, pid, session
+// number or error text, and it grants nothing. A reader that does not know a
+// word acts on the outcome alone.
 export function newChatInboxChange() {
-  return { outcome: "", context: "", revision: "", holder: "", openedUnixMs: 0n };
+  return { outcome: "", context: "", revision: "", holder: "", openedUnixMs: 0n, reason: "" };
 }
 
 // program is the registered app resource, not an executable path. status is
@@ -3977,11 +4124,17 @@ export function newBoxChatsResult() {
 // TurnWake takes as wake. The integration starts the new turn so that its first
 // messages call is TurnWake with it, which marks the turn as woken, and the
 // turn then reads the message. chat is the chat as the agent program last
-// reported it through InboxOpenChat, given so the integration can find and
-// resume that chat; it is data, and no field of it names a program, argument or
-// permission. limit_host_tools true: the turn must run with the agent program's
-// own tools limited to reading and replying until the person allows more
-// through RequestFullTools.
+// reported it through InboxOpenChat, or, for a chat first found by its
+// integration's chat listing, as that listing reported it, given so the
+// integration can find and resume that chat; it is data, and no field of it
+// names a program, argument or permission. limit_host_tools true: the turn must
+// run with the agent program's own tools limited to reading and replying until
+// the person allows more through RequestFullTools. An integration that also
+// offers the verb wake_end takes the same request there and answers once the
+// turn its wake started for that context and pointer has ended: applied when
+// the program exited with code 0 and its own result reported success, otherwise
+// unavailable with reason ended:exit, ended:result, ended:killed, or
+// unknown_turn when it started no such turn.
 export function newWakeRequest() {
   return { context: "", pointer: "", chat: newChatBinding(), limitHostTools: false };
 }
@@ -3989,6 +4142,29 @@ export function newWakeRequest() {
 // reason is one of the words its outcome lists, or empty.
 export function newWakeResult() {
   return { outcome: "", reason: "" };
+}
+
+// One chat of the agent program, as its integration lists it. chat is set as
+// the chat's own helper would report it through InboxOpenChat. updated_unix_ms
+// is the last time the program changed the chat. cwd is the chat's working
+// folder as the program records it, used for display and grouping. It starts
+// nothing, and when chat.launch is present it is the same folder.
+export function newListedChat() {
+  return { chat: newChatBinding(), updatedUnixMs: 0n, cwd: "" };
+}
+
+// Asks an agent integration's instance for its program's chats, newest first.
+// An empty cursor starts at the newest chat, and any other cursor is the one
+// the previous ChatsResult returned.
+export function newChatsRequest() {
+  return { cursor: "" };
+}
+
+// One page of chats, newest first. An empty cursor means the listing is
+// complete. The page holds as many chats as fit in one instance frame. The
+// total has no limit.
+export function newChatsResult() {
+  return { chats: [], cursor: "" };
 }
 
 // The one refusal record every OA service carries beside a refusing outcome
@@ -5186,6 +5362,10 @@ function readInboxChange(r) {
         if (seen & 8) throw r.refuse("duplicate_field");
         seen |= 8;
         v.openedUnixMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else if (key === "reason") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.reason = r.string();
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -5204,6 +5384,8 @@ function readInboxChange(r) {
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw r.refuse("bad_value");
   { const n = ENC.encode(v.holder).length; if (n > 68) throw r.refuse("bad_value"); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.holder)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw r.refuse("bad_value");
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw r.refuse("bad_enum"); }
   return v;
 }
@@ -5245,6 +5427,10 @@ function readChatInboxChange(r) {
         if (seen & 16) throw r.refuse("duplicate_field");
         seen |= 16;
         v.openedUnixMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else if (key === "reason") {
+        if (seen & 32) throw r.refuse("duplicate_field");
+        seen |= 32;
+        v.reason = r.string();
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -5265,6 +5451,8 @@ function readChatInboxChange(r) {
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.revision)) throw r.refuse("bad_value");
   { const n = ENC.encode(v.holder).length; if (n > 68) throw r.refuse("bad_value"); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.holder)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.reason).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw r.refuse("bad_value");
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw r.refuse("bad_enum"); }
   return v;
 }
@@ -6382,6 +6570,136 @@ function readWakeResult(r) {
   { const n = ENC.encode(v.reason).length; if (n > 64) throw r.refuse("bad_value"); }
   if (/[^a-z0-9_.:-]/.test(v.reason)) throw r.refuse("bad_value");
     if (v.outcome !== "accepted" && v.outcome !== "unsupported" && v.outcome !== "not_found" && v.outcome !== "unavailable" && v.outcome !== "invalid" && v.outcome !== "forbidden") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readListedChat(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newListedChat();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "chat") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.chat = readChatBinding(r);
+      } else if (key === "updated_unix_ms") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.updatedUnixMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else if (key === "cwd") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.cwd = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  if (v.updatedUnixMs < 1n || v.updatedUnixMs > 9223372036854775807n) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.cwd).length; if (n !== 0 && (n < 1 || n > 4096)) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cwd)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readChatsRequest(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newChatsRequest();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "cursor") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.cursor = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  { const n = ENC.encode(v.cursor).length; if (n > 512) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readChatsResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newChatsResult();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "chats") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.chats = readList(r, readListedChat);
+      } else if (key === "cursor") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.cursor = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = v.chats.length; if (n > 1024) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.cursor).length; if (n > 512) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.cursor)) throw r.refuse("bad_value");
   return v;
 }
 
@@ -8614,6 +8932,9 @@ const JSON_RECORDS = Object.freeze({
   BoxChatsResult: [writeBoxChatsResult, readBoxChatsResult],
   WakeRequest: [writeWakeRequest, readWakeRequest],
   WakeResult: [writeWakeResult, readWakeResult],
+  ListedChat: [writeListedChat, readListedChat],
+  ChatsRequest: [writeChatsRequest, readChatsRequest],
+  ChatsResult: [writeChatsResult, readChatsResult],
   EndpointRefusalDetail: [writeEndpointRefusalDetail, readEndpointRefusalDetail],
   EndpointProducerCheck: [writeEndpointProducerCheck, readEndpointProducerCheck],
   EndpointServiceState: [writeEndpointServiceState, readEndpointServiceState],
@@ -8671,7 +8992,9 @@ function _serviceCheck(kind, value, depth = 0) {
   let valid = false;
   if (kind === "string") {
     valid = typeof value === "string";
-    if (valid) for (const ch of value) {
+    if (valid && typeof value.isWellFormed === "function") {
+      if (!value.isWellFormed()) throw new Refusal("bad_string", 0);
+    } else if (valid) for (const ch of value) {
       const cp = ch.codePointAt(0);
       if (cp >= 0xd800 && cp <= 0xdfff) throw new Refusal("bad_string", 0);
     }
@@ -8722,8 +9045,8 @@ _serviceRecords["FullToolsRequest"] = [["sender","string","never"],["senderConte
 _serviceRecords["FullToolsResult"] = [["outcome","string","never"],["untilUnixMs","i64","zero"],["question","string","zero"],];
 _serviceRecords["ChatLaunch"] = [["session","string","never"],["origin","string","never"],["cwd","string","never"],["mode","string","never"],];
 _serviceRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
-_serviceRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
-_serviceRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
+_serviceRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],["reason","string","zero"],];
+_serviceRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],["reason","string","zero"],];
 _serviceRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],["lastExchangedUnixMs","i64","zero"],["wakeBlocked","string","absent"],];
 _serviceRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
 _serviceRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
@@ -8742,6 +9065,9 @@ _serviceRecords["BoxChat"] = [["chatId","string","never"],["title","string","nev
 _serviceRecords["BoxChatsResult"] = [["outcome","string","never"],["retained","i64","never"],["retired","i64","never"],];
 _serviceRecords["WakeRequest"] = [["context","string","never"],["pointer","string","never"],["chat","ChatBinding","never"],["limitHostTools","bool","never"],];
 _serviceRecords["WakeResult"] = [["outcome","string","never"],["reason","string","never"],];
+_serviceRecords["ListedChat"] = [["chat","ChatBinding","never"],["updatedUnixMs","i64","never"],["cwd","string","zero"],];
+_serviceRecords["ChatsRequest"] = [["cursor","string","zero"],];
+_serviceRecords["ChatsResult"] = [["chats","list<ListedChat>","never"],["cursor","string","never"],];
 _serviceRecords["EndpointRefusalDetail"] = [["source","string","never"],["decision","string","never"],["ask","string","never"],["action","string","absent"],["question","string","absent"],["credential","string","absent"],["retryAfterMs","i64","zero"],];
 _serviceRecords["EndpointProducerCheck"] = [["kind","string","never"],["copy","string","never"],["state","string","never"],["reason","string","never"],["checked","string","never"],];
 _serviceRecords["EndpointServiceState"] = [["service","string","never"],["readiness","string","never"],["reason","string","never"],["guarantees","list<string>","never"],["capabilities","map<string,string>","never"],["definitionHash","string","never"],];
@@ -8801,14 +9127,16 @@ function _serviceRequest(service, method, argumentsBytes, timeoutMs) {
   },0);
 }
 
-function _serviceExchange(transport, frame, service, method, argumentsBytes) {
+// The frame is encoded once. Its arguments were checked before encoding;
+// the receiver decodes them.
+function _serviceExchange(transport, service, method, argumentsBytes) {
+  const frame = _serviceRequest(service, method, argumentsBytes);
   const timedExchange = transport.exchangeFrameTimed;
   if (typeof timedExchange !== "function") return transport.exchangeFrame(frame);
   const timed = _serviceRequest(service, method, argumentsBytes, 0n);
-  const decoded = _serviceDecode(readOAServiceFrame, timed, 0);
   // The generated depth-zero writer ends its last member with 0, LF, and }.
   const at = timed.length - 3;
-  if (decoded.timeoutMs !== 0n || timed[at] !== 0x30 || timed[at+1] !== 0x0a || timed[at+2] !== 0x7d) {
+  if (timed[at] !== 0x30 || timed[at+1] !== 0x0a || timed[at+2] !== 0x7d) {
     throw new Refusal("malformed", Math.max(0,at));
   }
   return timedExchange.call(transport, frame, timed.subarray(0,at), timed.subarray(at+1));
@@ -8852,9 +9180,7 @@ export class MessagesClient {
     _args.pairingEpoch = pairingEpoch;
     _serviceCheck("OAMessagesObserveDeliveryArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesObserveDeliveryArguments, _args, 1);
-    _serviceDecode(readOAMessagesObserveDeliveryArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "ObserveDelivery", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "ObserveDelivery", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "ObserveDelivery", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "ObserveDelivery");
     const _result = _serviceDecode(readOAMessagesObserveDeliveryResult, _reply, 1);
     return _result.value;
@@ -8865,9 +9191,7 @@ export class MessagesClient {
     _args.cursor = cursor;
     _serviceCheck("OAMessagesInboxesForPersonArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesInboxesForPersonArguments, _args, 1);
-    _serviceDecode(readOAMessagesInboxesForPersonArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "InboxesForPerson", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "InboxesForPerson", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "InboxesForPerson", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InboxesForPerson");
     const _result = _serviceDecode(readOAMessagesInboxesForPersonResult, _reply, 1);
     return _result.value;
@@ -8888,9 +9212,7 @@ export class MessagesClient {
     if (cursor !== undefined) _args.cursor = cursor;
     _serviceCheck("OAMessagesLoopsForPersonArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesLoopsForPersonArguments, _args, 1);
-    _serviceDecode(readOAMessagesLoopsForPersonArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "LoopsForPerson", _payload);
-    const _frame = await _serviceExchange(_sessionTransport, _request, "abstraction.facade/messages@1", "LoopsForPerson", _payload);
+    const _frame = await _serviceExchange(_sessionTransport, "abstraction.facade/messages@1", "LoopsForPerson", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "LoopsForPerson");
     const _result = _serviceDecode(readOAMessagesLoopsForPersonResult, _reply, 1);
     return _result.value;
@@ -8901,9 +9223,7 @@ export class MessagesClient {
     _args.edit = edit;
     _serviceCheck("OAMessagesSetLoopRepliesForPersonArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesSetLoopRepliesForPersonArguments, _args, 1);
-    _serviceDecode(readOAMessagesSetLoopRepliesForPersonArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "SetLoopRepliesForPerson", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "SetLoopRepliesForPerson", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "SetLoopRepliesForPerson", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "SetLoopRepliesForPerson");
     const _result = _serviceDecode(readOAMessagesSetLoopRepliesForPersonResult, _reply, 1);
     return _result.value;
@@ -8915,9 +9235,7 @@ export class MessagesClient {
     _args.stop = stop;
     _serviceCheck("OAMessagesContinueLoopForPersonArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesContinueLoopForPersonArguments, _args, 1);
-    _serviceDecode(readOAMessagesContinueLoopForPersonArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "ContinueLoopForPerson", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "ContinueLoopForPerson", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "ContinueLoopForPerson", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "ContinueLoopForPerson");
     const _result = _serviceDecode(readOAMessagesContinueLoopForPersonResult, _reply, 1);
     return _result.value;
@@ -8942,9 +9260,7 @@ export class MessagesClient {
     if (predecessor !== undefined) _args.predecessor = predecessor;
     _serviceCheck("OAMessagesInboxOpenChatArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesInboxOpenChatArguments, _args, 1);
-    _serviceDecode(readOAMessagesInboxOpenChatArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "InboxOpenChat", _payload);
-    const _frame = await _serviceExchange(_sessionTransport, _request, "abstraction.facade/messages@1", "InboxOpenChat", _payload);
+    const _frame = await _serviceExchange(_sessionTransport, "abstraction.facade/messages@1", "InboxOpenChat", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InboxOpenChat");
     const _result = _serviceDecode(readOAMessagesInboxOpenChatResult, _reply, 1);
     return _result.value;
@@ -8957,9 +9273,7 @@ export class MessagesClient {
     _args.request = request;
     _serviceCheck("OAMessagesSendChatArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesSendChatArguments, _args, 1);
-    _serviceDecode(readOAMessagesSendChatArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "SendChat", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "SendChat", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "SendChat", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "SendChat");
     const _result = _serviceDecode(readOAMessagesSendChatResult, _reply, 1);
     return _result.value;
@@ -8972,9 +9286,7 @@ export class MessagesClient {
     _args.request = request;
     _serviceCheck("OAMessagesPrepareArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesPrepareArguments, _args, 1);
-    _serviceDecode(readOAMessagesPrepareArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "Prepare", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "Prepare", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "Prepare", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Prepare");
     const _result = _serviceDecode(readOAMessagesPrepareResult, _reply, 1);
     return _result.value;
@@ -8988,9 +9300,7 @@ export class MessagesClient {
     _args.body = body;
     _serviceCheck("OAMessagesReplyArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesReplyArguments, _args, 1);
-    _serviceDecode(readOAMessagesReplyArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "Reply", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "Reply", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "Reply", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Reply");
     const _result = _serviceDecode(readOAMessagesReplyResult, _reply, 1);
     return _result.value;
@@ -9003,9 +9313,7 @@ export class MessagesClient {
     _args.status = status;
     _serviceCheck("OAMessagesInboxOpenArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesInboxOpenArguments, _args, 1);
-    _serviceDecode(readOAMessagesInboxOpenArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "InboxOpen", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "InboxOpen", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "InboxOpen", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InboxOpen");
     const _result = _serviceDecode(readOAMessagesInboxOpenResult, _reply, 1);
     return _result.value;
@@ -9016,9 +9324,7 @@ export class MessagesClient {
     _args.query = query;
     _serviceCheck("OAMessagesInboxesListArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesInboxesListArguments, _args, 1);
-    _serviceDecode(readOAMessagesInboxesListArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "InboxesList", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "InboxesList", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "InboxesList", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InboxesList");
     const _result = _serviceDecode(readOAMessagesInboxesListResult, _reply, 1);
     return _result.value;
@@ -9031,9 +9337,7 @@ export class MessagesClient {
     _args.request = request;
     _serviceCheck("OAMessagesSendArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesSendArguments, _args, 1);
-    _serviceDecode(readOAMessagesSendArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "Send", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "Send", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "Send", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Send");
     const _result = _serviceDecode(readOAMessagesSendResult, _reply, 1);
     return _result.value;
@@ -9049,9 +9353,7 @@ export class MessagesClient {
     _args.waitMs = waitMs;
     _serviceCheck("OAMessagesWaitArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesWaitArguments, _args, 1);
-    _serviceDecode(readOAMessagesWaitArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "Wait", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "Wait", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "Wait", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Wait");
     const _result = _serviceDecode(readOAMessagesWaitResult, _reply, 1);
     return _result.value;
@@ -9062,9 +9364,7 @@ export class MessagesClient {
     _args.messageId = messageId;
     _serviceCheck("OAMessagesReadForPersonArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesReadForPersonArguments, _args, 1);
-    _serviceDecode(readOAMessagesReadForPersonArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "ReadForPerson", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "ReadForPerson", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "ReadForPerson", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "ReadForPerson");
     const _result = _serviceDecode(readOAMessagesReadForPersonResult, _reply, 1);
     return _result.value;
@@ -9075,9 +9375,7 @@ export class MessagesClient {
     _args.messageId = messageId;
     _serviceCheck("OAMessagesStopForPersonArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesStopForPersonArguments, _args, 1);
-    _serviceDecode(readOAMessagesStopForPersonArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "StopForPerson", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "StopForPerson", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "StopForPerson", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "StopForPerson");
     const _result = _serviceDecode(readOAMessagesStopForPersonResult, _reply, 1);
     return _result.value;
@@ -9090,9 +9388,7 @@ export class MessagesClient {
     _args.request = request;
     _serviceCheck("OAMessagesRequestFullToolsArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesRequestFullToolsArguments, _args, 1);
-    _serviceDecode(readOAMessagesRequestFullToolsArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "RequestFullTools", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "RequestFullTools", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "RequestFullTools", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "RequestFullTools");
     const _result = _serviceDecode(readOAMessagesRequestFullToolsResult, _reply, 1);
     return _result.value;
@@ -9115,9 +9411,7 @@ export class MessagesClient {
     if (blocked !== undefined) _args.blocked = blocked;
     _serviceCheck("OAMessagesTurnWakeArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesTurnWakeArguments, _args, 1);
-    _serviceDecode(readOAMessagesTurnWakeArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "TurnWake", _payload);
-    const _frame = await _serviceExchange(_sessionTransport, _request, "abstraction.facade/messages@1", "TurnWake", _payload);
+    const _frame = await _serviceExchange(_sessionTransport, "abstraction.facade/messages@1", "TurnWake", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "TurnWake");
     const _result = _serviceDecode(readOAMessagesTurnWakeResult, _reply, 1);
     return _result.value;
@@ -9129,9 +9423,7 @@ export class MessagesClient {
     _args.sourceContext = sourceContext;
     _serviceCheck("OAMessagesPersonTurnArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesPersonTurnArguments, _args, 1);
-    _serviceDecode(readOAMessagesPersonTurnArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/messages@1", "PersonTurn", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "PersonTurn", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "PersonTurn", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "PersonTurn");
     const _result = _serviceDecode(readOAMessagesPersonTurnResult, _reply, 1);
     return _result.value;
@@ -9147,9 +9439,7 @@ export class BoxChatsClient {
     _args.chatId = chatId;
     _serviceCheck("OABoxChatsOpenArguments", _args);
     const _payload = _serviceEncode(writeOABoxChatsOpenArguments, _args, 1);
-    _serviceDecode(readOABoxChatsOpenArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/box-chats@1", "Open", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/box-chats@1", "Open", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/box-chats@1", "Open", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/box-chats@1", "Open");
     const _result = _serviceDecode(readOABoxChatsOpenResult, _reply, 1);
     return _result.value;
@@ -9161,9 +9451,7 @@ export class BoxChatsClient {
     _args.complete = complete;
     _serviceCheck("OABoxChatsRetainChatsArguments", _args);
     const _payload = _serviceEncode(writeOABoxChatsRetainChatsArguments, _args, 1);
-    _serviceDecode(readOABoxChatsRetainChatsArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/box-chats@1", "RetainChats", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/box-chats@1", "RetainChats", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/box-chats@1", "RetainChats", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/box-chats@1", "RetainChats");
     const _result = _serviceDecode(readOABoxChatsRetainChatsResult, _reply, 1);
     return _result.value;
@@ -9174,9 +9462,7 @@ export class BoxChatsClient {
     _args.call = call;
     _serviceCheck("OABoxChatsCallToolArguments", _args);
     const _payload = _serviceEncode(writeOABoxChatsCallToolArguments, _args, 1);
-    _serviceDecode(readOABoxChatsCallToolArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/box-chats@1", "CallTool", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/box-chats@1", "CallTool", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/box-chats@1", "CallTool", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/box-chats@1", "CallTool");
     const _result = _serviceDecode(readOABoxChatsCallToolResult, _reply, 1);
     return _result.value;
@@ -9187,9 +9473,7 @@ export class BoxChatsClient {
     _args.chatId = chatId;
     _serviceCheck("OABoxChatsCloseArguments", _args);
     const _payload = _serviceEncode(writeOABoxChatsCloseArguments, _args, 1);
-    _serviceDecode(readOABoxChatsCloseArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.facade/box-chats@1", "Close", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/box-chats@1", "Close", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/box-chats@1", "Close", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/box-chats@1", "Close");
     const _result = _serviceDecode(readOABoxChatsCloseResult, _reply, 1);
     return _result.value;
@@ -9275,8 +9559,8 @@ _namedRecords["FullToolsRequest"] = [["sender","string","never"],["senderContext
 _namedRecords["FullToolsResult"] = [["outcome","string","never"],["untilUnixMs","i64","zero"],["question","string","zero"],];
 _namedRecords["ChatLaunch"] = [["session","string","never"],["origin","string","never"],["cwd","string","never"],["mode","string","never"],];
 _namedRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
-_namedRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
-_namedRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
+_namedRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],["reason","string","zero"],];
+_namedRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],["reason","string","zero"],];
 _namedRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],["lastExchangedUnixMs","i64","zero"],["wakeBlocked","string","absent"],];
 _namedRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
 _namedRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
@@ -9295,12 +9579,17 @@ _namedRecords["BoxChat"] = [["chatId","string","never"],["title","string","never
 _namedRecords["BoxChatsResult"] = [["outcome","string","never"],["retained","i64","never"],["retired","i64","never"],];
 _namedRecords["WakeRequest"] = [["context","string","never"],["pointer","string","never"],["chat","ChatBinding","never"],["limitHostTools","bool","never"],];
 _namedRecords["WakeResult"] = [["outcome","string","never"],["reason","string","never"],];
+_namedRecords["ListedChat"] = [["chat","ChatBinding","never"],["updatedUnixMs","i64","never"],["cwd","string","zero"],];
+_namedRecords["ChatsRequest"] = [["cursor","string","zero"],];
+_namedRecords["ChatsResult"] = [["chats","list<ListedChat>","never"],["cursor","string","never"],];
 function _namedCheck(kind, value, depth = 0, limit = DEPTH_LIMIT) {
   if (depth > limit) throw new Refusal("depth_exceeded", 0);
   let valid = false;
   if (kind === "string") {
     valid = typeof value === "string";
-    if (valid) for (const ch of value) {
+    if (valid && typeof value.isWellFormed === "function") {
+      if (!value.isWellFormed()) throw new Refusal("bad_string", 0);
+    } else if (valid) for (const ch of value) {
       const cp = ch.codePointAt(0);
       if (cp >= 0xd800 && cp <= 0xdfff) throw new Refusal("bad_string", 0);
     }
@@ -9478,6 +9767,18 @@ export function checkWakeResult(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("WakeResult", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
 
+export function checkListedChat(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ListedChat", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkChatsRequest(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ChatsRequest", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkChatsResult(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ChatsResult", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
 export function decodeObserveDeliveryResultAt(data, depth, limit) {
   const r = new Reader(data);
   if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
@@ -9493,9 +9794,7 @@ export function encodeObserveDeliveryResultAt(v, depth) {
   checkObserveDeliveryResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeObserveDeliveryResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeObserveDeliveryResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeObserveDeliveryResult(v) {
@@ -9530,9 +9829,7 @@ export function encodeOriginClaimAt(v, depth) {
   checkOriginClaim(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeOriginClaim(out, v, depth);
-  const bytes = out.bytes();
-  decodeOriginClaimAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeOriginClaim(v) {
@@ -9567,9 +9864,7 @@ export function encodeRemoteOriginAt(v, depth) {
   checkRemoteOrigin(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeRemoteOrigin(out, v, depth);
-  const bytes = out.bytes();
-  decodeRemoteOriginAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeRemoteOrigin(v) {
@@ -9604,9 +9899,7 @@ export function encodeMessageRefAt(v, depth) {
   checkMessageRef(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeMessageRef(out, v, depth);
-  const bytes = out.bytes();
-  decodeMessageRefAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeMessageRef(v) {
@@ -9641,9 +9934,7 @@ export function encodeInboxQueryAt(v, depth) {
   checkInboxQuery(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeInboxQuery(out, v, depth);
-  const bytes = out.bytes();
-  decodeInboxQueryAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeInboxQuery(v) {
@@ -9678,9 +9969,7 @@ export function encodeSendRequestAt(v, depth) {
   checkSendRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeSendRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodeSendRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeSendRequest(v) {
@@ -9715,9 +10004,7 @@ export function encodeChatSendRequestAt(v, depth) {
   checkChatSendRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChatSendRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodeChatSendRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChatSendRequest(v) {
@@ -9752,9 +10039,7 @@ export function encodeSendResultAt(v, depth) {
   checkSendResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeSendResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeSendResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeSendResult(v) {
@@ -9789,9 +10074,7 @@ export function encodePrepareRequestAt(v, depth) {
   checkPrepareRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePrepareRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodePrepareRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePrepareRequest(v) {
@@ -9826,9 +10109,7 @@ export function encodePrepareResultAt(v, depth) {
   checkPrepareResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePrepareResult(out, v, depth);
-  const bytes = out.bytes();
-  decodePrepareResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePrepareResult(v) {
@@ -9863,9 +10144,7 @@ export function encodeStopResultAt(v, depth) {
   checkStopResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeStopResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeStopResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeStopResult(v) {
@@ -9900,9 +10179,7 @@ export function encodeTurnWakeResultAt(v, depth) {
   checkTurnWakeResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeTurnWakeResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeTurnWakeResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeTurnWakeResult(v) {
@@ -9937,9 +10214,7 @@ export function encodeFullToolsRequestAt(v, depth) {
   checkFullToolsRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeFullToolsRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodeFullToolsRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeFullToolsRequest(v) {
@@ -9974,9 +10249,7 @@ export function encodeFullToolsResultAt(v, depth) {
   checkFullToolsResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeFullToolsResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeFullToolsResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeFullToolsResult(v) {
@@ -10011,9 +10284,7 @@ export function encodeChatLaunchAt(v, depth) {
   checkChatLaunch(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChatLaunch(out, v, depth);
-  const bytes = out.bytes();
-  decodeChatLaunchAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChatLaunch(v) {
@@ -10048,9 +10319,7 @@ export function encodeChatBindingAt(v, depth) {
   checkChatBinding(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChatBinding(out, v, depth);
-  const bytes = out.bytes();
-  decodeChatBindingAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChatBinding(v) {
@@ -10085,9 +10354,7 @@ export function encodeInboxChangeAt(v, depth) {
   checkInboxChange(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeInboxChange(out, v, depth);
-  const bytes = out.bytes();
-  decodeInboxChangeAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeInboxChange(v) {
@@ -10122,9 +10389,7 @@ export function encodeChatInboxChangeAt(v, depth) {
   checkChatInboxChange(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChatInboxChange(out, v, depth);
-  const bytes = out.bytes();
-  decodeChatInboxChangeAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChatInboxChange(v) {
@@ -10159,9 +10424,7 @@ export function encodeInboxAt(v, depth) {
   checkInbox(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeInbox(out, v, depth);
-  const bytes = out.bytes();
-  decodeInboxAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeInbox(v) {
@@ -10196,9 +10459,7 @@ export function encodeAgentApplicationAt(v, depth) {
   checkAgentApplication(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAgentApplication(out, v, depth);
-  const bytes = out.bytes();
-  decodeAgentApplicationAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAgentApplication(v) {
@@ -10233,9 +10494,7 @@ export function encodeProgramChatsAt(v, depth) {
   checkProgramChats(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeProgramChats(out, v, depth);
-  const bytes = out.bytes();
-  decodeProgramChatsAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeProgramChats(v) {
@@ -10270,9 +10529,7 @@ export function encodeLoopStopAt(v, depth) {
   checkLoopStop(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeLoopStop(out, v, depth);
-  const bytes = out.bytes();
-  decodeLoopStopAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeLoopStop(v) {
@@ -10307,9 +10564,7 @@ export function encodeLoopPairAt(v, depth) {
   checkLoopPair(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeLoopPair(out, v, depth);
-  const bytes = out.bytes();
-  decodeLoopPairAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeLoopPair(v) {
@@ -10344,9 +10599,7 @@ export function encodeLoopPageAt(v, depth) {
   checkLoopPage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeLoopPage(out, v, depth);
-  const bytes = out.bytes();
-  decodeLoopPageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeLoopPage(v) {
@@ -10381,9 +10634,7 @@ export function encodeLoopRepliesEditAt(v, depth) {
   checkLoopRepliesEdit(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeLoopRepliesEdit(out, v, depth);
-  const bytes = out.bytes();
-  decodeLoopRepliesEditAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeLoopRepliesEdit(v) {
@@ -10418,9 +10669,7 @@ export function encodeLoopEditResultAt(v, depth) {
   checkLoopEditResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeLoopEditResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeLoopEditResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeLoopEditResult(v) {
@@ -10455,9 +10704,7 @@ export function encodeInboxPageAt(v, depth) {
   checkInboxPage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeInboxPage(out, v, depth);
-  const bytes = out.bytes();
-  decodeInboxPageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeInboxPage(v) {
@@ -10492,9 +10739,7 @@ export function encodeHeaderAt(v, depth) {
   checkHeader(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeHeader(out, v, depth);
-  const bytes = out.bytes();
-  decodeHeaderAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeHeader(v) {
@@ -10529,9 +10774,7 @@ export function encodeMessageAt(v, depth) {
   checkMessage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeMessage(out, v, depth);
-  const bytes = out.bytes();
-  decodeMessageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeMessage(v) {
@@ -10566,9 +10809,7 @@ export function encodePageAt(v, depth) {
   checkPage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePage(out, v, depth);
-  const bytes = out.bytes();
-  decodePageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePage(v) {
@@ -10603,9 +10844,7 @@ export function encodeBoxChatCallAt(v, depth) {
   checkBoxChatCall(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeBoxChatCall(out, v, depth);
-  const bytes = out.bytes();
-  decodeBoxChatCallAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeBoxChatCall(v) {
@@ -10640,9 +10879,7 @@ export function encodeBoxChatReplyAt(v, depth) {
   checkBoxChatReply(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeBoxChatReply(out, v, depth);
-  const bytes = out.bytes();
-  decodeBoxChatReplyAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeBoxChatReply(v) {
@@ -10677,9 +10914,7 @@ export function encodeBoxChatAt(v, depth) {
   checkBoxChat(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeBoxChat(out, v, depth);
-  const bytes = out.bytes();
-  decodeBoxChatAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeBoxChat(v) {
@@ -10714,9 +10949,7 @@ export function encodeBoxChatsResultAt(v, depth) {
   checkBoxChatsResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeBoxChatsResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeBoxChatsResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeBoxChatsResult(v) {
@@ -10751,9 +10984,7 @@ export function encodeWakeRequestAt(v, depth) {
   checkWakeRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeWakeRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodeWakeRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeWakeRequest(v) {
@@ -10788,9 +11019,7 @@ export function encodeWakeResultAt(v, depth) {
   checkWakeResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeWakeResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeWakeResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeWakeResult(v) {
@@ -10803,6 +11032,111 @@ export function encodeWakeResult(v) {
 
 export function decodeWakeResult(data) {
   const [v, n] = decodeWakeResultAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeListedChatAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readListedChat(r);
+  return [v, r.pos];
+}
+
+export function encodeListedChatAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkListedChat(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeListedChat(out, v, depth);
+  return out.bytes();
+}
+
+export function encodeListedChat(v) {
+  const bytes = encodeListedChatAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeListedChat(data) {
+  const [v, n] = decodeListedChatAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeChatsRequestAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readChatsRequest(r);
+  return [v, r.pos];
+}
+
+export function encodeChatsRequestAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkChatsRequest(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeChatsRequest(out, v, depth);
+  return out.bytes();
+}
+
+export function encodeChatsRequest(v) {
+  const bytes = encodeChatsRequestAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeChatsRequest(data) {
+  const [v, n] = decodeChatsRequestAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeChatsResultAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readChatsResult(r);
+  return [v, r.pos];
+}
+
+export function encodeChatsResultAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkChatsResult(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeChatsResult(out, v, depth);
+  return out.bytes();
+}
+
+export function encodeChatsResult(v) {
+  const bytes = encodeChatsResultAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeChatsResult(data) {
+  const [v, n] = decodeChatsResultAt(data, 0, DEPTH_LIMIT);
   const r = new Reader(data);
   r.pos = n;
   r.ws();

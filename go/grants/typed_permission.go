@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/openabstractions/abstraction-asks/go/typedpermission"
+	"log/slog"
 	"slices"
 	"strings"
 	"unicode"
@@ -183,6 +184,16 @@ type PermissionAnswered struct {
 	// NotSaved is an Allow whose permission its owner could not save. The
 	// owner released the answer: the app's next request asks afresh.
 	NotSaved bool `json:"not_saved,omitempty"`
+	// Later, set when the caller's time ended while the Allow's save ran,
+	// delivers the save's own outcome once it ends.
+	Later <-chan PermissionSaveEnd `json:"-"`
+}
+
+// PermissionSaveEnd is the outcome of an Allow's save that outlived its
+// caller: the answer and the save's error.
+type PermissionSaveEnd struct {
+	Answered PermissionAnswered
+	Err      error
 }
 
 // Conditional answer and complete immutable rule effect are separate commits.
@@ -219,24 +230,69 @@ func completePermission(ctx context.Context, questions typedpermission.Permissio
 		result.RuleOutcome = "unavailable"
 		return result, errors.New("rights: typed effect completion unavailable")
 	}
-	page, err := policy.ListSelectorRulesContext(ctx, "", 1)
-	if err != nil {
-		return result, err
+	// The person's Allow is OpenAbstractions' own work: it runs to its end
+	// with the caller's values after the asking call has left, and the
+	// caller waits for it within its own time. The save has no deadline of
+	// its own beyond the rights service's.
+	type saved struct {
+		result PermissionAnswered
+		err    error
 	}
-	if page.Outcome != rightswire.PolicyPageOutcomePage {
-		result.RuleOutcome = page.Outcome.String()
+	done := make(chan saved, 1)
+	work := context.WithoutCancel(ctx)
+	go func(result PermissionAnswered) {
+		r, err := applyPermissionAllow(work, questions, policy, account, id, result)
+		done <- saved{r, err}
+	}(result)
+	select {
+	case s := <-done:
+		return s.result, s.err
+	case <-ctx.Done():
+		slog.Info("asks: a permission Allow is still being saved after its caller left", "question_id", id)
+		later := make(chan PermissionSaveEnd, 1)
+		go func() {
+			s := <-done
+			later <- PermissionSaveEnd{Answered: s.result, Err: s.err}
+		}()
+		result.Later = later
+		return result, ctx.Err()
+	}
+}
+
+// applyPermissionAllow applies the retained Allow at a freshly listed
+// revision. A conflict lists again, within ruleRevisionAttempts. Rights
+// answers applied for an Allow another writer saved first; a Never, a
+// removal or a consent block stays. An Allow left unsaved logs the edit's
+// outcome.
+func applyPermissionAllow(ctx context.Context, questions typedpermission.PermissionDetailsReader, policy PermissionRuleOperator, account, id string, result PermissionAnswered) (PermissionAnswered, error) {
+	for attempt := 1; ; attempt++ {
+		page, err := policy.ListSelectorRulesContext(ctx, "", 1)
+		if err != nil {
+			slog.Warn("asks: a permission Allow was not saved", "question_id", id, "error", PermissionErrorClass(err))
+			return result, err
+		}
+		if page.Outcome != rightswire.PolicyPageOutcomePage {
+			result.RuleOutcome = page.Outcome.String()
+			slog.Warn("asks: a permission Allow was not saved", "question_id", id, "outcome", result.RuleOutcome)
+			return result, nil
+		}
+		edit, err := policy.ApplyPermissionAllowContext(ctx, page.Revision, id)
+		if err != nil {
+			slog.Warn("asks: a permission Allow was not saved", "question_id", id, "error", PermissionErrorClass(err))
+			result.NotSaved = allowReleased(ctx, questions, account, id)
+			return result, err
+		}
+		result.Edit = &edit
+		if edit.Outcome == rightswire.PolicyEditOutcomeApplied {
+			return result, nil
+		}
+		if edit.Outcome == rightswire.PolicyEditOutcomeConflict && attempt < ruleRevisionAttempts {
+			continue
+		}
+		slog.Warn("asks: a permission Allow was not saved", "question_id", id, "outcome", edit.Outcome.String(), "attempts", attempt)
+		result.NotSaved = allowReleased(ctx, questions, account, id)
 		return result, nil
 	}
-	edit, err := policy.ApplyPermissionAllowContext(ctx, page.Revision, id)
-	if err != nil {
-		result.NotSaved = allowReleased(ctx, questions, account, id)
-		return result, err
-	}
-	result.Edit = &edit
-	if edit.Outcome != rightswire.PolicyEditOutcomeApplied {
-		result.NotSaved = allowReleased(ctx, questions, account, id)
-	}
-	return result, nil
 }
 
 func allowReleased(ctx context.Context, questions typedpermission.PermissionDetailsReader, account, id string) bool {

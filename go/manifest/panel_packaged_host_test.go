@@ -29,3 +29,29 @@ func TestPanelManifestPackagedHosts(t *testing.T) {
 		}
 	}
 }
+
+// A host's other programs are file names with no folder, each once.
+func TestPanelManifestHostPrograms(t *testing.T) {
+	const host = `"program": "Programs/Drafts/Drafts.exe", "signer": "authenticode-dn-sha256:a9cec3ad6811fea0ba15f22adabc730c5fc0bf918bdf21d8aa2ae7c679b2b937"`
+	doc := func(programs string) []byte {
+		return []byte(`{"name": "drafts", "panel": {"sections": [{"id": "assistant", "title": "Assistant", "kind": "agent"}]}, "agent_host": {` + host + `, "programs": ` + programs + `}}`)
+	}
+	for programs, ok := range map[string]bool{
+		`["drafts.exe", "drafts"]`:     true,
+		`[]`:                           true,
+		`["bin/drafts.exe"]`:           false,
+		`["..\\drafts.exe"]`:           false,
+		`["C:drafts.exe"]`:             false,
+		`["drafts.exe", "DRAFTS.EXE"]`: false,
+		`[""]`:                         false,
+		`["drafts."]`:                  false,
+	} {
+		got, err := ParsePanelManifest(doc(programs), "drafts", nil)
+		if (err == nil) != ok {
+			t.Errorf("%s: err = %v", programs, err)
+		}
+		if ok && programs != `[]` && (got == nil || got.AgentHost == nil || len(got.AgentHost.Programs) != 2) {
+			t.Errorf("%s: programs not read: %+v", programs, got)
+		}
+	}
+}

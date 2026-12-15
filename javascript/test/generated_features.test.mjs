@@ -1,4 +1,5 @@
 // members = "one" of the generated-only rulings. From javascript/: node --test test/generated_features.test.mjs
+import '../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {decode, decodeEnvelope, fromJson} from '@openabstractions/facade/appmodel';

@@ -94,13 +94,23 @@ export interface ChatBinding {
 // on the native receiving instance and repeat the same source claim to open it.
 // opened confirms exact native ownership. Labels, titles and returned addresses
 // grant no authority. Legacy source/return routes lacking durable host-chat
-// association remain unadopted and retain exact custody.
+// association remain unadopted and retain exact custody. reason is set only
+// with forbidden and unavailable: forbidden names why the caller's own process
+// or app is refused (caller:another_account, caller:another_session,
+// caller:no_session_fact, caller:low_integrity, caller:sandboxed,
+// caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on),
+// and unavailable names the fact the runtime could not read this time
+// (unread:binding, unread:process, unread:subject, unread:caller_session,
+// unread:runtime_session). It is one fixed word, never a path, pid, session
+// number or error text, and it grants nothing. A reader that does not know a
+// word acts on the outcome alone.
 export interface ChatInboxChange {
   outcome: Outcome;
   context: string;
   revision: string;
   holder: string;
   openedUnixMs: bigint;
+  reason: string;
 }
 
 // Per-chat host correlation the native adapter supplies only from the host
@@ -135,6 +145,21 @@ export declare const ChatOrigin: Readonly<{ Desktop: "desktop"; Cli: "cli" }>;
 export interface ChatSendRequest {
   request: SendRequest;
   returnContext: string;
+}
+
+// Asks an agent integration's instance for its program's chats, newest first.
+// An empty cursor starts at the newest chat, and any other cursor is the one
+// the previous ChatsResult returned.
+export interface ChatsRequest {
+  cursor: string;
+}
+
+// One page of chats, newest first. An empty cursor means the listing is
+// complete. The page holds as many chats as fit in one instance frame. The
+// total has no limit.
+export interface ChatsResult {
+  chats: ListedChat[];
+  cursor: string;
 }
 
 export type Delivery = (typeof Delivery)[keyof typeof Delivery];
@@ -337,12 +362,22 @@ export interface Inbox {
 
 // opened binds one presence context to its actual retained native process. held
 // identifies the registered holder. Same owner/status preserves revision.
-// Handles and context labels grant no authority.
+// Handles and context labels grant no authority. reason is set only with
+// forbidden and unavailable: forbidden names why the caller's own process or
+// app is refused (caller:another_account, caller:another_session,
+// caller:no_session_fact, caller:low_integrity, caller:sandboxed,
+// caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on),
+// and unavailable names the fact the runtime could not read this time
+// (unread:binding, unread:process, unread:subject, unread:caller_session,
+// unread:runtime_session). It is one fixed word, never a path, pid, session
+// number or error text, and it grants nothing. A reader that does not know a
+// word acts on the outcome alone.
 export interface InboxChange {
   outcome: Outcome;
   revision: string;
   holder: string;
   openedUnixMs: bigint;
+  reason: string;
 }
 
 // Permission-filtered stable snapshot pages of at most64 inboxes. The first
@@ -421,6 +456,9 @@ export interface JsonRecords {
   BoxChatsResult: BoxChatsResult;
   WakeRequest: WakeRequest;
   WakeResult: WakeResult;
+  ListedChat: ListedChat;
+  ChatsRequest: ChatsRequest;
+  ChatsResult: ChatsResult;
   EndpointRefusalDetail: EndpointRefusalDetail;
   EndpointProducerCheck: EndpointProducerCheck;
   EndpointServiceState: EndpointServiceState;
@@ -430,6 +468,17 @@ export interface JsonRecords {
 
 export type Kind = (typeof Kind)[keyof typeof Kind];
 export declare const Kind: Readonly<{ Note: "note"; Question: "question"; Reply: "reply" }>;
+
+// One chat of the agent program, as its integration lists it. chat is set as
+// the chat's own helper would report it through InboxOpenChat. updated_unix_ms
+// is the last time the program changed the chat. cwd is the chat's working
+// folder as the program records it, used for display and grouping. It starts
+// nothing, and when chat.launch is present it is the same folder.
+export interface ListedChat {
+  chat: ChatBinding;
+  updatedUnixMs: bigint;
+  cwd: string;
+}
 
 // Page means the edit applied. Conflict, invalid, forbidden and unavailable
 // carry no private settings.
@@ -786,11 +835,17 @@ export declare const WakeOutcome: Readonly<{ Accepted: "accepted"; Unsupported: 
 // TurnWake takes as wake. The integration starts the new turn so that its first
 // messages call is TurnWake with it, which marks the turn as woken, and the
 // turn then reads the message. chat is the chat as the agent program last
-// reported it through InboxOpenChat, given so the integration can find and
-// resume that chat; it is data, and no field of it names a program, argument or
-// permission. limit_host_tools true: the turn must run with the agent program's
-// own tools limited to reading and replying until the person allows more
-// through RequestFullTools.
+// reported it through InboxOpenChat, or, for a chat first found by its
+// integration's chat listing, as that listing reported it, given so the
+// integration can find and resume that chat; it is data, and no field of it
+// names a program, argument or permission. limit_host_tools true: the turn must
+// run with the agent program's own tools limited to reading and replying until
+// the person allows more through RequestFullTools. An integration that also
+// offers the verb wake_end takes the same request there and answers once the
+// turn its wake started for that context and pointer has ended: applied when
+// the program exited with code 0 and its own result reported success, otherwise
+// unavailable with reason ended:exit, ended:result, ended:killed, or
+// unknown_turn when it started no such turn.
 export interface WakeRequest {
   context: string;
   pointer: string;
@@ -826,6 +881,10 @@ export declare function decodeChatLaunch(data: Uint8Array): ChatLaunch;
 
 export declare function decodeChatSendRequest(data: Uint8Array): ChatSendRequest;
 
+export declare function decodeChatsRequest(data: Uint8Array): ChatsRequest;
+
+export declare function decodeChatsResult(data: Uint8Array): ChatsResult;
+
 export declare function decodeFullToolsRequest(data: Uint8Array): FullToolsRequest;
 
 export declare function decodeFullToolsResult(data: Uint8Array): FullToolsResult;
@@ -839,6 +898,8 @@ export declare function decodeInboxChange(data: Uint8Array): InboxChange;
 export declare function decodeInboxPage(data: Uint8Array): InboxPage;
 
 export declare function decodeInboxQuery(data: Uint8Array): InboxQuery;
+
+export declare function decodeListedChat(data: Uint8Array): ListedChat;
 
 export declare function decodeLoopEditResult(data: Uint8Array): LoopEditResult;
 
@@ -900,6 +961,10 @@ export declare function encodeChatLaunch(v: ChatLaunch): Uint8Array;
 
 export declare function encodeChatSendRequest(v: ChatSendRequest): Uint8Array;
 
+export declare function encodeChatsRequest(v: ChatsRequest): Uint8Array;
+
+export declare function encodeChatsResult(v: ChatsResult): Uint8Array;
+
 export declare function encodeFullToolsRequest(v: FullToolsRequest): Uint8Array;
 
 export declare function encodeFullToolsResult(v: FullToolsResult): Uint8Array;
@@ -913,6 +978,8 @@ export declare function encodeInboxChange(v: InboxChange): Uint8Array;
 export declare function encodeInboxPage(v: InboxPage): Uint8Array;
 
 export declare function encodeInboxQuery(v: InboxQuery): Uint8Array;
+
+export declare function encodeListedChat(v: ListedChat): Uint8Array;
 
 export declare function encodeLoopEditResult(v: LoopEditResult): Uint8Array;
 
@@ -976,6 +1043,10 @@ export declare function newChatLaunch(): ChatLaunch;
 
 export declare function newChatSendRequest(): ChatSendRequest;
 
+export declare function newChatsRequest(): ChatsRequest;
+
+export declare function newChatsResult(): ChatsResult;
+
 export declare function newEndpointDescription(): EndpointDescription;
 
 export declare function newEndpointDescriptionResult(): EndpointDescriptionResult;
@@ -1001,6 +1072,8 @@ export declare function newInboxChange(): InboxChange;
 export declare function newInboxPage(): InboxPage;
 
 export declare function newInboxQuery(): InboxQuery;
+
+export declare function newListedChat(): ListedChat;
 
 export declare function newLoopEditResult(): LoopEditResult;
 

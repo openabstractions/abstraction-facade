@@ -5,24 +5,21 @@ package readyhint
 import (
 	"context"
 	"path/filepath"
-	"strings"
 
 	"github.com/openabstractions/abstraction-storage/go/layout"
 	watch "github.com/openabstractions/abstraction-watch/go"
 )
 
-func installedRuntimeReadyChannel(endpoint string) (runtimeReadyChannel, error) {
-	dir := filepath.Dir(endpoint)
-	if strings.HasPrefix(endpoint, "xpc:") {
-		// Launchd's Mach service has no filesystem socket. Use the same
-		// account-owned control directory for its readiness marker.
-		var err error
-		dir, err = layout.RuntimeEndpointRoot()
-		if err != nil {
-			return runtimeReadyChannel{}, err
-		}
+// runtimeReadyChannelOf keys the marker by the whole endpoint. The installed
+// forms keep the marker name earlier releases watch; every other endpoint
+// gets its own marker in the endpoint's folder, or in the account's runtime
+// root for a launchd service.
+func runtimeReadyChannelOf(endpoint string) (runtimeReadyChannel, error) {
+	root, err := layout.RuntimeEndpointRoot()
+	if err != nil {
+		return runtimeReadyChannel{}, err
 	}
-	return runtimeReadyChannel{marker: filepath.Join(dir, ".runtime-v1-ready")}, nil
+	return runtimeReadyChannelIn(root, endpoint), nil
 }
 
 func (c runtimeReadyChannel) publish(ctx context.Context) error {

@@ -179,14 +179,16 @@ struct InboxChange {
  2: required string revision(length="0..128",pattern="no_control")
  3: required string holder(length="0..68",pattern="no_control")
  4: required i64 opened_unix_ms
-}(unknown_fields="grant",doc="opened binds one presence context to its actual retained native process. held identifies the registered holder. Same owner/status preserves revision. Handles and context labels grant no authority.")
+ 5: optional string reason(length="0..256",pattern="no_control",omit="zero")
+}(unknown_fields="grant",doc="opened binds one presence context to its actual retained native process. held identifies the registered holder. Same owner/status preserves revision. Handles and context labels grant no authority. reason is set only with forbidden and unavailable: forbidden names why the caller's own process or app is refused (caller:another_account, caller:another_session, caller:no_session_fact, caller:low_integrity, caller:sandboxed, caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on), and unavailable names the fact the runtime could not read this time (unread:binding, unread:process, unread:subject, unread:caller_session, unread:runtime_session). It is one fixed word, never a path, pid, session number or error text, and it grants nothing. A reader that does not know a word acts on the outcome alone.")
 struct ChatInboxChange {
  1: required Outcome outcome
  2: required string context(length="0..64",pattern="no_control")
  3: required string revision(length="0..128",pattern="no_control")
  4: required string holder(length="0..68",pattern="no_control")
  5: required i64 opened_unix_ms
-}(unknown_fields="grant",doc="Typed native chat open result. Empty chat_id opens only the actual source and returns empty context. For a bound chat the runtime returns its opaque store-scoped canonical receiving context. page allocates the stable address without advertising or replacing any receiver; declare that returned context on the native receiving instance and repeat the same source claim to open it. opened confirms exact native ownership. Labels, titles and returned addresses grant no authority. Legacy source/return routes lacking durable host-chat association remain unadopted and retain exact custody.")
+ 6: optional string reason(length="0..256",pattern="no_control",omit="zero")
+}(unknown_fields="grant",doc="Typed native chat open result. Empty chat_id opens only the actual source and returns empty context. For a bound chat the runtime returns its opaque store-scoped canonical receiving context. page allocates the stable address without advertising or replacing any receiver; declare that returned context on the native receiving instance and repeat the same source claim to open it. opened confirms exact native ownership. Labels, titles and returned addresses grant no authority. Legacy source/return routes lacking durable host-chat association remain unadopted and retain exact custody. reason is set only with forbidden and unavailable: forbidden names why the caller's own process or app is refused (caller:another_account, caller:another_session, caller:no_session_fact, caller:low_integrity, caller:sandboxed, caller:no_program, caller:no_account, caller:no_binding, app:not_turned_on), and unavailable names the fact the runtime could not read this time (unread:binding, unread:process, unread:subject, unread:caller_session, unread:runtime_session). It is one fixed word, never a path, pid, session number or error text, and it grants nothing. A reader that does not know a word acts on the outcome alone.")
 // One word of the fixed choice-hint vocabulary (last_exchanged, last_typed).
 typedef string InboxHint(length="1..32",pattern="ascii_name")
 struct Inbox {
@@ -385,14 +387,26 @@ enum WakeOutcome {
  4: unavailable
  5: invalid
  6: forbidden
-}(unknown="refuse",reader="act",doc="accepted: the integration owns starting the turn; it started it, or queued it in the agent program that is already running. unsupported: the agent program cannot run that turn now, with reason no_turn (it has no way to start one), untested (limit_host_tools is true and the integration cannot keep that limit on the installed version of the agent program) or host_tools (the program can never limit its own tools). not_found: reason chat, the agent program no longer has that chat; reason program, the agent program is not installed. unavailable: try again later. invalid: the request is malformed. forbidden: reserved for a transport refusal. After any outcome but accepted the message stays in the chat's mailbox until the chat reads it, and the runtime calls Wake again only for a later message.")
+}(unknown="refuse",reader="act",doc="accepted: the integration owns starting the turn; it started it, or queued it in the agent program that is already running. unsupported: the agent program cannot run that turn now, with reason no_turn (it has no way to start one), untested (limit_host_tools is true and the integration cannot keep that limit on the installed version of the agent program) or host_tools (the program can never limit its own tools). not_found: reason chat, the agent program no longer has that chat; reason program, the agent program is not installed. unavailable: try again later; reason busy: the agent program is open or runs a turn, and no turn began; reason not_started: the integration could not prepare the turn now, and no turn began; with no reason a turn may have started. invalid: the request is malformed. forbidden: reserved for a transport refusal. After any outcome but accepted the message stays in the chat's mailbox until the chat reads it, and the runtime calls Wake again only for a later message.")
 struct WakeRequest {
  1: required string context(length="1..64",pattern="no_control")
  2: required string pointer(length="1..128",pattern="no_control")
  3: required ChatBinding chat
  4: required bool limit_host_tools
-}(unknown_fields="refuse",doc="A message waits in a chat that is not reading its mailbox. context is the chat's mailbox, the context InboxOpenChat returned; it decides which chat is meant. pointer is the wake key of that message in that chat, the value TurnWake takes as wake. The integration starts the new turn so that its first messages call is TurnWake with it, which marks the turn as woken, and the turn then reads the message. chat is the chat as the agent program last reported it through InboxOpenChat, given so the integration can find and resume that chat; it is data, and no field of it names a program, argument or permission. limit_host_tools true: the turn must run with the agent program's own tools limited to reading and replying until the person allows more through RequestFullTools.")
+}(unknown_fields="refuse",doc="A message waits in a chat that is not reading its mailbox. context is the chat's mailbox, the context InboxOpenChat returned; it decides which chat is meant. pointer is the wake key of that message in that chat, the value TurnWake takes as wake. The integration starts the new turn so that its first messages call is TurnWake with it, which marks the turn as woken, and the turn then reads the message. chat is the chat as the agent program last reported it through InboxOpenChat, or, for a chat first found by its integration's chat listing, as that listing reported it, given so the integration can find and resume that chat; it is data, and no field of it names a program, argument or permission. limit_host_tools true: the turn must run with the agent program's own tools limited to reading and replying until the person allows more through RequestFullTools. An integration that also offers the verb wake_end takes the same request there and answers once the turn its wake started for that context and pointer has ended: applied when the program exited with code 0 and its own result reported success, otherwise unavailable with reason ended:exit, ended:result, ended:killed, or unknown_turn when it started no such turn.")
 struct WakeResult {
  1: required WakeOutcome outcome
  2: required string reason(length="0..64",pattern="ascii_lower_token")
 }(unknown_fields="grant",doc="reason is one of the words its outcome lists, or empty.")
+struct ListedChat {
+ 1: required ChatBinding chat
+ 2: required i64 updated_unix_ms(range="1..9223372036854775807")
+ 3: optional string cwd(length="1..4096",pattern="no_control",local="path",omit="zero")
+}(unknown_fields="grant",doc="One chat of the agent program, as its integration lists it. chat is set as the chat's own helper would report it through InboxOpenChat. updated_unix_ms is the last time the program changed the chat. cwd is the chat's working folder as the program records it, used for display and grouping. It starts nothing, and when chat.launch is present it is the same folder.")
+struct ChatsRequest {
+ 1: optional string cursor(length="0..512",pattern="no_control",omit="zero")
+}(unknown_fields="refuse",doc="Asks an agent integration's instance for its program's chats, newest first. An empty cursor starts at the newest chat, and any other cursor is the one the previous ChatsResult returned.")
+struct ChatsResult {
+ 1: required list<ListedChat> chats(length="0..1024")
+ 2: required string cursor(length="0..512",pattern="no_control")
+}(unknown_fields="grant",doc="One page of chats, newest first. An empty cursor means the listing is complete. The page holds as many chats as fit in one instance frame. The total has no limit.")

@@ -1,3 +1,4 @@
+import '../../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import nodeTest from 'node:test';

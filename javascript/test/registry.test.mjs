@@ -1,6 +1,7 @@
 // resolveRegistry binds the resolved abstraction.facade/registry@1 endpoint, and
 // describeEndpoint reads one endpoint's endpoint@1 Description through the
 // connector. From javascript/: node --test test/registry.test.mjs
+import '../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Machine} from '../index.js';

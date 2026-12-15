@@ -253,6 +253,16 @@ func validateDeclaredHost(h *registrationwire.AgentHost) error {
 	if h.Tested != nil && !validTested(h.Tested) {
 		return errors.New("tested")
 	}
+	seen := map[string]bool{}
+	for _, name := range h.Programs {
+		// A file name with no folder, unique without regard to case.
+		folded := strings.ToLower(name)
+		if name == "" || name == "." || name == ".." || len(name) > 255 || seen[folded] ||
+			strings.ContainsAny(name, `/\:<>"|?*`) || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") || !validPanelRelativePath(name) {
+			return errors.New("programs")
+		}
+		seen[folded] = true
+	}
 	return nil
 }
 

@@ -38,49 +38,30 @@ func TitleContains(title, name string) bool {
 	return folded != "" && strings.Contains(foldTitle(title), folded)
 }
 
-// titleConfusables are characters that read as the Latin letters of
-// "openabstractions" and of the catalogue apps' names: letters of other
-// scripts and small capitals, which NFKC keeps
-// apart; modifier (superscript) letters, which NFKC maps; the digit zero read
-// as o; and l, the digit one and their look-alikes, which fold with i because
-// a capital I reads as l.
+// titleConfusables are characters of other scripts that read as the Latin
+// letters of "openabstractions" and of the catalogue apps' names, and small
+// capitals, which NFKC keeps apart; the digit zero read as o; and l, the
+// digit one and their look-alikes, which fold with i because a capital I
+// reads as l. Compatibility forms come from nfkcLatin first.
 var titleConfusables = map[rune]rune{
-	'ԁ': 'd', 'ᴅ': 'd', 'ᵈ': 'd', 'х': 'x', 'χ': 'x', 'ˣ': 'x', 'υ': 'u', 'ս': 'u', 'ᴜ': 'u', 'ᵘ': 'u',
-	'l': 'i', '1': 'i', 'ӏ': 'i', 'ʟ': 'i', 'ˡ': 'i', 'ǀ': 'i',
+	'ԁ': 'd', 'ᴅ': 'd', 'х': 'x', 'χ': 'x', 'υ': 'u', 'ս': 'u', 'ᴜ': 'u',
+	'l': 'i', '1': 'i', 'ӏ': 'i', 'ʟ': 'i', 'ǀ': 'i',
 	'а': 'a', 'в': 'b', 'е': 'e', 'н': 'n', 'о': 'o', 'р': 'p', 'с': 'c', 'т': 't', 'і': 'i', 'ѕ': 's', 'ј': 'j',
 	'α': 'a', 'β': 'b', 'ε': 'e', 'η': 'n', 'ι': 'i', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'ν': 'v',
 	'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴇ': 'e', 'ɪ': 'i', 'ɴ': 'n', 'ᴏ': 'o', 'ᴘ': 'p', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't',
-	'ᵃ': 'a', 'ᵇ': 'b', 'ᶜ': 'c', 'ᵉ': 'e', 'ⁱ': 'i', 'ⁿ': 'n', 'ᵒ': 'o', 'ᵖ': 'p', 'ʳ': 'r', 'ˢ': 's', 'ᵗ': 't',
 	'0': 'o',
 }
 
 // foldTitle is the form ReservedApplicationTitle, SameFoldedName and
-// TitleReadsAs compare: the compatibility
-// normalisation (NFKC) of the look-alikes a title can use for these letters
-// (full-width forms, mathematical alphanumeric letters and digits, circled
-// letters), the
-// confusable letters above, letters and digits only (spaces, punctuation,
-// zero-width and other format characters and combining marks dropped), and
-// case folded. golang.org/x/text is not in this module, so the NFKC part
-// covers those ranges rather than every compatibility mapping.
+// TitleReadsAs compare: every compatibility form of a Latin letter or digit
+// as that letter (nfkcLatin), the confusable letters above, letters and
+// digits only (spaces, punctuation, joiners and other format characters and
+// combining marks dropped), and case folded.
 func foldTitle(title string) string {
 	var b strings.Builder
 	for _, r := range title {
-		switch {
-		case r >= 0xFF01 && r <= 0xFF5E:
-			r -= 0xFEE0
-		case r >= 0x1D400 && r <= 0x1D6A3:
-			if k := (r - 0x1D400) % 52; k < 26 {
-				r = 'A' + k
-			} else {
-				r = 'a' + k - 26
-			}
-		case r >= 0x1D7CE && r <= 0x1D7FF:
-			r = '0' + (r-0x1D7CE)%10
-		case r >= 0x24B6 && r <= 0x24CF:
-			r = 'a' + r - 0x24B6
-		case r >= 0x24D0 && r <= 0x24E9:
-			r = 'a' + r - 0x24D0
+		if latin, ok := nfkcLatin[r]; ok {
+			r = latin
 		}
 		r = unicode.ToLower(unicode.ToUpper(r))
 		if mapped, ok := titleConfusables[r]; ok {
@@ -118,4 +99,85 @@ func programStem(program string) string {
 		program = program[:i]
 	}
 	return program
+}
+
+// CleanTitleText is app-written text as a slot holds it: control and format
+// characters and blank letters removed, a joiner kept only between two
+// characters of a script that joins or of an emoji, and whitespace runs
+// read as one space.
+func CleanTitleText(text string) string {
+	runes := []rune(text)
+	var b strings.Builder
+	for i, r := range runes {
+		if (r == zwnj || r == zwj) && i > 0 && i+1 < len(runes) && joins(runes[i-1]) && joins(runes[i+1]) {
+			b.WriteRune(r)
+			continue
+		}
+		if unicode.IsControl(r) && !unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) || blankLetter(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+const (
+	zwnj = '\u200C'
+	zwj  = '\u200D'
+)
+
+// joins reports a character a joiner may stand beside in a title: a letter
+// or mark of a script other than Latin, such as Persian or Devanagari, or
+// an emoji and its modifiers.
+func joins(r rune) bool {
+	if blankLetter(r) {
+		return false
+	}
+	if unicode.IsLetter(r) || unicode.IsMark(r) {
+		return r > 0x024F && nfkcLatin[r] == 0
+	}
+	return unicode.Is(unicode.So, r) || unicode.Is(unicode.Sk, r) || r == '\uFE0F'
+}
+
+// blankLetter reports a letter that shows as blank space: the Hangul fillers
+// and the braille blank.
+func blankLetter(r rune) bool {
+	switch r {
+	case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800:
+		return true
+	}
+	return false
+}
+
+// mixedScriptTitle reports a title that mixes Latin letters with Cyrillic or
+// Greek letters, after the compatibility forms fold to Latin.
+func mixedScriptTitle(title string) bool {
+	var latin, other bool
+	for _, r := range title {
+		switch {
+		case unicode.Is(unicode.Latin, r):
+			latin = true
+		case nfkcLatin[r] != 0 && unicode.IsLetter(nfkcLatin[r]):
+			latin = true
+		case unicode.Is(unicode.Cyrillic, r), unicode.Is(unicode.Greek, r):
+			other = true
+		}
+	}
+	return latin && other
+}
+
+// LookAlikeTitle reports a title a person could take for OpenAbstractions or
+// for one of names: one that mixes scripts, one that folded begins with
+// "openabstractions", or one that folded equals a name.
+func LookAlikeTitle(title string, names ...string) bool {
+	title = CleanTitleText(title)
+	if mixedScriptTitle(title) || ReservedApplicationTitle(title) {
+		return true
+	}
+	for _, name := range names {
+		if SameFoldedName(title, name) {
+			return true
+		}
+	}
+	return false
 }

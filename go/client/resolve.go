@@ -76,6 +76,7 @@ const (
 	InferenceChatContract = "abstraction.inference/chat@1"
 	InferenceChatV2Contract = "abstraction.inference/chat@2"
 	InferenceChatV3Contract = "abstraction.inference/chat@3"
+	InferenceChatV4Contract = "abstraction.inference/chat@4"
 	InferencePreloadContract = "abstraction.inference/preload@1"
 	InferenceEmbedContract = "abstraction.inference/embed@1"
 	InferenceTranscriptionContract = "abstraction.inference/transcription@1"
@@ -558,6 +559,18 @@ func (m *Machine) ResolveInferenceChatV3(ctx context.Context, need Requirements)
 		return nil, err
 	}
 	return inferenceclient.NewChatV3WithTransport(transport), nil
+}
+
+// ResolveInferenceChatV4 binds abstraction.inference/chat@4. The chat service, version 4: reasoning levels max and on, stored message lists and text parts by digest.
+func (m *Machine) ResolveInferenceChatV4(ctx context.Context, need Requirements) (*inferenceapiwire.ChatV4Client, error) {
+	transport, err := m.resolve(ctx, "abstraction.inference", InferenceChatV4Contract, need)
+	if err != nil {
+		return nil, err
+	}
+	// A caller's time limit gains the longest wait a method of abstraction.inference/chat@4 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewChatV4Client(transport), nil
 }
 
 // ResolveInferencePreload binds abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: a coding assistant's first answer on a local 35B model took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead.

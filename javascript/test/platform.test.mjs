@@ -1,6 +1,7 @@
 // On a platform the runtime declares unsupported, resolving through the installed
 // runtime rejects with runtime_unavailable naming the platform, before the
 // connector is asked for a runtime. From javascript/: node --test test/platform.test.mjs
+import '../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Machine, ResolutionError, runtimeUnavailable, unsupportedPlatform} from '../index.js';
