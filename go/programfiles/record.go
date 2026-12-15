@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -165,6 +166,36 @@ func (v *Verifier) RecordProved(record string) (time.Time, bool) {
 	}
 	proved, _, ok := parseRecord(data)
 	return proved, ok
+}
+
+// RecordedFile is the folder an engine tree's record names and the SHA-256
+// it records for the file at path in it; ok is false for an unreadable
+// record, a record of placed files or one without path. It reads the record
+// as data and proves nothing about the files.
+func RecordedFile(record, path string) (root, sha string, ok bool) {
+	f, err := os.Open(record)
+	if err != nil {
+		return "", "", false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, recordLimit))
+	if err != nil {
+		return "", "", false
+	}
+	_, body, ok := parseRecord(data)
+	if !ok {
+		return "", "", false
+	}
+	root, lines, ok := recordLines(body)
+	if !ok || root == placedRoot {
+		return "", "", false
+	}
+	for _, line := range lines {
+		if line.path == path {
+			return root, line.sha, true
+		}
+	}
+	return "", "", false
 }
 
 // RecheckRecord re-hashes the files a record proves, an engine tree's or

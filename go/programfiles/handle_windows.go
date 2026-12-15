@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/openabstractions/abstraction-identity/fileid"
 )
 
 // Handle is one held file or folder: opened for reading with FILE_SHARE_READ
@@ -193,43 +195,14 @@ func (h *Handle) fileMeta() (meta, error) {
 	return m, nil
 }
 
-// fsctlReadFileUSNData is FSCTL_READ_FILE_USN_DATA: CTL_CODE(
-// FILE_DEVICE_FILE_SYSTEM, 58, METHOD_NEITHER, FILE_ANY_ACCESS).
-const fsctlReadFileUSNData = 0x000900eb
-
 // usn reads the file's update sequence number from the volume's change
 // journal through its open handle; it needs no administrator rights. NTFS
 // assigns a new USN on every data or attribute change, and no caller can
-// set it. ok is false when the read fails or the journal is off (a zero
-// USN), and the placed metadata shortcut is then not taken (Decision 2).
+// set it. ok is false when the read fails or the journal is off, and the
+// placed metadata shortcut is then not taken (Decision 2).
 func (h *Handle) usn() (uint64, bool) {
-	var buf [1024]byte
-	var n uint32
-	if err := windows.DeviceIoControl(h.h, fsctlReadFileUSNData, nil, 0, &buf[0], uint32(len(buf)), &n, nil); err != nil {
-		return 0, false
-	}
-	if n < 8 {
-		return 0, false
-	}
-	// USN_RECORD_V2 keeps the USN at byte 24 (64-bit file references);
-	// USN_RECORD_V3 at byte 40 (128-bit ones).
-	var at uint32
-	switch major := uint16(buf[4]) | uint16(buf[5])<<8; major {
-	case 2:
-		at = 24
-	case 3:
-		at = 40
-	default:
-		return 0, false
-	}
-	if n < at+8 {
-		return 0, false
-	}
-	var usn uint64
-	for i := uint32(0); i < 8; i++ {
-		usn |= uint64(buf[at+i]) << (8 * i)
-	}
-	return usn, usn != 0
+	usn, err := fileid.FileUSN(h.h)
+	return usn, err == nil
 }
 
 func (h *Handle) rootID() (rootID, error) {

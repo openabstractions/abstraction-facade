@@ -25,12 +25,15 @@ const (
 const (
 	DownloadOperatorReadAction  = "abstraction.download/operator.read"
 	DownloadScheduleRaiseAction = "abstraction.download/schedule.raise"
+	DownloadRestartAction       = "abstraction.download/operation.restart"
+	DownloadPartialDeleteAction = "abstraction.download/partial.delete"
 	DownloadOperatorResource    = "abstraction.download/operator@1"
 )
 
 // actionResource is the resource a mapped action is decided on.
 func actionResource(action string) string {
-	if action == DownloadOperatorReadAction || action == DownloadScheduleRaiseAction {
+	switch action {
+	case DownloadOperatorReadAction, DownloadScheduleRaiseAction, DownloadRestartAction, DownloadPartialDeleteAction:
 		return DownloadOperatorResource
 	}
 	return JobResource
@@ -75,6 +78,8 @@ var JobRightsActions = map[string]string{
 	// actions of its own [DL-O1].
 	"abstraction.download/operator@1#ListDownloads":  DownloadOperatorReadAction,
 	"abstraction.download/operator@1#RaiseOperation": DownloadScheduleRaiseAction,
+	"abstraction.download/operator@1#RestartOperation": DownloadRestartAction,
+	"abstraction.download/operator@1#DeletePartial": DownloadPartialDeleteAction,
 }
 
 // JobPolicyFromRights decides before each mapped job method on JobResource.

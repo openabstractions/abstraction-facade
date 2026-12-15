@@ -1508,6 +1508,7 @@ struct OAMessagesTurnWakeArguments {
     std::string instance;
     std::string source_context;
     std::string wake;
+    std::optional<std::string> blocked;
 };
 
 struct OAMessagesPersonTurnArguments {
@@ -4088,6 +4089,14 @@ inline void enc_oa_messages_turn_wake_arguments(std::string& out, const OAMessag
     esc(out, "wake");
     out += ": ";
     esc(out, v.wake);
+    if (v.blocked.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "blocked");
+        out += ": ";
+        esc(out, *v.blocked);
+    }
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -8383,6 +8392,10 @@ inline OAMessagesTurnWakeArguments decode_oa_messages_turn_wake_arguments(Reader
                 if (seen & 4u) r.refuse("duplicate_field");
                 seen |= 4u;
                 v.wake = r.str();
+            } else if (key == "blocked") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.blocked = r.str();
             } else {
                 r.refuse("unknown_field");
             }
@@ -10298,6 +10311,7 @@ virtual TurnWakeResult turn_wake(const std::string& instance,const std::string& 
 virtual TurnWakeResult person_turn(const std::string& instance,const std::string& source_context)=0;
 virtual LoopPage loops_for_person_with_cursor(const std::optional<std::string>&){return loops_for_person();}
 virtual ChatInboxChange inbox_open_chat_with_predecessor(const std::string& instance,const std::string& source_context,const std::string& status,const ChatBinding& binding,const std::optional<std::string>&){return inbox_open_chat(instance,source_context,status,binding);}
+virtual TurnWakeResult turn_wake_with_blocked(const std::string& instance,const std::string& source_context,const std::string& wake,const std::optional<std::string>&){return turn_wake(instance,source_context,wake);}
 };
 template<class Transport>struct MessagesClient:Messages{Transport& transport_;explicit MessagesClient(Transport&t):transport_(t){}
 private:
@@ -10445,10 +10459,20 @@ TurnWakeResult turn_wake(const std::string& instance,const std::string& source_c
 args.instance=instance;
 args.source_context=source_context;
 args.wake=wake;
+return send_turn_wake(args);}
+TurnWakeResult turn_wake_with_blocked(const std::string& instance,const std::string& source_context,const std::string& wake,const std::optional<std::string>& blocked)override{if(!detail::description_supports(described_arguments_,"TurnWake.blocked"))throw DispatchError("unknown_field");detail::OAMessagesTurnWakeArguments args;
+args.instance=instance;
+args.source_context=source_context;
+args.wake=wake;
+args.blocked=blocked;
+return send_turn_wake(args);}
+private:
+TurnWakeResult send_turn_wake(const detail::OAMessagesTurnWakeArguments& args){
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="TurnWake";detail::enc_oa_messages_turn_wake_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_turn_wake_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
+public:
 TurnWakeResult person_turn(const std::string& instance,const std::string& source_context)override{detail::OAMessagesPersonTurnArguments args;
 args.instance=instance;
 args.source_context=source_context;
@@ -10463,7 +10487,7 @@ struct MessagesDispatcher:FrameWriter,FrameExchanger{Messages&handler;explicit M
 template<class H,class=decltype(static_cast<Messages&>(*static_cast<H*>(nullptr)))>explicit MessagesDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/messages@1",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:3d07d199bf31fcd7d5d9d410299e914964b93549403e2f9d29e4635ea5b22f01";}
+std::string describe_service_definition_hash()const{return "sha256:ce7a29d2e376e5681e4d83f67caf5d989a902d6f14184830280c4a4febea269d";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/messages@1")throw DispatchError("unknown_service");
 if(v.method=="ObserveDelivery"){
@@ -10728,7 +10752,7 @@ Raw payload;detail::enc_oa_messages_request_full_tools_result(payload,value,1);d
 Raw invoke_turn_wake(const detail::OAMessagesTurnWakeArguments&args){
 TurnWakeResult result{};
 try{
-result=handler.turn_wake(args.instance,args.source_context,args.wake);
+result=handler.turn_wake_with_blocked(args.instance,args.source_context,args.wake,args.blocked);
 }catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
 try{
 detail::OAMessagesTurnWakeResult value;

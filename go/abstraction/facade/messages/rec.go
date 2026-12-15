@@ -2924,6 +2924,7 @@ type oaMessagesTurnWakeArguments struct {
 	Instance      string
 	SourceContext string
 	Wake          string
+	Blocked       *WakeBlocked
 }
 
 type oaMessagesPersonTurnArguments struct {
@@ -6325,6 +6326,14 @@ func encOAMessagesTurnWakeArguments(out []byte, v *oaMessagesTurnWakeArguments, 
 	out = esc(out, "wake")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Wake)
+	if v.Blocked != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "blocked")
+		out = append(out, ':', ' ')
+		out = esc(out, string(*v.Blocked))
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -14519,6 +14528,17 @@ func (r *reader) decodeOAMessagesTurnWakeArguments() (*oaMessagesTurnWakeArgumen
 					return nil, err
 				}
 				v.Wake = x
+			case "blocked":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word := WakeBlocked(x)
+				v.Blocked = &word
 			default:
 				return nil, r.refuse("unknown_field")
 			}
@@ -18986,6 +19006,21 @@ func (c *MessagesClient) RequestFullTools(instance, sourceContext string, reques
 	return
 }
 func (c *MessagesClient) TurnWake(instance, sourceContext, wake string) (result TurnWakeResult, err error) {
+	args := oaMessagesTurnWakeArguments{Instance: instance, SourceContext: sourceContext, Wake: wake}
+	return c.sendTurnWake(args)
+}
+
+// TurnWakeWithBlocked requires the extension in the retained session's Describe result.
+func (c *MessagesClient) TurnWakeWithBlocked(instance, sourceContext, wake string, blocked *WakeBlocked) (result TurnWakeResult, err error) {
+	if !c.describedArguments["TurnWake.blocked"] {
+		err = DispatchError("unknown_field")
+		return
+	}
+	args := oaMessagesTurnWakeArguments{Instance: instance, SourceContext: sourceContext, Wake: wake}
+	args.Blocked = blocked
+	return c.sendTurnWake(args)
+}
+func (c *MessagesClient) sendTurnWake(args oaMessagesTurnWakeArguments) (result TurnWakeResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -18995,7 +19030,6 @@ func (c *MessagesClient) TurnWake(instance, sourceContext, wake string) (result 
 			}
 		}
 	}()
-	args := oaMessagesTurnWakeArguments{Instance: instance, SourceContext: sourceContext, Wake: wake}
 	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/messages@1", Method: "TurnWake", Arguments: Raw(encOAMessagesTurnWakeArguments(nil, &args, 1))}
 	frame := encOAServiceFrame(nil, &v, 0)
 	if _, err = servicePayload(frame); err != nil {
@@ -19098,7 +19132,7 @@ func (d *MessagesDispatcher) ServiceContract() string { return "abstraction.faca
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *MessagesDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:3d07d199bf31fcd7d5d9d410299e914964b93549403e2f9d29e4635ea5b22f01"
+	return "sha256:ce7a29d2e376e5681e4d83f67caf5d989a902d6f14184830280c4a4febea269d"
 }
 func (d *MessagesDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -20071,7 +20105,13 @@ func (d *MessagesDispatcher) invokeTurnWake(h Messages, args *oaMessagesTurnWake
 		}
 	}()
 	var result TurnWakeResult
-	result, err = h.TurnWake(args.Instance, args.SourceContext, args.Wake)
+	if extended, ok := h.(interface {
+		TurnWakeWithBlocked(instance, sourceContext, wake string, _ *WakeBlocked) (TurnWakeResult, error)
+	}); ok {
+		result, err = extended.TurnWakeWithBlocked(args.Instance, args.SourceContext, args.Wake, args.Blocked)
+	} else {
+		result, err = h.TurnWake(args.Instance, args.SourceContext, args.Wake)
+	}
 	if err != nil {
 		return
 	}

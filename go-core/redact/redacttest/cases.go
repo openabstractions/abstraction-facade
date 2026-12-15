@@ -126,4 +126,30 @@ var Cases = []Case{
 	{"load /usr/lib/x86_64-linux-gnu/libvulkan.so.1 and Qwen2.5-Coder-32B-Instruct-Q4_K_M failed", "load /usr/lib/x86_64-linux-gnu/libvulkan.so.1 and Qwen2.5-Coder-32B-Instruct-Q4_K_M failed"},
 	{"job 123e4567-e89b-12d3-a456-426614174000 ended", "job 123e4567-e89b-12d3-a456-426614174000 ended"},
 	{"  surrounded  \r\n", "surrounded"},
+
+	// A JSON value with no quotes gets a quoted placeholder, so the JSON
+	// stays valid.
+	{`{"pass": 98765432109, "ok": true}`, `{"pass": "[redacted]", "ok": true}`},
+	{`{\"signature\": true}`, `{\"signature\": \"[redacted]\"}`},
+	// A JSON object or array after a secret-looking name stays whole; its
+	// members are judged by their own names.
+	{`{"output_tokens_details": {"reasoning_tokens": 7}, "token": {"api_key": "Inv3ntedKeyValue123"}}`, `{"output_tokens_details": {"reasoning_tokens": 7}, "token": {"api_key": "[redacted]"}}`},
+	// Under a secret name every string and number in the structure is
+	// hidden, and the JSON stays valid.
+	{`{"api_keys": ["Inv3ntedKeyOne", "Inv3ntedKeyTwo"], "n": 2}`, `{"api_keys": ["[redacted]", "[redacted]"], "n": 2}`},
+	{`{"password": {"value": "Inv3ntedPassword", "pin": 4321, "set": true}}`, `{"password": {"value": "[redacted]", "pin": "[redacted]", "set": true}}`},
+	{`{\"api_keys\": [\"Inv3ntedKeyOne\"]}`, `{\"api_keys\": [\"[redacted]\"]}`},
+	{`{"completion_tokens_details": {"reasoning_tokens": 7, "cached_tokens": 3}}`, `{"completion_tokens_details": {"reasoning_tokens": 7, "cached_tokens": 3}}`},
+	// A Python list or dict, or bare words, under a secret name are hidden
+	// the same way; each string keeps its own quotes.
+	{`api_keys=['Inv3ntedKeyOne', 'Inv3ntedKeyTwo']`, `api_keys=['[redacted]', '[redacted]']`},
+	{`password={Inv3ntedPass}`, `password={[redacted]}`},
+	{`secrets: {'primary': 'Inv3nted pass', 'rotated': True, 'n': 2}`, `secrets: {'primary': '[redacted]', 'rotated': True, 'n': [redacted]}`},
+	{`token={"a": "Inv3ntedOne"} next`, `token={"a": "[redacted]"} next`},
+	// A name that describes a secret, and a weak name before an identifier
+	// or a digest, stay readable in running text.
+	{"token_id=tk_42a cookie_name=sid authorization_id=az9 for the call", "token_id=tk_42a cookie_name=sid authorization_id=az9 for the call"},
+	{"asked key=asks.app.connect", "asked key=asks.app.connect"},
+	{"stored key=sha256:" + strings.Repeat("0123456789abcdef", 4), "stored key=sha256:" + strings.Repeat("0123456789abcdef", 4)},
+	{"password_name=Inv3ntedPassword", "password_name=[redacted]"},
 }

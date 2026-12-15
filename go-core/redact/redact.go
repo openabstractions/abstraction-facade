@@ -29,7 +29,7 @@ const Placeholder = "[redacted]"
 // whose name is a secretName, quoted (also with escaped quotes) or not, with
 // the credential after an auth scheme word; URL user information; a JWT;
 // keys with a known prefix (hf_, sk-, ghp_ and the other GitHub forms,
-// glpat-, xox?-); AWS access key ids; and any run of 32 or more base64, hex
+// glpat-, xox?-); AWS access key ids; Google API keys; and any run of 32 or more base64, hex
 // or percent-encoded characters that holds a digit and 16 or more
 // characters without a separator.
 //
@@ -112,18 +112,39 @@ func Values(text string) string {
 	return strings.Join(lines, "")
 }
 
-// values is the redaction of one line, before Line's long-run rule.
+// values is the redaction of one line, before Line's long-run rule. A line
+// holding none of shapeHints matches no rule below and is returned as is.
 func values(text string) string {
-	text = redactValues(text, authorizationName, valueRest)
-	text = redactValues(text, authorizationBare, valueSchemeRest)
-	text = urlCredentials.ReplaceAllString(text, "${1}"+Placeholder+"@")
-	text = redactValues(text, flagName, valueWord)
-	text = redactValues(text, fieldName, valueWord)
-	text = redactValues(text, phraseName, valuePhrase)
-	text = redactValues(text, bearerName, valueWord)
-	text = prefixedKey.ReplaceAllString(text, "${1}"+Placeholder)
-	text = jwt.ReplaceAllString(text, Placeholder)
-	return awsKeyID.ReplaceAllString(text, Placeholder)
+	if !hinted(text) {
+		return text
+	}
+	text = redactValues(text, authorizationName.FindAllStringIndex, valueRest)
+	text = redactValues(text, authorizationBare.FindAllStringIndex, valueSchemeRest)
+	text = urlCredentials.replace(text, true, "@")
+	text = redactValues(text, flagNames, valueWord)
+	text = redactValues(text, fieldNames, valueWord)
+	text = redactValues(text, phraseNames, valuePhrase)
+	text = redactValues(text, bearerName.FindAllStringIndex, valueWord)
+	text = prefixedKey.replace(text, true, "")
+	text = jwt.replace(text, false, "")
+	text = awsKeyID.replace(text, false, "")
+	return googleKey.replace(text, false, "")
+}
+
+// shapeHints are lower-case fragments, one of which every match of values'
+// rules contains: a secret name word, a header name, bearer, a URL, or a key
+// prefix.
+var shapeHints = []string{"key", "auth", "pass", "pw", "sig", "token", "secret", "credential", "cookie", "bearer", "://", "eyj", "akia", "asia", "hf_", "sk-", "gh", "github_pat_", "glpat-", "xox", "aiza"}
+
+// hinted reports whether text holds a shapeHints fragment, in any case.
+func hinted(text string) bool {
+	lower := strings.ToLower(text)
+	for _, hint := range shapeHints {
+		if strings.Contains(lower, hint) {
+			return true
+		}
+	}
+	return false
 }
 
 // Escape sequences a terminal reads: CSI (ESC [ ... final), OSC (ESC ] ...
@@ -155,14 +176,6 @@ func normalize(text string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// secretName is a name whose value is redacted: one holding token, key,
-// secret, password, passwd, passphrase, credential or signature anywhere,
-// or auth, pass, pw, pwd or sig as a whole part of it (x-auth, db_pwd,
-// --pass, sig; never author, bypass or signal). Each part around the word
-// is at most 64 characters, as in the node pack's Python reading, whose
-// backtracking engine is cubic on an unbounded run of name characters.
-const secretName = `(?:[\w.-]{0,64}(?:token|key|secret|passw(?:or)?d|passphrase|credential|signature)[\w.-]{0,64}|(?:[\w.-]{0,64}[_.-])?(?:auth|pass|pwd|pw|sig)(?:[_.-][\w.-]{0,64})?\b)`
-
 // strongWords mark a name as a credential's own. A name holding only key or
 // token (tokens, monkey, primary key) lets a short count through: weakName.
 var strongWords = []string{"secret", "pass", "credential", "auth", "pw", "sig"}
@@ -192,48 +205,33 @@ func shortCount(value string) bool {
 	return true
 }
 
-// Names each followed by the value redactValues replaces. A name may close
-// its own quote, escaped or not, before the separator; > separates an XML
-// element's name from its text.
-var (
-	authorizationName = regexp.MustCompile(`(?i)\b(?:(?:proxy-)?authorization|(?:set-)?cookie)(?:\\?["'])?\s*[:=]\s*`)
-	// "Authorization Basic <credential>" with no separator: redacted when
-	// the word after the name is an auth scheme (valueSchemeRest).
-	authorizationBare = regexp.MustCompile(`(?i)\b(?:proxy-)?authorization\s+`)
-	flagName          = regexp.MustCompile(`(?i)(?:^|\s)--?` + secretName + `(?:\s*=\s*|\s+)`)
-	// => is one separator: a name never ends on its =, which would leave
-	// only > before the value.
-	fieldName  = regexp.MustCompile(`(?i)\b` + secretName + `(?:\\?["'])?\s*(?:=>|[:=>])\s*`)
-	phraseName = regexp.MustCompile(`(?i)\b` + secretName + `\s+(?:is|was|are)(?:\s*:)?\s+`)
-	bearerName = regexp.MustCompile(`(?i)\bbearer\b[\s:=]*|\bbearer`)
-)
+// flagNames, fieldNames and phraseNames find a secret name (names_match.go)
+// in a flag, a field and a phrase.
+func flagNames(text string, _ int) [][]int   { return findNames(text, ruleFlag) }
+func fieldNames(text string, _ int) [][]int  { return findNames(text, ruleField) }
+func phraseNames(text string, _ int) [][]int { return findNames(text, rulePhrase) }
 
 // authSchemes are words that open an Authorization value; a field whose value
 // starts with one has the credential after it redacted too.
 var authSchemes = map[string]bool{"bearer": true, "basic": true, "digest": true, "token": true, "negotiate": true}
 
-var (
-	// User information holds no quote or backslash, so a match never runs
-	// from one quoted JSON value into the next.
-	urlCredentials = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@"'\\]+@`)
-	prefixedKey    = regexp.MustCompile(`\b(hf_|sk-|gh[pousr]_|github_pat_|glpat-|xox[abprs]-)[A-Za-z0-9_\-]+`)
-	jwt            = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*`)
-	awsKeyID       = regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)
-	longToken      = regexp.MustCompile(`[A-Za-z0-9+/=_%-]{32,}`)
-)
-
-// digestPrefix ends the text before a content digest: sha256:<64 hex> names
-// bytes, not a credential, and stays readable.
-var digestPrefix = regexp.MustCompile(`(?i)\bsha256:$`)
+// digestBefore reports sha256:, at a word boundary, just before i: a
+// content digest names bytes, not a credential, and stays readable. Only
+// the seven bytes before i are read.
+func digestBefore(text string, i int) bool {
+	const prefix = "sha256:"
+	n := i - len(prefix)
+	return n >= 0 && strings.EqualFold(text[n:i], prefix) && (n == 0 || !wordChar(text[n-1]))
+}
 
 // redactLongTokens replaces each secretShaped run, except a 64-hex digest
 // right after sha256:.
 func redactLongTokens(text string) string {
 	var b strings.Builder
 	last := 0
-	for _, m := range longToken.FindAllStringIndex(text, -1) {
+	for _, m := range longTokenRuns(text) {
 		run := text[m[0]:m[1]]
-		if !secretShaped(run) || len(run) == 64 && isHex(run) && digestPrefix.MatchString(text[:m[0]]) {
+		if !secretShaped(run) || len(run) == 64 && isHex(run) && digestBefore(text, m[0]) {
 			continue
 		}
 		b.WriteString(text[last:m[0]])
@@ -299,10 +297,10 @@ var commonWords = map[string]bool{
 // redactValues replaces the value after each match of name. A quoted value,
 // with plain or escaped quotes, is redacted to its closing quote, spaces
 // included; an unclosed quote to the end.
-func redactValues(text string, name *regexp.Regexp, form valueForm) string {
+func redactValues(text string, name func(string, int) [][]int, form valueForm) string {
 	var b strings.Builder
 	last := 0
-	for _, m := range name.FindAllStringIndex(text, -1) {
+	for _, m := range name(text, -1) {
 		if m[0] < last {
 			continue
 		}
@@ -311,13 +309,34 @@ func redactValues(text string, name *regexp.Regexp, form valueForm) string {
 		if value == "" || strings.HasPrefix(text[start:], Placeholder) || form == valuePhrase && commonWords[strings.ToLower(strings.TrimRight(value, ".:!"))] {
 			continue
 		}
+		judged := form != valueRest && form != valueSchemeRest
+		name := nameIn(text[m[0]:m[1]])
+		// token_id=7, cookie_name=sid: the name describes a secret.
+		if judged && DescribedName(name) {
+			continue
+		}
+		// An unquoted { or [ opens a JSON object or array. Under a secret
+		// name every value in it is hidden; under any other name each
+		// member is judged by its own name. The structure stays valid.
+		if judged && start == m[1] && (value[0] == '{' || value[0] == '[') {
+			if !SecretName(name) {
+				continue
+			}
+			closed := structureEnd(text, start)
+			b.WriteString(text[last:start])
+			b.WriteString(hideStructure(text[start:closed], placeholderFor(text[m[0]:m[1]], true)))
+			last = closed
+			continue
+		}
 		// tokens: 4096, monkey: 5: a count after a name that only holds key
 		// or token. Never after a credential's own name (strongWords).
-		if form != valueRest && form != valueSchemeRest && shortCount(value) && weakName(text[m[0]:m[1]]) {
+		// key=asks.app.connect, key=sha256:<hex>: a dotted identifier or a
+		// digest after such a name.
+		if judged && weakName(text[m[0]:m[1]]) && (shortCount(value) || identifierValue(value)) {
 			continue
 		}
 		b.WriteString(text[last:start])
-		b.WriteString(Placeholder)
+		b.WriteString(placeholderFor(text[m[0]:m[1]], start == m[1]))
 		last = end
 	}
 	if last == 0 {
@@ -325,6 +344,21 @@ func redactValues(text string, name *regexp.Regexp, form valueForm) string {
 	}
 	b.WriteString(text[last:])
 	return b.String()
+}
+
+// placeholderFor is the placeholder for a value after name. A JSON name in
+// quotes whose value had none (a number, true, false or null) gets a quoted
+// placeholder, so the JSON stays valid; an escaped quote stays escaped.
+func placeholderFor(name string, unquoted bool) string {
+	switch {
+	case !unquoted:
+		return Placeholder
+	case strings.Contains(name, `\"`):
+		return `\"` + Placeholder + `\"`
+	case strings.Contains(name, `"`):
+		return `"` + Placeholder + `"`
+	}
+	return Placeholder
 }
 
 // valueSpan is the value starting at i, without its quotes.
@@ -375,3 +409,130 @@ func wordEnd(text string) int {
 	}
 	return len(text)
 }
+
+// nameIn is the name inside a matched name and its separator.
+func nameIn(match string) string {
+	i := 0
+	for i < len(match) && !wordChar(match[i]) {
+		i++
+	}
+	j := i
+	for j < len(match) && nameChar(match[j]) {
+		j++
+	}
+	return match[i:j]
+}
+
+// identifierValue reports a value that names a thing: a dotted identifier
+// of letters (asks.app.connect) or a sha256: digest.
+func identifierValue(value string) bool {
+	if rest, ok := strings.CutPrefix(value, "sha256:"); ok {
+		return len(rest) == 64 && strings.Trim(rest, "0123456789abcdefABCDEF") == ""
+	}
+	if !strings.Contains(value, ".") || strings.HasPrefix(value, ".") || strings.HasSuffix(value, ".") {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if c := value[i]; !(c >= 'a' && c <= 'z' || c == '.' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// structureEnd is where the JSON object or array opening at start closes,
+// or the text's end. Strings, with escaped or plain quotes, are skipped.
+func structureEnd(text string, start int) int {
+	depth := 0
+	for i := start; i < len(text); i++ {
+		switch text[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		case '"', '\'':
+			i = stringEnd(text, i, false) - 1
+		case '\\':
+			if i+1 < len(text) && text[i+1] == '"' {
+				i = stringEnd(text, i, true) - 1
+			}
+		}
+	}
+	return len(text)
+}
+
+// stringEnd is the end of the string opening at i: after its closing " or
+// ', or \" when escaped.
+func stringEnd(text string, i int, escaped bool) int {
+	if escaped {
+		for j := i + 2; j < len(text); j++ {
+			if text[j] == '\\' && j+1 < len(text) {
+				if text[j+1] == '"' {
+					return j + 2
+				}
+				j++
+			}
+		}
+		return len(text)
+	}
+	quote := text[i]
+	for j := i + 1; j < len(text); j++ {
+		switch text[j] {
+		case '\\':
+			j++
+		case quote:
+			return j + 1
+		}
+	}
+	return len(text)
+}
+
+// hideStructure hides every value in a JSON object or array, or a Python
+// one with ' strings and bare words: a string becomes the placeholder in its
+// own quotes, a number or other bare word quoted, the placeholder in the
+// structure's quoting. Keys, a string or word before :, and true, false,
+// null, True, False and None stay.
+func hideStructure(s, quoted string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		c := s[i]
+		escaped := c == '\\' && i+1 < len(s) && s[i+1] == '"'
+		end, value := i+1, quoted
+		switch {
+		case c == '"' || c == '\'' || escaped:
+			end = stringEnd(s, i, escaped)
+			q := s[i : i+1]
+			if escaped {
+				q = s[i : i+2]
+			}
+			value = q + Placeholder + q
+		case strings.IndexByte(structureBytes, c) < 0:
+			for end < len(s) && strings.IndexByte(structureBytes, s[end]) < 0 {
+				end++
+			}
+			if structureLiterals[s[i:end]] {
+				b.WriteString(s[i:end])
+				i = end
+				continue
+			}
+		default:
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if k := skipSpaces(s, end); k < len(s) && s[k] == ':' {
+			b.WriteString(s[i:end])
+		} else {
+			b.WriteString(value)
+		}
+		i = end
+	}
+	return b.String()
+}
+
+// structureBytes end a bare word in a structure.
+const structureBytes = "{}[],: \t\n\f\r\"'\\"
+
+var structureLiterals = map[string]bool{"true": true, "false": true, "null": true, "True": true, "False": true, "None": true}

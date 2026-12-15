@@ -5,6 +5,8 @@ pub use abstraction_router_api as wire;
 
 /// The contract identity of resolve_router.
 pub const ROUTER_CONTRACT: &str = "abstraction.router/router@1";
+/// The contract identity of resolve_router_residents.
+pub const ROUTER_RESIDENTS_CONTRACT: &str = "abstraction.router/residents@1";
 
 /// The abstraction.router services a facade machine resolves: one resolve call per
 /// service, named from its wire name.
@@ -15,6 +17,12 @@ pub trait RouterMachine<C: abstraction_facade_service::Connector> {
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::RouterClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
+    /// Bind abstraction.router/residents@1. Load and free the models hosts hold, for the Panel's Models page and any caller its rights allow.
+    fn resolve_router_residents(
+        &self,
+        guarantees: Vec<String>,
+        scope: abstraction_facade_service::wire::Scope,
+    ) -> Result<wire::ResidentsClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
 }
 impl<C: abstraction_facade_service::Connector> RouterMachine<C> for abstraction_facade_service::Machine<C> {
     fn resolve_router(
@@ -23,5 +31,12 @@ impl<C: abstraction_facade_service::Connector> RouterMachine<C> for abstraction_
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::RouterClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>> {
         Ok(wire::RouterClient::new(self.resolve_service(ROUTER_CONTRACT, guarantees, scope)?))
+    }
+    fn resolve_router_residents(
+        &self,
+        guarantees: Vec<String>,
+        scope: abstraction_facade_service::wire::Scope,
+    ) -> Result<wire::ResidentsClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>> {
+        Ok(wire::ResidentsClient::new(self.resolve_service(ROUTER_RESIDENTS_CONTRACT, guarantees, scope)?))
     }
 }

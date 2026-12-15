@@ -1107,6 +1107,7 @@ class _MessagesTurnWakeArguments:
     instance: str = ""
     source_context: str = ""
     wake: str = ""
+    blocked: WakeBlocked | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -3893,6 +3894,9 @@ def _write_oa_messages_turn_wake_arguments(out, v, depth):
         _size = len(v.wake.encode("utf-8", "surrogatepass"))
         if _size > 128: raise Refusal("bad_value", 0)
     if isinstance(v.wake, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.wake): raise Refusal("bad_value", 0)
+    if v.blocked is not None:
+        if not isinstance(v.blocked, str):
+            raise Refusal("wrong_type", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -3911,6 +3915,13 @@ def _write_oa_messages_turn_wake_arguments(out, v, depth):
     _esc(out, "wake")
     out += b": "
     _esc(out, v.wake)
+    if v.blocked is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "blocked")
+        out += b": "
+        _esc(out, v.blocked)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -8761,6 +8772,11 @@ def _read_oa_messages_turn_wake_arguments(r):
                     raise r.refuse("duplicate_field")
                 seen |= 4
                 v.wake = r.string()
+            elif key == "blocked":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.blocked = r.string()
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -8782,6 +8798,8 @@ def _read_oa_messages_turn_wake_arguments(r):
     _size = len(v.wake.encode("utf-8", "surrogatepass"))
     if _size > 128: raise r.refuse("bad_value")
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.wake): raise r.refuse("bad_value")
+    if v.blocked is not None:
+        v.blocked = _open_enum(WakeBlocked, v.blocked)
     return v
 
 
@@ -10488,7 +10506,7 @@ _SERVICE_RECORDS = {
     "OAMessagesReadForPersonArguments": (_MessagesReadForPersonArguments, [("message_id", "string", "never"), ]),
     "OAMessagesStopForPersonArguments": (_MessagesStopForPersonArguments, [("message_id", "string", "never"), ]),
     "OAMessagesRequestFullToolsArguments": (_MessagesRequestFullToolsArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("request", "FullToolsRequest", "never"), ]),
-    "OAMessagesTurnWakeArguments": (_MessagesTurnWakeArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("wake", "string", "never"), ]),
+    "OAMessagesTurnWakeArguments": (_MessagesTurnWakeArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("wake", "string", "never"), ("blocked", "enum", "absent"), ]),
     "OAMessagesPersonTurnArguments": (_MessagesPersonTurnArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ]),
     "OABoxChatsOpenArguments": (_BoxChatsOpenArguments, [("chat_id", "string", "never"), ]),
     "OABoxChatsRetainChatsArguments": (_BoxChatsRetainChatsArguments, [("chats", "list<BoxChat>", "never"), ("complete", "bool", "never"), ]),
@@ -10711,18 +10729,16 @@ class Messages:
         raise NotImplementedError
 
     def request_full_tools(self, instance: str, source_context: str, request: FullToolsRequest) -> FullToolsResult:
-        """S5 promotion (decisions/RULING-2026-11-22-S5-reply-only.md): the actual
-        retained native owner of this chat asks whether the person allowed one
-        sender's messages to use all of its tools in one thread, and with ask
-        raises the runtime's person-only question. The runtime asks as itself;
-        no answerer, responder or agent answers it, and only the person's Allow
-        through the Panel or its popup counts. The answer is kept in the
-        runtime's memory per account, receiving program and chat, sender and
-        sender chat. It ends at the first of 24 hours after the answer, either
-        chat's inbox closing, and a runtime restart. One question is open per
-        receiving program; a second request answers pending with its id. After
-        Not now or an unanswered close, the receiving chat asks again only after
-        10 minutes. Remote callers cannot invoke it."""
+        """Kept for integrations built before 0.9.1. It raises the ordinary
+        first-use question for the calling program's permission on the sender
+        chat. The actual retained native owner of this chat names a sender chat
+        whose message reached it. The call reads the calling program's rule
+        application.message_full_tools on app:<sender>/chat/<sender chat>, then
+        on app:<sender>. With ask and no rule it raises or joins the first-use
+        question, with the calling program as its requester, and answers pending
+        with its id. The person's Allow is a Rights rule that lasts until the
+        person turns it off or either app is removed. Remote callers cannot
+        invoke it."""
         raise NotImplementedError
 
     def turn_wake(self, instance: str, source_context: str, wake: str) -> TurnWakeResult:
@@ -10730,8 +10746,10 @@ class Messages:
         its current turn: a key this runtime projected on this inbox's own
         headers, or empty when the turn ended or a person's turn began. While
         set, every message this inbox sends carries the chain of the message
-        that key was projected for. It grants, acknowledges and wakes nothing.
-        Remote callers cannot invoke it."""
+        that key was projected for. blocked states that the owner's program
+        could not start a turn for wake; the runtime records it for this inbox
+        until a turn starts. It grants, acknowledges and wakes nothing. Remote
+        callers cannot invoke it."""
         raise NotImplementedError
 
     def person_turn(self, instance: str, source_context: str) -> TurnWakeResult:
@@ -10825,7 +10843,7 @@ class MessagesClient(Messages):
     def inbox_open_chat(self, instance: str, source_context: str, status: str, binding: ChatBinding) -> ChatInboxChange:
         return self._send_inbox_open_chat(instance, source_context, status, binding,None, self._transport)
 
-    def inbox_open_chat_with_predecessor(self, instance: str, source_context: str, status: str, binding: ChatBinding,predecessor: str | None) -> ChatInboxChange:
+    def inbox_open_chat_with_predecessor(self, instance: str, source_context: str, status: str, binding: ChatBinding, predecessor: str | None) -> ChatInboxChange:
         if self._transport is not self._described_transport or "InboxOpenChat.predecessor" not in self._described_arguments:
             raise DispatchError("unknown_field")
         return self._send_inbox_open_chat(instance, source_context, status, binding,predecessor, self._described_transport)
@@ -10986,6 +11004,14 @@ class MessagesClient(Messages):
         return _result.value
 
     def turn_wake(self, instance: str, source_context: str, wake: str) -> TurnWakeResult:
+        return self._send_turn_wake(instance, source_context, wake,None, self._transport)
+
+    def turn_wake_with_blocked(self, instance: str, source_context: str, wake: str, blocked: WakeBlocked | None) -> TurnWakeResult:
+        if self._transport is not self._described_transport or "TurnWake.blocked" not in self._described_arguments:
+            raise DispatchError("unknown_field")
+        return self._send_turn_wake(instance, source_context, wake,blocked, self._described_transport)
+
+    def _send_turn_wake(self, instance, source_context, wake,blocked, _session_transport):
         _service_check("string", instance)
         _service_check("string", source_context)
         _service_check("string", wake)
@@ -10993,9 +11019,12 @@ class MessagesClient(Messages):
         _args.instance = instance
         _args.source_context = source_context
         _args.wake = wake
+        if blocked is not None:
+            _service_check("enum", blocked)
+            _args.blocked = blocked
         _arguments = _service_encode(_write_oa_messages_turn_wake_arguments, _args, 1)
         _service_decode(_read_oa_messages_turn_wake_arguments, _arguments, 1)
-        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "TurnWake", _arguments), "abstraction.facade/messages@1", "TurnWake")
+        _payload = _service_response(_service_exchange(_session_transport, "abstraction.facade/messages@1", "TurnWake", _arguments), "abstraction.facade/messages@1", "TurnWake")
         _result = _service_decode(_read_oa_messages_turn_wake_result, _payload, 1)
         return _result.value
 
@@ -11343,7 +11372,11 @@ class MessagesDispatcher:
 
     def _invoke_turn_wake(self, args):
         try:
-            result = self.handler.turn_wake(args.instance, args.source_context, args.wake)
+            extended = getattr(self.handler, "turn_wake_with_blocked", None)
+            if callable(extended):
+                result = extended(args.instance, args.source_context, args.wake,args.blocked if args.blocked is not None else None)
+            else:
+                result = self.handler.turn_wake(args.instance, args.source_context, args.wake)
         except ServiceError:
             raise
         except Exception:

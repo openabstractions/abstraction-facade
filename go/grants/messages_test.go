@@ -18,7 +18,7 @@ func TestMessageDirectionFirstUseIsPersonOnly(t *testing.T) {
 			t.Fatal("message direction escaped exact person-only consent", resource)
 		}
 		verb, object, ok := FirstUseWords(ApplicationMessageAction, resource)
-		if !ok || verb != "send messages" || !strings.Contains(object, "which receives them as tasks in its own chat and can act on them, also while you are away") {
+		if !ok || verb != "send tasks" || !strings.HasSuffix(object, "'s chats") {
 			t.Fatal("message consequence omitted", verb, object)
 		}
 	}

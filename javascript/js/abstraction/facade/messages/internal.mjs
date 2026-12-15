@@ -2694,6 +2694,9 @@ function writeOAMessagesTurnWakeArguments(out, v, depth) {
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw new Refusal("bad_value",0);
   { const n = ENC.encode(v.wake).length; if (n > 128) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.wake)) throw new Refusal("bad_value",0);
+    if (v.blocked !== null) {
+    if (typeof v.blocked !== "string") throw new Refusal("wrong_type",0);
+    }
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -2712,6 +2715,14 @@ function writeOAMessagesTurnWakeArguments(out, v, depth) {
   esc(out, "wake");
   out.ascii(": ");
   esc(out, v.wake);
+  if (v.blocked !== undefined && v.blocked !== null) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "blocked");
+    out.ascii(": ");
+    esc(out, v.blocked);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -4098,7 +4109,7 @@ function newOAMessagesRequestFullToolsArguments() {
 }
 
 function newOAMessagesTurnWakeArguments() {
-  return { instance: "", sourceContext: "", wake: "" };
+  return { instance: "", sourceContext: "", wake: "", blocked: null };
 }
 
 function newOAMessagesPersonTurnArguments() {
@@ -7427,6 +7438,10 @@ function readOAMessagesTurnWakeArguments(r) {
         if (seen & 4) throw r.refuse("duplicate_field");
         seen |= 4;
         v.wake = r.string();
+      } else if (key === "blocked") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.blocked = r.string();
       } else {
         throw r.refuse("unknown_field");
       }
@@ -8746,7 +8761,7 @@ _serviceRecords["OAMessagesWaitArguments"] = [["instance","string","never"],["co
 _serviceRecords["OAMessagesReadForPersonArguments"] = [["messageId","string","never"],];
 _serviceRecords["OAMessagesStopForPersonArguments"] = [["messageId","string","never"],];
 _serviceRecords["OAMessagesRequestFullToolsArguments"] = [["instance","string","never"],["sourceContext","string","never"],["request","FullToolsRequest","never"],];
-_serviceRecords["OAMessagesTurnWakeArguments"] = [["instance","string","never"],["sourceContext","string","never"],["wake","string","never"],];
+_serviceRecords["OAMessagesTurnWakeArguments"] = [["instance","string","never"],["sourceContext","string","never"],["wake","string","never"],["blocked","string","absent"],];
 _serviceRecords["OAMessagesPersonTurnArguments"] = [["instance","string","never"],["sourceContext","string","never"],];
 _serviceRecords["OABoxChatsOpenArguments"] = [["chatId","string","never"],];
 _serviceRecords["OABoxChatsRetainChatsArguments"] = [["chats","list<BoxChat>","never"],["complete","bool","never"],];
@@ -9082,15 +9097,25 @@ export class MessagesClient {
   }
 
   async turnWake(instance, sourceContext, wake) {
+    return this.#sendTurnWake(instance, sourceContext, wake,undefined, this._transport);
+  }
+
+  async turnWakeWithBlocked(instance, sourceContext, wake, blocked) {
+    if (this._transport !== this.#describedTransport || !this.#describedArguments.has("TurnWake.blocked")) throw new DispatchError("unknown_field");
+    return this.#sendTurnWake(instance, sourceContext, wake, blocked,this.#describedTransport);
+  }
+
+  async #sendTurnWake(instance, sourceContext, wake, blocked,_sessionTransport) {
     const _args = newOAMessagesTurnWakeArguments();
     _args.instance = instance;
     _args.sourceContext = sourceContext;
     _args.wake = wake;
+    if (blocked !== undefined) _args.blocked = blocked;
     _serviceCheck("OAMessagesTurnWakeArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesTurnWakeArguments, _args, 1);
     _serviceDecode(readOAMessagesTurnWakeArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.facade/messages@1", "TurnWake", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/messages@1", "TurnWake", _payload);
+    const _frame = await _serviceExchange(_sessionTransport, _request, "abstraction.facade/messages@1", "TurnWake", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "TurnWake");
     const _result = _serviceDecode(readOAMessagesTurnWakeResult, _reply, 1);
     return _result.value;

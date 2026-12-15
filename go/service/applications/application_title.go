@@ -3,6 +3,8 @@ package applications
 import (
 	"strings"
 	"unicode"
+
+	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 )
 
 // ReservedApplicationTitle reports a title an application may not register
@@ -82,4 +84,31 @@ func foldTitle(title string) string {
 		}
 	}
 	return b.String()
+}
+
+// DisplayTitle is the one name a person reads for a registered app, in the
+// Panel and in every popup: its registered title, else its registered name.
+// A title that reads as OpenAbstractions (ReservedApplicationTitle) shows as
+// the program's file name and "(registered app)".
+func DisplayTitle(d wire.ApplicationDescriptor) string {
+	if ReservedApplicationTitle(d.Title) {
+		return programStem(d.Program) + " (registered app)"
+	}
+	if strings.TrimSpace(d.Title) != "" {
+		return d.Title
+	}
+	return d.Name
+}
+
+// programStem is a program's file name without its extension, split on
+// either path separator, since a record names a Windows program on every
+// platform.
+func programStem(program string) string {
+	if i := strings.LastIndexAny(program, `/\`); i >= 0 {
+		program = program[i+1:]
+	}
+	if i := strings.LastIndex(program, "."); i > 0 {
+		program = program[:i]
+	}
+	return program
 }

@@ -83,6 +83,14 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			Operations: []string{"abstraction.download/operator@1#RaiseOperation"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.download/operator@1"}, Disclosure: "Move any app's download ahead of other apps' as interactive.",
 			Lifecycle: "Any download in the receiving account; a raise outlives a restart and cannot be lowered.", FirstUse: wire.PermissionFirstUseNone, Served: true},
+		{Action: "abstraction.download/operation.restart", OwnerContract: "abstraction.download/operator@1",
+			Operations: []string{"abstraction.download/operator@1#RestartOperation"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
+			EnforcedBy: []string{"abstraction.download/operator@1"}, Disclosure: "Start any app's cancelled or failed download again from the bytes it kept.",
+			Lifecycle: "Any ended download in the receiving account; the new download belongs to the app whose download it was.", FirstUse: wire.PermissionFirstUseExact, Served: true},
+		{Action: "abstraction.download/partial.delete", OwnerContract: "abstraction.download/operator@1",
+			Operations: []string{"abstraction.download/operator@1#DeletePartial"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
+			EnforcedBy: []string{"abstraction.download/operator@1"}, Disclosure: "Delete the bytes any app's ended download kept in OpenAbstractions' work folder.",
+			Lifecycle: "Any ended download in the receiving account; the record stays and the app's own files are untouched.", FirstUse: wire.PermissionFirstUseNone, Served: true},
 		{Action: "abstraction.facade/application.activate", OwnerContract: "abstraction.facade/applications@2",
 			Operations: []string{"abstraction.facade/applications@2#Activate"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.facade/applications@2"}, Disclosure: "Bring up registered app and report readiness.",
@@ -100,9 +108,9 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			EnforcedBy: []string{"abstraction.facade/messages@1"}, Disclosure: "Ask this registered receiver to read any of your conversations with it and work in them with the tools and access they have, also while you are away. Only you can allow this direction.",
 			Lifecycle: "One native sender, or one paired computer by its pinned key, to one receiver image, enrollment and approved recipe; covers the receiver's existing conversations and its own OA conversation. A permit granted under an earlier sentence is asked again. One receiver start per hour; each attempt consumes the pair budget.", FirstUse: wire.PermissionFirstUseExact, Served: true},
 		{Action: ApplicationMessageFullToolsAction, OwnerContract: "abstraction.facade/messages@1",
-			Operations: []string{"abstraction.facade/messages@1#Wait"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (exact app:<sending agent>)",
-			EnforcedBy: []string{"abstraction.facade/messages@1"}, Disclosure: "Use all of this agent's tools in a turn that a message from the named agent started. Without it such a turn may only read and reply.",
-			Lifecycle: "One receiving agent program and one exact sending agent; person-only, set on the Panel's Permissions page, never asked at first use. It applies until removed.", FirstUse: wire.PermissionFirstUseNone, Served: true},
+			Operations: []string{"abstraction.facade/messages@1#Wait"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (exact app:<sending agent>/chat/<sender chat>, or app:<sending agent> for every chat)",
+			EnforcedBy: []string{"abstraction.facade/messages@1"}, Disclosure: "Work with all of this app's tools on tasks from the named agent's chat, also while you are away. Without it such a turn may only read and reply.",
+			Lifecycle: "One receiving app and one sending agent's chat, asked at first use and answered only by the person; every chat of a sender is set on the Panel's Permissions page. It lasts until the person turns it off or either app is removed.", FirstUse: wire.PermissionFirstUseExact, Served: true},
 		{Action: ApplicationMessageRetainAction, OwnerContract: "abstraction.facade/box-chats@1",
 			Operations:      []string{"abstraction.facade/box-chats@1#Open", "abstraction.facade/box-chats@1#RetainChats"},
 			ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (own exact app:<boxed app>)",
@@ -197,6 +205,14 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			Operations: []string{"abstraction.router/router@1#Pick"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.router/router@1"}, Disclosure: "Select server; no execution by router.",
 			Lifecycle: "Routing across all models/servers; actual inference needs complete per selected host.", FirstUse: wire.PermissionFirstUseNone, Served: true},
+		{Action: "abstraction.router/resident.load", OwnerContract: "abstraction.router/residents@1",
+			Operations: []string{"abstraction.router/residents@1#Load"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (abstraction.router/residents@1)",
+			EnforcedBy: []string{"abstraction.router/residents@1"}, Disclosure: "Load a model on any model server on this computer ahead of its first request; admitted as a request would be (ROUTE-R1).",
+			Lifecycle: "Every model server on this computer; names no host. Operator programs but the question presenter hold it by installation; another app is asked at need and the answer persists (ROUTE-R4).", FirstUse: wire.PermissionFirstUseExact, Served: true},
+		{Action: "abstraction.router/resident.unload", OwnerContract: "abstraction.router/residents@1",
+			Operations: []string{"abstraction.router/residents@1#Unload"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (abstraction.router/residents@1)",
+			EnforcedBy: []string{"abstraction.router/residents@1"}, Disclosure: "Free the memory a model holds on any model server on this computer; a running call ends first and the model loads again at its next request. Past the person's keep switch only the person acts (ROUTE-R1, ROUTE-R2).",
+			Lifecycle: "Every model server on this computer; names no host. Operator programs but the question presenter hold it by installation; another app is asked at need and the answer persists (ROUTE-R4).", FirstUse: wire.PermissionFirstUseExact, Served: true},
 		{Action: "abstraction.storage/borrow", OwnerContract: "abstraction.storage/loan@1",
 			Operations: []string{"abstraction.storage/loan@1#Borrow"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (model:<storage manifest id>)",
 			EnforcedBy: []string{"abstraction.storage/loan@1"}, Disclosure: "Borrow a model's memory for an engine the caller launches: read-only handles in the caller's process, never a path. Return and Loans reach the caller's own loans only.",
@@ -277,6 +293,11 @@ func FirstUseMode(action, resource string) wire.PermissionFirstUse {
 	}
 	if action == ApplicationMessageAction && !applicationMessageResource(resource) && !pairedMessageResource(resource) {
 		return wire.PermissionFirstUseNone
+	}
+	if action == ApplicationMessageFullToolsAction {
+		if _, _, ok := MessageFullToolsResource(resource); !ok {
+			return wire.PermissionFirstUseNone
+		}
 	}
 	if action == ApplicationReceiveAction && !applicationMessageResource(resource) {
 		return wire.PermissionFirstUseNone

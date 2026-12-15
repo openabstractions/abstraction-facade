@@ -146,21 +146,21 @@
           "abstraction.facade/messages@1#Wait"
         ],
         "resource_profile": "abstraction.rights/legacy-exact-string@1",
-        "resource_type": "string (exact app:\u003csending agent\u003e)",
+        "resource_type": "string (exact app:\u003csending agent\u003e/chat/\u003csender chat\u003e, or app:\u003csending agent\u003e for every chat)",
         "enforced_by": [
           "abstraction.facade/messages@1"
         ],
-        "disclosure": "Use all of this agent's tools in a turn that a message from the named agent started. Without it such a turn may only read and reply.",
-        "lifecycle": "One receiving agent program and one exact sending agent; person-only, set on the Panel's Permissions page, never asked at first use. It applies until removed.",
-        "first_use": "none",
+        "disclosure": "Work with all of this app's tools on tasks from the named agent's chat, also while you are away. Without it such a turn may only read and reply.",
+        "lifecycle": "One receiving app and one sending agent's chat, asked at first use and answered only by the person; every chat of a sender is set on the Panel's Permissions page. It lasts until the person turns it off or either app is removed.",
+        "first_use": "exact",
         "served": true
       },
       "label": "abstraction.facade/application.message_full_tools",
       "supported_selectors": [],
       "first_use_selectors": [],
-      "collection": "One receiving agent program and one exact sending agent; person-only, set on the Panel's Permissions page, never asked at first use. It applies until removed.",
+      "collection": "One receiving app and one sending agent's chat, asked at first use and answered only by the person; every chat of a sender is set on the Panel's Permissions page. It lasts until the person turns it off or either app is removed.",
       "all_effect": "",
-      "request_type": "string (exact app:\u003csending agent\u003e)"
+      "request_type": "string (exact app:\u003csending agent\u003e/chat/\u003csender chat\u003e, or app:\u003csending agent\u003e for every chat)"
     },
     {
       "definition": {

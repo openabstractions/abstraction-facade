@@ -79,7 +79,10 @@ func FirstUseWords(action, resource string) (verb, object string, ok bool) {
 			return "send messages", "to " + definitionQuote(strings.TrimPrefix(target, "app:")) + " on paired computer " + definitionQuote(peer) + ", which receives them as tasks in its own chat and can act on them there, also while you are away", true
 		}
 		name := strings.TrimPrefix(resource, "app:")
-		return "send messages", "to " + definitionQuote(name) + ", which receives them as tasks in its own chat and can act on them, also while you are away", true
+		return "send tasks", "to " + definitionQuote(name) + "'s chats", true
+	case ApplicationMessageFullToolsAction:
+		sender, _, valid := MessageFullToolsResource(resource)
+		return "work on tasks", "from " + definitionQuote(sender), valid
 	case ApplicationReceiveAction:
 		name := strings.TrimPrefix(resource, "app:")
 		return "use the name", definitionQuote(name) + "; other apps reach it by that name, and no other app can take it", true

@@ -280,48 +280,23 @@ allows them. Their original accepted receipts keep their identities. A local
 loop refusal returns `forbidden` with reason `loop` and includes the limit in
 `loop_replies` when available.
 
-RequestFullTools is the S5 promotion
-(decisions/RULING-2026-11-28-s5-promotion.md). The actual native owner of a
-chat names one local sender (`app:<name>`) and that sender's chat. The two
-chats must share a thread, meaning a message passed between them; otherwise
-the call is forbidden. The sender chat is the one the sending program
-declares as its return route. Any process of that program can send under it,
-so the boundary is the sender program. Until messages@2, the thread is that pair of chats,
-and a later exchange between the same two chats is covered too. That is a
-recorded limit.
+RequestFullTools is kept for integrations built before 0.9.1. It raises the
+ordinary first-use question for the calling program's permission on the
+sender chat. The actual native owner of a chat names one local sender
+(`app:<name>`) and that sender's chat. The two chats must share a thread,
+meaning a message passed between them; otherwise the call is forbidden. The
+requester is the program bound to the call. The call reads the caller's rule
+on `app:<sender>/chat/<sender chat>`, then on `app:<sender>`: a permit answers
+`allowed` and a Block `not_allowed`. Without `ask` and with no rule it answers
+`not_allowed`. With `ask` it raises or joins the first-use question and
+answers `pending` with the question's id, or `not_allowed` while the person's
+recent Not now stands. Every chat waiting on the question is told the answer.
+The sending program declares its own chat id, so the boundary against the
+sender is the sender program. That is a recorded limit.
 
-Without `ask` the call reads the answer that stands. With `ask` and no answer
-standing, the runtime asks the person as itself with the runtime-only,
-runtime-bound question `messages.full_tools`, which names both chats by
-title. Titles are application text, cut at 64 characters. `pending` carries
-the question's id. No responder lists or answers the question (asks
-`PersonOnly`, ASK-O17). The runtime counts only an operator Allow recorded on
-that exact question before it expires after 15 minutes.
-
-An Allow lifts reply-only for that sender's wake turns in that thread for
-that account, receiving program and chat. It ends at the first of:
-- 24 hours after the answer;
-- either chat's inbox closing;
-- a runtime restart.
-
-It writes no Messages, Rights or Asks rule.
-
-Pacing:
-- One question is open per chat pair. A repeat for the same pair answers
-  `pending` with its own question's id; another chat pair gets its own
-  question and id. A caller gets only its own question's id.
-- Questions appear one popup at a time, one after another. At most four
-  questions are open per receiving program and 16 per account. At either
-  limit the call answers `pending` without a question id.
-- After Not now, including closing the popup, that chat pair asks again in 10
-  minutes. An unanswered question starts no pause: it answers `pending`, and
-  the next need asks again.
-
-Tests: `TestMessagesFullToolsOnlyThePersonAllowsOneThreadFor24Hours`,
-`TestMessagesFullToolsEndsWithAnInboxAndPacesNotNow`,
-`TestMessagesFullToolsBoundsOpenQuestions`,
-`TestMessagesFullToolsAsksOnlyForTheOwnersThread` and
-`TestMessagesFullToolsThroughTheRuntimeOnlyThePanelAllows`.
+Tests: `TestFullToolsQuestionNamesTheReceivingApp`,
+`TestFullToolsAllowSurvivesFailedModelCallAndReopenedInboxes` and
+`TestFullToolsTwoChatsAskingAtOnceGetTheirQuestion`.
 
 Hosts persist a submitted high-water per independent host/native binding and
 submit only a nonempty greater key. They re-observe before submitting an
@@ -562,16 +537,15 @@ Held by `serve/messages_choose_chat_windows_test.go`,
 ## Full tool use for a peer-started turn (S5)
 
 `grants.ApplicationMessageFullToolsAction`
-(`abstraction.facade/application.message_full_tools`) is the receiving
-agent's own rule on `app:<sending agent>`: a turn a message from that sender
+(`abstraction.facade/application.message_full_tools`) is the receiving app's
+own permission on `app:<sender>/chat/<sender chat>`, or on `app:<sender>` for
+every chat of that sender. A turn that a message from that sender chat
 started may use all of the receiver's tools. Without it the turn is
-reply-only (architect ruling 2026-11-22, `decisions/RULING-2026-11-22-S5-reply-only.md`;
-the enforcement is in `mcp-gateway/CONTRACT.md`, MCPG-R1). Only the person
-sets it, on the Panel's Permissions page under "Messages between agents"; it
-is never asked at first use, sits in the sensitive class, and every change is
-an Activity line. The runtime registers it in its rights catalogue wherever
-Messages run. Held by `grants/definitions_test.go`
-(`TestMessageFullToolsIsPersonOnlyAndNeverAsked`).
+reply-only (the enforcement is in `mcp-gateway/CONTRACT.md`, MCPG-R1). It is
+asked at first use in the sensitive class, and only the person answers. A
+yes lasts until the person turns it off or either app is removed. The rule on
+every chat of a sender is set on the Panel only. Held by
+`grants/definitions_test.go` (`TestMessageFullToolsAskedForOneSenderChat`).
 
 ## Local machine pairing control (planned 0.8)
 
@@ -1390,7 +1364,8 @@ renders each section generically on the app's page. Kinds: `status`,
 `commands`, `settings`, `folders`, `pane` and `agent`. An `agent` section is
 the core's Assistant identity group: the state `ReadAgentEnrollment` answers
 and the link to the person's enrollment page, where `SetAgentEnrollment` and
-its person-only Keep decide. A `commands` section's `inputs` fill one member
+its person-only Keep decide; an install that ASK-R12 counts as the person's
+Keep decides the same way. A `commands` section's `inputs` fill one member
 per command: `entity` draws one button per entity of the section's context
 whose kind is in the command's `targets`, at most 16, and sends the entity
 id; `folder` opens the Panel's native folder picker and sends the picked
@@ -1509,6 +1484,11 @@ carries no wake ticket on the wire; `SendChat` and `Reply` for the chat's own me
 full tools in one woken conversation. The shared code is the gateway library
 `mcp-gateway/gateway`, which every helper links. `conformance/agent` runs
 this contract over the real runtime.
+A chat's retained native owner may state through `TurnWake` `blocked` that its
+program could not start a turn. The runtime records it as it records its own
+wake verb's answer. Send results and listings then answer `receiver_watching`
+false with that `wake_blocked`, until a nonempty `TurnWake` or a `PersonTurn`
+for that inbox.
 
 **[FAC-AI8] Box chats.** A chat that runs in a box reaches OA messaging
 through `abstraction.facade/box-chats@1`, which the runtime serves at the

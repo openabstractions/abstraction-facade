@@ -175,15 +175,20 @@ func MessagePermissionNames(names []string) string {
 // MessagePermissionQuestion is the question's heading (architect popup
 // ruling 2026-11-10, row 4).
 func MessagePermissionQuestion(sender string, receivers []string) string {
-	return "Allow " + sender + " to send tasks to " + MessagePermissionNames(receivers) + "?"
+	chats := make([]string, len(receivers))
+	for i, receiver := range receivers {
+		chats[i] = receiver + "'s"
+	}
+	return "Allow " + sender + " to send tasks to " + MessagePermissionNames(chats) + " chats?"
 }
 
-// MessagePermissionBody is the question's one body sentence.
+// MessagePermissionBody is the question's one body sentence. Working on the
+// tasks with all of a receiver's tools is that receiver's own question.
 func MessagePermissionBody(receivers []string) string {
 	if len(receivers) == 1 {
-		return "It can act on them while you're away."
+		return "It can read and answer them. It asks you before it works on them with all its tools."
 	}
-	return "They can act on them while you're away."
+	return "They can read and answer them. Each asks you before it works on them with all its tools."
 }
 
 // MessagePermissionDetails is what the question's details add: where the

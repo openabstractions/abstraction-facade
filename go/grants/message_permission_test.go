@@ -133,11 +133,11 @@ func TestMessagePermissionWords(t *testing.T) {
 		receivers                     []string
 		title, body, allowed, refused string
 	}{
-		{[]string{"OpenCode"}, "Allow Codex to send tasks to OpenCode?", "It can act on them while you're away.",
+		{[]string{"OpenCode"}, "Allow Codex to send tasks to OpenCode's chats?", "It can read and answer them. It asks you before it works on them with all its tools.",
 			"Codex can send messages to OpenCode.", "Codex can't send messages to OpenCode."},
-		{[]string{"Claude", "OpenCode"}, "Allow Codex to send tasks to Claude and OpenCode?", "They can act on them while you're away.",
+		{[]string{"Claude", "OpenCode"}, "Allow Codex to send tasks to Claude's and OpenCode's chats?", "They can read and answer them. Each asks you before it works on them with all its tools.",
 			"Codex can send messages to Claude and OpenCode.", "Codex can't send messages to Claude and OpenCode."},
-		{[]string{"Claude", "OpenCode", "Gemini"}, "Allow Codex to send tasks to Claude, OpenCode and Gemini?", "They can act on them while you're away.",
+		{[]string{"Claude", "OpenCode", "Gemini"}, "Allow Codex to send tasks to Claude's, OpenCode's and Gemini's chats?", "They can read and answer them. Each asks you before it works on them with all its tools.",
 			"Codex can send messages to Claude, OpenCode and Gemini.", "Codex can't send messages to Claude, OpenCode and Gemini."},
 	} {
 		if got := MessagePermissionQuestion("Codex", c.receivers); got != c.title {

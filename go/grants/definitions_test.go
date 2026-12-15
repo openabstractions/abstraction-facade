@@ -103,8 +103,23 @@ func TestDefinitionsCoverGeneratedActionOwnersAndKeepUnservedOperationsExplicit(
 			t.Fatal("lookup claims an unserved operation")
 		}
 	}
-	if len(PermissionDefinitions()) != 61 {
-		t.Fatal("expected 61 definitions including the self-only Holds action, the person-only message full-tools rule, the boxed app message retention, the download operator's two actions, the model borrow, the resource lend and the receiver name")
+	// Every defined action reads in person words wherever a person sees it:
+	// a question, the Panel's permission rows and a joined set.
+	samples := []string{"", "model:example", "credential:example", "output:image", ContentRemoveAccount}
+	for _, d := range PermissionDefinitions() {
+		described := false
+		for _, resource := range samples {
+			if words, ok := PersonWords(d.Action, resource); ok && words != "" {
+				described = true
+				break
+			}
+		}
+		if !described {
+			t.Errorf("%s has no person words in set_words.go", d.Action)
+		}
+		if _, ok := setMembership[d.Action]; !ok {
+			t.Errorf("%s has no row in set_membership.go", d.Action)
+		}
 	}
 	read, ok := PermissionDefinition(host.ConfigKeyReadAction)
 	if !ok || read.OwnerContract != "abstraction.config/reader@2" || read.FirstUse != wire.PermissionFirstUseNone || len(read.EnforcedBy) != 2 {
@@ -196,18 +211,29 @@ func TestCredentialDefinitionAdmitsOnlyExactNamedUseAndExplainsSlotLifetime(t *t
 	}
 }
 
-// S5 ruling 2026-11-22: the pair rule that lifts a peer-started turn's
-// reply-only limit is never asked at first use, and no answerer may answer it.
-func TestMessageFullToolsIsPersonOnlyAndNeverAsked(t *testing.T) {
+// The receiving app asks for full tools on one sender chat at first use, in
+// the sensitive class; the rule on every chat of a sender is set on the
+// Panel only.
+func TestMessageFullToolsAskedForOneSenderChat(t *testing.T) {
 	d, ok := PermissionDefinition(ApplicationMessageFullToolsAction)
-	if !ok || !d.Served || d.FirstUse != wire.PermissionFirstUseNone || d.OwnerContract != "abstraction.facade/messages@1" {
+	if !ok || !d.Served || d.FirstUse != wire.PermissionFirstUseExact || d.OwnerContract != "abstraction.facade/messages@1" {
 		t.Fatalf("full-tools definition = %+v, %v", d, ok)
 	}
-	if FirstUseMode(ApplicationMessageFullToolsAction, "app:codex") != wire.PermissionFirstUseNone {
-		t.Fatal("full tool use became askable at first use")
+	chat := MessageFullToolsChatResource("claude", "chat-1")
+	if chat != "app:claude/chat/chat-1" {
+		t.Fatal(chat)
 	}
-	if FirstUseTier(ApplicationMessageFullToolsAction, "app:codex", TierFacts{}) == asks.TierRoutine {
+	if FirstUseMode(ApplicationMessageFullToolsAction, chat) != wire.PermissionFirstUseExact {
+		t.Fatal("one sender chat is not asked at first use")
+	}
+	if FirstUseMode(ApplicationMessageFullToolsAction, "app:claude") != wire.PermissionFirstUseNone {
+		t.Fatal("every chat of a sender became askable")
+	}
+	if FirstUseTier(ApplicationMessageFullToolsAction, chat, TierFacts{}) != asks.TierSensitive {
 		t.Fatal("an answerer could allow full tool use for a peer")
+	}
+	if verb, object, ok := FirstUseWords(ApplicationMessageFullToolsAction, chat); !ok || verb != "work on tasks" || object != "from “claude”" {
+		t.Fatal(verb, object, ok)
 	}
 }
 

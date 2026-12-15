@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	dwire "github.com/openabstractions/abstraction-download/go/abstraction/download/operators"
 	wire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 )
 
@@ -153,13 +154,23 @@ func TestProjectionPreservesFullKeysCodecsAndFiniteBundle(t *testing.T) {
 	if err != nil || len(bundle.Members) != 6 || bundle.BundleRef != "abstraction.credentials/full-control@1" || bundle.DefinitionDigest == "" {
 		t.Fatalf("finite bundle changed: %+v, %v", bundle, err)
 	}
-	// The download layer owns its operator's two actions (DL-O1).
+	// The download layer owns its operator's actions (DL-O1).
 	var downloads catalogue
 	if err := json.Unmarshal(files[filepath.Join("openabstractions-flat", "abstraction-download", "RIGHTS.json")], &downloads); err != nil {
 		t.Fatal(err)
 	}
-	if len(downloads.Definitions) != 2 || len(downloads.Bundles) != 0 {
-		t.Fatalf("download projection: %d definitions, %d bundles; want its operator's two actions", len(downloads.Definitions), len(downloads.Bundles))
+	var projected []string
+	for _, raw := range downloads.Definitions {
+		d, err := wire.DecodeSelectorPermissionDefinition(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		projected = append(projected, d.Definition.Action)
+	}
+	slices.Sort(projected)
+	owned := slices.Sorted(slices.Values(dwire.ResourceActions))
+	if !slices.Equal(projected, owned) || len(downloads.Bundles) != 0 {
+		t.Fatalf("download projection: %v, %d bundles; want its operator's actions %v", projected, len(downloads.Bundles), owned)
 	}
 	for _, owner := range []string{"cas", "identity", "watch", "rights"} {
 		var empty catalogue

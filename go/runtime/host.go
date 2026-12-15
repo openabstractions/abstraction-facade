@@ -79,7 +79,7 @@ type Options struct {
 	// SourcePolicyFromRights does not inherit grants for OA history.
 	LogSourcePolicy logservice.SourcePolicy
 	// LogProtectedSources is the protected path for a native source the
-	// unelevated runtime is denied (logging LOG-N1). Nil keeps the denial.
+	// unelevated runtime is denied. Nil keeps the denial.
 	LogProtectedSources logservice.ProtectedSourceReads
 	// ModelRegistry explicitly selects model providers. Nil leaves lookup absent.
 	ModelRegistry *model.Registry
@@ -96,6 +96,9 @@ type Options struct {
 	// unavailable.
 	RouterPolicy      routerservice.Policy
 	RouterHostListing routerservice.HostListing
+	// RouterResidents serves residents@1 beside router@1: Load and Unload
+	// of the models hosts hold. Nil answers unsupported.
+	RouterResidents routerservice.Residents
 	// RouterGuarantees are supplied by the native composition implementing
 	// those semantics. The default declares no additional guarantee.
 	RouterGuarantees []string
@@ -111,7 +114,7 @@ type Options struct {
 	ResourceEnforcer func(context.Context, *identity.Peer, string, string) bool
 	// ResourceTablePolicy gates reading other programs' rows, for example
 	// ResourceTablePolicyFromRights. Without it every read of the holders
-	// reads unavailable; with it a refused caller still reads its own (RES-T4).
+	// reads unavailable; with it a refused caller still reads its own.
 	ResourceTablePolicy resourceservice.Policy
 	// Storage exposes content only through the explicitly supplied digest policy.
 	Storage         storage.Store
@@ -127,8 +130,8 @@ type Options struct {
 	// state provider; nil uses a bounded CAS file store.
 	StorageWriteRecordPath string
 	StorageWriteRecords    casapi.Store
-	// StorageWriterGuard adds the write guard and its ledger to the writer
-	// (storage STO-W14, STO-W15). Nil writes without a floor or budget.
+	// StorageWriterGuard adds the write guard and its ledger to the writer.
+	// Nil writes without a floor or budget.
 	StorageWriterGuard *storageservice.WriterGuard
 	// StorageChangesPolicy adds the change-observation contract on the storage
 	// endpoint; it authorizes each call, and StoragePolicy filters each object.
@@ -152,8 +155,8 @@ type Options struct {
 	// QuestionOperator explicitly authorizes the human-answering integration.
 	// Nil keeps operator methods unavailable to application clients.
 	QuestionOperator asksservice.AuthorizeOperator
-	// QuestionOperatorAnswers additionally admits each operator answer
-	// (asks ASK-O17); nil admits every authorized operator.
+	// QuestionOperatorAnswers additionally admits each operator answer;
+	// nil admits every authorized operator.
 	QuestionOperatorAnswers asksservice.AuthorizeOperator
 	// QuestionServingScope is the runtime's own owner scope, kept to the
 	// peers QuestionServing admits: the serving runtime process
@@ -171,16 +174,15 @@ type Options struct {
 	// whether the call is a responder wait.
 	QuestionResponderRefusal func(*identity.Peer, bool) bool
 	// QuestionChoiceResponder checks an enrolled assistant answering a
-	// shared ordinary choice (asks ASK-R9). Nil keeps those methods refused.
+	// shared ordinary choice. Nil keeps those methods refused.
 	QuestionChoiceResponder asksservice.AuthorizeChoiceResponder
-	// QuestionAnsweringRequest asks for an answerer's enrollment (asks
-	// ASK-R10). Nil keeps responder@1 RequestAnswering forbidden.
+	// QuestionAnsweringRequest asks for an answerer's enrollment. Nil keeps responder@1 RequestAnswering forbidden.
 	QuestionAnsweringRequest asksservice.RequestAnswering
 	// QuestionAskPolicy decides each application Ask, for example
 	// AskPolicyFromRights. Nil keeps same-account Program proof.
 	QuestionAskPolicy asksservice.AskPolicy
-	// QuestionBoxResolver reads how the person knows a box a question names
-	// (asks ASK-B1). Nil refuses every question about a box.
+	// QuestionBoxResolver reads how the person knows a box a question names.
+	// Nil refuses every question about a box.
 	QuestionBoxResolver asksservice.ResolveBox
 	// QuestionBoxAdmit and QuestionBoxAnswer check each question about a box
 	// before it is asked and finish its answer's effect before the asker
@@ -191,7 +193,7 @@ type Options struct {
 	QuestionPermissionPrepare asksservice.PreparePermission
 	QuestionPermissionObserve asksservice.ObservePermission
 	// QuestionNotificationPolicy and QuestionNotificationBlocked decide
-	// abstraction.asks/notification.post (ASK-N1, ASK-N6). Together they serve
+	// abstraction.asks/notification.post. Together they serve
 	// notification@1, and notification-operator@1 beside QuestionOperator.
 	// The runtime's job host confirms referenced operations and posts
 	// operation_end notifications when their operation ends.
@@ -208,7 +210,7 @@ type Options struct {
 	RightsSelectorEnforcer rightsservice.AuthorizeSelectorEnforcer
 	// RightsOperator explicitly authorizes policy administration; nil omits its contract.
 	RightsOperator rightsservice.AuthorizeOperator
-	// RightsOperatorChanges routes every operator edit (rights RIGHTS-O17);
+	// RightsOperatorChanges routes every operator edit;
 	// nil lets every authorized operator edit directly.
 	RightsOperatorChanges rightsservice.OperatorChanges
 	RightsFirstUseAllow   rightsservice.ApplyFirstUseAllow
@@ -257,7 +259,7 @@ type Options struct {
 	// JobOfferRequestLookup supplies the local delivery owner with Job's check
 	// for an accepted offer operation before the executor can deliver work.
 	JobOfferRequestLookup func(func(context.Context, string) ([]byte, bool, error))
-	// JobResultLinked hears each name LinkResult makes (JOB-A17); nil
+	// JobResultLinked hears each name LinkResult makes; nil
 	// hears nothing. It must return at once.
 	JobResultLinked func(acceptanceprovider.ResultLinked)
 	// JobResultHeld is asked, before a linked result is collected, whether
@@ -267,11 +269,10 @@ type Options struct {
 	// authorization. Nil retains same-owner Program-proven access plus JobPolicy.
 	// It supplies no rights-service lookup by itself.
 	JobMethodPolicy acceptanceprovider.MethodPolicy
-	// JobStanding decides accepted work again while it runs, asking nobody
-	// (abstraction-job JOB-A18); nil decides nothing again.
+	// JobStanding decides accepted work again while it runs, asking nobody;
+	// nil decides nothing again.
 	// JobStandingChanges, when set, subscribes a recheck of every unfinished
-	// job to each committed rights change and returns its removal
-	// (abstraction-rights RIGHTS-R23).
+	// job to each committed rights change and returns its removal.
 	JobStanding        acceptanceprovider.StandingDecider
 	JobStandingChanges func(changed func()) (remove func())
 	Sink               logstore.Sink
@@ -679,6 +680,11 @@ func Listen(options Options) (*Host, error) {
 					return nil, errors.Join(err, h.Close())
 				}
 			}
+			if options.RouterResidents != nil {
+				if err := h.router.EnableResidents(options.RouterResidents); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
 		}
 	}
 	if options.ResourceTable != nil {
@@ -928,7 +934,7 @@ func Listen(options Options) (*Host, error) {
 	// Without a logging provider the history contracts stay registered not_ready,
 	// like the sink, so a client sees the missing sink instead of an unknown
 	// contract. A provider that offers no history or observation omits them.
-	// Crash reports share the sink's listener and readiness (LOG-S18).
+	// Crash reports share the sink's listener and readiness.
 	crash := h.candidates[0]
 	crash.Reference.Contract = "abstraction.logging/crash@1"
 	h.candidates = append(h.candidates, crash)
@@ -956,13 +962,13 @@ func Listen(options Options) (*Host, error) {
 		h.candidates = append(h.candidates, sources)
 	}
 	// Debug packages decide each program as reader@2 does, so they are served
-	// beside it (LOG-K1).
+	// beside it.
 	if options.LogApplicationHistoryPolicy.Check != nil {
 		packages := h.candidates[0]
 		packages.Reference.Contract = "abstraction.logging/package@1"
 		packages.Ready = h.logging != nil && h.logging.PackagesAvailable() && h.logging.ApplicationHistoryAvailable()
 		h.candidates = append(h.candidates, packages)
-		// The unified view admits each row as reader@2 does (LOG-V2).
+		// The unified view admits each row as reader@2 does.
 		view := h.candidates[0]
 		view.Reference.Contract = "abstraction.logging/view@1"
 		view.Ready = h.logging != nil && h.logging.ApplicationHistoryAvailable()
@@ -973,14 +979,14 @@ func Listen(options Options) (*Host, error) {
 		inventory.Reference.Contract = "abstraction.job/inventory@1"
 		h.candidates = append(h.candidates, inventory)
 		// The operator profile is served only when a method policy decides each
-		// of its calls; without one it would forbid every call (JOB-A13).
+		// of its calls; without one it would forbid every call.
 		if options.JobMethodPolicy != nil {
 			operator := h.jobs.candidate(options.JobEndpoint)
 			operator.Reference.Contract = "abstraction.job/operator@1"
 			h.candidates = append(h.candidates, operator)
 			// A kind's own operator, such as the person's download
 			// operator, is served on the same endpoint under the same
-			// per-call decision (abstraction-download DL-O1). It resolves
+			// per-call decision. It resolves
 			// under its contract's own capability, abstraction.download for
 			// abstraction.download/operator@1, as every contract resolves
 			// through client.ResolveService.

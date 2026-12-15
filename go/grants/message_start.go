@@ -1,6 +1,9 @@
 package grants
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 const ApplicationMessageStartAction = "abstraction.facade/application.message_start"
 
@@ -37,6 +40,20 @@ func MessageStartDetails(display string) string {
 func MessageStartPreviousWords(display string) (verb, object string) {
 	return "ask", display + " to read any of your " + display + " conversations and work in them with the tools and access they have, also while you are away; only you can allow this direction"
 }
+
+// MessageFullToolsChatResource is the full-tools resource for one sender
+// chat: app:<sender>/chat/<chat>.
+func MessageFullToolsChatResource(sender, chat string) string {
+	return "app:" + sender + "/chat/" + chat
+}
+
+// MessageFullToolsResource reads a full-tools resource for one sender chat.
+func MessageFullToolsResource(resource string) (sender, chat string, ok bool) {
+	sender, chat, ok = strings.Cut(strings.TrimPrefix(resource, "app:"), "/chat/")
+	return sender, chat, ok && strings.HasPrefix(resource, "app:") && agentApplicationName.MatchString(sender) && messageChatName.MatchString(chat)
+}
+
+var messageChatName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 func MessageStartResource(resource string) (string, bool) {
 	name, digest, ok := strings.Cut(strings.TrimPrefix(resource, "app:"), "/start:")

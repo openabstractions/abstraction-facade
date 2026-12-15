@@ -1832,6 +1832,7 @@ struct OAMessagesTurnWakeArguments {
     instance: ::std::string::String,
     source_context: ::std::string::String,
     wake: ::std::string::String,
+    blocked: ::std::option::Option<::std::string::String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -4480,6 +4481,14 @@ fn enc_oa_messages_turn_wake_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMess
     esc(out, "wake");
     out.extend_from_slice(b": ");
     esc(out, &v.wake);
+    if let Some(value) = &v.blocked {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "blocked");
+        out.extend_from_slice(b": ");
+        esc(out, value);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -10597,6 +10606,7 @@ fn decode_oa_messages_turn_wake_arguments(r: &mut Reader) -> ::std::result::Resu
     let mut field_instance: ::std::string::String = ::std::default::Default::default();
     let mut field_source_context: ::std::string::String = ::std::default::Default::default();
     let mut field_wake: ::std::string::String = ::std::default::Default::default();
+    let mut field_blocked: ::std::option::Option<::std::string::String> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -10634,6 +10644,13 @@ fn decode_oa_messages_turn_wake_arguments(r: &mut Reader) -> ::std::result::Resu
                     seen |= 4;
                     field_wake = r.string()?;
                 }
+                "blocked" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_blocked = Some(r.string()?);
+                }
                 _ => {
                     return r.refuse("unknown_field");
                 }
@@ -10666,6 +10683,7 @@ fn decode_oa_messages_turn_wake_arguments(r: &mut Reader) -> ::std::result::Resu
         instance: field_instance,
         source_context: field_source_context,
         wake: field_wake,
+        blocked: field_blocked,
     })
 }
 
@@ -13859,26 +13877,29 @@ pub trait Messages {
     /// acknowledges and changes no message, and starts nothing. Remote
     /// receiving never exposes this method.
     fn stop_for_person(&self, message_id: ::std::string::String) -> ::std::result::Result<StopResult, Self::Error>;
-    /// S5 promotion (decisions/RULING-2026-11-22-S5-reply-only.md): the actual
-    /// retained native owner of this chat asks whether the person allowed one
-    /// sender's messages to use all of its tools in one thread, and with ask
-    /// raises the runtime's person-only question. The runtime asks as itself;
-    /// no answerer, responder or agent answers it, and only the person's Allow
-    /// through the Panel or its popup counts. The answer is kept in the
-    /// runtime's memory per account, receiving program and chat, sender and
-    /// sender chat. It ends at the first of 24 hours after the answer, either
-    /// chat's inbox closing, and a runtime restart. One question is open per
-    /// receiving program; a second request answers pending with its id. After
-    /// Not now or an unanswered close, the receiving chat asks again only after
-    /// 10 minutes. Remote callers cannot invoke it.
+    /// Kept for integrations built before 0.9.1. It raises the ordinary
+    /// first-use question for the calling program's permission on the sender
+    /// chat. The actual retained native owner of this chat names a sender chat
+    /// whose message reached it. The call reads the calling program's rule
+    /// application.message_full_tools on app:<sender>/chat/<sender chat>, then
+    /// on app:<sender>. With ask and no rule it raises or joins the first-use
+    /// question, with the calling program as its requester, and answers pending
+    /// with its id. The person's Allow is a Rights rule that lasts until the
+    /// person turns it off or either app is removed. Remote callers cannot
+    /// invoke it.
     fn request_full_tools(&self, instance: ::std::string::String, source_context: ::std::string::String, request: FullToolsRequest) -> ::std::result::Result<FullToolsResult, Self::Error>;
     /// The actual retained native owner of this inbox states which wake started
     /// its current turn: a key this runtime projected on this inbox's own
     /// headers, or empty when the turn ended or a person's turn began. While
     /// set, every message this inbox sends carries the chain of the message
-    /// that key was projected for. It grants, acknowledges and wakes nothing.
-    /// Remote callers cannot invoke it.
+    /// that key was projected for. blocked states that the owner's program
+    /// could not start a turn for wake; the runtime records it for this inbox
+    /// until a turn starts. It grants, acknowledges and wakes nothing. Remote
+    /// callers cannot invoke it.
     fn turn_wake(&self, instance: ::std::string::String, source_context: ::std::string::String, wake: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error>;
+    fn turn_wake_with_blocked(&self, instance: ::std::string::String, source_context: ::std::string::String, wake: ::std::string::String, _: ::std::option::Option<::std::string::String>) -> ::std::result::Result<TurnWakeResult, Self::Error> {
+        self.turn_wake(instance, source_context, wake)
+    }
     /// The actual retained native owner of this inbox records a person turn for
     /// its exact chat, resetting its reply-loop count. The keyed Claude host
     /// adapter submits it after an empty TurnWake for an admitted composer
@@ -14265,26 +14286,15 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
     }
 
     fn turn_wake(&self, instance: ::std::string::String, source_context: ::std::string::String, wake: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error> {
-        let args = OAMessagesTurnWakeArguments { instance, source_context, wake };
-        let arguments = service_encode(&args, service_check_oa_messages_turn_wake_arguments, enc_oa_messages_turn_wake_arguments, decode_oa_messages_turn_wake_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "TurnWake".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
-        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
-        if reply.version != 1 {
-            return Err(CallError::Dispatch("unknown_version"));
+        let args = OAMessagesTurnWakeArguments { instance, source_context, wake, blocked: Default::default() };
+        self.send_turn_wake(args)
+    }
+    fn turn_wake_with_blocked(&self, instance: ::std::string::String, source_context: ::std::string::String, wake: ::std::string::String, blocked: ::std::option::Option<::std::string::String>) -> ::std::result::Result<TurnWakeResult, Self::Error> {
+        if self.described_arguments.get("TurnWake.blocked").map(|value| value.as_str()) != Some("true") {
+            return Err(CallError::Dispatch("unknown_field"));
         }
-        if reply.service != "abstraction.facade/messages@1" || reply.method != "TurnWake" {
-            return Err(CallError::Dispatch("mismatched_response"));
-        }
-        if !reply.ok {
-            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
-            if error.code.is_empty() {
-                return Err(CallError::Dispatch("invalid_error"));
-            }
-            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
-        }
-        let result = service_decode(&reply.payload, decode_oa_messages_turn_wake_result).map_err(CallError::Refusal)?;
-        Ok(result.value)
+        let args = OAMessagesTurnWakeArguments { instance, source_context, wake, blocked };
+        self.send_turn_wake(args)
     }
 
     fn person_turn(&self, instance: ::std::string::String, source_context: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error> {
@@ -14352,6 +14362,27 @@ impl<T: FrameTransport> MessagesClient<T> {
             return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
         }
         let result = service_decode(&reply.payload, decode_oa_messages_inbox_open_chat_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+    fn send_turn_wake(&self, args: OAMessagesTurnWakeArguments) -> ::std::result::Result<TurnWakeResult, CallError<T::Error>> {
+        let arguments = service_encode(&args, service_check_oa_messages_turn_wake_arguments, enc_oa_messages_turn_wake_arguments, decode_oa_messages_turn_wake_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "TurnWake".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "TurnWake" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_turn_wake_result).map_err(CallError::Refusal)?;
         Ok(result.value)
     }
 }

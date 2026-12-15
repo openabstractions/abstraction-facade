@@ -402,7 +402,7 @@ The Applications directory and its receiving operations are experimental.
 | `abstraction.facade/application.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register`, `abstraction.facade/applications@2#Remove`, `abstraction.facade/applications@3#SetActivation` | `none` | served in compiled context |
 | `abstraction.facade/application.message` | `abstraction.facade/named-agent-message@1` | `abstraction.facade/messages@1#Send` | One | served in compiled context |
 | `abstraction.facade/application.message` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
-| `abstraction.facade/application.message_full_tools` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Wait` | `none` | served in compiled context |
+| `abstraction.facade/application.message_full_tools` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Wait` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.message_retain` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/box-chats@1#Open`, `abstraction.facade/box-chats@1#RetainChats` | `none` | served in compiled context |
 | `abstraction.facade/application.message_start` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Observe`, `abstraction.facade/applications@3#ObserveLocalHost` | `none` | served in compiled context |
