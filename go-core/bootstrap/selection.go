@@ -26,6 +26,12 @@ func installedRuntimeTestPermission(testBinary bool, optIn string) error {
 }
 
 var ErrNoTrustedInstallation = errors.New("bootstrap: no trusted runtime installation")
+
+// ErrNotInstalled is selection's answer when it completed and found no
+// installed runtime: no product on Windows, no user unit on Linux, no
+// installed executable on macOS. A failed or refused read is never this
+// answer. It wraps ErrNoTrustedInstallation.
+var ErrNotInstalled = fmt.Errorf("%w: no runtime is installed", ErrNoTrustedInstallation)
 var ErrAmbiguousInstallation = errors.New("bootstrap: multiple runtime installations require explicit selection")
 var ErrUnsupportedSelection = errors.New("bootstrap: trusted installation selection is not implemented on this platform")
 

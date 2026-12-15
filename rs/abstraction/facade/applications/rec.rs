@@ -16167,7 +16167,19 @@ pub trait Applications {
     /// with no renewal, and it answers only with one of the outcomes above.
     /// When the runtime stops, the connection ends; the caller announces again
     /// after the next runtime starts. An earlier applications@3 answers
-    /// unknown_method; its caller renews with Announce.
+    /// unknown_method; its caller renews with Announce. A caller the runtime
+    /// does not accept answers forbidden with one reason:
+    /// caller:another_account, the program runs as another account than
+    /// OpenAbstractions; caller:another_session, the program runs in another
+    /// login session than OpenAbstractions, so start it from the desktop
+    /// session (Windows, macOS); caller:sandboxed, the program runs in a
+    /// sandbox or container of its own, and OpenAbstractions admits programs
+    /// that run directly in the person's account (Linux);
+    /// caller:no_session_fact, this connection carries no session fact;
+    /// caller:low_integrity, the program runs at low integrity;
+    /// caller:no_program, the program could not be named; caller:no_account,
+    /// the account could not be named; caller:no_binding, the connection binds
+    /// no program.
     fn hold(&self, application: ::std::string::String, instance: ::std::string::String, wait_ms: i64) -> ::std::result::Result<OAImported8, Self::Error>;
     /// Read/wait through the existing caller-filtered directory and
     /// permission/lease recheck owner with epoch cursors.

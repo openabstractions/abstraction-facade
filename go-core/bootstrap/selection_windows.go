@@ -173,7 +173,7 @@ func selectWindowsInstallation(ctx context.Context, sid, endpointName string, fr
 		}
 	}
 	if len(found) == 0 {
-		return Selection{}, ErrNoTrustedInstallation
+		return Selection{}, ErrNotInstalled
 	}
 	chosen := found[0]
 	if len(found) > 1 {

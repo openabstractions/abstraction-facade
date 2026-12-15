@@ -145,8 +145,24 @@ func (c jobCall) ExchangeFrame(frame []byte) ([]byte, error) {
 	}
 	return c.transport.ExchangeFrameContext(c.ctx, frame)
 }
+
+// ExchangeFrameTimed carries the caller's remaining time to a server
+// that reads timeout_ms, when the transport can.
+func (c jobCall) ExchangeFrameTimed(frame []byte, timed func(int64) ([]byte, error)) ([]byte, error) {
+	ctx := c.ctx
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameTimedContext(context.Context, []byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameTimedContext(ctx, frame, timed)
+	}
+	return c.transport.ExchangeFrameContext(ctx, frame)
+}
+
 func (c *JobsClient) wire(ctx context.Context) *api.RecoverableAcceptanceClient {
-	return api.NewRecoverableAcceptanceClient(jobCall{ctx, c.transport})
+	return api.NewRecoverableAcceptanceClient(jobCall{ctx, c.resultTransport()})
 }
 func jobError(code api.ServiceErrorCode, message string) error {
 	return &api.ServiceError{Code: code, Message: message}

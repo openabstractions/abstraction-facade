@@ -86,6 +86,11 @@ func TestTrustedInstallationSelection(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatal(err)
 			}
+			// Only a completed enumeration that found nothing installed is
+			// ErrNotInstalled; a refused record is another cause.
+			if absent := tc.name == "missing" || tc.name == "advertised"; errors.Is(err, ErrNotInstalled) != absent {
+				t.Fatalf("not installed = %v, want %v: %v", errors.Is(err, ErrNotInstalled), absent, err)
+			}
 		})
 	}
 }

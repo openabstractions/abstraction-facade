@@ -27,6 +27,7 @@ import (
 	resourceclient "github.com/openabstractions/abstraction-resource/go/client"
 	rightsapiwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	routerwire "github.com/openabstractions/abstraction-router/go/abstraction/router"
 	routerclient "github.com/openabstractions/abstraction-router/go/client"
 	storagecontentwire "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	storagelendwire "github.com/openabstractions/abstraction-storage/go/abstraction/storage/lend"
@@ -108,6 +109,7 @@ const (
 	RightsAuthorizationV2Contract = "abstraction.rights/authorization@2"
 	RightsOperatorV2Contract = "abstraction.rights/operator@2"
 	RouterContract = "abstraction.router/router@1"
+	RouterResidentsContract = "abstraction.router/residents@1"
 	StorageContract = "abstraction.storage/content-reader@1"
 	StorageWriterContract = "abstraction.storage/content-writer@1"
 	StorageChangesContract = "abstraction.storage/content-changes@1"
@@ -871,6 +873,15 @@ func (m *Machine) ResolveRouter(ctx context.Context, need Requirements) (*router
 		return nil, err
 	}
 	return routerclient.NewWithTransport(transport), nil
+}
+
+// ResolveRouterResidents binds abstraction.router/residents@1. Load and free the models hosts hold, for the Panel's Models page and any caller its rights allow.
+func (m *Machine) ResolveRouterResidents(ctx context.Context, need Requirements) (*routerwire.ResidentsClient, error) {
+	transport, err := m.resolve(ctx, "abstraction.router", RouterResidentsContract, need)
+	if err != nil {
+		return nil, err
+	}
+	return routerwire.NewResidentsClient(transport), nil
 }
 
 // ResolveStorage binds abstraction.storage/content-reader@1. Read-only bounded access through configured native Store+Local adapters.

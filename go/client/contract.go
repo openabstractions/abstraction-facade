@@ -927,6 +927,8 @@ const PlacementAny = contract18.PlacementAny
 func PlacementValues() []Placement                 { return contract18.PlacementValues() }
 func ParsePlacement(word string) (Placement, bool) { return contract18.ParsePlacement(word) }
 
+type ResidentsClient = contract18.ResidentsClient
+type ResidentsTransport = contract18.ResidentsTransport
 type ContentRemoverClient = contract19.ContentRemoverClient
 type ContentRemoverTransport = contract19.ContentRemoverTransport
 type HoldsClient = contract19.HoldsClient

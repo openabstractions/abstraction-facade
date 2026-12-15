@@ -64,6 +64,11 @@ func selectedSystemdProgram(out string) (string, error) {
 		}
 		fields[key] = value
 	}
+	// The user manager answered and knows no such unit; systemctl then
+	// prints no ExecStart line at all.
+	if fields["LoadState"] == "not-found" && fields["ExecStart"] == "" {
+		return "", ErrNotInstalled
+	}
 	if len(fields) != 3 || fields["LoadState"] != "loaded" || fields["User"] != "" {
 		return refuse("loaded runtime under the user manager's principal required")
 	}

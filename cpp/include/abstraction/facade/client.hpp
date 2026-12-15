@@ -30,6 +30,7 @@
 #include <abstraction/rights/api/rec.h>
 #include <abstraction/rights/client.hpp>
 #include <abstraction/router/client.hpp>
+#include <abstraction/router/rec.h>
 #include <abstraction/storage/client.hpp>
 #include <abstraction/storage/content/rec.h>
 #include <abstraction/storage/loan/rec.h>
@@ -105,6 +106,7 @@ inline constexpr std::string_view kRightsOperatorContract = "abstraction.rights/
 inline constexpr std::string_view kRightsAuthorizationV2Contract = "abstraction.rights/authorization@2";
 inline constexpr std::string_view kRightsOperatorV2Contract = "abstraction.rights/operator@2";
 inline constexpr std::string_view kRouterContract = "abstraction.router/router@1";
+inline constexpr std::string_view kRouterResidentsContract = "abstraction.router/residents@1";
 inline constexpr std::string_view kStorageContract = "abstraction.storage/content-reader@1";
 inline constexpr std::string_view kStorageWriterContract = "abstraction.storage/content-writer@1";
 inline constexpr std::string_view kStorageChangesContract = "abstraction.storage/content-changes@1";
@@ -743,6 +745,14 @@ inline auto resolve_router(const ResolutionClient& resolver, std::vector<std::st
     return router::Client(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
 }
 
+// resolve_router_residents binds abstraction.router/residents@1. Load and free the models hosts hold, for the Panel's Models page and any caller its rights allow.
+inline auto resolve_router_residents(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
+    return resolve_service<::abstraction::router::ResidentsService>(resolver, guarantees, scope);
+}
+inline auto resolve_router_residents(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
+    return resolve_service<::abstraction::router::ResidentsService>(resolver, guarantees, scope, deadline);
+}
+
 // resolve_storage binds abstraction.storage/content-reader@1. Read-only bounded access through configured native Store+Local adapters.
 inline auto resolve_storage(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     const auto request = detail::typed_request("abstraction.storage", kStorageContract, std::move(guarantees), scope);
@@ -1249,6 +1259,12 @@ public:
     }
     auto resolve_router(std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) const {
         return facade::resolve_router(resolver(), std::move(guarantees), scope, deadline);
+    }
+    auto resolve_router_residents(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
+        return facade::resolve_router_residents(resolver(), std::move(guarantees), scope);
+    }
+    auto resolve_router_residents(std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) const {
+        return facade::resolve_router_residents(resolver(), std::move(guarantees), scope, deadline);
     }
     auto resolve_storage(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
         return facade::resolve_storage(resolver(), std::move(guarantees), scope);

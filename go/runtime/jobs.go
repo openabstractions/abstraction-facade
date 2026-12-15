@@ -165,7 +165,7 @@ func listenJobs(endpoint, root, logicalOwner, osOwner string, policy func(*ident
 	}
 	keep = true
 	ctx, cancel := context.WithCancel(context.Background())
-	return &jobHost{root: root, rootLease: lease, listener: listen.Sessions(l, listen.SessionOptions{MaxSessions: 64}), provider: p, owner: osOwner, policy: policy, ctx: ctx, cancel: cancel, slots: listen.NewCallAdmission(64), followSlots: make(chan struct{}, watch.DefaultWaiters), execution: executor != nil}, nil
+	return &jobHost{root: root, rootLease: lease, listener: listen.Sessions(l, listen.SessionOptions{MaxSessions: 64, Capabilities: listen.CapabilityTimeout}), provider: p, owner: osOwner, policy: policy, ctx: ctx, cancel: cancel, slots: listen.NewCallAdmission(64), followSlots: make(chan struct{}, watch.DefaultWaiters), execution: executor != nil}, nil
 }
 
 // standing has the provider decide accepted work again while it runs, and

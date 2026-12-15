@@ -74,6 +74,7 @@ RIGHTS_OPERATOR_CONTRACT = "abstraction.rights/operator@1"
 RIGHTS_AUTHORIZATION_V2_CONTRACT = "abstraction.rights/authorization@2"
 RIGHTS_OPERATOR_V2_CONTRACT = "abstraction.rights/operator@2"
 ROUTER_CONTRACT = "abstraction.router/router@1"
+ROUTER_RESIDENTS_CONTRACT = "abstraction.router/residents@1"
 STORAGE_CONTRACT = "abstraction.storage/content-reader@1"
 STORAGE_WRITER_CONTRACT = "abstraction.storage/content-writer@1"
 STORAGE_CHANGES_CONTRACT = "abstraction.storage/content-changes@1"
@@ -495,6 +496,12 @@ class _Resolvers:
         from abstraction.router import RouterClient
         binding = self.resolve_service(ROUTER_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return RouterClient(binding)
+
+    def resolve_router_residents(self, *, guarantees=(), scope: Scope = Scope.ANY):
+        """Bind abstraction.router/residents@1. Load and free the models hosts hold, for the Panel's Models page and any caller its rights allow."""
+        from abstraction.router import ResidentsClient
+        binding = self.resolve_service(ROUTER_RESIDENTS_CONTRACT, guarantees=guarantees, scope=scope)
+        return ResidentsClient(binding)
 
     def resolve_storage(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.storage/content-reader@1. Read-only bounded access through configured native Store+Local adapters."""

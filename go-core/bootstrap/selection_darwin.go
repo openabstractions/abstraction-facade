@@ -2,7 +2,9 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -97,6 +99,11 @@ func trustedInstalledPath(home, path string, uid int, executable bool) error {
 		}
 		info, err := os.Lstat(current)
 		if err != nil {
+			// The executable, or a folder above it, does not exist: no
+			// runtime is installed for this account.
+			if executable && errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%w: %s", ErrNotInstalled, current)
+			}
 			return fmt.Errorf("%w: inspect %s: %v", ErrNoTrustedInstallation, current, err)
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)

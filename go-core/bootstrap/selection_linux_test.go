@@ -31,6 +31,15 @@ func TestSystemdTrustedExecutableSelection(t *testing.T) {
 	} {
 		if _, err := selectedSystemdProgram(invalid); !errors.Is(err, ErrNoTrustedInstallation) {
 			t.Fatalf("ambiguous registration accepted: %q %v", invalid, err)
+		} else if errors.Is(err, ErrNotInstalled) {
+			t.Fatalf("an inconsistent answer reads as not installed: %q %v", invalid, err)
+		}
+	}
+	// The user manager's answer for a unit it does not know, as systemctl
+	// prints it (no ExecStart line), and with an empty one.
+	for _, unknown := range []string{"LoadState=not-found\nUser=\n", "LoadState=not-found\nExecStart=\nUser=\n"} {
+		if _, err := selectedSystemdProgram(unknown); !errors.Is(err, ErrNotInstalled) {
+			t.Fatalf("an unknown unit %q is not ErrNotInstalled: %v", unknown, err)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())

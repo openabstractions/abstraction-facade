@@ -66,8 +66,11 @@ func TestTrustedDarwinInstalledPath(t *testing.T) {
 	if err := os.Chmod(program, 0720); err != nil {
 		t.Fatal(err)
 	}
-	if err := trustedInstalledPath(home, program, os.Geteuid(), true); !errors.Is(err, ErrNoTrustedInstallation) {
-		t.Fatalf("group-writable runtime accepted: %v", err)
+	if err := trustedInstalledPath(home, program, os.Geteuid(), true); !errors.Is(err, ErrNoTrustedInstallation) || errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("group-writable runtime accepted or read as not installed: %v", err)
+	}
+	if err := trustedInstalledPath(home, filepath.Join(home, ".local", "bin", "absent"), os.Geteuid(), true); !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("a missing runtime is not ErrNotInstalled: %v", err)
 	}
 	if err := os.Chmod(program, 0700); err != nil {
 		t.Fatal(err)
@@ -76,7 +79,7 @@ func TestTrustedDarwinInstalledPath(t *testing.T) {
 	if err := os.Symlink(filepath.Dir(program), link); err != nil {
 		t.Fatal(err)
 	}
-	if err := trustedInstalledPath(home, filepath.Join(link, "openabstractions"), os.Geteuid(), true); !errors.Is(err, ErrNoTrustedInstallation) {
+	if err := trustedInstalledPath(home, filepath.Join(link, "openabstractions"), os.Geteuid(), true); !errors.Is(err, ErrNoTrustedInstallation) || errors.Is(err, ErrNotInstalled) {
 		t.Fatalf("linked ancestor accepted: %v", err)
 	}
 }
