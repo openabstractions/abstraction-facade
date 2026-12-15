@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 // ApplicationsContract is the provider applications profile a applications service publishes.
@@ -35,8 +36,14 @@ func (h *Host) addApplicationsCandidate(options Options) {
 		return
 	}
 	h.applications = options.Applications
+	// A service that reads not ready publishes its contracts not ready: a
+	// resolution answers not_ready until the runtime starts again.
+	ready := true
+	if held, ok := options.Applications.(interface{ ApplicationsReady() bool }); ok {
+		ready = held.ApplicationsReady()
+	}
 	h.applicationsIndex = len(h.candidates)
-	h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+	h.candidates = append(h.candidates, resolverhost.Candidate{Ready: ready, Reference: wire.ServiceReference{
 		Provider: "openabstractions.user-runtime", Capability: "abstraction.facade", Contract: ApplicationsContract,
 		Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ApplicationsEndpoint, Guarantees: []string{},
 	}})
@@ -56,7 +63,7 @@ func (h *Host) addApplicationsCandidate(options Options) {
 					}
 					h.messagesIndex = len(h.candidates)
 				}
-				h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.facade", Contract: contract, Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ApplicationsEndpoint, Guarantees: []string{}}})
+				h.candidates = append(h.candidates, resolverhost.Candidate{Ready: ready, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.facade", Contract: contract, Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ApplicationsEndpoint, Guarantees: []string{}}})
 			}
 		}
 	}

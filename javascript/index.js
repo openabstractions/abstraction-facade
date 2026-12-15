@@ -1,4 +1,4 @@
-import {EndpointClient,ResolverClient} from './js/abstraction/facade/index.mjs';
+import {ResolverClient} from './js/abstraction/facade/index.mjs';
 // The frame bounds and call budget of identity.thrift (abstraction-ipc IPC-F1, IPC-D1).
 import {ipcClientMaxFrame,ipcDefaultMaxFrame} from './js/abstraction/ipc/constants/index.mjs';
 // Optional native evidence proves initial open failure before protocol writes.
@@ -93,6 +93,14 @@ export class Binding {
   }
   withWaiting({deadline=null,cancellation=null}={}) {
     return new Binding(this.connector,this.endpoint,{...this.waiting,deadline,cancellation},this.reference);
+  }
+  /** Each call's timeout grows by waitMs, the time the receiver may hold one call's reply;
+   * a deadline or no timeout stays as it is. */
+  withCallWait(waitMs) {
+    const wait=Number(waitMs);
+    if(this.waiting.deadline!==null||this.waiting.timeout===null||!(wait>0))return this;
+    return new Binding(this.connector,this.endpoint,{...this.waiting,
+      timeout:Math.min(this.waiting.timeout+wait,0xffffffff)},this.reference);
   }
   /** One call keeps any earlier caller deadline and the retained cancellation. */
   withCallDeadline(deadline) {
@@ -201,7 +209,7 @@ export class Machine {
             refused.status=activationOpenIoError;refused.transferred=0;throw refused;
           }
           resolver=new Binding(binding.connector,binding.endpoint,
-            {...binding.waiting,deadline:end===null?performance.now()+2000:Math.min(end,performance.now()+2000),cancellation:waiting.cancellation,sessions:true},binding.reference);
+            {...binding.waiting,deadline:end,cancellation:waiting.cancellation,sessions:true},binding.reference);
         } catch(retry) {
           const terminal=retry instanceof Unreached?retry.cause:retry;
           if(this.#waiting.cancellation?.aborted)throw terminal;
@@ -222,13 +230,6 @@ export class Machine {
     if(!this.#connector.supports(ref.scope,ref.transport))
       throw new ResolutionError('unsupported_transport',{capability,contract,lookedFor});
     return new Binding(this.#connector,ref.endpoint,{...waiting,maxFrame,timeout:waiting.timeout===null?null:waiting.timeout+waitMs},ref);
-  }
-  /**
-   * abstraction.facade/endpoint@1 Describe on one local endpoint: the services it hosts and each
-   * one's readiness. The description's program is the provider's own claim.
-   */
-  async describeEndpoint(endpoint) {
-    return new EndpointClient(new Binding(this.#connector,endpoint,this.#waiting)).describe();
   }
   /** One explicit budget covering resolution and all calls derived from the scope. */
   callScope() {

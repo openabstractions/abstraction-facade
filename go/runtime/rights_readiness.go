@@ -6,7 +6,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/openabstractions/abstraction-facade/go/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
+	"github.com/openabstractions/abstraction-identity/go/budget"
+	"github.com/openabstractions/abstraction-identity/listen"
+	rights "github.com/openabstractions/abstraction-rights/go"
 	watch "github.com/openabstractions/abstraction-watch/go"
 )
 
@@ -50,7 +53,7 @@ func (h *Host) watchRightsState(ctx context.Context) {
 			}
 		}
 		// The watch is armed before this read, so a change after it is seen.
-		readable := h.rightsPolicy.CheckState(ctx) == nil
+		readable := rightsStateReads(ctx, h.rightsPolicy)
 		h.refreshRights(readable)
 		outage.Stop()
 		var reread <-chan time.Time
@@ -80,6 +83,16 @@ func (h *Host) watchRightsState(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// rightsStateReads reads the decision state for the rights candidates'
+// readiness. The resolvers it answers wait their call budget, and the read
+// takes that budget (ipc_default_call_budget_ms): a state that reads slowly
+// on a busy PC stays ready.
+func rightsStateReads(ctx context.Context, policy *rights.DecisionPolicy) bool {
+	read, cancel := budget.Within(ctx, rights.DecisionReadBudget, listen.DefaultFrameTimeout)
+	defer cancel()
+	return policy.CheckState(read) == nil
 }
 
 // rightsOutageFirst and rightsOutageLast bound how soon an unreadable
@@ -120,8 +133,8 @@ func (h *Host) refreshRights(readable bool) {
 	}
 	var err error
 	if changed {
-		var catalog *resolution.Catalog
-		if catalog, err = resolution.New(h.candidates); err == nil {
+		var catalog *resolverhost.Catalog
+		if catalog, err = resolverhost.New(h.candidates); err == nil {
 			err = h.resolver.Update(catalog)
 		}
 	}

@@ -82,6 +82,7 @@ STORAGE_CHANGES_CONTRACT = "abstraction.storage/content-changes@1"
 STORAGE_HOLDS_CONTRACT = "abstraction.storage/holds@1"
 STORAGE_MANIFESTS_CONTRACT = "abstraction.storage/manifests@1"
 STORAGE_INVENTORY_CONTRACT = "abstraction.storage/inventory@1"
+STORAGE_OPERATOR_CONTRACT = "abstraction.storage/operator@1"
 STORAGE_REMOVER_CONTRACT = "abstraction.storage/content-remover@1"
 STORAGE_REMOVAL_INVENTORY_CONTRACT = "abstraction.storage/inventory-source@1"
 STORAGE_LOAN_CONTRACT = "abstraction.storage/loan@1"
@@ -89,6 +90,14 @@ STORAGE_LOAN_CONTRACT = "abstraction.storage/loan@1"
 
 class _Resolvers:
     """The typed resolvers of the facade Machine."""
+
+    def restore_binding(self, contract, saved):
+        """Bind a reference saved for contract again without asking the
+        resolver, as Binding.reference returned it before a restart. A
+        reference that names another service is refused. The reference is
+        authenticated as resolution would authenticate it: the machine's
+        server, the installed runtime it selects, or its provider_trust."""
+        return self._restore(contract, saved)
 
     def resolve_registry(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.facade/registry@1. The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS."""
@@ -121,7 +130,7 @@ class _Resolvers:
         return ApplicationsOperatorClient(binding)
 
     def resolve_messages(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.facade/messages@1. PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host."""
+        """Bind abstraction.facade/messages@1. Messages between agent chats on this machine and on paired runtimes: a chat sends a note or a question to another app's chat, and OA delivers it, wakes the receiver and carries the reply back."""
         from abstraction.facade.messages import MessagesClient
         binding = self.resolve_service(MESSAGES_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return MessagesClient(binding)
@@ -133,7 +142,7 @@ class _Resolvers:
         return BoxChatsClient(binding)
 
     def resolve_registry_v3(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.facade/registry@3. Complete Facade program-directory successor DRAFT."""
+        """Bind abstraction.facade/registry@3. The program directory the runtime serves."""
         from abstraction.facade.registration import RegistryV3Client
         binding = self.resolve_service(REGISTRY_V3_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return RegistryV3Client(binding)
@@ -283,22 +292,22 @@ class _Resolvers:
         return DownloadOperatorClient(binding)
 
     def resolve_inference_chat(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.inference/chat@1. Model calls performed by the receiving runtime for the bound caller."""
-        from abstraction.inference.client import Chat
-        binding = self.resolve_service(INFERENCE_CHAT_CONTRACT, guarantees=guarantees, scope=scope)
-        return Chat(binding)
+        """Bind abstraction.inference/chat@1. Use chat@4, which adds named models, retry-safe request keys and reasoning levels."""
+        from abstraction.inference.api import ChatClient
+        binding = self.resolve_service(INFERENCE_CHAT_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
+        return ChatClient(binding)
 
     def resolve_inference_chat_v2(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.inference/chat@2. Typed explicit model or named service-owned model selection for a bound caller."""
+        """Bind abstraction.inference/chat@2. Use chat@4, which adds retry-safe request keys and reasoning levels."""
         from abstraction.inference.api import ChatV2Client
         binding = self.resolve_service(INFERENCE_CHAT_V2_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return ChatV2Client(binding)
 
     def resolve_inference_chat_v3(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.inference/chat@3. The chat service, native or paired through the same capability API."""
-        from abstraction.inference.client import ChatV3
-        binding = self.resolve_service(INFERENCE_CHAT_V3_CONTRACT, guarantees=guarantees, scope=scope)
-        return ChatV3(binding)
+        """Bind abstraction.inference/chat@3. Use chat@4, which adds reasoning levels max and on and stored message lists; chat@3 serves runtimes before 0.9.1."""
+        from abstraction.inference.api import ChatV3Client
+        binding = self.resolve_service(INFERENCE_CHAT_V3_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
+        return ChatV3Client(binding)
 
     def resolve_inference_chat_v4(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.inference/chat@4. The chat service, version 4: reasoning levels max and on, stored message lists and text parts by digest."""
@@ -368,21 +377,21 @@ class _Resolvers:
 
     def resolve_job_acceptance(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.job/acceptance@1. Version 1 recoverable acceptance vocabulary, local or remote."""
-        from abstraction.facade.jobs import Jobs
+        from abstraction.job.acceptance import RecoverableAcceptanceClient
         binding = self.resolve_service(JOB_ACCEPTANCE_CONTRACT, guarantees=guarantees, scope=scope)
-        return Jobs(binding, required_guarantees=tuple(guarantees))
+        return RecoverableAcceptanceClient(binding)
 
     def resolve_job_operations(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service name."""
-        from abstraction.facade.jobs import Jobs
-        binding = self.resolve_service(JOB_OPERATIONS_CONTRACT, guarantees=guarantees, scope=scope)
-        return Jobs(binding, required_guarantees=tuple(guarantees))
+        from abstraction.job.acceptance import OperationControlClient
+        binding = self.resolve_service(JOB_OPERATIONS_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
+        return OperationControlClient(binding)
 
     def resolve_job_inventory(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.job/inventory@1. Bounded own-scope inventory on the acceptance provider endpoint."""
-        from abstraction.facade.jobs import Inventory
-        binding = self.resolve_service(JOB_INVENTORY_CONTRACT, guarantees=guarantees, scope=scope)
-        return Inventory(binding, required_guarantees=tuple(guarantees))
+        from abstraction.job.acceptance import JobInventoryClient
+        binding = self.resolve_service(JOB_INVENTORY_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
+        return JobInventoryClient(binding)
 
     def resolve_job_operator(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.job/operator@1. Account-wide inventory and cross-scope cancellation on the acceptance provider endpoint, for the person acting through an operator program."""
@@ -524,9 +533,9 @@ class _Resolvers:
 
     def resolve_storage_changes(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.storage/content-changes@1. Bounded authorized observation of objects a content store gains or loses."""
-        from abstraction.storage.content.client import Changes
-        binding = self.resolve_service(STORAGE_CHANGES_CONTRACT, guarantees=guarantees, scope=scope)
-        return Changes(binding)
+        from abstraction.storage.content import ContentChangesClient
+        binding = self.resolve_service(STORAGE_CHANGES_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
+        return ContentChangesClient(binding)
 
     def resolve_storage_holds(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.storage/holds@1. Declared holds of the bound program."""
@@ -545,6 +554,12 @@ class _Resolvers:
         from abstraction.storage.content import InventoryClient
         binding = self.resolve_service(STORAGE_INVENTORY_CONTRACT, guarantees=guarantees, scope=scope)
         return InventoryClient(binding)
+
+    def resolve_storage_operator(self, *, guarantees=(), scope: Scope = Scope.ANY):
+        """Bind abstraction.storage/operator@1. The person's view of everything this computer's storage inventory composes, for the operator programs installed with the runtime."""
+        from abstraction.storage.content import StorageOperatorClient
+        binding = self.resolve_service(STORAGE_OPERATOR_CONTRACT, guarantees=guarantees, scope=scope)
+        return StorageOperatorClient(binding)
 
     def resolve_storage_remover(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.storage/content-remover@1."""

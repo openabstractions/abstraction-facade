@@ -190,7 +190,7 @@ func TestCredentialDefinitionAdmitsOnlyExactNamedUseAndExplainsSlotLifetime(t *t
 			t.Fatal("named Use explanation missing")
 		}
 		text := FirstUseDefinitionDetails(credentials.ActionApply, resource)
-		for _, word := range []string{"designated", "recreated registration", "no holder management", "freezes no current restrictions"} {
+		for _, word := range []string{"designated", "later registration", "no holder management", "freezes no current restrictions"} {
 			if !strings.Contains(text, word) {
 				t.Fatalf("Use disclosure omits %q", word)
 			}

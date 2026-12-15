@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	storageapi "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -76,23 +77,23 @@ func TestResolvedStorageAuthorizationAndLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unavailable, err := c.Open(ctx, digest)
+	unavailable, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Open(digest)
 	if err != nil || unavailable.Outcome.String() != "unavailable" || provider.finds.Load() != 0 {
 		t.Fatalf("policy unavailable %+v %v lookups=%d", unavailable, err, provider.finds.Load())
 	}
 	policyOnline.Store(true)
-	denied, err := c.Open(ctx, digest)
+	denied, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Open(digest)
 	if err != nil || denied.Outcome.String() != "forbidden" || provider.finds.Load() != 0 {
 		t.Fatalf("denied=%+v err=%v lookups=%d", denied, err, provider.finds.Load())
 	}
 	allowed.Store(true)
-	opened, err := c.Open(ctx, digest)
+	opened, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Open(digest)
 	if err != nil || opened.Outcome.String() != "opened" || opened.Resource == nil {
 		t.Fatalf("open %+v %v", opened, err)
 	}
 	resource := *opened.Resource
 	policyOnline.Store(false)
-	blocked, err := c.Read(ctx, resource, 0, 1)
+	blocked, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Read(resource.Handle, 0, 1)
 	if err != nil || blocked.Outcome.String() != "unavailable" {
 		t.Fatalf("policy outage %+v %v", blocked, err)
 	}
@@ -102,7 +103,7 @@ func TestResolvedStorageAuthorizationAndLifetime(t *testing.T) {
 	}
 	var got bytes.Buffer
 	for {
-		page, err := c.Read(ctx, resource, int64(got.Len()), 65536)
+		page, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Read(resource.Handle, int64(got.Len()), 65536)
 		if err != nil || page.Outcome.String() != "data" || page.Chunk == nil {
 			t.Fatalf("read %+v %v", page, err)
 		}
@@ -115,16 +116,16 @@ func TestResolvedStorageAuthorizationAndLifetime(t *testing.T) {
 		t.Fatal("content verification failed")
 	}
 	allowed.Store(false)
-	page, err := c.Read(ctx, resource, 0, 1)
+	page, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Read(resource.Handle, 0, 1)
 	if err != nil || page.Outcome.String() != "forbidden" {
 		t.Fatalf("revoked %+v %v", page, err)
 	}
-	closed, err := c.Close(ctx, resource)
+	closed, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Close(resource.Handle)
 	if err != nil || closed.Outcome.String() != "closed" {
 		t.Fatalf("release after revocation %+v %v", closed, err)
 	}
 	allowed.Store(true)
-	page, err = c.Read(ctx, resource, 0, 1)
+	page, err = storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Read(resource.Handle, 0, 1)
 	if err != nil || page.Outcome.String() != "gap" {
 		t.Fatalf("closed resource %+v %v", page, err)
 	}

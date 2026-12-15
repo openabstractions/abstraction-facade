@@ -21,7 +21,7 @@ import (
 	"strconv"
 	"strings"
 
-	configclient "github.com/openabstractions/abstraction-config/go/client"
+	configwire "github.com/openabstractions/abstraction-config/go/abstraction/config"
 	credentials "github.com/openabstractions/abstraction-credentials/go"
 	download "github.com/openabstractions/abstraction-download/go"
 	request "github.com/openabstractions/abstraction-download/go/abstraction/download/request"
@@ -29,8 +29,8 @@ import (
 	"github.com/openabstractions/abstraction-facade/go/client"
 	host "github.com/openabstractions/abstraction-facade/go/runtime"
 	jobapi "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
-	model "github.com/openabstractions/abstraction-model/go/client"
-	router "github.com/openabstractions/abstraction-router/go/client"
+	model "github.com/openabstractions/abstraction-model/go/abstraction/model/api"
+	router "github.com/openabstractions/abstraction-router/go/abstraction/router"
 	routerservice "github.com/openabstractions/abstraction-router/go/service"
 	storageapi "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 )
@@ -267,7 +267,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			s, err := c.ReadContext(ctx, configclient.RunOverrides{})
+			s, err := c.WithContext(ctx).Read(configwire.RunOverrides{})
 			return "read", map[string]any{"stamp": s.Stamp, "store_set": s.Store != "", "off": len(s.Off)}, err
 		}},
 	{Capability: "config", Operation: "user", Contract: "abstraction.config/editor@1",
@@ -276,7 +276,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			s, err := e.ReadUserContext(ctx)
+			s, err := e.WithContext(ctx).ReadUser()
 			return "read", map[string]any{"revision": s.Revision, "off": len(s.Values.Off)}, err
 		}},
 	{Capability: "config", Operation: "rewrite", Contract: "abstraction.config/editor@1", Writes: true,
@@ -287,11 +287,11 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			s, err := e.ReadUserContext(ctx)
+			s, err := e.WithContext(ctx).ReadUser()
 			if err != nil {
 				return "", nil, err
 			}
-			r, err := e.ReplaceUserContext(ctx, s.Revision, s.Values)
+			r, err := e.WithContext(ctx).ReplaceUser(s.Revision, s.Values)
 			return r.Outcome.String(), map[string]any{"read_revision": s.Revision, "revision": r.Snapshot.Revision}, err
 		}},
 	{Capability: "storage", Operation: "list", Contract: "abstraction.storage/content-changes@1", Default: true,
@@ -300,7 +300,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			page, err := c.List(ctx, "", 16)
+			page, err := c.WithContext(ctx).List("", 16)
 			objects := []string{}
 			for _, o := range page.Objects {
 				objects = append(objects, o.Digest+" "+strconv.FormatInt(o.Size, 10))
@@ -313,12 +313,12 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			opened, err := c.Open(ctx, digest)
+			opened, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Open(digest)
 			if err != nil || opened.Outcome != storageapi.OpenOutcomeOpened || opened.Resource == nil {
 				return opened.Outcome.String(), nil, err
 			}
-			defer c.Close(context.WithoutCancel(ctx), *opened.Resource)
-			read, err := c.Read(ctx, *opened.Resource, 0, 64)
+			defer storageapi.NewContentReaderClient(c.Transport().WithContext(context.WithoutCancel(ctx))).Close(opened.Resource.Handle)
+			read, err := storageapi.NewContentReaderClient(c.Transport().WithContext(ctx)).Read(opened.Resource.Handle, 0, 64)
 			summary := map[string]any{}
 			if read.Chunk != nil {
 				summary["total"], summary["first_bytes"] = read.Chunk.Total, len(read.Chunk.Data)
@@ -356,7 +356,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			r, err := c.ResolveContext(ctx, model.Ref{Registry: registry, Repo: repo, Revision: revision})
+			r, err := c.WithContext(ctx).Resolve(model.Ref{Registry: registry, Repo: repo, Revision: revision})
 			return r.Outcome.String(), map[string]any{"request": r.Request != nil}, err
 		}},
 	{Capability: "router", Operation: "hosts", Contract: "abstraction.router/router@1", Default: true,
@@ -366,7 +366,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			s, err := c.HostsContext(ctx, false)
+			s, err := c.WithContext(ctx).Hosts(false)
 			hosts := []map[string]any{}
 			for _, h := range s.Hosts {
 				hosts = append(hosts, map[string]any{"host": h.Host, "up": h.Up, "hosted": h.Hosted, "why": h.Why})
@@ -380,7 +380,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			s, err := c.ModelsContext(ctx, false)
+			s, err := c.WithContext(ctx).Models(false)
 			return "listed", map[string]any{"families": len(s.Models)}, err
 		}},
 	{Capability: "router", Operation: "pick", Contract: "abstraction.router/router@1", Argument: "MODEL",
@@ -390,7 +390,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			r, err := c.PickContext(ctx, router.PickRequest{Model: name})
+			r, err := c.WithContext(ctx).Pick(router.PickRequest{Model: name})
 			return r.Decision.Verdict, map[string]any{"host": r.Decision.Host, "model": r.Decision.Model, "withheld": r.Decision.Withheld}, err
 		}},
 	{Capability: "jobs", Operation: "inventory", Contract: "abstraction.job/inventory@1", Default: true,
@@ -399,7 +399,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			page, err := c.ListWork(ctx, "", 32)
+			page, err := c.WithContext(ctx).ListWork("", 32)
 			labels := []string{}
 			for _, s := range page.Snapshots {
 				labels = append(labels, s.Label+" "+s.State.String())
@@ -414,7 +414,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			page, err := c.ListAccountWork(ctx, "", 32)
+			page, err := c.WithContext(ctx).ListAccountWork("", 32)
 			work := []string{}
 			for _, s := range page.Snapshots {
 				work = append(work, s.Receipt.OperationID+" "+s.Label+" "+s.State.String())
@@ -429,7 +429,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			r, err := c.CancelOperation(ctx, operation)
+			r, err := c.WithContext(ctx).CancelOperation(operation)
 			return r.Outcome.String(), map[string]any{"operation": operation}, err
 		}},
 	{Capability: "jobs", Operation: "submit", Contract: "abstraction.job/acceptance@1", Argument: "URL", Writes: true,
@@ -440,7 +440,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			window, err := c.GetHistoryWindow(ctx)
+			window, err := c.WithContext(ctx).GetHistoryWindow()
 			if err != nil {
 				return "", nil, err
 			}
@@ -448,7 +448,7 @@ var probes = []Probe{
 			sum := sha256.Sum256(append([]byte("openabstractions-probe\x00"), spec...))
 			submission := jobapi.Submission{Identity: jobapi.RequestIdentity{Key: "probe-" + hex.EncodeToString(sum[:16]), HistoryEpoch: window.HistoryEpoch},
 				Kind: download.Kind, Spec: spec, RequiredGuarantees: slices.Clone(jobapi.AdmissionGuarantees), Label: "openabstractions probe"}
-			r, err := c.Submit(ctx, submission)
+			r, err := c.WithContext(ctx).Submit(submission)
 			summary := map[string]any{"key": submission.Identity.Key}
 			if r.Receipt != nil {
 				summary["operation"] = r.Receipt.OperationID
@@ -473,7 +473,7 @@ var probes = []Probe{
 			if err != nil {
 				return "", nil, err
 			}
-			page, err := c.List(ctx, "", 32)
+			page, err := c.WithContext(ctx).List("", 32)
 			names := []string{}
 			for _, r := range page.Records {
 				names = append(names, r.Name+" "+r.Kind+" "+string(r.State))
@@ -489,7 +489,7 @@ var probes = []Probe{
 			}
 			hosted := []string{}
 			if r, err := m.ResolveRouter(ctx, local); err == nil {
-				if s, err := r.HostsContext(ctx, false); err == nil {
+				if s, err := r.WithContext(ctx).Hosts(false); err == nil {
 					for _, h := range s.Hosts {
 						if h.Hosted {
 							hosted = append(hosted, h.Host)

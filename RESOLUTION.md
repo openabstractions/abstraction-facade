@@ -203,6 +203,13 @@ Go (`client` is `github.com/openabstractions/abstraction-facade/go/client`,
 `wire` is `.../go/abstraction/facade`):
 
 ```go
+import (
+	"errors"
+
+	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
+	"github.com/openabstractions/abstraction-facade/go/client"
+)
+
 sink, err := client.Discover().ResolveLoggingSink(ctx, client.Requirements{})
 var refused *client.ResolutionError
 if errors.As(err, &refused) {
@@ -217,6 +224,8 @@ if errors.As(err, &refused) {
 C++:
 
 ```cpp
+#include <abstraction/facade/client.hpp>
+
 try {
     auto sink = abstraction::facade::Machine{}.resolve_logging_sink();
 } catch (const abstraction::facade::ResolutionError& e) {
@@ -231,8 +240,8 @@ try {
 Rust (`abstraction_facade_native::discover()` and `abstraction_facade_service`):
 
 ```rust
-use abstraction_facade_service::{wire::ResolutionStatus, Error, ResolutionFailure};
-match abstraction_facade_native::discover().resolve_service("abstraction.logging/sink@1", vec![], "any") {
+use abstraction_facade_service::{wire::{ResolutionStatus, Scope}, Error, ResolutionFailure};
+match abstraction_facade_native::discover().resolve_service("abstraction.logging/sink@1", vec![], Scope::Any) {
     Err(Error::Resolution(r)) => match (&r.failure, &r.platform) {
         (ResolutionFailure::Refused(ResolutionStatus::Unavailable), _) => { /* no logging sink registered */ }
         (ResolutionFailure::RuntimeUnavailable, Some(platform)) => { /* no runtime exists for platform */ }
@@ -298,12 +307,12 @@ The central development command is `openabstractions serve runtime`, with
 `--jobs-root` and `--jobs-owner` for this optional provider. Those are host settings;
 applications receive typed service APIs and no storage path.
 
-C++ `abstraction::facade_jobs` supplies independent `JobsClient`/`resolve_job_acceptance`
-without the logging/config/router APIs or embedded job store. It preserves
-binding requirements into submissions and receipt validation, and pins the
-logical owner learned from history or explicitly supplied for recovery. The
-application retains its key, epoch and owner before sending; timeout never
-becomes automatic resubmission. Windows tests run the same outside C++ program
+C++ `abstraction::facade_jobs` supplies `resolve_job_acceptance` and
+`resolve_job_operations` without the logging/config/router APIs or embedded job
+store. The generated short calls of `abstraction::job::recipes` carry the
+binding's guarantees into submissions, check them in receipts and refuse an
+answer from another logical owner. The application retains its key, epoch and
+owner before sending; timeout never becomes automatic resubmission. Windows tests run the same outside C++ program
 before and after a runtime restart and prove a single retained operation.
 
 Go `client.Machine.ResolveLoggingSink`, `ResolveConfigReader` and `ResolveRouter` resolve before

@@ -99,20 +99,32 @@ func (h *Handle) rawFinalPath() (string, error) {
 	}
 }
 
-// finalPath is the path Windows resolves the open handle to, as a plain
-// DOS or UNC path an engine opens.
+// finalPath is the path Windows resolves the open handle to, as an engine
+// opens it: fileid.FinalPath with a share's file spelled by sharePath.
 func (h *Handle) finalPath() (string, error) {
-	raw, err := h.rawFinalPath()
+	path, err := fileid.FinalPath(h.h)
 	if err != nil {
 		return "", err
 	}
-	switch {
-	case strings.HasPrefix(raw, `\\?\UNC\`):
-		return `\\` + raw[len(`\\?\UNC\`):], nil
-	case strings.HasPrefix(raw, `\\?\`):
-		return raw[len(`\\?\`):], nil
+	return sharePath(path), nil
+}
+
+// sharePath spells fileid.FinalPath's UNC\server\share\... reading of a
+// share's file as Win32 opens that same file: \\server\share\..., or
+// \\?\UNC\server\share\... while a name ends in a dot or a space, which
+// Win32 path parsing strips to name another file. A local path comes back
+// unchanged; fileid.FinalPath already keeps \\?\ for such a name there.
+func sharePath(path string) string {
+	rest, ok := strings.CutPrefix(path, `UNC\`)
+	if !ok {
+		return path
 	}
-	return raw, nil
+	for _, part := range strings.Split(rest, `\`) {
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return `\\?\UNC\` + rest
+		}
+	}
+	return `\\` + rest
 }
 
 // Read reads the file from its current position.
@@ -186,12 +198,15 @@ func (h *Handle) fileMeta() (meta, error) {
 	if err := h.info(windows.FileStandardInfo, unsafe.Pointer(&s), unsafe.Sizeof(s)); err != nil {
 		return meta{}, err
 	}
+	// A network share that keeps no stable file IDs answers no ID; its
+	// file has no binding and is never sealed.
 	var id fileIDInfo
-	if err := h.info(windows.FileIdInfo, unsafe.Pointer(&id), unsafe.Sizeof(id)); err != nil {
-		return meta{}, err
-	}
+	//unchecked: a zero ID is the unsealed answer
+	h.info(windows.FileIdInfo, unsafe.Pointer(&id), unsafe.Sizeof(id))
 	m := meta{id: id.FileID, volume: id.VolumeSerialNumber, size: s.EndOfFile, write: b.LastWriteTime, change: b.ChangeTime}
 	m.usn, m.usnOK = h.usn()
+	m.journal, m.journalOK = h.journal()
+	m.local = h.local()
 	return m, nil
 }
 

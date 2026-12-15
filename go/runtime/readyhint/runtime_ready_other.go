@@ -18,3 +18,7 @@ func (runtimeReadyChannel) publish(context.Context) error { return errRuntimeRea
 func (runtimeReadyChannel) watchPlatform(context.Context, string) (<-chan struct{}, func() error, error) {
 	return nil, nil, errRuntimeReadyUnsupported
 }
+
+func retireRuntimeReady(context.Context, string) error { return errRuntimeReadyUnsupported }
+
+func removeEndedRuntimeReady(context.Context, []string) (int, error) { return 0, nil }

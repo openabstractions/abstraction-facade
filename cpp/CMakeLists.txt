@@ -183,8 +183,6 @@ if(facade_has_jobs)
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     target_link_libraries(abstraction_facade_jobs INTERFACE abstraction::facade_resolution abstraction::job_acceptance)
     install(TARGETS abstraction_facade_jobs EXPORT abstraction_facadeTargets)
-    install(FILES include/abstraction/facade/inventory.hpp include/abstraction/facade/jobs.hpp
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/abstraction/facade)
 endif()
 if(facade_has_client)
     # Each entry is <target> <package> <sibling layer>, in dependency order.

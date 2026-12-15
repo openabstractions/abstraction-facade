@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 	identity "github.com/openabstractions/abstraction-identity"
 )
 
@@ -55,15 +56,15 @@ func TestObserveAuthorizedStatuses(t *testing.T) {
 		endpoint = fmt.Sprintf(`\\.\pipe\oa-status-%d`, time.Now().UnixNano())
 	}
 	requests := DefaultStatusRequests()
-	refs := []resolution.Candidate{}
+	refs := []resolverhost.Candidate{}
 	for i := 0; i < 2; i++ {
-		refs = append(refs, resolution.Candidate{Ready: i == 0, Reference: wire.ServiceReference{Provider: "fixture", Capability: requests[i].Capability, Contract: requests[i].Contracts[0], Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: "fixture"}})
+		refs = append(refs, resolverhost.Candidate{Ready: i == 0, Reference: wire.ServiceReference{Provider: "fixture", Capability: requests[i].Capability, Contract: requests[i].Contracts[0], Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: "fixture"}})
 	}
-	catalog, err := resolution.New(refs)
+	catalog, err := resolverhost.New(refs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := resolution.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
+	host, err := resolverhost.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -169,7 +169,7 @@ inline ServiceReference local_binding(const ResolveRequest& request, const Resol
 // their first call. Explicit endpoints accept an explicit server expectation.
 // On Windows, a default client's bind_local that finds the selected
 // installation's resolver endpoint absent starts that installation's runtime
-// once (see activate_installed) and resolves again within 2 s. Explicit
+// once (see activate_installed) and resolves again within the caller's time. Explicit
 // endpoints, explicit server expectations, a refused or untrusted server and
 // resolve (observation) never activate.
 class ResolutionClient {
@@ -222,6 +222,25 @@ public:
     ServiceReference bind_local(const ResolveRequest& request, ipc::Deadline deadline) const {
         return bind_local(request, deadline, deadline);
     }
+    // Binds a reference saved before a restart again without asking the
+    // resolver. The reference must answer request as a resolved one would,
+    // and the server expectation is selected as bind_local selects it, so the
+    // provider's endpoint is authenticated alike.
+    ServiceReference restore_local(const ResolveRequest& request, const ServiceReference& saved,
+                                   ipc::Deadline deadline) const {
+        const std::string capability = request.capability;
+        const std::string contract = request.contracts.empty() ? std::string() : request.contracts.front();
+        if (deadline <= ipc::Clock::now()) throw ipc::FrameError("call deadline expired", ipc::Status::Timeout);
+        if (const auto platform = unsupported_platform(); selection_ && !platform.empty())
+            throw ResolutionError::for_unsupported_platform(capability, contract, looked_for(false), std::string(platform));
+        try {
+            (void)selected_server(deadline);
+        } catch (const ipc::FrameError& e) {
+            if (e.status == ipc::Status::Cancelled) throw;
+            throw ResolutionError(std::string(kRuntimeUnavailable), capability, contract, looked_for(false), std::current_exception());
+        }
+        return local_binding(request, ResolveResult{ResolutionStatus::Resolved, saved}, "the saved reference to " + saved.endpoint);
+    }
     // What resolution tries: the installed runtime (at its endpoint once selected)
     // or the endpoint this client was given.
     std::string looked_for(bool selected) const {
@@ -256,8 +275,9 @@ private:
                 const auto status = e.kind == ActivationError::Kind::UpgradeInProgress ? kUpgradeInProgress : kRuntimeUnavailable;
                 throw ResolutionError(std::string(status), capability, contract, looked_for(true), std::current_exception());
             }
-            const auto retry = ipc::Clock::now() + std::chrono::seconds(2);
-            result = resolve_selected(request,std::min(budget,retry),server,false);
+            // The started runtime answers within the caller's own end, or as
+            // long as it answers when the caller set none (IPC-D1).
+            result = resolve_selected(request,deadline,server,false);
         }
         return local_binding(request, *result, looked_for(true));
     }
@@ -346,6 +366,9 @@ public:
     BoundService& operator=(const BoundService&) = delete;
     Client* operator->() { return &state_->client; }
     const ServiceReference& reference() const { return state_->reference; }
+    // The channel resolution opened: its endpoint, server expectation and cancellation.
+    Transport& transport() { return state_->transport; }
+    const Transport& transport() const { return state_->transport; }
 };
 
 // An explicitly supplied transport owns its identity/scope guarantees. This
@@ -370,27 +393,32 @@ BoundService<Service, ipc::FrameTransport> resolve_service(
 }
 
 // wait_ms is the longest wait one call of the service takes; each call's
-// budget is the resolver's call budget plus wait_ms.
+// budget is the resolver's call budget plus wait_ms. A resolver without a
+// call budget gives its calls none (IPC-D1).
 template<class Service>
 BoundService<Service, ipc::FrameTransport> resolve_service(
         const ResolutionClient& resolver, const std::vector<std::string>& guarantees = {},
         Scope scope = Scope::Any, std::uint32_t wait_ms = 0) {
     auto request = service_request<Service>(guarantees, scope);
     auto reference = resolver.bind_local(request);
-    auto transport = ipc::FrameTransport(reference.endpoint, resolver.timeout() + wait_ms, ipc::kClientMaxFrame)
+    const auto budget = resolver.timeout() == ipc::kNoCallLimit ? ipc::kNoCallLimit : resolver.timeout() + wait_ms;
+    auto transport = ipc::FrameTransport(reference.endpoint, budget, ipc::kClientMaxFrame)
         .with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
     return {std::move(reference), std::move(transport)};
 }
 
-// abstraction.facade/endpoint@1 Describe on one local endpoint: the services it
-// hosts and each one's readiness. The description's program is the provider's
-// own claim; pass a server expectation to bind the server.
-inline Description describe_endpoint(const std::string& endpoint, std::uint32_t timeout_ms = ipc::kNoCallLimit,
-        std::optional<ipc::ServerExpectation> server = std::nullopt) {
-    auto transport = ipc::FrameTransport(endpoint, timeout_ms, ipc::kDefaultMaxFrame);
-    if (server) transport = std::move(transport).with_server_expectation(server);
-    EndpointClient<ipc::FrameTransport> client(transport);
-    return client.describe();
+// restore_service binds a saved reference to Service again after a restart,
+// authenticated as resolve_service authenticates a resolved one; the generated
+// Machine's restore_binding calls it.
+template<class Service>
+BoundService<Service, ipc::FrameTransport> restore_service(
+        const ResolutionClient& resolver, const ServiceReference& saved,
+        const std::vector<std::string>& guarantees = {}) {
+    auto request = service_request<Service>(guarantees, Scope::Any);
+    auto reference = resolver.restore_local(request, saved, resolver.call_end(ipc::Clock::now()));
+    auto transport = ipc::FrameTransport(reference.endpoint, resolver.timeout(), ipc::kClientMaxFrame)
+        .with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return {std::move(reference), std::move(transport)};
 }
 
 namespace detail {

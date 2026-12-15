@@ -150,3 +150,18 @@ kind `node` declares `api_key` secret. In order, the rows pin:
 One row per command class and mode: the outcome a core answers and the rights
 action the gateway decides the call by. The `about` member states the
 fixture each row runs against.
+
+## binding-cases.json
+
+The cases every language binding runs against the built core: the
+JavaScript `javascript/appmodel/test/binding-cases.test.mjs` and the Rust
+`rust-appmodel-core/tests/binding_cases.rs`. One instance declares `kind`
+and the `command`, opens `context` with no entities, and runs each case on
+a fresh instance. A case without `handler` checks that the description
+names `expect.described`. Otherwise the case calls the command with
+`arguments`; the handler `answer` answers with `answer`'s `outcome`,
+`reason` and `effects`, `throw` raises in the handler, and `close` closes
+the instance inside the handler and then answers with `answer`. `expect`
+names the answer's `outcome`, `reason` and `effects`, the arguments the
+handler `saw`, a callback `fault` the binding reports as an error, and
+that the instance was `closed` and disposes afterwards.

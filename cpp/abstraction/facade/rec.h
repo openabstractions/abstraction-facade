@@ -10078,19 +10078,34 @@ inline std::string service_name(std::string_view frame){return detail::service_p
 struct FrameExchanger{virtual ~FrameExchanger()=default;virtual std::string exchange_frame(std::string_view frame)=0;};
 struct ServiceError:std::runtime_error{std::string code,message;ServiceError(std::string c,std::string m):std::runtime_error(m.empty()?c:m),code(c),message(m){}};
 namespace detail {
+// The bytes the encoder writes in place of a request's closing LF and } when
+// it carries timeout_ms, up to the value, and the closing bytes: the
+// depth-zero envelope writes timeout_ms last.
+inline const std::pair<std::string,std::string>& service_timed(){
+ static const std::pair<std::string,std::string> parts=[]{
+  OAServiceFrame v;v.version=1;v.service="a.b/c@1";v.method="M";v.arguments="{}";
+  std::string plain,timed;enc_oa_service_frame(plain,v,0);v.timeout_ms=0;enc_oa_service_frame(timed,v,0);
+  const auto cut=plain.size()-2;
+  if(plain.size()<2||plain.compare(cut,2,"\n}")!=0||timed.compare(0,cut,plain,0,cut)!=0||timed.size()<cut+3||timed.compare(timed.size()-3,3,"0\n}")!=0)throw DispatchError("malformed");
+  return std::pair<std::string,std::string>(timed.substr(cut,timed.size()-3-cut),timed.substr(timed.size()-2));
+ }();
+ return parts;
+}
+// Rebuilds the one encoded request with the remaining milliseconds when the
+// transport writes it to a peer that reads timeout_ms.
 struct ServiceRetime {
- OAServiceFrame& request;
+ std::string_view frame;
  void operator()(std::uint32_t remaining_ms,std::string& rebuilt) const {
-  request.timeout_ms=remaining_ms;
-  rebuilt.clear();
-  enc_oa_service_frame(rebuilt,request,0);
-  service_payload(rebuilt);
+  const auto& [insert,tail]=service_timed();
+  if(frame.size()<tail.size()||frame.substr(frame.size()-tail.size())!=tail)throw DispatchError("malformed");
+  rebuilt.assign(frame.data(),frame.size()-tail.size());
+  rebuilt+=insert;rebuilt+=std::to_string(remaining_ms);rebuilt+=tail;
  }
 };
 template<class Transport,class Access=::abstraction::ipc::detail::GeneratedFrameCall>
-auto exchange_service_frame(Transport& transport,std::string_view frame,OAServiceFrame& request,int)
- -> decltype(Access::exchange(transport,frame,ServiceRetime{request})) {
- return Access::exchange(transport,frame,ServiceRetime{request});
+auto exchange_service_frame(Transport& transport,std::string_view frame,OAServiceFrame&,int)
+ -> decltype(Access::exchange(transport,frame,ServiceRetime{frame})) {
+ return Access::exchange(transport,frame,ServiceRetime{frame});
 }
 template<class Transport>
 decltype(auto) exchange_service_frame(Transport& transport,std::string_view frame,OAServiceFrame&,long) {
@@ -10177,6 +10192,16 @@ template<class... Services>std::string describe_endpoint_with_checks(std::string
  }catch(const Refusal&e){ServiceError error(e.word,"");return detail::service_reply(v,"",&error);}
 }
 template<class... Services>std::string describe_endpoint(std::string_view frame,const std::string& program,const std::string& version,const Services&... services){return describe_endpoint_with_checks(frame,program,version,std::vector<EndpointProducerCheck>{},services...);}
+
+namespace detail {
+// The transport with its own time limit widened by wait_ms, the time the
+// receiver may hold this call's reply, when it offers with_call_wait as
+// ipc::FrameTransport does; any other transport is used as it is.
+template<class Transport>
+auto with_call_wait(Transport& transport,std::int64_t wait_ms,int)->decltype(transport.with_call_wait(std::uint32_t{})){return transport.with_call_wait(wait_ms<=0?0u:wait_ms>std::int64_t(UINT32_MAX)?UINT32_MAX:std::uint32_t(wait_ms));}
+template<class Transport>
+Transport& with_call_wait(Transport& transport,std::int64_t,long){return transport;}
+}  // namespace detail
 struct Resolver{virtual ~Resolver()=default;
 virtual ResolveResult resolve(const ResolveRequest& request)=0;
 virtual ResolveResult resolve_on_machine(const ResolveRequest& request,const std::string& binding_name)=0;
@@ -10184,14 +10209,14 @@ virtual ResolveResult resolve_on_machine(const ResolveRequest& request,const std
 template<class Transport>struct ResolverClient:Resolver{Transport& transport_;explicit ResolverClient(Transport&t):transport_(t){}
 ResolveResult resolve(const ResolveRequest& request)override{detail::OAResolverResolveArguments args;
 args.request=request;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/resolver@1";v.method="Resolve";detail::enc_oa_resolver_resolve_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/resolver@1";v.method="Resolve";detail::enc_oa_resolver_resolve_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_resolver_resolve_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ResolveResult resolve_on_machine(const ResolveRequest& request,const std::string& binding_name)override{detail::OAResolverResolveOnMachineArguments args;
 args.request=request;
 args.binding_name=binding_name;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/resolver@1";v.method="ResolveOnMachine";detail::enc_oa_resolver_resolve_on_machine_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/resolver@1";v.method="ResolveOnMachine";detail::enc_oa_resolver_resolve_on_machine_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_resolver_resolve_on_machine_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10256,7 +10281,7 @@ virtual CallerObservation observe()=0;
 };
 template<class Transport>struct CallerClient:Caller{Transport& transport_;explicit CallerClient(Transport&t):transport_(t){}
 CallerObservation observe()override{detail::OACallerObserveArguments args;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/caller@1";v.method="Observe";detail::enc_oa_caller_observe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/caller@1";v.method="Observe";detail::enc_oa_caller_observe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_caller_observe_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10307,7 +10332,7 @@ virtual Description describe()=0;
 };
 template<class Transport>struct EndpointClient:Endpoint{Transport& transport_;explicit EndpointClient(Transport&t):transport_(t){}
 Description describe()override{detail::OAEndpointDescribeArguments args;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/endpoint@1";v.method="Describe";detail::enc_oa_endpoint_describe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/endpoint@1";v.method="Describe";detail::enc_oa_endpoint_describe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_endpoint_describe_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10362,36 +10387,36 @@ virtual DeclarationObservation observe(const std::string& cursor,const std::int6
 };
 template<class Transport>struct RegistryClient:Registry{Transport& transport_;explicit RegistryClient(Transport&t):transport_(t){}
 DeclarationList declarations()override{detail::OARegistryDeclarationsArguments args;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="Declarations";detail::enc_oa_registry_declarations_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="Declarations";detail::enc_oa_registry_declarations_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_declarations_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationChange declare(const std::string& expected_revision,const Declaration& declaration)override{detail::OARegistryDeclareArguments args;
 args.expected_revision=expected_revision;
 args.declaration=declaration;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="Declare";detail::enc_oa_registry_declare_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="Declare";detail::enc_oa_registry_declare_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_declare_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationChange withdraw(const std::string& expected_revision,const std::string& name)override{detail::OARegistryWithdrawArguments args;
 args.expected_revision=expected_revision;
 args.name=name;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="Withdraw";detail::enc_oa_registry_withdraw_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="Withdraw";detail::enc_oa_registry_withdraw_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_withdraw_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationChange turn_on_declaration(const std::string& name,const std::string& revision)override{detail::OARegistryTurnOnDeclarationArguments args;
 args.name=name;
 args.revision=revision;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="TurnOnDeclaration";detail::enc_oa_registry_turn_on_declaration_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="TurnOnDeclaration";detail::enc_oa_registry_turn_on_declaration_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_turn_on_declaration_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationObservation observe(const std::string& cursor,const std::int64_t& wait_ms)override{detail::OARegistryObserveArguments args;
 args.cursor=cursor;
 args.wait_ms=wait_ms;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="Observe";detail::enc_oa_registry_observe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_observe_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@1";v.method="Observe";detail::enc_oa_registry_observe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
+auto&& waiting=detail::with_call_wait(transport_,args.wait_ms,0);auto response=detail::exchange_service_frame(waiting,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_observe_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 };
@@ -10509,59 +10534,59 @@ virtual ProviderStandingList standings()=0;
 };
 template<class Transport>struct RegistryV2Client:RegistryV2{Transport& transport_;explicit RegistryV2Client(Transport&t):transport_(t){}
 DeclarationListV2 declarations()override{detail::OARegistryV2DeclarationsArguments args;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Declarations";detail::enc_oa_registry_v2_declarations_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Declarations";detail::enc_oa_registry_v2_declarations_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_declarations_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationChange declare(const std::string& expected_revision,const DeclarationWithExtensions& declaration)override{detail::OARegistryV2DeclareArguments args;
 args.expected_revision=expected_revision;
 args.declaration=declaration;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Declare";detail::enc_oa_registry_v2_declare_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Declare";detail::enc_oa_registry_v2_declare_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_declare_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationChange withdraw(const std::string& expected_revision,const std::string& name)override{detail::OARegistryV2WithdrawArguments args;
 args.expected_revision=expected_revision;
 args.name=name;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Withdraw";detail::enc_oa_registry_v2_withdraw_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Withdraw";detail::enc_oa_registry_v2_withdraw_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_withdraw_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationObservationV2 observe(const std::string& cursor,const std::int64_t& wait_ms)override{detail::OARegistryV2ObserveArguments args;
 args.cursor=cursor;
 args.wait_ms=wait_ms;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Observe";detail::enc_oa_registry_v2_observe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_observe_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Observe";detail::enc_oa_registry_v2_observe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
+auto&& waiting=detail::with_call_wait(transport_,args.wait_ms,0);auto response=detail::exchange_service_frame(waiting,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_observe_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 PinnedDeclarationList declarations_pinned()override{detail::OARegistryV2DeclarationsPinnedArguments args;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="DeclarationsPinned";detail::enc_oa_registry_v2_declarations_pinned_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="DeclarationsPinned";detail::enc_oa_registry_v2_declarations_pinned_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_declarations_pinned_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationChange declare_pinned(const std::string& expected_revision,const PinnedDeclaration& declaration)override{detail::OARegistryV2DeclarePinnedArguments args;
 args.expected_revision=expected_revision;
 args.declaration=declaration;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="DeclarePinned";detail::enc_oa_registry_v2_declare_pinned_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="DeclarePinned";detail::enc_oa_registry_v2_declare_pinned_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_declare_pinned_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 DeclarationChange replace_pinned(const std::string& expected_revision,const PinnedDeclaration& declaration)override{detail::OARegistryV2ReplacePinnedArguments args;
 args.expected_revision=expected_revision;
 args.declaration=declaration;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="ReplacePinned";detail::enc_oa_registry_v2_replace_pinned_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="ReplacePinned";detail::enc_oa_registry_v2_replace_pinned_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_replace_pinned_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 PinnedDeclarationObservation observe_pinned(const std::string& cursor,const std::int64_t& wait_ms)override{detail::OARegistryV2ObservePinnedArguments args;
 args.cursor=cursor;
 args.wait_ms=wait_ms;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="ObservePinned";detail::enc_oa_registry_v2_observe_pinned_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_observe_pinned_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="ObservePinned";detail::enc_oa_registry_v2_observe_pinned_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
+auto&& waiting=detail::with_call_wait(transport_,args.wait_ms,0);auto response=detail::exchange_service_frame(waiting,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_observe_pinned_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ProviderStandingList standings()override{detail::OARegistryV2StandingsArguments args;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Standings";detail::enc_oa_registry_v2_standings_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/registry@2";v.method="Standings";detail::enc_oa_registry_v2_standings_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_registry_v2_standings_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10742,52 +10767,52 @@ virtual ApplicationStartPage list_starts(const std::string& cursor,const std::in
 template<class Transport>struct ApplicationsClient:Applications{Transport& transport_;explicit ApplicationsClient(Transport&t):transport_(t){}
 ApplicationChange register_(const ApplicationDescriptor& descriptor)override{detail::OAApplicationsRegisterArguments args;
 args.descriptor=descriptor;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Register";detail::enc_oa_applications_register_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Register";detail::enc_oa_applications_register_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_register_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ApplicationChange ask_confirmation(const std::string& application)override{detail::OAApplicationsAskConfirmationArguments args;
 args.application=application;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="AskConfirmation";detail::enc_oa_applications_ask_confirmation_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="AskConfirmation";detail::enc_oa_applications_ask_confirmation_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_ask_confirmation_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ApplicationChange remove(const std::string& application)override{detail::OAApplicationsRemoveArguments args;
 args.application=application;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Remove";detail::enc_oa_applications_remove_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Remove";detail::enc_oa_applications_remove_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_remove_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ApplicationChange announce(const ApplicationPresence& presence)override{detail::OAApplicationsAnnounceArguments args;
 args.presence=presence;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Announce";detail::enc_oa_applications_announce_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Announce";detail::enc_oa_applications_announce_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_announce_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ApplicationChange withdraw(const std::string& application,const std::string& instance)override{detail::OAApplicationsWithdrawArguments args;
 args.application=application;
 args.instance=instance;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Withdraw";detail::enc_oa_applications_withdraw_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Withdraw";detail::enc_oa_applications_withdraw_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_withdraw_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ApplicationPage observe(const std::string& cursor,const std::int64_t& wait_ms)override{detail::OAApplicationsObserveArguments args;
 args.cursor=cursor;
 args.wait_ms=wait_ms;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Observe";detail::enc_oa_applications_observe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_observe_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Observe";detail::enc_oa_applications_observe_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
+auto&& waiting=detail::with_call_wait(transport_,args.wait_ms,0);auto response=detail::exchange_service_frame(waiting,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_observe_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ApplicationActivationResult activate(const std::string& application)override{detail::OAApplicationsActivateArguments args;
 args.application=application;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Activate";detail::enc_oa_applications_activate_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="Activate";detail::enc_oa_applications_activate_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_activate_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ApplicationStartPage list_starts(const std::string& cursor,const std::int64_t& limit)override{detail::OAApplicationsListStartsArguments args;
 args.cursor=cursor;
 args.limit=limit;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="ListStarts";detail::enc_oa_applications_list_starts_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@2";v.method="ListStarts";detail::enc_oa_applications_list_starts_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_list_starts_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }

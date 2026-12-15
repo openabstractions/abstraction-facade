@@ -29,7 +29,7 @@ func testCaller(t *testing.T) context.Context {
 
 func TestStateDirectoryReplaceWithHeldReader(t *testing.T) {
 	root := t.TempDir()
-	record := filepath.Join(root, "thenoise-0.9.1.files")
+	record := filepath.Join(root, "engine-0.9.1.files")
 	state, rel := NewVerifier(Options{}).stateFor(record)
 	if err := state.write(t.Context(), rel, []byte("prior")); err != nil {
 		t.Fatal(err)

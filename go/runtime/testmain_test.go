@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/openabstractions/abstraction-facade/go/internal/personfolders"
+	"github.com/openabstractions/abstraction-identity/testisolation/personfolders"
 )
 
 // The oa_xpctest build (xpc_hook_test.go) replaces these with xpctest's: on

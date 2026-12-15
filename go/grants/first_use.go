@@ -388,9 +388,10 @@ func firstUseAllowReleased(ctx context.Context, questions typedpermission.Detail
 // record when the read found an answer. An Allow reconciles its native receipt:
 // conflict at the freshly listed revision is RuleCompleted. Other conflicts
 // relist within ruleRevisionAttempts, without recording another answer. A
-// retry is the person's decision at the time they ask for it: it replaces the
-// targets' rules as they stand when it starts, and a rule set or removed
-// after that stays and reads RuleChanged.
+// retried Never replaces the targets' rules as they stand when it starts,
+// and a rule set or removed after that stays and reads RuleChanged. A
+// retried Allow is saved by its owner against the answer's own audit
+// position: a rule set or removed after the answer stays.
 func RetryFirstUseRule(ctx context.Context, questions QuestionReader, policy RuleOperator, account, id string) (Answered, error) {
 	detailsReader, ok := questions.(typedpermission.DetailsReader)
 	if !ok {

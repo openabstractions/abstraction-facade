@@ -174,13 +174,15 @@ export interface ApplicationStartPage {
 /** [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence service owned by the runtime. Persistent operator descriptors and transient application announcements have distinct authority and lifetime. This is a local directory; MCP/UI metadata are claims, and invocation remains behind OA capability mediation. Native callers retain their actual account/program identity. Unsupported platform identity refuses access. */
 export declare class ApplicationsClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Add an installed descriptor. Requires application.manage on account for another program's descriptor, or application.register_self on account for the caller's own program, which the account-wide registration default permits; such an entry is self_registered until confirmed. A title that reads as OpenAbstractions is invalid with reason title. Existing names conflict; a program's second self-registration while one is unconfirmed conflicts with reason unconfirmed. Does not launch or grant use. From 0.9.1 the entry is registered at once, and a name Setup's catalogue lists registers itself only from a program proving that app's publisher; another program reads forbidden with reason program. */
   register(descriptor: ApplicationDescriptor): Promise<ApplicationChange>;
   /** Ask the person again, through the runtime's own asks question application.self_registered, whether to keep a self-registered entry. Requires application.manage on account. The person's Keep clears self_registered; Remove removes every unconfirmed entry of its program and blocks that program from registering itself; closing or expiry leaves it unconfirmed. A pending question is replayed. A confirmed or operator-registered entry applies without asking; an unknown name is unknown. An earlier applications@2 service returns unknown_method. Deprecated in 0.9.1: it answers applied for a registered name and unknown otherwise, raises nothing, and leaves with the service's next version. */
   askConfirmation(application: string): Promise<ApplicationChange>;
   /** Remove an installed descriptor and its presence. Requires application.manage on account. Does not terminate user applications. */
   remove(application: string): Promise<ApplicationChange>;
-  /** Publish or renew presence. Requires application.announce on app:<name>, a bound native program and kernel session matching this runtime, and current owner/session/epoch for renewal. Claims never alter descriptors or grants. A caller the runtime does not accept answers forbidden with one reason: caller:another_account, the program runs as another account than OpenAbstractions; caller:another_session, the program runs in another login session than OpenAbstractions, so start it from the desktop session (Windows, macOS); caller:sandboxed, the program runs in a sandbox or container of its own, and OpenAbstractions admits programs that run directly in the person's account (Linux); caller:no_session_fact, this connection carries no session fact; caller:low_integrity, the program runs at low integrity; caller:no_program, the program could not be named; caller:no_account, the account could not be named; caller:no_binding, the connection binds no program. */
+  /** Publish or renew presence. Requires application.announce on app:<name>, a bound native program and kernel session matching this runtime, and current owner/session/epoch for renewal. Claims never alter descriptors or grants. A caller the runtime does not accept answers forbidden with one reason: caller:another_account, the program runs as another account than OpenAbstractions; caller:another_session, the program runs in another login session than OpenAbstractions, so start it from the desktop session (Windows, macOS); caller:sandboxed, the program runs in a sandbox or container of its own, and OpenAbstractions admits programs that run directly in the person's account (Linux); caller:no_session_fact, this connection carries no session fact; caller:low_integrity, the program runs at low integrity; caller:no_program, the program could not be named; caller:no_account, the account could not be named; caller:no_binding, the connection binds no program. A name the caller's program does not hold answers forbidden with reason app:not_held: no registration names it, another program holds it, or the named instance belongs to another program, account or session; the three answer alike. */
   announce(presence: ApplicationPresence): Promise<ApplicationChange>;
   /** Withdraw only the bound program and session's own current instance. Requires application.announce on app:<name>. Does not terminate the application or remove its installed descriptor. */
   withdraw(application: string, instance: string): Promise<ApplicationChange>;
@@ -223,6 +225,8 @@ export interface CallerAttribute {
 /** The runtime resolver endpoint's echo of its bound caller, for diagnostics such as the Panel. Local transport only: a remote service states its own authentication and never inherits these proofs. */
 export declare class CallerClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Return what the receiving boundary bound for this connection's caller. It is the same [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need) evidence every runtime-hosted local service requires. unavailable means the binding could not be rechecked; forbidden is reserved for a boundary policy that withholds the echo; invalid for a request this provider cannot interpret. Observe grants, checks and changes nothing. */
   observe(): Promise<CallerObservation>;
 }
@@ -484,6 +488,8 @@ export declare class DispatchError extends Error {
 /** The base-protocol description every generated endpoint serves beside its own contracts. A registry probes readiness with it over a connection that requires the declared program as the server. An endpoint built before this service answers unknown_service. */
 export declare class EndpointClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Describe the services this endpoint hosts and each one's readiness. Grants, checks and changes nothing. */
   describe(): Promise<Description>;
 }
@@ -615,6 +621,8 @@ export declare class Refusal extends Error {
 /** The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS. Applications never read it; they resolve. Each call is a rights decision for the bound operator subject; same-account identity alone grants nothing. A decision point that cannot answer reads unavailable. The registry is local: a remote runtime's services come from its own endpoint@1 Describe, and no registry is read across machines. */
 export declare class RegistryClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Read every declaration and its reading. Gated by abstraction.facade/provider.manage on resource account. */
   declarations(): Promise<DeclarationList>;
   /** Conditionally add one native or HTTP declaration, kept in the runtime state. Gated by provider.manage. A remote declaration refuses as invalid, remote:registry@2, before writes, grants or TLS; use registry@2 with an explicit pin. A program cannot declare itself (invalid, program:self). A store:<name> resource writes the permit rule abstraction.storage/inventory.provide on store:<name> for program; an existing rule on a target is left as it is. A declaration grants nothing else. */
@@ -632,6 +640,8 @@ export declare const RegistryService: Readonly<{ wireName: "abstraction.facade/r
 /** The local operator registry with extension inventory and explicit remote server pins. It shares the authenticated endpoint, rights decision, revisions and withdrawal authority with registry@1. A registry@1 reading omits successor metadata and remains readable by published decoders. A registry@1 Declare refuses remote declarations; native and HTTP Declare create an empty inventory. */
 export declare class RegistryV2Client {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Read all declarations, readings and extension inventories under provider.manage. */
   declarations(): Promise<DeclarationListV2>;
   /** Conditionally add native or HTTP declarations and extension inventory under provider.manage. Pinless remote edits refuse before writes, rules or TLS; use DeclarePinned with explicit server configuration. */
@@ -695,6 +705,8 @@ export interface ResolveResult {
 /** Common provider resolution vocabulary. Authorization comes from the receiving boundary, never from request fields. See RESOLUTION.md for selection and refusal semantics. */
 export declare class ResolverClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Find an authorized ready candidate satisfying an exact acceptable contract and all required guarantees. Does not submit work, activate an embedded provider, or transfer ownership. */
   resolve(request: ResolveRequest): Promise<ResolveResult>;
   /** Resolve on the exact current paired machine binding. Empty binding_name follows Resolve. A named binding with local scope is invalid. Named resolution never falls back to another machine or the local runtime; the returned local mediator retains the exact pairing generation and contract authority through calls. */

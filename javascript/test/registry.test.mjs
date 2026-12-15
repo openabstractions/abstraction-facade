@@ -4,8 +4,8 @@
 import '../../../abstraction-identity/javascript/test/runtime-isolation.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {Machine} from '../index.js';
-import {resolveRegistry, registryContract, RegistryV2Client, decodePinnedDeclaration, encodePinnedDeclaration, decodeDeclarationWithExtensions, RegistryClient} from '../js/abstraction/facade/index.mjs';
+import {Binding,Machine} from '../index.js';
+import {resolveRegistry, registryContract, RegistryV2Client, decodePinnedDeclaration, encodePinnedDeclaration, decodeDeclarationWithExtensions, RegistryClient, EndpointClient} from '../js/abstraction/facade/index.mjs';
 import {MachineControlClient, resolveMachines} from '../js/abstraction/facade/machines/index.mjs';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
@@ -38,7 +38,7 @@ class Scripted {
   }
 }
 
-test('resolveRegistry and describeEndpoint', async () => {
+test('resolveRegistry and the generated endpoint Describe', async () => {
   const connector = new Scripted({
     'abstraction.facade/resolver@1': {version: 1, service: 'abstraction.facade/resolver@1', method: 'Resolve', ok: true, payload: {value: {status: 'resolved',
       reference: {provider: 'openabstractions.user-runtime', capability: 'abstraction.facade', contract: 'abstraction.facade/registry@1', guarantees: [],
@@ -50,7 +50,7 @@ test('resolveRegistry and describeEndpoint', async () => {
   const machine = new Machine('resolver', {connector});
   const registry = await resolveRegistry(machine);
   assert.ok(registry instanceof RegistryClient);
-  const description = await machine.describeEndpoint('provider-endpoint');
+  const description = await new EndpointClient(new Binding(connector, 'provider-endpoint')).describe();
   assert.equal(description.program, 'fixture');
   assert.equal(description.services[0].contract, 'abstraction.logging/sink@1');
   assert.equal(description.services[0].why, 'journal:unreadable');

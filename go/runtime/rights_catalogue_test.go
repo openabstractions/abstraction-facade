@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	storageapi "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -98,7 +99,7 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 	}
 	// Rights unknown_action is evaluated (CONV C1, RIGHTS-E1); the
 	// published content adapter folds that refusal to forbidden.
-	if opened, err := content.Open(ctx, digest); err != nil || opened.Outcome.String() != "forbidden" {
+	if opened, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Open(digest); err != nil || opened.Outcome.String() != "forbidden" {
 		t.Fatal("unregistered action decided", opened, err)
 	}
 	stale, err := operator.RegisterActionContext(ctx, "unobserved", registered)
@@ -112,7 +113,7 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 	if replay, err := operator.RegisterActionContext(ctx, page.Revision, registered); err != nil || replay.Outcome.String() != "conflict" || replay.Revision != added.Revision || replay.Current == nil {
 		t.Fatal(replay, err)
 	}
-	if opened, err := content.Open(ctx, digest); err != nil || opened.Outcome.String() != "forbidden" {
+	if opened, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Open(digest); err != nil || opened.Outcome.String() != "forbidden" {
 		t.Fatal("registered action granted without a rule", opened, err)
 	}
 	rule := rightsclient.PolicyRule{Subject: me, Action: registered, Resource: digest, Permit: true}
@@ -123,7 +124,7 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 	if again, err := operator.SetRuleForContext(ctx, added.Revision, rule, time.Hour, "fixture grant"); err != nil || again.Outcome.String() != "conflict" {
 		t.Fatal(again, err)
 	}
-	opened, err := content.Open(ctx, digest)
+	opened, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Open(digest)
 	if err != nil || opened.Outcome.String() != "opened" || opened.Resource == nil {
 		t.Fatal("registered grant not enforced", opened, err)
 	}
@@ -135,13 +136,13 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 		t.Fatal("provenance", *r)
 	}
 	offset.Store(int64(2 * time.Hour))
-	if chunk, err := content.Read(ctx, *opened.Resource, 0, 1); err != nil || chunk.Outcome.String() != "forbidden" {
+	if chunk, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Read(opened.Resource.Handle, 0, 1); err != nil || chunk.Outcome.String() != "forbidden" {
 		t.Fatal("expired grant still enforced", chunk, err)
 	}
 	if expiredRead, err := operator.ReadRuleContext(ctx, me, registered, digest); err != nil || expiredRead.Outcome.String() != "expired" || expiredRead.Record == nil {
 		t.Fatal(expiredRead, err)
 	}
-	if closed, err := content.Close(ctx, *opened.Resource); err != nil || closed.Outcome.String() != "closed" {
+	if closed, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Close(opened.Resource.Handle); err != nil || closed.Outcome.String() != "closed" {
 		t.Fatal(closed, err)
 	}
 	if seeded, err := operator.RetireActionContext(ctx, grant.Revision, "fixture.seed/only"); err != nil || seeded.Outcome.String() != "invalid" {
@@ -157,7 +158,7 @@ func TestResolvedRightsCatalogueRegistrationExpiryAndProvenance(t *testing.T) {
 	if absent, err := operator.RetireActionContext(ctx, retired.Revision, registered); err != nil || absent.Outcome.String() != "unknown" {
 		t.Fatal(absent, err)
 	}
-	if opened, err := content.Open(ctx, digest); err != nil || opened.Outcome.String() != "forbidden" {
+	if opened, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Open(digest); err != nil || opened.Outcome.String() != "forbidden" {
 		t.Fatal("retired action decided", opened, err)
 	}
 }

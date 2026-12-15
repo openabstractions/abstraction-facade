@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
 	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 	storage "github.com/openabstractions/abstraction-storage/go"
+	storagecontent "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	storageclient "github.com/openabstractions/abstraction-storage/go/client"
 )
 
@@ -43,11 +45,11 @@ func externalBlob(t *testing.T, root string, body []byte, present bool) string {
 }
 
 // awaitChange observes from cursor until an entry of kind for digest arrives.
-func awaitChange(ctx context.Context, t *testing.T, changes *storageclient.Changes, cursor, kind, digest string) (string, []storageclient.Change) {
+func awaitChange(ctx context.Context, t *testing.T, changes *storagecontent.ContentChangesClient, cursor, kind, digest string) (string, []storagecontent.Change) {
 	t.Helper()
-	var seen []storageclient.Change
+	var seen []storagecontent.Change
 	for {
-		page, err := changes.Observe(ctx, cursor, 16, 2000)
+		page, err := changes.WithContext(ctx).Observe(cursor, 16, 2000)
 		if err != nil || page.Outcome.String() != "page" {
 			t.Fatalf("observe from %q: %+v %v", cursor, page, err)
 		}
@@ -64,7 +66,29 @@ func awaitChange(ctx context.Context, t *testing.T, changes *storageclient.Chang
 	}
 }
 
-func objectDigests(objects []storageclient.ListedObject) map[string]bool {
+// snapshot reads every page of one frozen listing and returns its objects
+// and the change cursor at which it was taken.
+func snapshot(ctx context.Context, changes *storagecontent.ContentChangesClient, limit int64) ([]storagecontent.ListedObject, string, error) {
+	var objects []storagecontent.ListedObject
+	cursor := ""
+	for page, err := range changes.WithContext(ctx).ListPages(limit) {
+		var restart *storagecontent.ListRestart
+		switch {
+		case errors.As(err, &restart):
+			objects, cursor = nil, ""
+			continue
+		case err != nil:
+			return nil, "", err
+		case cursor != "" && page.Cursor != cursor:
+			return nil, "", errors.New("snapshot cursor changed between pages")
+		}
+		cursor = page.Cursor
+		objects = append(objects, page.Objects...)
+	}
+	return objects, cursor, nil
+}
+
+func objectDigests(objects []storagecontent.ListedObject) map[string]bool {
 	out := map[string]bool{}
 	for _, o := range objects {
 		out[o.Digest] = true
@@ -126,10 +150,10 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 	}
 
 	// Refused before an observe grant, for both Observe and List.
-	if page, err := changes.Observe(ctx, "", 16, 0); err != nil || page.Outcome.String() != "forbidden" {
+	if page, err := changes.WithContext(ctx).Observe("", 16, 0); err != nil || page.Outcome.String() != "forbidden" {
 		t.Fatalf("ungranted observe %+v %v", page, err)
 	}
-	if page, err := changes.List(ctx, "", 16); err != nil || page.Outcome.String() != "forbidden" {
+	if page, err := changes.WithContext(ctx).List("", 16); err != nil || page.Outcome.String() != "forbidden" {
 		t.Fatalf("ungranted list %+v %v", page, err)
 	}
 	var subject rightsclient.Subject
@@ -152,22 +176,22 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 	grant(writeAction, committed)
 
 	// A new subscriber builds initial state from the snapshot; the present object is not journaled.
-	objects, cursor, err := changes.Snapshot(ctx, 1)
+	objects, cursor, err := snapshot(ctx, changes, 1)
 	if err != nil || !objectDigests(objects)[preexisting] || len(objects) != 1 {
 		t.Fatalf("initial snapshot %+v %q %v", objects, cursor, err)
 	}
-	if page, err := changes.Observe(ctx, cursor, 16, 0); err != nil || page.Outcome.String() != "page" || len(page.Changes) != 0 || !page.AtEnd {
+	if page, err := changes.WithContext(ctx).Observe(cursor, 16, 0); err != nil || page.Outcome.String() != "page" || len(page.Changes) != 0 || !page.AtEnd {
 		t.Fatalf("present objects were journaled: %+v %v", page, err)
 	}
 
 	// A writer commit wakes a waiting authorized subscriber.
 	type result struct {
-		page storageclient.ChangePage
+		page storagecontent.ChangePage
 		err  error
 	}
 	waiting := make(chan result, 1)
 	go func() {
-		p, e := changes.Observe(ctx, cursor, 16, 10000)
+		p, e := changes.WithContext(ctx).Observe(cursor, 16, 10000)
 		waiting <- result{p, e}
 	}()
 	time.Sleep(100 * time.Millisecond)
@@ -196,17 +220,17 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 	visibleBody := []byte("readable by this caller")
 	grant(readAction, digestOf(visibleBody))
 	visible := externalBlob(t, root, visibleBody, true)
-	var seen []storageclient.Change
+	var seen []storagecontent.Change
 	cursor, seen = awaitChange(ctx, t, changes, cursor, "added", visible)
 	for _, c := range seen {
 		if c.Digest == hidden {
 			t.Fatalf("unreadable entry disclosed: %+v", seen)
 		}
 	}
-	if page, err := changes.Observe(ctx, cursor, 16, 0); err != nil || page.Outcome.String() != "page" || len(page.Changes) != 0 || !page.AtEnd {
+	if page, err := changes.WithContext(ctx).Observe(cursor, 16, 0); err != nil || page.Outcome.String() != "page" || len(page.Changes) != 0 || !page.AtEnd {
 		t.Fatalf("cursor did not advance past the skipped entry: %+v %v", page, err)
 	}
-	if objects, _, err := changes.Snapshot(ctx, 16); err != nil || objectDigests(objects)[hidden] || !objectDigests(objects)[visible] {
+	if objects, _, err := snapshot(ctx, changes, 16); err != nil || objectDigests(objects)[hidden] || !objectDigests(objects)[visible] {
 		t.Fatalf("snapshot filtering %+v %v", objects, err)
 	}
 
@@ -219,7 +243,7 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 		burst = append(burst, externalBlob(t, root, b, true))
 	}
 	for {
-		objects, _, err := changes.Snapshot(ctx, 64)
+		objects, _, err := snapshot(ctx, changes, 64)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -231,10 +255,10 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if page, err := changes.Observe(ctx, slow, 16, 0); err != nil || page.Outcome.String() != "gap" || len(page.Changes) != 0 || page.Next != slow {
+	if page, err := changes.WithContext(ctx).Observe(slow, 16, 0); err != nil || page.Outcome.String() != "gap" || len(page.Changes) != 0 || page.Next != slow {
 		t.Fatalf("slow subscriber %+v %v", page, err)
 	}
-	objects, recovered, err := changes.Snapshot(ctx, 3)
+	objects, recovered, err := snapshot(ctx, changes, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +268,7 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 			t.Fatalf("recovery snapshot lacks %s: %+v", d, objects)
 		}
 	}
-	if page, err := changes.Observe(ctx, recovered, 16, 0); err != nil || page.Outcome.String() != "page" || !page.AtEnd {
+	if page, err := changes.WithContext(ctx).Observe(recovered, 16, 0); err != nil || page.Outcome.String() != "page" || !page.AtEnd {
 		t.Fatalf("observe after recovery %+v %v", page, err)
 	}
 
@@ -252,10 +276,10 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 	if err := policy.Revoke(subject, observeAction, "abstraction.storage/changes"); err != nil {
 		t.Fatal(err)
 	}
-	if page, err := changes.Observe(ctx, recovered, 16, 0); err != nil || page.Outcome.String() != "forbidden" || page.Next != recovered {
+	if page, err := changes.WithContext(ctx).Observe(recovered, 16, 0); err != nil || page.Outcome.String() != "forbidden" || page.Next != recovered {
 		t.Fatalf("revoked observe %+v %v", page, err)
 	}
-	if page, err := changes.List(ctx, "", 16); err != nil || page.Outcome.String() != "forbidden" {
+	if page, err := changes.WithContext(ctx).List("", 16); err != nil || page.Outcome.String() != "forbidden" {
 		t.Fatalf("revoked list %+v %v", page, err)
 	}
 	grant(observeAction, "abstraction.storage/changes")
@@ -268,14 +292,14 @@ func TestResolvedStorageChangesEnforcedByRights(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page, err := changes.Observe(ctx, recovered, 16, 0); err != nil || page.Outcome.String() != "gap" {
+	if page, err := changes.WithContext(ctx).Observe(recovered, 16, 0); err != nil || page.Outcome.String() != "gap" {
 		t.Fatalf("pre-restart cursor %+v %v", page, err)
 	}
-	objects, restarted, err := changes.Snapshot(ctx, 16)
+	objects, restarted, err := snapshot(ctx, changes, 16)
 	if err != nil || !objectDigests(objects)[committed] || !objectDigests(objects)[preexisting] {
 		t.Fatalf("snapshot after restart %+v %v", objects, err)
 	}
-	if page, err := changes.Observe(ctx, restarted, 16, 0); err != nil || page.Outcome.String() != "page" || len(page.Changes) != 0 {
+	if page, err := changes.WithContext(ctx).Observe(restarted, 16, 0); err != nil || page.Outcome.String() != "page" || len(page.Changes) != 0 {
 		t.Fatalf("restart journaled present objects %+v %v", page, err)
 	}
 }

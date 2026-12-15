@@ -2,6 +2,7 @@ package resolution
 
 import (
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	"testing"
 )
 
@@ -9,7 +10,7 @@ func TestResolveOnMachineKeepsExactPlacement(t *testing.T) {
 	ref := func(provider string, scope wire.Scope) wire.ServiceReference {
 		return wire.ServiceReference{Provider: provider, Capability: "fixture", Contract: "fixture/read@1", Scope: scope, Transport: LocalTransport, Endpoint: provider, Guarantees: []string{}}
 	}
-	catalog, err := New([]Candidate{
+	catalog, err := resolverhost.New([]resolverhost.Candidate{
 		{Reference: ref("local", wire.ScopeLocal), Ready: true},
 		{Reference: ref("global-remote", wire.ScopeRemote), Ready: true},
 		{Reference: ref("machine-a", wire.ScopeRemote), Machine: "machine-a", Ready: true},

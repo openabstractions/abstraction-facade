@@ -12,8 +12,8 @@ import (
 )
 
 // TestRealTreeTimes measures the full hash and the metadata check on an
-// extracted engine named by OA_ENGINEFILES_TREE, for example TheNoise's
-// 25,904 files. It only reads the tree: it hashes every file to build the
+// extracted engine named by OA_ENGINEFILES_TREE, for example an engine
+// of 25,904 files. It only reads the tree: it hashes every file to build the
 // manifest, holds each file open with read sharing during each launch, sets
 // no ACL and writes its record to a temporary folder. Without the variable
 // it is skipped.

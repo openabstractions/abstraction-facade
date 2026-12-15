@@ -13,7 +13,7 @@ import (
 
 	"github.com/openabstractions/abstraction-facade/go/abstraction/facade/applications"
 	"github.com/openabstractions/abstraction-facade/go/abstraction/facade/appmodel"
-	"github.com/openabstractions/abstraction-facade/go/internal/personfolders"
+	"github.com/openabstractions/abstraction-identity/testisolation/personfolders"
 )
 
 // exampleHelperVersion, set in the environment, makes this test binary the

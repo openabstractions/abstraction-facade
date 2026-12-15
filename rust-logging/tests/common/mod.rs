@@ -24,10 +24,17 @@ pub struct Runtime {
     pub reports: Arc<Mutex<Vec<String>>>,
     /// The sink writes received when each report arrived.
     pub written_before: Arc<Mutex<Vec<usize>>>,
+    /// How long each resolution waits before the resolver answers.
+    pub resolve_delay: Duration,
 }
 impl Runtime {
     pub fn new(refuse: Option<&'static str>) -> Self {
-        Self { refuse, writes: Arc::default(), reports: Arc::default(), written_before: Arc::default() }
+        Self { refuse, writes: Arc::default(), reports: Arc::default(), written_before: Arc::default(), resolve_delay: Duration::ZERO }
+    }
+    /// A runtime whose resolver answers `delay` late, as one proving a program it
+    /// has not seen before.
+    pub fn slow(delay: Duration) -> Self {
+        Self { resolve_delay: delay, ..Self::new(None) }
     }
 }
 /// The frame without whitespace outside strings.
@@ -62,6 +69,7 @@ impl FrameTransport for Runtime {
     fn exchange_frame(&self, frame: &[u8]) -> Result<Vec<u8>, Down> {
         let text = compact(frame);
         if text.contains("\"abstraction.facade/resolver@1\"") {
+            std::thread::sleep(self.resolve_delay);
             let contract = between(&text, "\"contracts\":[\"", "\"");
             if Some(contract) == self.refuse {
                 return Ok(br#"{"version":1,"service":"abstraction.facade/resolver@1","method":"Resolve","ok":true,"payload":{"value":{"status":"unavailable"}}}"#.to_vec());

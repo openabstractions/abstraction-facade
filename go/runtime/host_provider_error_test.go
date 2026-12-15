@@ -6,23 +6,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 const providerDiagnosticJoinBudget = 5 * time.Second
 
 type errorPublishingProvider struct {
 	started    chan struct{}
-	changes    chan resolution.Candidate
+	changes    chan resolverhost.Candidate
 	published  chan struct{}
 	changed    func()
-	candidates atomic.Pointer[resolution.Candidate]
+	candidates atomic.Pointer[resolverhost.Candidate]
 }
 
-func (p *errorPublishingProvider) Candidates() []resolution.Candidate {
+func (p *errorPublishingProvider) Candidates() []resolverhost.Candidate {
 	if candidate := p.candidates.Load(); candidate != nil {
-		return []resolution.Candidate{*candidate}
+		return []resolverhost.Candidate{*candidate}
 	}
 	return nil
 }
@@ -53,7 +54,7 @@ func TestProviderCatalogueErrorCallbackCanCloseHost(t *testing.T) {
 	defer cancel()
 	provider := &errorPublishingProvider{
 		started:   make(chan struct{}),
-		changes:   make(chan resolution.Candidate, 1),
+		changes:   make(chan resolverhost.Candidate, 1),
 		published: make(chan struct{}, 2),
 	}
 	options := socketJobOptions(t)
@@ -115,7 +116,7 @@ func TestProviderCatalogueErrorCallbackCanCloseHost(t *testing.T) {
 
 	const capability = "fixture.provider"
 	const contract = "fixture.provider/read@1"
-	provider.changes <- resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+	provider.changes <- resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 		Provider: "fixture", Capability: capability, Contract: contract, Scope: wire.ScopeLocal,
 		Transport: resolution.LocalTransport, Endpoint: options.Endpoint + "-fixture",
 	}}
@@ -131,7 +132,7 @@ func TestProviderCatalogueErrorCallbackCanCloseHost(t *testing.T) {
 		t.Fatal("valid provider update was not visible when the watcher returned", resolved, err)
 	}
 
-	provider.changes <- resolution.Candidate{}
+	provider.changes <- resolverhost.Candidate{}
 	select {
 	case <-entered:
 	case <-ctx.Done():

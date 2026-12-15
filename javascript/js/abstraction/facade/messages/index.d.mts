@@ -18,6 +18,15 @@ export interface AgentApplication {
   title: string;
 }
 
+// The agent applications the caller can message now or may ask the person to
+// message, by program and sanitized registration title, in registration order.
+// The caller's own image is left out. Reading it grants nothing.
+export interface AgentApplications {
+  outcome: Outcome;
+  agentApplications: AgentApplication[];
+  reason: string;
+}
+
 // One host chat in the box's roster, with its untrusted display title.
 export interface BoxChat {
   chatId: string;
@@ -51,6 +60,8 @@ export interface BoxChatReply {
 /** The runtime's box chats listener, at the endpoint a box's guest data names as {oa.box_chats.endpoint}. Every call requires the person's account and the proven root process of a kept box whose app's signed declaration names box.host; the proof names that one process by its process identity, because every process in the box can reach the endpoint. The helper is the app's own enrolled image; every call it makes is decided for app:<name>. */
 export declare class BoxChatsClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Opens the box app's own enrolled helper image for one host chat. The runtime derives the app, box and session from the caller, starts the helper outside the box in its own job with arguments and variables it writes, the chat only as OA_BOX_CHAT_ID, and keeps the chat in the box's roster under application.message_retain. Past the box's cap of live helpers it answers unavailable. */
   open(chatId: string): Promise<BoxChatReply>;
   /** Reconciles the box's own roster under application.message_retain. A complete set retires absent chats and settles their queued messages as receiver_gone. */
@@ -73,6 +84,9 @@ export interface BoxChatsResult {
 }
 
 export declare const BoxChatsService: Readonly<{ wireName: "abstraction.facade/box-chats@1"; Client: typeof BoxChatsClient }>;
+
+export type ChatActivity = (typeof ChatActivity)[keyof typeof ChatActivity];
+export declare const ChatActivity: Readonly<{ Idle: "idle"; Busy: "busy"; WaitingForPerson: "waiting_for_person" }>;
 
 // Untrusted host chat correlation and display only. Empty chat_id opens a
 // send-only source inbox and requires empty title/source_instance. A bound chat
@@ -282,8 +296,10 @@ export interface FullToolsRequest {
 
 // question is the open Asks question's id, set with pending, which the agent
 // tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed means
-// the person allowed this sender's messages full use of the caller's tools in
-// this one thread until until_unix_ms. pending means the person's question is
+// a Rights rule lets this sender chat's messages use the caller's tools in
+// full: the person's Allow for the sender chat or for the sender program, which
+// lasts until the person turns it off or either app is removed. The current
+// runtime leaves until_unix_ms absent. pending means the person's question is
 // open. not_allowed means no answer allows it: never asked, Not now, expired or
 // closed. forbidden means the caller does not own the chat or the two chats
 // share no thread. The answer grants no Messages, Rights or other permission.
@@ -304,7 +320,9 @@ export interface FullToolsResult {
 // original acceptance; paired reference qualifies it with the owner peer.
 // Delivery is independent of a question TaskState. Sanitized untrusted
 // assistant-audience metadata. Contains no body or acknowledgment authority.
-// Local sender and receiver are registered app resources derived by OA. A
+// event occurs only on a note OpenAbstractions writes for another service; that
+// note has an empty body and its from is the app whose act it records. Local
+// sender and receiver are registered app resources derived by OA. A
 // remote_origin supplies the authenticated peer separately from unverified
 // origin labels; from is then a claimed application label. reference is the
 // receiving runtime's canonical locator. A foreign reply_reference supplies
@@ -329,6 +347,7 @@ export interface Header {
   delivery: Delivery | null;
   undelivered: UndeliveredReason | (string & {}) | null;
   count: bigint | undefined;
+  event: ServiceEvent | null;
 }
 
 // program is the registered app resource, not an executable path. status is
@@ -358,6 +377,7 @@ export interface Inbox {
   hints: string[];
   lastExchangedUnixMs: bigint;
   wakeBlocked: WakeBlocked | (string & {}) | null;
+  activity: ChatActivity | (string & {}) | null;
 }
 
 // opened binds one presence context to its actual retained native process. held
@@ -391,8 +411,8 @@ export interface InboxChange {
 // identity; returned rows carry fresh observed last_seen_unix_ms. Rights outage
 // returns unavailable with no partial page. A local listing returns every chat
 // of the programs the caller may message, by program, title and context, each
-// with last_exchanged_unix_ms when it exchanged a message with the caller.
-// other_chats stays empty on a local listing.
+// with last_exchanged_unix_ms when it exchanged a message with the caller. The
+// current runtime leaves other_chats empty on every listing.
 export interface InboxPage {
   outcome: Outcome;
   cursor: string;
@@ -402,12 +422,13 @@ export interface InboxPage {
   otherChats: ProgramChats[];
 }
 
-// Local listing omits peer_key, receiver and pairing_epoch. Paired listing
-// requires one exact active peer_key and exact app:<receiver>; both runtimes
-// quietly authorize that target before pagination. Other receivers cannot
-// affect its rows or cursor. Local callers omit pairing_epoch; the source
-// supplies its frozen pairing transcript, which must match the remote leaf's
-// current epoch. Cursor binds native observer, peer, epoch and receiver.
+// Local listing omits peer_key and pairing_epoch. A local receiver app:<name>
+// keeps only that app's rows of the listing the caller gets without it. Paired
+// listing requires one exact active peer_key and exact app:<receiver>; both
+// runtimes quietly authorize that target before pagination. Other receivers
+// cannot affect its rows or cursor. Local callers omit pairing_epoch; the
+// source supplies its frozen pairing transcript, which must match the remote
+// leaf's current epoch. Cursor binds native observer, peer, epoch and receiver.
 export interface InboxQuery {
   cursor: string;
   peerKey: string;
@@ -423,6 +444,7 @@ export interface JsonRecords {
   ObserveDeliveryResult: ObserveDeliveryResult;
   OriginClaim: OriginClaim;
   RemoteOrigin: RemoteOrigin;
+  ServiceEvent: ServiceEvent;
   MessageRef: MessageRef;
   InboxQuery: InboxQuery;
   SendRequest: SendRequest;
@@ -440,6 +462,7 @@ export interface JsonRecords {
   ChatInboxChange: ChatInboxChange;
   Inbox: Inbox;
   AgentApplication: AgentApplication;
+  AgentApplications: AgentApplications;
   ProgramChats: ProgramChats;
   LoopStop: LoopStop;
   LoopPair: LoopPair;
@@ -540,9 +563,11 @@ export interface MessageRef {
   messageId: string;
 }
 
-/** PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host. Codex sender and Claude receiver use separate explicitly kept native launchers. OA derives actors from current account/program/process evidence and never impersonates the person. Durable CAS acceptance, native inbox ownership and person-only pair consent remain receiving authority. Active Wait is the first milestone; reliable idle delivery/rearm and public API freeze remain held. */
+/** Messages between agent chats on this machine and on paired runtimes: a chat sends a note or a question to another app's chat, and OA delivers it, wakes the receiver and carries the reply back. The first calls are InboxOpenChat to bind the caller's chat, Prepare to pick the receiving chat, Send or SendChat to send, Wait to read what arrived, and Reply to answer a question. Use SendChat when InboxOpenChat bound a host chat, so replies reach that chat; use Send when the sending context itself receives the replies. OA derives actors from current account/program/process evidence and never impersonates the person. Durable CAS acceptance, native inbox ownership and person-only pair consent remain receiving authority. */
 export declare class MessagesClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   withDescription(description: EndpointDescription): MessagesClient;
   /** Observe body-free delivery evidence for the authenticated original source peer's accepted reference under the actual current pairing epoch. Source runtimes derive the reference from their original native actor's accepted forwarding record before polling. A locator supplies no authority. The receiver checks authenticated source peer, intended local owner and current epoch before and after disclosure. Native direct callers and unrelated peers are forbidden. Revocation or unavailable proof cannot invent a receipt. This method sends no body, grants no resource permission, acknowledges nothing and performs no Send replay. */
   observeDelivery(reference: MessageRef, pairingEpoch: string): Promise<ObserveDeliveryResult>;
@@ -581,8 +606,14 @@ export declare class MessagesClient {
   /** The actual retained native owner of this inbox states which wake started its current turn: a key this runtime projected on this inbox's own headers, or empty when the turn ended or a person's turn began. While set, every message this inbox sends carries the chain of the message that key was projected for. blocked states that the owner's program could not start a turn for wake; the runtime records it for this inbox until a turn starts. It grants, acknowledges and wakes nothing. Remote callers cannot invoke it. */
   turnWake(instance: string, sourceContext: string, wake: string): Promise<TurnWakeResult>;
   turnWakeWithBlocked(instance: string, sourceContext: string, wake: string, blocked?: WakeBlocked | (string & {}) | null): Promise<TurnWakeResult>;
-  /** The actual retained native owner of this inbox records a person turn for its exact chat, resetting its reply-loop count. The keyed Claude host adapter submits it after an empty TurnWake for an admitted composer prompt. It grants, reads and wakes nothing. Remote callers cannot invoke it. */
+  /** The retained native owner of this inbox reports that the person started the chat's current turn. The runtime holds it until the next TurnWake for this inbox; an answer to another app's action approval from this chat needs it. It also resets the chat's reply-loop count. It grants and wakes nothing. Remote callers cannot invoke it. */
   personTurn(instance: string, sourceContext: string): Promise<TurnWakeResult>;
+  /** The actual retained native owner of this inbox states what its chat is doing now, from its program's own events. Senders read the newest statement in SendResult.receiver_activity and Inbox.activity until the inbox closes. It grants, acknowledges and wakes nothing. Remote callers cannot invoke it. */
+  turnActivity(instance: string, sourceContext: string, activity: ChatActivity | (string & {})): Promise<TurnWakeResult>;
+  /** Ask OA to end the receiving chat's running turn so that it reads this message next. message_id is the id Send, SendChat or Reply returned to this inbox. The message itself is an ordinary one in every case. page means OA asked the receiving chat's program to stop its turn through its own stop; the turn keeps what it wrote. forbidden with reason urgent_not_allowed means the person has not turned on the sending app's application.message_interrupt for the receiving app. conflict means nothing is stopped and the message waits as an ordinary one, with reason not_busy (the chat states no running turn), read (the chat already read it), held (it waits for the person's permission), no_stop (the receiving app declares no stop) or paired_computer (the receiver is on a paired computer). unknown means this inbox sent no such message that OA still holds. A repeated call answers as the first and stops nothing twice. */
+  interruptTurn(instance: string, sourceContext: string, messageId: string): Promise<StopResult>;
+  /** Read the agent applications the caller can message now or may ask the person to message. The read looks at registrations, enrollments and the caller's message rights only. It opens no conversation and waits for no agent program. page answers the list; unavailable answers while the caller is not admitted or the registrations cannot be read. */
+  agentApplicationsList(): Promise<AgentApplications>;
 }
 
 export declare const MessagesService: Readonly<{ wireName: "abstraction.facade/messages@1"; Client: typeof MessagesClient }>;
@@ -703,8 +734,9 @@ export interface PrepareResult {
   chatTitle: string;
 }
 
-// The number of other reachable chats of one registered program that a local
-// listing counts instead of listing. It names no chat, title or context.
+// The number of other reachable chats of one registered program, a count
+// earlier runtimes gave instead of listing them. The current runtime lists
+// every chat and returns no ProgramChats. It names no chat, title or context.
 export interface ProgramChats {
   program: string;
   chats: number;
@@ -788,6 +820,7 @@ export interface SendResult {
   chatTitle: string;
   loopReplies: bigint;
   wakeBlocked: WakeBlocked | (string & {}) | null;
+  receiverActivity: ChatActivity | (string & {}) | null;
 }
 
 export declare class ServiceError extends Error {
@@ -798,10 +831,23 @@ export declare class ServiceError extends Error {
 export type ServiceErrorCode = (typeof ServiceErrorCode)[keyof typeof ServiceErrorCode];
 export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode"; Internal: "internal" }>;
 
+// One service's record for one party: service names the producing service,
+// subject names the thing in that service the record is about, and state is
+// that thing's current state in the service's own words. OpenAbstractions
+// writes every field from the producing service's own record; no app or peer
+// writes one. The party acts through the producing service's own call. A
+// party's inbox holds one record per service and subject, replaced by its newer
+// state.
+export interface ServiceEvent {
+  service: string;
+  subject: string;
+  state: string;
+}
+
 // page means the receiver start this question woke is stopped: its attempt is
 // marked stopped and a running turn is cancelled. conflict means no start of
 // this question is pending or running. Stopping withdraws no permit and changes
-// no message.
+// no message. InterruptTurn's doc states what its outcomes mean.
 export interface StopResult {
   outcome: Outcome;
   reason: string;
@@ -824,7 +870,7 @@ export type View = (typeof View)[keyof typeof View];
 export declare const View: Readonly<{ Body: "body"; Headers: "headers" }>;
 
 export type WakeBlocked = (typeof WakeBlocked)[keyof typeof WakeBlocked];
-export declare const WakeBlocked: Readonly<{ HelperUnsigned: "helper_unsigned"; HelperOtherPublisher: "helper_other_publisher"; HelperMissing: "helper_missing"; WakeFailed: "wake_failed"; WakeUnsupported: "wake_unsupported"; AppClosed: "app_closed"; HopLimit: "hop_limit" }>;
+export declare const WakeBlocked: Readonly<{ HelperUnsigned: "helper_unsigned"; HelperOtherPublisher: "helper_other_publisher"; HelperMissing: "helper_missing"; WakeFailed: "wake_failed"; WakeUnsupported: "wake_unsupported"; AppClosed: "app_closed"; HopLimit: "hop_limit"; WorkNotAllowed: "work_not_allowed" }>;
 
 export type WakeOutcome = (typeof WakeOutcome)[keyof typeof WakeOutcome];
 export declare const WakeOutcome: Readonly<{ Accepted: "accepted"; Unsupported: "unsupported"; NotFound: "not_found"; Unavailable: "unavailable"; Invalid: "invalid"; Forbidden: "forbidden" }>;
@@ -864,6 +910,8 @@ export declare const boxChatsContract: "abstraction.facade/box-chats@1";
 export declare function decode(data: Uint8Array): Page;
 
 export declare function decodeAgentApplication(data: Uint8Array): AgentApplication;
+
+export declare function decodeAgentApplications(data: Uint8Array): AgentApplications;
 
 export declare function decodeBoxChat(data: Uint8Array): BoxChat;
 
@@ -933,6 +981,8 @@ export declare function decodeSendRequest(data: Uint8Array): SendRequest;
 
 export declare function decodeSendResult(data: Uint8Array): SendResult;
 
+export declare function decodeServiceEvent(data: Uint8Array): ServiceEvent;
+
 export declare function decodeStopResult(data: Uint8Array): StopResult;
 
 export declare function decodeTurnWakeResult(data: Uint8Array): TurnWakeResult;
@@ -944,6 +994,8 @@ export declare function decodeWakeResult(data: Uint8Array): WakeResult;
 export declare function encode(v: Page): Uint8Array;
 
 export declare function encodeAgentApplication(v: AgentApplication): Uint8Array;
+
+export declare function encodeAgentApplications(v: AgentApplications): Uint8Array;
 
 export declare function encodeBoxChat(v: BoxChat): Uint8Array;
 
@@ -1013,6 +1065,8 @@ export declare function encodeSendRequest(v: SendRequest): Uint8Array;
 
 export declare function encodeSendResult(v: SendResult): Uint8Array;
 
+export declare function encodeServiceEvent(v: ServiceEvent): Uint8Array;
+
 export declare function encodeStopResult(v: StopResult): Uint8Array;
 
 export declare function encodeTurnWakeResult(v: TurnWakeResult): Uint8Array;
@@ -1026,6 +1080,8 @@ export declare const fromJson: <K extends keyof JsonRecords>(kind: K, data: Uint
 export declare const messagesContract: "abstraction.facade/messages@1";
 
 export declare function newAgentApplication(): AgentApplication;
+
+export declare function newAgentApplications(): AgentApplications;
 
 export declare function newBoxChat(): BoxChat;
 
@@ -1106,6 +1162,8 @@ export declare function newRemoteOrigin(): RemoteOrigin;
 export declare function newSendRequest(): SendRequest;
 
 export declare function newSendResult(): SendResult;
+
+export declare function newServiceEvent(): ServiceEvent;
 
 export declare function newStopResult(): StopResult;
 

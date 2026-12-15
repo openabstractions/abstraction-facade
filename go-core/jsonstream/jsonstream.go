@@ -2,7 +2,8 @@
 // objects and arrays, copies a value's raw bytes into a buffer, or streams a
 // string's decoded text into a writer. It accepts and refuses the same text
 // as encoding/json, and a string it decodes reads as encoding/json decodes
-// it: invalid UTF-8 and lone surrogates become U+FFFD.
+// it: invalid UTF-8 and lone surrogates become U+FFFD. A Reader with
+// StrictStrings refuses such a string instead, as the generated decoders do.
 package jsonstream
 
 import (
@@ -33,11 +34,24 @@ type SyntaxError struct {
 
 func (e *SyntaxError) Error() string { return e.msg }
 
+// BadString is a string a Reader with StrictStrings refuses: it holds
+// invalid UTF-8, a lone surrogate, a control character or an escape that is
+// none, as the generated decoders' bad_string. Offset is about where.
+type BadString struct{ Offset int64 }
+
+func (e *BadString) Error() string {
+	return fmt.Sprintf("jsonstream: a string holds invalid UTF-8, a lone surrogate or a bad escape (near byte %d)", e.Offset)
+}
+
 // Reader reads JSON from src as it arrives.
 type Reader struct {
 	// MaxToken bounds an object key's decoded bytes and a number's digits;
 	// past it a read ends with ErrTooLarge. Zero bounds neither.
 	MaxToken int
+	// StrictStrings refuses a string, key or value, that encoding/json
+	// would decode with U+FFFD or refuse inside it: the read ends with
+	// *BadString. A string copied whole is checked as it is decoded.
+	StrictStrings bool
 
 	src   io.Reader
 	buf   []byte
@@ -322,6 +336,10 @@ type Copying struct {
 	// Limit bounds the bytes kept, zero none. A value past it is read to
 	// its end and dropped, and Copy returns ErrTooLarge.
 	Limit int
+	// Slack lets the bytes kept pass Limit by up to Slack outside a string
+	// Strings.Large takes, so that a long string that begins just past
+	// Limit, after a key or a short value, still goes to its sink.
+	Slack int
 	// Strings decides where the value's strings go; nil keeps them.
 	Strings Strings
 	// Count sees the kept size after each element and each step of a
@@ -366,7 +384,7 @@ func (c *copier) check() error {
 	if c.over {
 		return nil
 	}
-	over := c.o.Limit > 0 && c.dst.Len() > c.o.Limit
+	over := c.o.Limit > 0 && c.dst.Len() > c.o.Limit+c.o.Slack
 	if c.o.Count != nil && !over {
 		if err := c.o.Count(c.dst.Len()); errors.Is(err, ErrTooLarge) {
 			over = true
@@ -507,6 +525,9 @@ func (c *copier) copyString() error {
 	d.pos++ // the opening quote
 	dst.WriteByte('"')
 	esc := false
+	// asked is set once Large declined this string, which is then kept
+	// within the slack.
+	asked := false
 	for {
 		if d.pos >= len(d.buf) && !d.fill() {
 			return d.sourceErr()
@@ -517,6 +538,8 @@ func (c *copier) copyString() error {
 		for ; i < len(chunk); i++ {
 			ch := chunk[i]
 			switch {
+			case ch < 0x20 && d.StrictStrings:
+				return &BadString{d.Offset() + int64(i)}
 			case ch < 0x20:
 				return &SyntaxError{"invalid character " + quoteChar(ch) + " in string literal", d.Offset() + int64(i) + 1}
 			case esc:
@@ -531,22 +554,33 @@ func (c *copier) copyString() error {
 			dst.Write(chunk[:i])
 			dst.WriteByte('"')
 			d.pos += i + 1
-			return validEscapes(dst.Bytes()[start+1:dst.Len()-1], d.Offset())
+			raw := dst.Bytes()[start+1 : dst.Len()-1]
+			if d.StrictStrings {
+				return d.strictCheck(raw)
+			}
+			return validEscapes(raw, d.Offset())
 		}
 		dst.Write(chunk)
 		d.pos += len(chunk)
-		if limit <= 0 || dst.Len() <= limit {
+		if limit <= 0 || dst.Len() <= limit || asked && dst.Len() <= limit+c.o.Slack {
 			if err := c.check(); err != nil {
 				return err
 			}
 			continue
 		}
 		var sink Sink
-		if strings != nil {
+		if strings != nil && !asked {
 			var err error
 			if sink, err = strings.Large(d.path); err != nil {
 				return err
 			}
+		}
+		if sink == nil && dst.Len() <= limit+c.o.Slack {
+			asked = true
+			if err := c.check(); err != nil {
+				return err
+			}
+			continue
 		}
 		if sink == nil {
 			// The copy is past its limit: the rest of the string is
@@ -554,7 +588,7 @@ func (c *copier) copyString() error {
 			if err := c.check(); err != nil {
 				return err
 			}
-			u := unquoter{to: io.Discard}
+			u := d.unquoter(io.Discard)
 			for _, ch := range dst.Bytes()[start+1:] {
 				if err := u.byte(ch, d.Offset()); err != nil {
 					return err
@@ -568,7 +602,7 @@ func (c *copier) copyString() error {
 		// streams after it.
 		raw := append([]byte(nil), dst.Bytes()[start+1:]...)
 		dst.Truncate(start)
-		u := unquoter{to: sink}
+		u := d.unquoter(sink)
 		for _, ch := range raw {
 			if err := u.byte(ch, d.Offset()); err != nil {
 				return err
@@ -576,6 +610,24 @@ func (c *copier) copyString() error {
 		}
 		return d.finishSink(dst, sink, &u)
 	}
+}
+
+// unquoter is a decoder of one string to to, strict when the reader is.
+func (d *Reader) unquoter(to io.Writer) unquoter {
+	return unquoter{to: to, strict: d.StrictStrings}
+}
+
+// strictCheck decodes a copied string's raw bytes for the errors
+// StrictStrings refuses, keeping nothing.
+func (d *Reader) strictCheck(raw []byte) error {
+	u := d.unquoter(io.Discard)
+	at := d.Offset() - int64(len(raw)) - 1
+	for i, ch := range raw {
+		if err := u.byte(ch, at+int64(i)); err != nil {
+			return err
+		}
+	}
+	return u.end(d.Offset())
 }
 
 // validEscapes checks a string's escapes as encoding/json does.
@@ -615,7 +667,7 @@ func isHex(c byte) bool {
 // toSink streams one string from its first byte.
 func (d *Reader) toSink(dst *bytes.Buffer, sink Sink) error {
 	d.pos++ // the opening quote
-	u := unquoter{to: sink}
+	u := d.unquoter(sink)
 	return d.finishSink(dst, sink, &u)
 }
 
@@ -656,14 +708,12 @@ func appendQuoted(dst *bytes.Buffer, s string) {
 // into or to, either of which may be nil.
 func (d *Reader) decodeString(into *bytes.Buffer, to io.Writer) error {
 	d.pos++
-	u := unquoter{}
+	u := d.unquoter(io.Discard)
 	switch {
 	case into != nil:
 		u.to = into
 	case to != nil:
 		u.to = to
-	default:
-		u.to = io.Discard
 	}
 	return d.unquoteRest(&u)
 }
@@ -700,6 +750,19 @@ type unquoter struct {
 	high  rune // a pending high surrogate, or 0
 	raw   []byte
 	err   error
+	// strict refuses what would decode as U+FFFD (BadString); at is the
+	// offset of the byte last given.
+	strict bool
+	at     int64
+}
+
+// bad is the error of a string strict refuses, or of one encoding/json
+// refuses: syntax when not strict.
+func (u *unquoter) bad(syntax error) error {
+	if u.strict {
+		return &BadString{u.at}
+	}
+	return syntax
 }
 
 func (u *unquoter) emit(p []byte) error {
@@ -736,6 +799,9 @@ func (u *unquoter) flushRaw(atEnd bool) error {
 			break
 		}
 		r, size := utf8.DecodeRune(p)
+		if u.strict && r == utf8.RuneError && size == 1 {
+			return &BadString{u.at}
+		}
 		u.out = utf8.AppendRune(u.out, r)
 		p = p[size:]
 	}
@@ -743,14 +809,19 @@ func (u *unquoter) flushRaw(atEnd bool) error {
 	return nil
 }
 
-func (u *unquoter) pendingHigh() {
+func (u *unquoter) pendingHigh() error {
 	if u.high > 0 {
+		if u.strict {
+			return &BadString{u.at}
+		}
 		u.out = utf8.AppendRune(u.out, utf8.RuneError)
 		u.high = 0
 	}
+	return nil
 }
 
 func (u *unquoter) byte(c byte, offset int64) error {
+	u.at = offset
 	switch u.state {
 	case 0:
 		if c == '\\' {
@@ -761,9 +832,11 @@ func (u *unquoter) byte(c byte, offset int64) error {
 			return nil
 		}
 		if c < 0x20 {
-			return &SyntaxError{"invalid character " + quoteChar(c) + " in string literal", offset}
+			return u.bad(&SyntaxError{"invalid character " + quoteChar(c) + " in string literal", offset})
 		}
-		u.pendingHigh()
+		if err := u.pendingHigh(); err != nil {
+			return err
+		}
 		u.raw = append(u.raw, c)
 		if len(u.raw) >= step {
 			if err := u.flushRaw(false); err != nil {
@@ -794,13 +867,15 @@ func (u *unquoter) byte(c byte, offset int64) error {
 			u.state, u.hex = 2, 0
 			return nil
 		default:
-			return &SyntaxError{"invalid character " + quoteChar(c) + " in string escape code", offset}
+			return u.bad(&SyntaxError{"invalid character " + quoteChar(c) + " in string escape code", offset})
 		}
-		u.pendingHigh()
+		if err := u.pendingHigh(); err != nil {
+			return err
+		}
 		return u.emit([]byte{r})
 	default:
 		if !isHex(c) {
-			return &SyntaxError{"invalid character " + quoteChar(c) + " in \\u hexadecimal character escape", offset}
+			return u.bad(&SyntaxError{"invalid character " + quoteChar(c) + " in \\u hexadecimal character escape", offset})
 		}
 		v, _ := strconv.ParseUint(string(c), 16, 8)
 		u.hex = u.hex<<4 | rune(v)
@@ -812,7 +887,9 @@ func (u *unquoter) byte(c byte, offset int64) error {
 		r := u.hex
 		switch {
 		case utf16.IsSurrogate(r) && r < 0xdc00:
-			u.pendingHigh()
+			if err := u.pendingHigh(); err != nil {
+				return err
+			}
 			u.high = r
 			return nil
 		case utf16.IsSurrogate(r):
@@ -821,18 +898,26 @@ func (u *unquoter) byte(c byte, offset int64) error {
 				u.high = 0
 				return u.emit(utf8.AppendRune(nil, pair))
 			}
+			if u.strict {
+				return &BadString{offset}
+			}
 			return u.emit(utf8.AppendRune(nil, utf8.RuneError))
 		}
-		u.pendingHigh()
+		if err := u.pendingHigh(); err != nil {
+			return err
+		}
 		return u.emit(utf8.AppendRune(nil, r))
 	}
 }
 
 func (u *unquoter) end(offset int64) error {
 	if u.state != 0 {
-		return &SyntaxError{"unexpected end of JSON input", offset}
+		return u.bad(&SyntaxError{"unexpected end of JSON input", offset})
 	}
-	u.pendingHigh()
+	u.at = offset
+	if err := u.pendingHigh(); err != nil {
+		return err
+	}
 	if err := u.flushRaw(true); err != nil {
 		return err
 	}

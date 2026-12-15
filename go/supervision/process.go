@@ -79,11 +79,19 @@ type Options struct {
 	PreferSystemImages bool
 	// AllowBreakaway lets a process of the tree leave the job when it starts
 	// a child with CREATE_BREAKAWAY_FROM_JOB (JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-	// silent breakaway is never set). Only the runtime host sets it, for the
-	// OA service, whose owned application launch outlives a service restart
-	//. Providers, engines and contained starts keep the default;
-	// Start refuses it with Container.
+	// silent breakaway is never set). The runtime host sets it for the OA
+	// service, whose owned application launch outlives a service restart,
+	// and the service sets it on an application host's retained start, so a
+	// retained start of that host leaves the host's job. Providers, engines
+	// and contained starts keep the default; Start refuses it with Container.
 	AllowBreakaway bool
+	// HoldJob gives a retained start's first process an inherited handle to
+	// its own job with JOB_OBJECT_QUERY access alone
+	// (RetainedProcess.HeldJob). A later program then proves the process's
+	// job through it with OpenHeldJob after the starter has ended (Windows).
+	// Start refuses it without a retained start, and on Linux and macOS by
+	// name.
+	HoldJob bool
 	// InheritConsole keeps this process's console for a user-owned interactive
 	// child. The default creates a hidden child, as provider launches require.
 	// It creates no new console and changes no process-tree ownership.

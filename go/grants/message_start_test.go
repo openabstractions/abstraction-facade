@@ -18,7 +18,7 @@ func TestMessageStartRequiresExactNativeRecipeResource(t *testing.T) {
 	}
 	// VISION 2026-10-31: the question says the receiver works with its
 	// conversations' own access.
-	// It names both the tools and access and reading any conversation.
+	// It names both the tools and access and reading any chat.
 	if got := verb + " " + object; got != "give “receiver” tasks in your “receiver” chats" {
 		t.Fatal(got)
 	}
@@ -29,7 +29,7 @@ func TestMessageStartRequiresExactNativeRecipeResource(t *testing.T) {
 	if got := MessageStartBody("Codex"); got != "Codex works on them with its own access, also while you're away." {
 		t.Fatal(got)
 	}
-	if got := MessageStartDetails("Codex"); !strings.Contains(got, "read any Codex conversation") || !strings.Contains(got, "this direction only") || !strings.Contains(got, "Only you can allow it.") {
+	if got := MessageStartDetails("Codex"); !strings.Contains(got, "read any Codex chat") || !strings.Contains(got, "this direction only") || !strings.Contains(got, "Only you can allow it.") {
 		t.Fatal(got)
 	}
 	if verb, object := MessageStartPreviousWords("Codex"); verb+" "+object != "ask Codex to read any of your Codex conversations and work in them with the tools and access they have, also while you are away; only you can allow this direction" {

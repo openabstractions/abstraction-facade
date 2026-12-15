@@ -6,15 +6,20 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net/url"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	configwire "github.com/openabstractions/abstraction-config/go/abstraction/config"
 	"github.com/openabstractions/abstraction-facade/go/abstraction/facade/appmodel"
 	registrationwire "github.com/openabstractions/abstraction-facade/go/abstraction/facade/registration"
 	"github.com/openabstractions/abstraction-facade/go/internal/manifesttext"
+	identity "github.com/openabstractions/abstraction-identity"
 )
 
 // MaxPanelManifestBytes bounds the Panel manifest's raw document, the
@@ -47,6 +52,7 @@ func ParsePanelManifest(data []byte, application string, offers []appmodel.Decla
 	if err := ValidatePanelManifest(v, application, offers); err != nil {
 		return nil, err
 	}
+	dropUncheckableHosts(v, application)
 	return v, nil
 }
 
@@ -96,6 +102,7 @@ func ParseKeptPanelManifest(data []byte, application string, offers []appmodel.D
 	if adopterOmitted {
 		log.Printf("applications: malformed kept adopter declarations of %s are hidden", application)
 	}
+	dropUncheckableHosts(v, application)
 	return v, dropped, nil
 }
 
@@ -197,6 +204,14 @@ func validatePanelAdopterDeclarations(v *registrationwire.PanelManifest) error {
 			return errors.New("box:host:" + err.Error())
 		}
 	}
+	if v.Box != nil && v.Box.HostDownload != nil {
+		if v.Box.Host == nil {
+			return errors.New("box:host_download:host")
+		}
+		if err := validateProgramDownload(v.Box.HostDownload); err != nil {
+			return errors.New("box:host_download:" + err.Error())
+		}
+	}
 	if v.Wake != nil && !panelDeclaresAgent(v) {
 		return errors.New("wake:agent")
 	}
@@ -211,6 +226,26 @@ func validatePanelAdopterDeclarations(v *registrationwire.PanelManifest) error {
 			}
 			seen[w.Kind] = true
 		}
+	}
+	return nil
+}
+
+// validateProgramDownload checks where a declared program is fetched: an
+// https url with a host, a lowercase hex SHA-256, a positive size and, for an
+// archive, a clean relative member path.
+func validateProgramDownload(d *registrationwire.ProgramDownload) error {
+	u, err := url.Parse(d.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return errors.New("url")
+	}
+	if len(d.SHA256) != 64 || strings.Trim(d.SHA256, "0123456789abcdef") != "" {
+		return errors.New("sha256")
+	}
+	if d.Size < 1 {
+		return errors.New("size")
+	}
+	if d.Member != "" && (!validPanelRelativePath(d.Member) || strings.ContainsAny(d.Member, `<>"|?*`)) {
+		return errors.New("member")
 	}
 	return nil
 }
@@ -235,13 +270,11 @@ func validateDeclaredHost(h *registrationwire.AgentHost) error {
 	if h.BundleID != "" && !panelBundleID.MatchString(h.BundleID) {
 		return errors.New("bundle_id")
 	}
-	const signerPrefix = "authenticode-dn-sha256:"
-	if h.BundleID != "" {
-		// A macOS bundle host names its Developer ID team.
-		if !panelTeamID.MatchString(h.Signer) {
-			return errors.New("signer")
-		}
-	} else if digest, hasPrefix := strings.CutPrefix(h.Signer, signerPrefix); !hasPrefix || !panelHexDigest.MatchString(digest) {
+	form, err := DeclaredSignerForm(h.Signer)
+	if err != nil {
+		return errors.New("signer")
+	}
+	if h.BundleID != "" && form != SignerMacSubject && form != SignerCertificateSubject && form != SignerDevSubject {
 		return errors.New("signer")
 	}
 	if h.UninstallKey != "" && (h.PackageFamily != "" || h.BundleID != "") {
@@ -263,7 +296,33 @@ func validateDeclaredHost(h *registrationwire.AgentHost) error {
 		}
 		seen[folded] = true
 	}
+	var others []string
+	for _, name := range h.OtherNames {
+		if !validOtherName(name) {
+			return errors.New("other_names")
+		}
+		for _, other := range others {
+			if strings.EqualFold(other, name) {
+				return errors.New("other_names")
+			}
+		}
+		others = append(others, name)
+	}
 	return nil
+}
+
+// validOtherName reports a name of 1 to 64 bytes of valid UTF-8 with no
+// control, line-break or direction character and no space at either end.
+func validOtherName(name string) bool {
+	if name == "" || len(name) > 64 || !utf8.ValidString(name) || strings.TrimSpace(name) != name {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) || unicode.Is(unicode.Bidi_Control, r) {
+			return false
+		}
+	}
+	return true
 }
 
 func validateSection(s registrationwire.PanelSection, declared map[string]bool, offers []appmodel.DeclaredCommand) error {
@@ -378,12 +437,10 @@ func validPane(p registrationwire.PanelPane) bool {
 }
 
 // A Windows package family name is "<name>_<13-character publisher id>";
-// a macOS bundle identifier is reverse-DNS; a Developer ID team is ten
-// upper-case letters and digits.
+// a macOS bundle identifier is reverse-DNS.
 var (
 	panelPackageFamily = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,49}_[a-z0-9]{13}$`)
 	panelBundleID      = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
-	panelTeamID        = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 )
 
 func validPanelRelativePath(p string) bool {
@@ -490,3 +547,107 @@ func SettingDescriptor(application string, s registrationwire.SettingDeclaration
 
 // ValidName reports an application manifest's name grammar.
 func ValidName(name string) bool { return manifesttext.Name.MatchString(name) }
+
+// SignerForm names a spelling of agent_host.signer.
+type SignerForm string
+
+const (
+	// SignerWindowsKey is authenticode-dn-sha256: and 64 lowercase hex digits.
+	SignerWindowsKey SignerForm = "authenticode-dn-sha256"
+	// SignerCertificateSubject is a publisher subject of a certificate
+	// subject's attributes, as Windows and Linux name a publisher.
+	SignerCertificateSubject SignerForm = "publisher-certificate"
+	// SignerMacSubject is publisher:<team>/<signing identifier>.
+	SignerMacSubject SignerForm = "publisher-team"
+	// SignerDevSubject is a dev-publisher: subject.
+	SignerDevSubject SignerForm = "dev-publisher"
+)
+
+// DeclaredSignerForm reads the form of a declared signer. A form this
+// version does not know answers its own word, "<word>:" with the text after
+// it unread. A known form with a malformed value, and a signer with no form
+// word, answer an error.
+func DeclaredSignerForm(signer string) (SignerForm, error) {
+	const windowsKey = "authenticode-dn-sha256:"
+	if digest, ok := strings.CutPrefix(signer, windowsKey); ok {
+		if !panelHexDigest.MatchString(digest) {
+			return "", errors.New("signer")
+		}
+		return SignerWindowsKey, nil
+	}
+	if strings.HasPrefix(signer, identity.PublisherSubjectPrefix) || strings.HasPrefix(signer, identity.DevPublisherSubjectPrefix) {
+		p, ok := identity.ParsePublisherSubject(signer)
+		switch {
+		case !ok:
+			return "", errors.New("signer")
+		case p.Dev != "":
+			return SignerDevSubject, nil
+		case p.Team != "":
+			if !panelTeamID.MatchString(p.Team) || !panelBundleID.MatchString(p.Product) {
+				return "", errors.New("signer")
+			}
+			return SignerMacSubject, nil
+		}
+		return SignerCertificateSubject, nil
+	}
+	word, text, ok := strings.Cut(signer, ":")
+	if !ok || text == "" || !panelSignerWord.MatchString(word) || len(signer) > 1024 || !utf8.ValidString(signer) {
+		return "", errors.New("signer")
+	}
+	return SignerForm(word), nil
+}
+
+// SignerCheckable reports whether a runtime on goos checks a signer of form
+// against a held file.
+func SignerCheckable(form SignerForm, goos string) bool {
+	switch goos {
+	case "windows":
+		return form == SignerWindowsKey || form == SignerCertificateSubject || form == SignerDevSubject
+	case "linux":
+		return form == SignerCertificateSubject || form == SignerDevSubject
+	case "darwin":
+		return form == SignerMacSubject
+	}
+	return false
+}
+
+// hostSignerChecked reports whether a runtime on goos checks a declared
+// host's signer before it starts the host. Linux finds the host by its path
+// only.
+func hostSignerChecked(goos string) bool { return goos != "linux" }
+
+// dropUncheckableHosts applies dropHostsOn for this system.
+func dropUncheckableHosts(v *registrationwire.PanelManifest, application string) {
+	dropHostsOn(v, application, runtime.GOOS)
+}
+
+// dropHostsOn leaves out a declared host whose signer a runtime on goos
+// checks and cannot check in this form, with the agent sections that depend
+// on it, and logs the app and the form. Where the system checks no signer,
+// the host stays and one line says its signer is not checked. The rest of
+// the document stands.
+func dropHostsOn(v *registrationwire.PanelManifest, application, goos string) {
+	if !hostSignerChecked(goos) {
+		if v.AgentHost != nil && v.AgentHost.Signer != "" {
+			log.Printf("applications: the agent host of %s is found by its path; this system does not check its signer", application)
+		}
+		return
+	}
+	if h := v.AgentHost; h != nil {
+		if form, err := DeclaredSignerForm(h.Signer); err == nil && !SignerCheckable(form, goos) {
+			log.Printf("applications: the agent host of %s is absent: this system cannot check a %s signer", application, form)
+			v.AgentHost, v.Wake = nil, nil
+		}
+	}
+	if v.Box != nil && v.Box.Host != nil {
+		if form, err := DeclaredSignerForm(v.Box.Host.Signer); err == nil && !SignerCheckable(form, goos) {
+			log.Printf("applications: the box host of %s is absent: this system cannot check a %s signer", application, form)
+			v.Box.Host, v.Box.HostDownload = nil, nil
+		}
+	}
+}
+
+var (
+	panelTeamID     = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	panelSignerWord = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+)

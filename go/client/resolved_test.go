@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 	identity "github.com/openabstractions/abstraction-identity"
 )
 
@@ -29,11 +29,11 @@ func TestBindingDoesNotSubstituteTransport(t *testing.T) {
 		endpoint = fmt.Sprintf(`\\.\pipe\oa-bind-test-%d`, time.Now().UnixNano())
 	}
 	ref := wire.ServiceReference{Provider: "test", Capability: "abstraction.logging", Contract: "abstraction.logging/sink@1", Scope: wire.ScopeRemote, Transport: "https", Endpoint: "https://invalid.example"}
-	catalog, err := resolution.New([]resolution.Candidate{{Ready: true, Reference: ref}})
+	catalog, err := resolverhost.New([]resolverhost.Candidate{{Ready: true, Reference: ref}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := resolution.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
+	h, err := resolverhost.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestBindingDoesNotSubstituteTransport(t *testing.T) {
 	}
 	ref.Scope = wire.ScopeLocal
 	ref.Transport = "unknown-local"
-	catalog, err = resolution.New([]resolution.Candidate{{Ready: true, Reference: ref}})
+	catalog, err = resolverhost.New([]resolverhost.Candidate{{Ready: true, Reference: ref}})
 	if err != nil {
 		t.Fatal(err)
 	}

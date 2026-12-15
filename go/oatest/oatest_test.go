@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	facade "github.com/openabstractions/abstraction-facade/go/client"
-	"github.com/openabstractions/abstraction-facade/go/internal/personfolders"
 	identity "github.com/openabstractions/abstraction-identity"
+	"github.com/openabstractions/abstraction-identity/testisolation/personfolders"
 )
 
 // TestMain keeps this package's per-user folders temporary.

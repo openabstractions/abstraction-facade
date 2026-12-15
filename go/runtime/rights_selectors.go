@@ -1,8 +1,9 @@
 package runtime
 
 import (
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 func (h *Host) addSelectorRightsCandidates(options Options, readable bool) {
@@ -18,6 +19,6 @@ func (h *Host) addSelectorRightsCandidates(options Options, readable bool) {
 		if contract == "abstraction.rights/operator@2" {
 			ready = ready && h.rights.SelectorOperatorAvailable()
 		}
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: ready, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.rights", Contract: contract, Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RightsEndpoint, Guarantees: []string{}}})
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: ready, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.rights", Contract: contract, Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RightsEndpoint, Guarantees: []string{}}})
 	}
 }

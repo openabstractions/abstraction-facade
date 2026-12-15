@@ -28,7 +28,7 @@
 <h3><code>PrepareAgentUpdate</code></h3><p><code>request-response</code> <code>AgentUpdateResult</code> · idempotent</p><ul>
 <li>Argument 1: <code>AgentUpdateRequest</code> <code>request</code> (required, including zero/false/empty)</li>
 </ul>
-<p>Existing operator finalizes only the retained intent whose exact native occurrence the person answered Update, or whose retained Keep authorizes maintenance. Rechecks source, published images and unchanged registrations before atomic enrollment. Exact helper publication reaches committed; ready additionally requires existing native companion readback and retains ready_unix_ms. Repeated Commit calls alone supply no readback proof. Completion notification follows only ready evidence, with Undo while prior bytes are retained. Undo creates a separate child intent; the original terminal commit is never reopened. Changed or uncertain input refuses; caller supplies no synthetic answer or proof. When the installed source has changed since prepare, Commit finishes each member whose registered program already holds exactly its staged image, under the same answer, and releases every other member with its enrollment and image pin unchanged; nothing more is placed from that intent, and Undo offers only the finished members.</p>
+<p>Existing operator finalizes only the retained intent whose exact native occurrence the person answered Update, or whose retained Keep authorizes maintenance. Rechecks source, published images and unchanged registrations before atomic enrollment. Exact helper publication reaches committed. A Commit on a committed intent reaches ready once every member is enrolled, the registrations are current and each member&#39;s image pin names its staged image, and it retains ready_unix_ms. Completion notification follows only ready, with Undo while prior bytes are retained. Undo creates a separate child intent; the original terminal commit is never reopened. Changed or uncertain input refuses; caller supplies no synthetic answer or proof. When the installed source has changed since prepare, Commit finishes each member whose registered program already holds exactly its staged image, under the same answer, and releases every other member with its enrollment and image pin unchanged; nothing more is placed from that intent, and Undo offers only the finished members.</p>
 <h3><code>CommitAgentUpdate</code></h3><p><code>request-response</code> <code>AgentUpdateResult</code> · idempotent</p><ul>
 <li>Argument 1: <code>string</code> <code>intent</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
@@ -64,7 +64,7 @@
 <h3><code>Remove</code></h3><p><code>request-response</code> <code>Change</code> · idempotent</p><ul>
 <li>Argument 1: <code>ChangeRequest</code> <code>request</code> (required, including zero/false/empty)</li>
 </ul>
-<p>Reuse existing application.announce and bound native program/account/kernel-session/epoch semantics. Key replays the original result and expiry; a fresh heartbeat uses a fresh key. Claims never authenticate private stdio. Persist native-subject/method/canonical-body binding before dispatch; recheck authority before protected replay.</p>
+<p>Reuse existing application.announce and bound native program/account/kernel-session/epoch semantics. Key replays the original result and expiry; a fresh heartbeat uses a fresh key. Claims never authenticate private stdio. Persist native-subject/method/canonical-body binding before dispatch; recheck authority before protected replay. A name the caller&#39;s program does not hold answers forbidden with reason app:not_held: no registration names it, another program holds it, or the named instance belongs to another program, account or session; the three answer alike.</p>
 <h3><code>Announce</code></h3><p><code>request-response</code> <code>facade.ApplicationChange</code> · idempotency key key</p><ul>
 <li>Argument 1: <code>string</code> <code>key</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>facade.ApplicationPresence</code> <code>presence</code> (required, including zero/false/empty)</li>
@@ -188,7 +188,7 @@
 <li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
-<p>The bound Panel alone reads every request a pending or answered application.self_registered question of this account lists, for the window&#39;s Details, in pages until the cursor is empty. An empty cursor starts a reading. The runtime reads the list by the digest the question recorded and checks its bytes. An older runtime returns unknown_method.</p>
+<p>The bound Panel alone reads every request a pending or answered application.connect question, or a retained application.self_registered one, of this account lists, for the window&#39;s Details, in pages until the cursor is empty. An empty cursor starts a reading. The runtime reads the list by the digest the question recorded and checks its bytes. An older runtime returns unknown_method.</p>
 <h3><code>ReadQuestionGrants</code></h3><p><code>request-response</code> <code>QuestionGrants</code> · readonly</p><ul>
 <li>Argument 1: <code>string</code> <code>question_id</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
@@ -236,9 +236,9 @@
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
 <tr><td>built in</td><td><code>ActivationOutcome</code> <code>AgentEnrollmentState</code> <code>AgentUpdatePhase</code> <code>BoxSource</code> <code>ConnectOutcome</code> <code>ConnectedBy</code> <code>ConnectionState</code> <code>HostActivationOutcome</code> <code>Outcome</code> <code>OwnRegistrationState</code> <code>SetupOutcome</code> <code>SetupReceiptOutcome</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
-<tr><td>declared below</td><td><code>ActivateRequest</code> <code>ActivationResult</code> <code>AgentEnrollment</code> <code>CapturedAgentApplication</code> <code>FormerStartProfile</code> <code>LocalHost</code> <code>OwnRegistrationKeep</code> <code>SetupRequest</code> <code>SignInStart</code> <code>appmodel.ApplicationListing</code> <code>appmodel.CommandListing</code> <code>appmodel.Envelope</code> <code>facade.ApplicationActivationRecipe</code> <code>facade.ApplicationDescriptor</code> <code>registration.ModelOffer</code> <code>registration.PanelManifest</code></td></tr>
+<tr><td>declared below</td><td><code>ActivateRequest</code> <code>ActivationResult</code> <code>AgentEnrollment</code> <code>CapturedAgentApplication</code> <code>LocalHost</code> <code>OwnRegistrationKeep</code> <code>SetupRequest</code> <code>SignInStart</code> <code>appmodel.ApplicationListing</code> <code>appmodel.CommandListing</code> <code>appmodel.Envelope</code> <code>facade.ApplicationActivationRecipe</code> <code>facade.ApplicationDescriptor</code> <code>registration.ModelOffer</code> <code>registration.PanelManifest</code></td></tr>
 <tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
-<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AgentEnrollment&gt;</code> <code>list&lt;AgentUpdateImage&gt;</code> <code>list&lt;AgentUpdateMember&gt;</code> <code>list&lt;ApplicationConnection&gt;</code> <code>list&lt;BoxGrant&gt;</code> <code>list&lt;BoxWorkspace&gt;</code> <code>list&lt;Integration&gt;</code> <code>list&lt;ModelOfferRow&gt;</code> <code>list&lt;OwnRegistration&gt;</code> <code>list&lt;QuestionGrantLine&gt;</code> <code>list&lt;Removal&gt;</code> <code>list&lt;registration.Registration&gt;</code></td></tr>
+<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AgentEnrollment&gt;</code> <code>list&lt;AgentUpdateImage&gt;</code> <code>list&lt;AgentUpdateMember&gt;</code> <code>list&lt;ApplicationConnection&gt;</code> <code>list&lt;BoxGrant&gt;</code> <code>list&lt;BoxWorkspace&gt;</code> <code>list&lt;Integration&gt;</code> <code>list&lt;ModelOfferRow&gt;</code> <code>list&lt;OwnRegistration&gt;</code> <code>list&lt;QuestionGrantLine&gt;</code> <code>list&lt;Removal&gt;</code> <code>list&lt;registration.ProviderFacet&gt;</code> <code>list&lt;registration.Registration&gt;</code></td></tr>
 <tr><td>string map <span class="tag">[DEF-A10]</span></td><td><code>map&lt;string,string&gt;</code></td></tr>
 <tr><td>opaque <span class="tag">[DEF-A3]</span></td><td><code>json</code></td></tr>
 </tbody></table></div>
@@ -247,9 +247,8 @@
 <div class="wrap"><table>
 <thead><tr><th>name</th><th>is</th><th>written</th><th>read</th><th>constraints</th></tr></thead>
 <tbody>
-<tr><td><code>IntegrationPlatform</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..16 UTF-8 bytes; pattern no_control</code></td></tr>
-<tr><td><code>IntegrationImageFile</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>IntegrationLabel</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..64 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>IntegrationUpgradeCode</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..64 UTF-8 bytes; pattern no_control</code></td></tr>
 </tbody></table></div>
 <h2 id="structs">Structs <span class="tag">[DEF-T1]</span></h2>
 <p class="meta">A field is required, or says when it is omitted <span class="tag">[DEF-A4]</span>. Each struct says on its own what it does with a field name it has never heard of <span class="tag">[DEF-A7]</span>. A wire name never moves; where a language must spell it differently the field says so <span class="tag">[DEF-A2]</span>.</p>
@@ -555,7 +554,7 @@
 <tr><td>3</td><td><code>committed_revision</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-OwnRegistration"><code>OwnRegistration</code></h3>
-<p class="meta">unknown fields <code>grant</code></p>
+<p class="meta">unknown fields <code>grant</code> · compact value span at most 1048576 bytes; raw value span at most 1048576 bytes <span class="tag">[DEF-A12]</span></p>
 <div class="wrap"><table>
 <thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
 <tbody>
@@ -563,9 +562,10 @@
 <tr><td>2</td><td><code>revision</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>3</td><td><code>state</code></td><td><code>OwnRegistrationState</code></td><td>required</td><td>—</td></tr>
 <tr><td>4</td><td><code>keep</code></td><td><code>OwnRegistrationKeep</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>5</td><td><code>providers</code></td><td><code>list&lt;registration.ProviderFacet&gt;</code></td><td>optional · omitted when zero; length ..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-OwnRegistrationPage"><code>OwnRegistrationPage</code></h3>
-<p class="meta">unknown fields <code>grant</code></p>
+<p class="meta">unknown fields <code>grant</code> · compact value span at most 1048576 bytes; raw value span at most 1048576 bytes</p>
 <div class="wrap"><table>
 <thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
 <tbody>
@@ -686,15 +686,6 @@
 <tr><td>3</td><td><code>host</code></td><td><code>LocalHost</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>4</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
-<h3 id="struct-FormerStartProfile"><code>FormerStartProfile</code></h3>
-<p class="meta">unknown fields <code>grant</code></p>
-<div class="wrap"><table>
-<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
-<tbody>
-<tr><td>1</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
-<tr><td>2</td><td><code>chat_settings_wake</code></td><td><code>bool</code></td><td>optional · omitted when zero</td><td>—</td></tr>
-<tr><td>3</td><td><code>receives_before_chat_named</code></td><td><code>bool</code></td><td>optional · omitted when zero</td><td>—</td></tr>
-</tbody></table></div>
 <h3 id="struct-Integration"><code>Integration</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
 <div class="wrap"><table>
@@ -702,14 +693,14 @@
 <tbody>
 <tr><td>1</td><td><code>name</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>title</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
-<tr><td>3</td><td><code>signer</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>signer</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>4</td><td><code>self_registers</code></td><td><code>bool</code></td><td>optional · omitted when zero</td><td>—</td></tr>
-<tr><td>5</td><td><code>helper_images</code></td><td><code>map&lt;string,string&gt;</code></td><td>required; length 1..8 entries; element [key] length 1..16 UTF-8 bytes; element [key] pattern no_control; element [value] length 1..128 UTF-8 bytes; element [value] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>6</td><td><code>download</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..512 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>7</td><td><code>core_min</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>8</td><td><code>core_below</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>9</td><td><code>labels</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..8 entries; element [] length 1..64 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
-<tr><td>10</td><td><code>former_start_profile</code></td><td><code>FormerStartProfile</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>10</td><td><code>application</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>11</td><td><code>replaces</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..8 entries; element [] length 1..64 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-Integrations"><code>Integrations</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -758,6 +749,7 @@
 <tr><td>11</td><td><code>connected_by</code></td><td><code>ConnectedBy</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>12</td><td><code>integration_version</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>13</td><td><code>app_version</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>14</td><td><code>host</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-ApplicationConnectionPage"><code>ApplicationConnectionPage</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -801,7 +793,7 @@
 <tr><td>2</td><td><code>purpose</code></td><td><code>string</code></td><td>required; length ..4096 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-QuestionGrants"><code>QuestionGrants</code></h3>
-<p class="meta">unknown fields <code>refuse</code> · compact value span at most 1048576 bytes; raw value span at most 1048576 bytes <span class="tag">[DEF-A12]</span></p>
+<p class="meta">unknown fields <code>refuse</code> · compact value span at most 1048576 bytes; raw value span at most 1048576 bytes</p>
 <div class="wrap"><table>
 <thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
 <tbody>
@@ -942,6 +934,7 @@
 <tr><td>6</td><td><code>turned_off</code></td><td><code>turned_off</code></td></tr>
 <tr><td>7</td><td><code>not_turned_on</code></td><td><code>not_turned_on</code></td></tr>
 <tr><td>8</td><td><code>app_missing</code></td><td><code>app_missing</code></td></tr>
+<tr><td>9</td><td><code>waiting_for_you</code></td><td><code>waiting_for_you</code></td></tr>
 </tbody></table></div>
 <h3 id="enum-ConnectedBy"><code>ConnectedBy</code></h3>
 <p class="meta">a member this reader does not know is <code>grant</code></p>

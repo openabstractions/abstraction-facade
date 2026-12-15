@@ -113,6 +113,8 @@ func (h *Handle) fileMeta() (meta, error) {
 	// No USN on POSIX: ctime, which an unprivileged process cannot set,
 	// carries every change (Decision 2).
 	m := meta{volume: uint64(st.Dev), size: st.Size, write: unix.TimespecToNsec(st.Mtim), change: unix.TimespecToNsec(st.Ctim), usnOK: true}
+	m.journal, m.journalOK = h.journal()
+	m.local = h.local()
 	ino := uint64(st.Ino)
 	for i := 0; i < 8; i++ {
 		m.id[15-i] = byte(ino >> (8 * i))

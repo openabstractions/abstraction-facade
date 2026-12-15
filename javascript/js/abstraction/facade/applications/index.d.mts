@@ -179,16 +179,20 @@ export interface ApplicationBox {
 
 // One app of this account on the Apps page. title is the app's name from its
 // manifest. revision is the registration revision Connect and RemoveForPerson
-// take, empty for app_missing. reason is the failing call's one sentence, for
-// failed and couldnt_check. running says whether the app runs now. chats counts
-// the open chats attached to the helper; it is absent when none is attached or
-// the count is not known. connected_at is the last successful connection as an
-// RFC 3339 time. publisher is the verified publisher, empty for an unknown one.
+// take, or the revision of a registration that waits for the person's answer,
+// empty for app_missing. reason is the failing call's one sentence, for failed
+// and couldnt_check. running says whether the app runs now. chats counts the
+// open chats attached to the helper; it is absent when none is attached or the
+// count is not known. connected_at is the last successful connection as an RFC
+// 3339 time. publisher is the verified publisher, empty for an unknown one.
 // installed_at is when the current install first appeared, as an RFC 3339 time.
 // connected_by says what made the connection. integration_version is the
 // installed integration's version from its manifest, and app_version the
-// version the app reports, empty when unread. Every field is display data and
-// carries no authority.
+// version the app reports, empty when unread. host is the registered name of
+// the app this app's helper serves: its declared agent host, when the runtime
+// holds that host's image at the declared place under the declared signer and
+// the host's registration names the same program. The Panel shows the two apps
+// as one. Every field is display data and carries no authority.
 export interface ApplicationConnection {
   application: string;
   title: string;
@@ -203,6 +207,7 @@ export interface ApplicationConnection {
   connectedBy: ConnectedBy | (string & {}) | null;
   integrationVersion: string;
   appVersion: string;
+  host: string;
 }
 
 // Every app of this account, ordered by name, in pages of at most 64. next is
@@ -221,11 +226,13 @@ export interface ApplicationConnectionPage {
 /** Signed owned native application mediation. Entire native request and reply each remain at most1MiB; never dispatch an oversized request. applications@2 remains served and its presence remains visible. @3 state persists separately and is revalidated after restart/program replacement; downgrade cannot strip or promote it. Source/state are provenance, never policy grants. Runtime owns private stdio for its exact activated app host using the existing OA length-framed MCP JSON-RPC carrier; no generic HTTP attach or reusable token. */
 export declare class ApplicationsClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Existing operator reads an identical retained batch, or discovers the retained intent referenced by named members when source_program, expected_revision and staged_program are empty. Discovery is read-only and discloses only service-captured identities. Unknown intent admits no question, creates no state and authorizes no file adoption. Prepare requires all three fields nonempty. */
   findAgentUpdate(request: AgentUpdateRequest): Promise<AgentUpdateResult>;
   /** Existing application.manage operator prepares one exact native person-only Update/Not now batch Keep. Existing enrollment stays unchanged while pending. Captures old, staged and installed source identities and revisions in the existing CAS owner. No host trust or capability grant. A batch that meets ASK-R12 is captured as maintenance and admits no person occurrence; otherwise the existing Update/Not now batch Keep applies. review_of is an operator nomination from the person's explicit Update press, bound to a current committed Undo child suppressing exactly this source generation or a declined same-source intent and a subset of its unchanged members. It always asks a fresh actual person-only Update/Not now question, grants nothing, never classifies as maintenance and is mutually exclusive with undo_of. Exact retries reuse their question. Background requests omit review_of and stay silent after Not now. */
   prepareAgentUpdate(request: AgentUpdateRequest): Promise<AgentUpdateResult>;
-  /** Existing operator finalizes only the retained intent whose exact native occurrence the person answered Update, or whose retained Keep authorizes maintenance. Rechecks source, published images and unchanged registrations before atomic enrollment. Exact helper publication reaches committed; ready additionally requires existing native companion readback and retains ready_unix_ms. Repeated Commit calls alone supply no readback proof. Completion notification follows only ready evidence, with Undo while prior bytes are retained. Undo creates a separate child intent; the original terminal commit is never reopened. Changed or uncertain input refuses; caller supplies no synthetic answer or proof. When the installed source has changed since prepare, Commit finishes each member whose registered program already holds exactly its staged image, under the same answer, and releases every other member with its enrollment and image pin unchanged; nothing more is placed from that intent, and Undo offers only the finished members. */
+  /** Existing operator finalizes only the retained intent whose exact native occurrence the person answered Update, or whose retained Keep authorizes maintenance. Rechecks source, published images and unchanged registrations before atomic enrollment. Exact helper publication reaches committed. A Commit on a committed intent reaches ready once every member is enrolled, the registrations are current and each member's image pin names its staged image, and it retains ready_unix_ms. Completion notification follows only ready, with Undo while prior bytes are retained. Undo creates a separate child intent; the original terminal commit is never reopened. Changed or uncertain input refuses; caller supplies no synthetic answer or proof. When the installed source has changed since prepare, Commit finishes each member whose registered program already holds exactly its staged image, under the same answer, and releases every other member with its enrollment and image pin unchanged; nothing more is placed from that intent, and Undo offers only the finished members. */
   commitAgentUpdate(intent: string): Promise<AgentUpdateResult>;
   /** Compare the expected complete legacy descriptor and replace only activation. An already matching requested result reconciles without another change. Preserve the same kept native identity, enrollment revision, message grants and live presence; pending, removed, replaced or uncertain identity refuses. Partial-write recovery admits only the same conditional request and remains closed until completed. applications@2 Register remains create-only. */
   setActivation(request: ActivationConfiguration): Promise<dependencyFacade.ApplicationChange>;
@@ -243,7 +250,7 @@ export declare class ApplicationsClient {
   askConfirmation(application: string): Promise<dependencyFacade.ApplicationChange>;
   /** Conditional removal fences future mediation and legacy conflicts. Requires existing application.manage authority. Does not terminate applications, cascade provider removal or cancel accepted work. */
   remove(request: ChangeRequest): Promise<Change>;
-  /** Reuse existing application.announce and bound native program/account/kernel-session/epoch semantics. Key replays the original result and expiry; a fresh heartbeat uses a fresh key. Claims never authenticate private stdio. Persist native-subject/method/canonical-body binding before dispatch; recheck authority before protected replay. */
+  /** Reuse existing application.announce and bound native program/account/kernel-session/epoch semantics. Key replays the original result and expiry; a fresh heartbeat uses a fresh key. Claims never authenticate private stdio. Persist native-subject/method/canonical-body binding before dispatch; recheck authority before protected replay. A name the caller's program does not hold answers forbidden with reason app:not_held: no registration names it, another program holds it, or the named instance belongs to another program, account or session; the three answer alike. */
   announce(key: string, presence: dependencyFacade.ApplicationPresence): Promise<dependencyFacade.ApplicationChange>;
   /** Withdraw only bound program/session's current instance under existing announce authority. No process termination or descriptor removal. */
   withdraw(application: string, instance: string): Promise<dependencyFacade.ApplicationChange>;
@@ -285,6 +292,8 @@ export declare class ApplicationsClient {
 /** Operator-only applications service. Admission is the receiving same-account Program proof and the runtime's trusted typed-peer operator check. ExpectConnect, Connect, RemoveForPerson, RemovalsForPerson, ObserveConnections and ReadQuestionGrants admit the OpenAbstractions Panel program alone. ReadBox, SetBox, ReadPanel, ReadBoxGrants and GrantBoxFolder admit the person's operator programs, the Panel and openabstractions. A caller inside a box and every other program are forbidden. Applications and the MCP gateway use abstraction.facade/applications@3, which does not carry these methods. */
 export declare class ApplicationsOperatorClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** The bound Panel alone reads its Download rows in pages (ruling AP). The rows are the kept registrations' declared offers and the installed packages' offers ReadModelOffer also reads. An empty cursor starts a reading. The cursor binds the caller, the runtime epoch, the offers reading and the last row returned. Family.offered is Router's relation and is not merged in. No readiness, grant, plan or download follows from this read. An older runtime returns unknown_method. */
   listModelOffers(cursor: string): Promise<ModelOfferPage>;
   /** The bound Panel alone reads the exact selected model offer and obtains an opaque plan. A kept registration is the normal source. The first model may use only the separately authenticated installed package offer when no kept registration exists. No readiness, grant or download follows from this read. */
@@ -302,7 +311,7 @@ export declare class ApplicationsOperatorClient {
   /** The bound Panel alone reads every app of this account with its state, the one read of the Apps page. An empty cursor, wait_ms 0, or a cursor that does not name the current snapshot answers the current snapshot's first page at once; an old cursor is never stale. A page's next cursor answers that snapshot's following page at once while the snapshot is current, and the current snapshot's first page when it changed. The cursor of the current snapshot waits at most wait_ms until any app changes. When the wait ends without a change, the same snapshot comes back with the same cursor. An app the person turned off stays as turned_off while its removal record lasts, and leaves the page when its integration is uninstalled. An older runtime returns unknown_method. */
   observeConnections(cursor: string, waitMs: bigint): Promise<ApplicationConnectionPage>;
   observeConnectionsPages(cursor: string, waitMs: bigint): AsyncIterableIterator<ApplicationConnectionPage>;
-  /** The bound Panel alone reads every request a pending or answered application.self_registered question of this account lists, for the window's Details, in pages until the cursor is empty. An empty cursor starts a reading. The runtime reads the list by the digest the question recorded and checks its bytes. An older runtime returns unknown_method. */
+  /** The bound Panel alone reads every request a pending or answered application.connect question, or a retained application.self_registered one, of this account lists, for the window's Details, in pages until the cursor is empty. An empty cursor starts a reading. The runtime reads the list by the digest the question recorded and checks its bytes. An older runtime returns unknown_method. */
   readQuestionGrants(questionId: string, cursor: string, limit: bigint): Promise<QuestionGrants>;
   /** Read one app's box state (box-by-declaration ruling 2026-11-23). The person's choice wins; without one, the declaration of the adopter OA ships for the app; without either, the app runs outside a box. An application name outside the box grammar (1 to 40 lower-case letters, digits and hyphens, not starting with a hyphen) is invalid. An older runtime returns unknown_method. */
   readBox(application: string): Promise<ApplicationBox>;
@@ -388,6 +397,52 @@ export interface CapturedAgentApplication {
   enrollmentRevision: string;
 }
 
+// Register, Update and Remove answer an outcome, the registration's revision
+// and a reason. An empty reason comes with applied, and with a refusal whose
+// authority check answered it. One of these words. asks: The question service
+// is not running; register again once OpenAbstractions has started fully.
+// capacity: The account holds the most registrations it keeps; the person
+// removes an app before this one registers. changed: The program's image,
+// manifest or name changed while the person was asked; register again from the
+// current copy. declaration: The new manifest drops a declaration that limited
+// who may call a command; the person keeps this revision in the Panel.
+// identity: The program's signer, image or title differs from the copy the
+// person kept; the person connects the new copy in the Panel. image_unread: The
+// program's image could not be read before the call ended; register again with
+// more time. installer_expectation_expired: The installer's expected revision
+// is past its time; run the installer again. manifest: The embedded manifest
+// does not decode or breaks its rules; fix it with openabstractions app check.
+// manifest:request:looser: The manifest asks for wider requests than its
+// earlier revision; ask for the same or narrower requests. manifest_owner: The
+// registration store is not open yet; register again once OpenAbstractions has
+// started fully. message_binding: The app's message inbox could not be bound;
+// register again. name: Another app holds the name, or the person blocked it
+// for this app; pick another name. name_pending: The person is asked whether to
+// connect this app; register again after the person allows it. name_unread: The
+// installed integration's name is not read yet; register again shortly. panel:
+// The embedded Panel manifest does not decode or names another app; fix the
+// Panel manifest. persistence: The registration could not be saved; register
+// again. program: Another copy of the program holds this registration; register
+// from that copy or let the person move it. protected_name: The name belongs to
+// an OpenAbstractions integration and the program is not its trusted image;
+// pick another name. removed: The person removed this app; it registers again
+// after the person connects it in the Panel. removing: The registration is
+// being removed; register again after the removal finishes. revision: The
+// expected revision is stale; read the registration again and send its current
+// revision. revision_or_persistence: The registration changed or could not be
+// saved; read it again and repeat the call. script_host: The program is a
+// shared script host such as an interpreter; register the app's own program.
+// shared_gateway: The program is OpenAbstractions' shared gateway, which
+// registers as no app; register the app's own program. signed_source: The
+// program image has no trusted signature or changed after it was read; sign the
+// program and register from its installed copy. source: The caller may not
+// register or change this app; the app registers itself, or an operator program
+// does it. state: The requested state is not one the call accepts or the
+// entry's state does not allow the change; read the registration and send a
+// valid state. unconfirmed: Another registration of the same program waits for
+// the person's answer; register again after the person answers.
+// unsigned_source: An operator program may not register an unsigned program;
+// the unsigned program registers itself.
 export interface Change {
   outcome: Outcome;
   revision: string;
@@ -433,7 +488,7 @@ export type ConnectedBy = (typeof ConnectedBy)[keyof typeof ConnectedBy];
 export declare const ConnectedBy: Readonly<{ YourInstall: "your_install"; Install: "install"; TurnOn: "turn_on" }>;
 
 export type ConnectionState = (typeof ConnectionState)[keyof typeof ConnectionState];
-export declare const ConnectionState: Readonly<{ Connected: "connected"; NeedsRestart: "needs_restart"; Connecting: "connecting"; CouldntCheck: "couldnt_check"; Failed: "failed"; TurnedOff: "turned_off"; NotTurnedOn: "not_turned_on"; AppMissing: "app_missing" }>;
+export declare const ConnectionState: Readonly<{ Connected: "connected"; NeedsRestart: "needs_restart"; Connecting: "connecting"; CouldntCheck: "couldnt_check"; Failed: "failed"; TurnedOff: "turned_off"; NotTurnedOn: "not_turned_on"; AppMissing: "app_missing"; WaitingForYou: "waiting_for_you" }>;
 
 // Applied means the runtime verified the listener and retained a declaration
 // for the calling connection and kept epoch.
@@ -460,19 +515,6 @@ export declare class DispatchError extends Error {
   code: string;
 }
 
-// The start profile an earlier release stored for the integration's app. name
-// is the profile's name in the stored start recipe. chat_settings_wake says
-// that release ran the app's woken turns with the chat's own settings; a start
-// permit carried from such a recipe keeps that wake. receives_before_chat_named
-// says that release's helper received messages through an open inbox before its
-// chat was named; without it, such an inbox counts as a receiver only while it
-// watches the addressed context. It grants no right on its own.
-export interface FormerStartProfile {
-  name: string;
-  chatSettingsWake: boolean;
-  receivesBeforeChatNamed: boolean;
-}
-
 export type HostActivationOutcome = (typeof HostActivationOutcome)[keyof typeof HostActivationOutcome];
 export declare const HostActivationOutcome: Readonly<{ Applied: "applied"; Refused: "refused"; Unavailable: "unavailable" }>;
 
@@ -492,28 +534,32 @@ export interface HostActivationResult {
 
 // One integration OpenAbstractions knows (ruling 2026-12-13 agent-roster 4).
 // name is the app name its declaration registers. title names the agent to the
-// person. signer is the helper image's signer: openabstractions-release for the
-// current OA release signer, or authenticode-dn-sha256: followed by 64
-// lowercase hex digits. self_registers lets the entry's own helper image,
-// carrying signer, register the name; otherwise only the operator path with the
-// person's Keep registers it. helper_images maps an operating system (windows,
-// darwin, linux) to the helper image's file name. download is the publisher's
-// page. core_min and core_below bound the runtime versions the integration
-// supports. labels are further words a person may use for the agent; they
-// translate a receiver label only. former_start_profile names the start profile
-// an earlier release stored for the app, which carries that release's start
-// permits. An entry protects its name and grants no right, enrollment or Keep.
+// person. signer is read by no runtime: the runtime proves a helper image by
+// its own release signer. self_registers lets the entry's own helper image,
+// carrying the release signature, register the name; otherwise only the
+// operator path with the person's Keep registers it. application is the app
+// name the entry's package registers; only an image that package placed holds
+// it, and its helper image file is that name, with .exe on Windows. An entry
+// without application names no agent helper. download is the publisher's page.
+// core_min and core_below bound the runtime versions the integration supports.
+// labels is read by no runtime: a person's other words for an agent come from
+// its application manifest. replaces lists the UpgradeCodes of earlier Windows
+// packages the integration's package takes over; when that package is installed
+// for the machine, each account's runtime removes a per-user product of a
+// listed UpgradeCode in the account's own context as an upgrade, after the app
+// connected. An entry protects its name and grants no right, enrollment or
+// Keep.
 export interface Integration {
   name: string;
   title: string;
   signer: string;
   selfRegisters: boolean;
-  helperImages: { [key: string]: string };
   download: string;
   coreMin: string;
   coreBelow: string;
   labels: string[];
-  formerStartProfile: FormerStartProfile | null;
+  application: string;
+  replaces: string[];
 }
 
 // The signed integration catalogue integrations.json, shipped from
@@ -572,7 +618,6 @@ export interface JsonRecords {
   DeclareLocalHostResult: DeclareLocalHostResult;
   LocalHost: LocalHost;
   LocalHostObservation: LocalHostObservation;
-  FormerStartProfile: FormerStartProfile;
   Integration: Integration;
   Integrations: Integrations;
   ModelOfferDownloadPlan: ModelOfferDownloadPlan;
@@ -603,9 +648,11 @@ export interface LocalHost {
 // alone. Owner, generation and epoch come from the native binding and its kept
 // registration. wire names the protocol the listener speaks. Empty means the
 // protocol of the server kind named after the calling app. models_wire names
-// the protocol its model list and loaded models are read through, one of
-// abstraction.router models_wires; empty means that kind's, or the wire's own
-// model list. job is a Windows job handle; elsewhere omit it.
+// the protocol its model list and loaded models are read through: one of
+// abstraction.router models_wires, or empty for that kind's, or the wire's own
+// model list. The runtime reads a value outside models_wires as empty; a server
+// read another way is reached through its package's provider. job is a Windows
+// job handle; elsewhere omit it.
 export interface LocalHostDeclaration {
   base: string;
   profiles: string[];
@@ -695,12 +742,15 @@ export type Outcome = (typeof Outcome)[keyof typeof Outcome];
 export declare const Outcome: Readonly<{ Applied: "applied"; Page: "page"; Unknown: "unknown"; Stale: "stale"; Conflict: "conflict"; Invalid: "invalid"; Forbidden: "forbidden"; Unavailable: "unavailable" }>;
 
 // A caller's own registration. Keep is present only for the exact committed
-// Keep revision. A legacy record may have no recoverable receipt.
+// Keep revision. A legacy record may have no recoverable receipt. providers are
+// the caller's own provider facets as recorded, with the models and recipes the
+// person hosts with it.
 export interface OwnRegistration {
   name: string;
   revision: string;
   state: OwnRegistrationState;
   keep: OwnRegistrationKeep | null;
+  providers: dependencyRegistration.ProviderFacet[];
 }
 
 // The exact question and the two revisions of the committed Keep. A prior
@@ -985,8 +1035,6 @@ export declare function decodeDeclareLocalHostResult(data: Uint8Array): DeclareL
 
 export declare function decodeDescribeResult(data: Uint8Array): DescribeResult;
 
-export declare function decodeFormerStartProfile(data: Uint8Array): FormerStartProfile;
-
 export declare function decodeHostActivationResult(data: Uint8Array): HostActivationResult;
 
 export declare function decodeIntegration(data: Uint8Array): Integration;
@@ -1103,8 +1151,6 @@ export declare function encodeDeclareLocalHostResult(v: DeclareLocalHostResult):
 
 export declare function encodeDescribeResult(v: DescribeResult): Uint8Array;
 
-export declare function encodeFormerStartProfile(v: FormerStartProfile): Uint8Array;
-
 export declare function encodeHostActivationResult(v: HostActivationResult): Uint8Array;
 
 export declare function encodeIntegration(v: Integration): Uint8Array;
@@ -1220,8 +1266,6 @@ export declare function newConnectResult(): ConnectResult;
 export declare function newDeclareLocalHostResult(): DeclareLocalHostResult;
 
 export declare function newDescribeResult(): DescribeResult;
-
-export declare function newFormerStartProfile(): FormerStartProfile;
 
 export declare function newHostActivationResult(): HostActivationResult;
 

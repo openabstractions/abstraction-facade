@@ -50,8 +50,8 @@ type ArchiveInstall struct {
 	// gives it, by name, and every file Extra gives it. With Derive set the
 	// Manifest is empty and recorded from the archive instead.
 	Tree Tree
-	// Prefix is put before a tree path to name its archive entry; TheNoise's
-	// ZIP names every entry "./<path>".
+	// Prefix is put before a tree path to name its archive entry, such as
+	// "./" for a ZIP that names every entry "./<path>".
 	Prefix string
 	// Excluded are archive entries, without Prefix, that the review keeps
 	// out of the tree; they are never read. An entry outside Prefix is
@@ -70,7 +70,7 @@ type ArchiveInstall struct {
 	// Derive, set in place of a Manifest, takes every archive file entry
 	// outside Excluded and receives the manifest recorded from them before
 	// anything replaces the tree's folder; an error refuses the install.
-	// The provider pins that manifest, as TheNoise pins its digest.
+	// The provider pins that manifest's digest.
 	Derive func(Manifest) error
 	// Stage is an empty folder beside Root, on its volume, the archive is
 	// extracted into. A refused install keeps the stage. An empty Stage

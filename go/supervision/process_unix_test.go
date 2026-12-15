@@ -428,6 +428,7 @@ func TestUnixUnsupportedOptionsNamed(t *testing.T) {
 		"Container":          {Container: "S-1-15-2-1"},
 		"AppCapability":      {AppCapability: "app"},
 		"AllowBreakaway":     {AllowBreakaway: true},
+		"HoldJob":            {HoldJob: true},
 		"BeforeRun":          {BeforeRun: func(uintptr) error { return nil }},
 		"InheritConsole":     {InheritConsole: true},
 	} {

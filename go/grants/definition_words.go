@@ -36,6 +36,17 @@ func definitionQuote(value string) string { return "“" + value + "”" }
 // person.
 const EnrollmentDisclosure = "Passwords and keys, spending money, new apps, network sharing, deleting your files, OpenAbstractions itself and anything marked sensitive always come to you. An answer to an app's choice cannot be undone. Review it and stop it in the OpenAbstractions Panel."
 
+// ActionApprovalWhy is the reason the pair answering rule records.
+func ActionApprovalWhy(answering, asking string) string {
+	return "Let " + answering + " answer " + asking + "'s questions"
+}
+
+// ActionApprovalDisclosure is the detail line of the question that lets one
+// app answer another app's action approvals.
+func ActionApprovalDisclosure(answering, asking string) string {
+	return "When " + asking + " needs permission, for example to run a command or open a folder outside its project, " + answering + " can answer for you. Activity shows every answer."
+}
+
 // FirstUseRefuseInterval is how long a person's refusal of a first-use
 // question stands before the same refusal asks again (asks ASK-R2). A plain
 // Stop of an enrollment keeps the next enrollment question away as long
@@ -53,6 +64,41 @@ const (
 // EnrollmentWhy is the reason an enrollment records, as the Panel writes it.
 func EnrollmentWhy(name string) string {
 	return "Let " + name + " answer OpenAbstractions questions for you"
+}
+
+// definitionVerbs holds the one verb of each act a first-use question asks
+// about, read with the app's name in front: "<App> will be able to <verb>
+// ...". An act is an action, or an action and a resource prefix where one
+// action covers two acts. FirstUseWords opens every phrase with its act's
+// verb.
+var definitionVerbs = []struct{ action, resource, verb string }{
+	{CompleteAction, "", "use"},
+	{ApplicationReceiveAction, "", "use"},
+	{credentials.ActionApply, "", "use"},
+	{RouterInventoryAction, "", "list"},
+	{ModelLookupAction, "", "look up"},
+	{ApplicationMessageAction, "", "send"},
+	{ContentWriteAction, "input:", "send"},
+	{ContentWriteAction, "output:", "save"},
+	{LendAction, "", "run"},
+	{JobSubmitAction, "job:inference", "run"},
+	{JobSubmitAction, "job:download", "download"},
+	{JobSubmitAction, "", "submit"},
+	{ApplicationMessageStartAction, "", "give"},
+	{ApplicationMessageFullToolsAction, "", "work on"},
+	{ContentRemoveAction, "", "remove"},
+	{rights.MetaAnswerAction, "", "answer"},
+}
+
+// definitionVerb is the verb of the act action on resource, or "" for an
+// act no first-use question asks about.
+func definitionVerb(action, resource string) string {
+	for _, v := range definitionVerbs {
+		if v.action == action && strings.HasPrefix(resource, v.resource) {
+			return v.verb
+		}
+	}
+	return ""
 }
 
 // FirstUseWords is the shared service-owned explanation of supported first-use
@@ -95,6 +141,11 @@ func FirstUseWordsTitled(action, resource string, title func(name string) string
 		name := strings.TrimPrefix(resource, "app:")
 		return "use the name", definitionQuote(name) + "; other apps reach it by that name, and no other app can take it", true
 	case rights.MetaAnswerAction:
+		if name, pair := rights.MetaPairApplication(resource); pair {
+			// The asking app stops a tool call and waits; folders outside
+			// its project and repeated tool calls are the only kinds.
+			return "answer " + name + "'s questions", "", true
+		}
 		return "answer routine questions and the choices apps share with it", "for you", true
 	case credentials.ActionApply:
 		value, valid := credentials.ParseResource(resource)
@@ -148,6 +199,9 @@ func FirstUseWordsTitled(action, resource string, title func(name string) string
 // FirstUseDisclosure is concise user copy for shared first-use surfaces.
 func FirstUseDisclosure(action, resource string) string {
 	if action == rights.MetaAnswerAction && FirstUseMode(action, resource) != wire.PermissionFirstUseNone {
+		if name, pair := rights.MetaPairApplication(resource); pair {
+			return ActionApprovalDisclosure("this app", name)
+		}
 		return EnrollmentDisclosure
 	}
 	if action != credentials.ActionApply || FirstUseMode(action, resource) == wire.PermissionFirstUseNone {
@@ -157,7 +211,7 @@ func FirstUseDisclosure(action, resource string) string {
 	if !ok {
 		return ""
 	}
-	return "Lets this app use " + definitionQuote(value.Name) + " through its registered services and websites. Access continues if the saved secret or its registration changes."
+	return "Lets this app use " + definitionQuote(value.Name) + " through its registered services and websites. Access continues when the saved secret is replaced and ends when it is deleted."
 }
 
 // FirstUseDefinitionDetails preserves the complete owning disclosure/lifecycle

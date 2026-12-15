@@ -43,6 +43,7 @@ func selectInstalled(ctx context.Context) (Selection, error) {
 	}
 	return Selection{Endpoint: endpoint, EndpointFromEnvironment: fromEnvironment, Server: listen.ServerExpectation{
 		Principal: identity.User{Kind: "posix", UID: os.Geteuid(), GID: -1}, Program: program,
+		RuntimeSigned: !fromEnvironment,
 	}}, nil
 }
 

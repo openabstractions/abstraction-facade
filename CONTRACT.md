@@ -57,7 +57,7 @@ set, activation or declared rights, or an added config key. A derived
 new Keep. A caller-supplied edit never carries a Keep. This is the
 maintenance principle asks ASK-R12 applies to kept agent connections.
 
-## Native agent message consent (experimental)
+## Native agent message consent
 
 `applications.thrift` defines the additive `NamedApplicationTarget`,
 `CapturedAgentApplication` and `AgentMessageResource` documents for the compiled
@@ -113,10 +113,9 @@ Compiled availability is recorded in [RIGHTS.json](RIGHTS.json); native source
 fixtures do not establish installed agent loading, actual person interaction,
 model delivery or idle wake.
 
-### Typed chat inboxes and ordered wake (private development)
+### Typed chat inboxes and ordered wake
 
-Messages is absent from published R/G baselines. This coordinated unpublished
-messages@1 definition adds typed InboxOpenChat, ChatBinding, SendChat,
+The messages@1 definition adds typed InboxOpenChat, ChatBinding, SendChat,
 Inbox.chat_title, PrepareRequest.context_title, named ambiguity choices,
 operator-only InboxesForPerson and Page.wake. Generate all five bindings together.
 Required chat routing refuses version skew. Other published profiles retain
@@ -198,6 +197,20 @@ until a slot is available. The actor cap is not a global canonical metadata boun
 Activity displays the same delivery facts independently of answer state. The stored report event stays body-free. The body page
 that returns a report carries one OA sentence built from its header: the
 message ID, the receiver and the outcome with its reason.
+
+A service record is a body-free note OpenAbstractions writes into one party's
+inbox for another service. `Header.event` names the service, the subject in
+that service and its current state, copied from the service's own record;
+`from` is the app whose act it records. No app or peer writes one. An inbox
+holds one record per service and subject: a newer state replaces it in place
+and it counts as unread again; the same state again changes nothing. The
+party acts through the producing service's own call and acknowledges the
+record with `after`, as any note. An Asks answer the chat asked for carries
+`abstraction.asks`, the question and `allowed`, `not_now` or `expired`, and
+keeps its sentence. An action approval the chat may answer carries the
+approval and `waiting`, then `answered`; its turn starts through the approval
+wake, and neither approval record projects a key of its own. A reader that knows
+no `event` sees a body-free note.
 
 For paired Sent receipts, the source retains only body-free genuine MessageRef
 custody and observes the original destination through readonly ObserveDelivery.
@@ -343,7 +356,7 @@ digests, identifiers and acceptance custody remain intact. New public calls
 accept only the current closed definition. Identical semantic reconciliation
 returns the original receipt; changed payload or source occurrence conflicts.
 
-### Program-only routing and chat disclosure (private development)
+### Program-only routing and chat disclosure
 
 Owner-hit on R31: OpenCode sent an OA message to "Claude" without naming a
 chat, and OA delivered it to the most recently active Claude chat. The
@@ -404,7 +417,7 @@ InboxPage.other_chats empty (ruling 2026-12-13, 1, below). Prepare and Send
 read the whole authority-filtered listing. Held by
 `serve/messages_routing_windows_test.go`.
 
-### The sending agent chooses among several chats (P3, private development)
+### The sending agent chooses among several chats (P3)
 
 Owner ruling 7 of 2026-11-22 (`decisions/OWNER-DECISIONS-2026-11-22.md`):
 when several chats of the named program can receive, OA returns them to the
@@ -531,10 +544,18 @@ they never exchanged one. `last_seen_unix_ms` keeps its meaning. The
 
 Result text for `chat_required`:
 
-> Nothing was sent. Name the <Program> chat: <title> (last exchanged with you
-> <time>), .... Pick the one the person means from your conversation, then
-> call oa_messages_send with the same receiver and body plus that chat's
+> Nothing was sent. Name the <Program> chat: <title> (<state>, last exchanged
+> with you <time>), .... Pick the one the person means from your conversation,
+> then call oa_messages_send with the same receiver and body plus that chat's
 > context. If you can't tell, ask the person.
+
+<state> comes from the choice's `reach` and `wake_blocked` (`Inbox` fields 7
+and 12): "open now" for `open`; "closed; it reads the message when it opens"
+for `queued`; "closed; a question starts it" for `starts_on_question`. A
+closed chat with `wake_blocked` names the reason instead, such as "closed; OA
+can't wake it because its connector is missing". A choice without `reach`
+states nothing, and a chat never exchanged leaves out the time. The order of
+the choices stays as above.
 
 Held by `serve/messages_choose_chat_windows_test.go`,
 `serve/messages_choose_chat_gateway_windows_test.go` and
@@ -625,10 +646,10 @@ The runtime creates an Asks runtime-bound application occurrence with key
 the actual occurrence ID, rendered text SHA256, operation, role, actual keys,
 complete proposal bytes, transcript/check and the pre-question Rights conditional
 revision in its protected pairing document. The occurrence text opens with
-“Pair these computers?”. The native popup's question line is “Pair this computer
+“Pair these PCs?”. The native popup's question line is “Pair this PC
 with <binding name>?”. Its one body line is “Check that <binding name> shows
 123 456.”, the six-digit code grouped in threes on both computers. Its details
-open with “This computer allows” and “The other computer allows”, followed by
+open with “This PC allows” and “The other PC allows”, followed by
 the keys and sources (architect ruling 2026-11-22, popup-style-and-asks; the
 comparison code stays on the body). Both computers compare the code and review
 both directions. Empty directions say “No access.” The affirmative button is
@@ -964,7 +985,10 @@ serves an engine package (provider kit KIT-PK4) holds the resource its
 package's `resources.device` names, on the terms `card:<n>` has: `cpu` takes
 `abstraction.resource/hold` on `memory`, which a launch leases at the
 manifest's estimate, and `npu` takes it on `npu:<n>` (architect ruling
-48.1). A declaration's resources name no memory or npu kind, so the
+48.1). On a runtime that serves no package by path, that provider is the
+installed model host, or a program that lies directly in an installed
+package root, which the root's `declaration.json` names for that provider
+and whose image has standing at each read. A declaration's resources name no memory or npu kind, so the
 package's manifest names them, and a runtime that refuses the package
 (MODELHOST-P1) writes no rule for it. The operator who registers holds
 `provider.manage`. Each automatic permit is written once for its program,
@@ -1151,11 +1175,19 @@ loan@1 (provider kit KIT-MR15). `attach` probes a provider something else runs. 
 the runtime launches MUST receive the runtime's own service endpoints in these
 variables, which the provider reads and hands to the clients it binds: `ABSTRACTION_RESOURCE_ENDPOINT`,
 `ABSTRACTION_CONFIG_ENDPOINT`, `ABSTRACTION_ROUTER_ENDPOINT`,
-`ABSTRACTION_CREDENTIALS_ENDPOINT` (credentials CRED-W1), and
+`ABSTRACTION_CREDENTIALS_ENDPOINT` (credentials CRED-W1),
+`ABSTRACTION_CONTENT_ENDPOINT` (the runtime's content store, `content-reader@1`),
+`ABSTRACTION_RIGHTS_ENDPOINT` and `ABSTRACTION_RIGHTS_SERVER_PROGRAM` (the
+rights service and the program serving it), and
 `ABSTRACTION_RUNTIME_ENDPOINT` when the runtime does not listen at the
 installed endpoint, so a declaration names none of them; an argument the
 declaration carries overrides the variable for a provider whose service lies
-elsewhere. The provider resolves the logging service through the runtime. The
+elsewhere. While the runtime supervises a model residency (provider kit KIT-MR15), a
+child it launches also receives `ABSTRACTION_RESIDENCY_ENDPOINT`, that
+residency's `abstraction.storage/loan@1` endpoint, and
+`ABSTRACTION_RESIDENCY_SERVER_PROGRAM`, the program the runtime started
+there; a provider binds that endpoint only to that program under its own
+account, and reads its models by path when it cannot. The provider resolves the logging service through the runtime. The
 child MUST NOT inherit any of these variables the runtime does not set, since a value from the
 runtime's own parent would lead the provider to another runtime: a runtime
 at the installed endpoint sets no `ABSTRACTION_RUNTIME_ENDPOINT`, and a
@@ -1351,7 +1383,7 @@ entry's source, state or the `expected_revision`, so the answer tells
 nothing about the entry. A copy signed by the entry's publisher reads the
 same until moves inside the entry program's install root, with Activity and
 Undo, are built (architect ruling 2026-12-12 rights-v2 A2). The person's
-Remove frees the name. An earlier runtime answered `move_pending` and asked
+Remove keeps the name removed (FAC-C4). An earlier runtime answered `move_pending` and asked
 the person. Held by TestApplicationV3AnotherProgramReadsConflict.
 
 **[FAC-C3] Connect saves requested permissions.** The person's Connect uses
@@ -1364,6 +1396,24 @@ Administrative requests wait for first use. A matching off switch or an
 existing default or rule leaves the saved policy unchanged for that target.
 Activity identifies the rules one Connect wrote and offers Undo. Removing
 the entry removes its Connect rules. Setup's pin stays grant-free.
+
+**[FAC-C4] The person's Remove stays until the person's Connect.**
+`RemoveForPerson` from the bound Panel keeps a removal record for the app's
+name and its program before it removes the entry. While the record stays,
+the service MUST answer every request that would create that name, or an
+entry for that program under any name, `forbidden` with reason `removed`,
+write nothing and raise no question. `applications@3` `Remove` keeps no
+record. A factory reset clears every record. The program matches by its
+publisher subject (identity ID-G1) when it has one, and otherwise by its
+path, file key or image SHA-256. Held by
+TestRemovedApplicationStaysRemovedOnSelfRegister,
+TestRemovedNameRefusedToOperatorRegister, TestFailedRemoveKeepsNoRecord and
+TestFactoryResetListsRemovals.
+
+**[FAC-C5] Only the person's Connect clears a removal.** `Connect` from the
+bound Panel with a `Removal`'s revision clears that removal. No other call, pin
+or caller clears it. Held by TestRemovedApplicationStaysRemovedOnSelfRegister
+and TestRemovalIsPanelOnly.
 
 ## Box state
 
@@ -3430,14 +3480,14 @@ unchanged. The gateway fills each member the call leaves out:
   makes after it knows the key.
 - `proposal` names a proposal to apply; `arguments` is then `{}`.
 
-A kept agent's apply of an `edit` command carries its own `expected_revision`
-(architect rulings 2026-11-22 review item 2 and 2026-11-24 item 37). The kept
+A kept agent's apply of an `edit`, `commit`, `destroy`, `spend` or `send`
+command carries its own `expected_revision` (architect rulings 2026-11-22
+review item 2, 2026-11-24 item 37 and 2026-12-28 point 7). The kept
 manifest's class decides it, so the check lists no commands and raises no
 question. Without a revision the call reads `invalid` with reason
 `expected_revision`, and the MCP tool adds the sentence "Read the app first;
-pass the revision you read." A `commit`, `destroy`, `spend` or `send` call
-keeps the default above, and so does every caller the runtime does not
-classify as a kept agent.
+pass the revision you read." Every caller the runtime does not classify as a
+kept agent keeps the default above.
 
 The gateway checks `arguments` against `input_schema` before it sends the
 call. A value that departs from it reads `invalid` with reason
@@ -3447,9 +3497,16 @@ for an array element and `$` for `arguments` itself, and the kind is
 members present, which are judged in code-point order. A named context the
 instance lacks reads `not_found` with reason `context:<name>`, and an
 instance with no context reads `not_found` with reason `context`. A `stale`
-answer applied nothing: the gateway reads `app_contexts` again and sends the
-call once more with the same key, and a second `stale` answer is the call's
-answer.
+answer applied nothing, and it is the call's answer: the gateway sends no
+call again. A change call in mode `apply` that carries no
+`expected_revision` is sent once at the default revision. A change call's
+revision is fixed before any question: the caller's own, or the context's
+current revision read then. When the person answered a question for the call
+and the context's revision has moved since, the call reads `stale` with
+reason `revision` and nothing is sent; the MCP tool adds the sentence "The app
+changed while the person decided. Read it and ask again." The person's saved
+permissions stay as they were. That answer is not kept for the call's key: the same key sends the
+call again after a fresh `app_contexts` read.
 
 For a binding tool, `GatewayCall.arguments` is the request record the
 application's tool of that name takes: `app_read`, `app_changes`,
@@ -3505,7 +3562,8 @@ tool on a live instance.
    bytes, and a command as the `tools/call` of `tool` with the `Invocation`
    the gateway built, whose `arguments` keeps the call's original bytes. A
    `stale` command answer is sent once more after a fresh `app_contexts`
-   read.
+   read, except for a `commit` or `destroy` in mode `apply` without
+   `expected_revision`.
 10. The answer decodes as the tool's answer record and passes FAC-M5's check:
     otherwise a read, `app_reveal` or `app_job` reads `invalid`, and a command
     call or `app_undo` reads `unknown`, with reason `answer:<word>` or
@@ -3951,8 +4009,14 @@ trusted-in-place check for the owners the provider names with it
 every folder above it, no other principal can change or remove the file or
 delete, rename or re-permission what those folders hold, and no reparse point
 is on the path. The check runs while the path is held. A file that fails it,
-or has no owners named, is hashed in full at every launch; `Hold.Hashed`
-counts the files a launch read.
+or has no owners named, is hashed in full at every launch. A file whose binding is
+sealed is proved by its binding. Any other is proved alongside its load, and the
+first call's end waits for the proof. A sealed binding is read from the held
+handle: on a local volume, the file's volume, file ID, size, last-write time,
+USN and change journal ID on Windows, and its change time on POSIX, equal to
+those recorded at its last full hash. A network volume, read from the handle,
+is never sealed. `Hold.Proved` answers the proof alongside the load, and
+`CheckPlaced` waits for it. `Hold.Hashed` counts the files a launch read.
 
 
 ## Generic child environment

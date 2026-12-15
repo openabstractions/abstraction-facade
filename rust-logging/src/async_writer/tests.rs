@@ -653,7 +653,7 @@ impl Deliver for RefusingSink {
         if record.msg == self.refuse {
             return Err(crate::delivery_error(crate::logging::CallError::Transport(
                 abstraction_facade_native::TransportError {
-                    status: abstraction_ipc::INVALID_ARGUMENT,
+                    status: abstraction_ipc::TOO_LARGE,
                     transferred: 0,
                     message: "outbound frame too large",
                 },

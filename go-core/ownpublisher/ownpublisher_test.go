@@ -31,3 +31,24 @@ func TestSignedIsDecidedByTheCertificate(t *testing.T) {
 
 func withCatalog(c identity.Code) identity.Code { c.Catalog = true; return c }
 func untrusted(c identity.Code) identity.Code   { c.Trusted = false; return c }
+
+// A build without an Apple team counts no macOS program as OA's; the team
+// the signed build sets admits that team's anchored signature only.
+func TestAppleTeamComesFromTheBuild(t *testing.T) {
+	saved := appleTeam
+	t.Cleanup(func() { appleTeam = saved })
+	signed := identity.ImageEvidence{Code: identity.Code{Trusted: true, TeamID: "TEAM000001", TeamAnchored: true}, Proof: identity.ProofBound}
+	appleTeam = ""
+	if Signed(signed) {
+		t.Fatal("a build without an Apple team accepted a macOS signature")
+	}
+	appleTeam = "TEAM000001"
+	if !Signed(signed) {
+		t.Fatal("the build's Apple team did not admit its own signature")
+	}
+	other := signed
+	other.Code.TeamID = "TEAM000002"
+	if Signed(other) {
+		t.Fatal("another team counted as OA's")
+	}
+}

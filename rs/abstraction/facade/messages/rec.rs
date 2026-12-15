@@ -300,8 +300,19 @@ pub mod wake_blocked {
     pub const WAKE_UNSUPPORTED: &str = "wake_unsupported";
     pub const APP_CLOSED: &str = "app_closed";
     pub const HOP_LIMIT: &str = "hop_limit";
+    pub const WORK_NOT_ALLOWED: &str = "work_not_allowed";
     /// Every name this definition declares, in declaration order.
-    pub const ALL: [&str; 7] = [HELPER_UNSIGNED, HELPER_OTHER_PUBLISHER, HELPER_MISSING, WAKE_FAILED, WAKE_UNSUPPORTED, APP_CLOSED, HOP_LIMIT];
+    pub const ALL: [&str; 8] = [HELPER_UNSIGNED, HELPER_OTHER_PUBLISHER, HELPER_MISSING, WAKE_FAILED, WAKE_UNSUPPORTED, APP_CLOSED, HOP_LIMIT, WORK_NOT_ALLOWED];
+}
+
+/// Names of the open vocabulary ChatActivity. A reader keeps a name it has never heard
+/// of, so fields carry `String` and a match needs an arm for the rest.
+pub mod chat_activity {
+    pub const IDLE: &str = "idle";
+    pub const BUSY: &str = "busy";
+    pub const WAITING_FOR_PERSON: &str = "waiting_for_person";
+    /// Every name this definition declares, in declaration order.
+    pub const ALL: [&str; 3] = [IDLE, BUSY, WAITING_FOR_PERSON];
 }
 
 /// The closed vocabulary DeliveryObservationOutcome. A reader refuses a name it does not list.
@@ -1110,6 +1121,20 @@ pub struct RemoteOrigin {
     pub claim: OriginClaim,
 }
 
+/// One service's record for one party: service names the producing service,
+/// subject names the thing in that service the record is about, and state is
+/// that thing's current state in the service's own words. OpenAbstractions
+/// writes every field from the producing service's own record; no app or peer
+/// writes one. The party acts through the producing service's own call. A
+/// party's inbox holds one record per service and subject, replaced by its
+/// newer state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServiceEvent {
+    pub service: ::std::string::String,
+    pub subject: ::std::string::String,
+    pub state: ::std::string::String,
+}
+
 /// A peer-qualified canonical locator. It supplies no permission, body access
 /// or terminal authority.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1118,12 +1143,14 @@ pub struct MessageRef {
     pub message_id: ::std::string::String,
 }
 
-/// Local listing omits peer_key, receiver and pairing_epoch. Paired listing
-/// requires one exact active peer_key and exact app:<receiver>; both runtimes
-/// quietly authorize that target before pagination. Other receivers cannot
-/// affect its rows or cursor. Local callers omit pairing_epoch; the source
-/// supplies its frozen pairing transcript, which must match the remote leaf's
-/// current epoch. Cursor binds native observer, peer, epoch and receiver.
+/// Local listing omits peer_key and pairing_epoch. A local receiver app:<name>
+/// keeps only that app's rows of the listing the caller gets without it. Paired
+/// listing requires one exact active peer_key and exact app:<receiver>; both
+/// runtimes quietly authorize that target before pagination. Other receivers
+/// cannot affect its rows or cursor. Local callers omit pairing_epoch; the
+/// source supplies its frozen pairing transcript, which must match the remote
+/// leaf's current epoch. Cursor binds native observer, peer, epoch and
+/// receiver.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InboxQuery {
     pub cursor: ::std::string::String,
@@ -1211,6 +1238,7 @@ pub struct SendResult {
     pub chat_title: ::std::string::String,
     pub loop_replies: i64,
     pub wake_blocked: ::std::option::Option<::std::string::String>,
+    pub receiver_activity: ::std::option::Option<::std::string::String>,
 }
 
 /// receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -1250,7 +1278,7 @@ pub struct PrepareResult {
 /// page means the receiver start this question woke is stopped: its attempt is
 /// marked stopped and a running turn is cancelled. conflict means no start of
 /// this question is pending or running. Stopping withdraws no permit and
-/// changes no message.
+/// changes no message. InterruptTurn's doc states what its outcomes mean.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StopResult {
     pub outcome: Outcome,
@@ -1278,8 +1306,10 @@ pub struct FullToolsRequest {
 
 /// question is the open Asks question's id, set with pending, which the agent
 /// tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed
-/// means the person allowed this sender's messages full use of the caller's
-/// tools in this one thread until until_unix_ms. pending means the person's
+/// means a Rights rule lets this sender chat's messages use the caller's tools
+/// in full: the person's Allow for the sender chat or for the sender program,
+/// which lasts until the person turns it off or either app is removed. The
+/// current runtime leaves until_unix_ms absent. pending means the person's
 /// question is open. not_allowed means no answer allows it: never asked, Not
 /// now, expired or closed. forbidden means the caller does not own the chat or
 /// the two chats share no thread. The answer grants no Messages, Rights or
@@ -1399,6 +1429,7 @@ pub struct Inbox {
     pub hints: ::std::vec::Vec<::std::string::String>,
     pub last_exchanged_unix_ms: i64,
     pub wake_blocked: ::std::option::Option<::std::string::String>,
+    pub activity: ::std::option::Option<::std::string::String>,
 }
 
 /// Registered agent application the kept local caller may ask the person to
@@ -1410,8 +1441,19 @@ pub struct AgentApplication {
     pub title: ::std::string::String,
 }
 
-/// The number of other reachable chats of one registered program that a local
-/// listing counts instead of listing. It names no chat, title or context.
+/// The agent applications the caller can message now or may ask the person to
+/// message, by program and sanitized registration title, in registration order.
+/// The caller's own image is left out. Reading it grants nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentApplications {
+    pub outcome: Outcome,
+    pub agent_applications: ::std::vec::Vec<AgentApplication>,
+    pub reason: ::std::string::String,
+}
+
+/// The number of other reachable chats of one registered program, a count
+/// earlier runtimes gave instead of listing them. The current runtime lists
+/// every chat and returns no ProgramChats. It names no chat, title or context.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProgramChats {
     pub program: ::std::string::String,
@@ -1479,7 +1521,7 @@ pub struct LoopEditResult {
 /// outage returns unavailable with no partial page. A local listing returns
 /// every chat of the programs the caller may message, by program, title and
 /// context, each with last_exchanged_unix_ms when it exchanged a message with
-/// the caller. other_chats stays empty on a local listing.
+/// the caller. The current runtime leaves other_chats empty on every listing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InboxPage {
     pub outcome: Outcome,
@@ -1501,7 +1543,9 @@ pub struct InboxPage {
 /// identifies the original acceptance; paired reference qualifies it with the
 /// owner peer. Delivery is independent of a question TaskState. Sanitized
 /// untrusted assistant-audience metadata. Contains no body or acknowledgment
-/// authority. Local sender and receiver are registered app resources derived by
+/// authority. event occurs only on a note OpenAbstractions writes for another
+/// service; that note has an empty body and its from is the app whose act it
+/// records. Local sender and receiver are registered app resources derived by
 /// OA. A remote_origin supplies the authenticated peer separately from
 /// unverified origin labels; from is then a claimed application label.
 /// reference is the receiving runtime's canonical locator. A foreign
@@ -1527,6 +1571,7 @@ pub struct Header {
     pub delivery: ::std::option::Option<Delivery>,
     pub undelivered: ::std::option::Option<::std::string::String>,
     pub count: ::std::option::Option<i64>,
+    pub event: ::std::option::Option<ServiceEvent>,
 }
 
 /// Body is untrusted text. Expiry removes body and subject. Persisted opaque
@@ -1899,6 +1944,24 @@ struct OAMessagesPersonTurnArguments {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAMessagesTurnActivityArguments {
+    instance: ::std::string::String,
+    source_context: ::std::string::String,
+    activity: ::std::string::String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAMessagesInterruptTurnArguments {
+    instance: ::std::string::String,
+    source_context: ::std::string::String,
+    message_id: ::std::string::String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAMessagesAgentApplicationsListArguments {
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OABoxChatsOpenArguments {
     chat_id: ::std::string::String,
 }
@@ -2034,6 +2097,21 @@ struct OAMessagesPersonTurnResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct OAMessagesTurnActivityResult {
+    value: TurnWakeResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAMessagesInterruptTurnResult {
+    value: StopResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAMessagesAgentApplicationsListResult {
+    value: AgentApplications,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct OABoxChatsOpenResult {
     value: BoxChatReply,
 }
@@ -2141,6 +2219,39 @@ fn enc_remote_origin(out: &mut ::std::vec::Vec<u8>, v: &RemoteOrigin, depth: i32
     esc(out, "claim");
     out.extend_from_slice(b": ");
     enc_origin_claim(out, &v.claim, depth + 1);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_service_event(out: &mut ::std::vec::Vec<u8>, v: &ServiceEvent, depth: i32) {
+    let n = v.service.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.service.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.subject.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.subject.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.state.len();
+    if !(1..=32).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.state.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "service");
+    out.extend_from_slice(b": ");
+    esc(out, &v.service);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "subject");
+    out.extend_from_slice(b": ");
+    esc(out, &v.subject);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "state");
+    out.extend_from_slice(b": ");
+    esc(out, &v.state);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -2494,6 +2605,14 @@ fn enc_send_result(out: &mut ::std::vec::Vec<u8>, v: &SendResult, depth: i32) {
         out.push(b'\n');
         pad(out, depth + 1);
         esc(out, "wake_blocked");
+        out.extend_from_slice(b": ");
+        esc(out, value);
+    }
+    if let Some(value) = &v.receiver_activity {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "receiver_activity");
         out.extend_from_slice(b": ");
         esc(out, value);
     }
@@ -3031,6 +3150,14 @@ fn enc_inbox(out: &mut ::std::vec::Vec<u8>, v: &Inbox, depth: i32) {
         out.extend_from_slice(b": ");
         esc(out, value);
     }
+    if let Some(value) = &v.activity {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "activity");
+        out.extend_from_slice(b": ");
+        esc(out, value);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -3053,6 +3180,37 @@ fn enc_agent_application(out: &mut ::std::vec::Vec<u8>, v: &AgentApplication, de
     esc(out, "title");
     out.extend_from_slice(b": ");
     esc(out, &v.title);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_agent_applications(out: &mut ::std::vec::Vec<u8>, v: &AgentApplications, depth: i32) {
+    let n = v.agent_applications.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.reason.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.reason.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "agent_applications");
+    out.extend_from_slice(b": ");
+    enc_list(out, &v.agent_applications, depth + 1, enc_agent_application);
+    if !v.reason.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "reason");
+        out.extend_from_slice(b": ");
+        esc(out, &v.reason);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -3473,6 +3631,14 @@ fn enc_header(out: &mut ::std::vec::Vec<u8>, v: &Header, depth: i32) {
         esc(out, "count");
         out.extend_from_slice(b": ");
         num(out, *value);
+    }
+    if let Some(value) = &v.event {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "event");
+        out.extend_from_slice(b": ");
+        enc_service_event(out, value, depth + 1);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -4671,6 +4837,74 @@ fn enc_oa_messages_person_turn_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMe
     out.push(b'}');
 }
 
+fn enc_oa_messages_turn_activity_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesTurnActivityArguments, depth: i32) {
+    let n = v.instance.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.instance.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.source_context.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.source_context.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "instance");
+    out.extend_from_slice(b": ");
+    esc(out, &v.instance);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "source_context");
+    out.extend_from_slice(b": ");
+    esc(out, &v.source_context);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "activity");
+    out.extend_from_slice(b": ");
+    esc(out, &v.activity);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_messages_interrupt_turn_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMessagesInterruptTurnArguments, depth: i32) {
+    let n = v.instance.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.instance.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.source_context.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.source_context.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.message_id.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.message_id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "instance");
+    out.extend_from_slice(b": ");
+    esc(out, &v.instance);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "source_context");
+    out.extend_from_slice(b": ");
+    esc(out, &v.source_context);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "message_id");
+    out.extend_from_slice(b": ");
+    esc(out, &v.message_id);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_messages_agent_applications_list_arguments(out: &mut ::std::vec::Vec<u8>, _v: &OAMessagesAgentApplicationsListArguments, _depth: i32) {
+    out.push(b'{');
+    out.push(b'}');
+}
+
 fn enc_oa_box_chats_open_arguments(out: &mut ::std::vec::Vec<u8>, v: &OABoxChatsOpenArguments, depth: i32) {
     let n = v.chat_id.len();
     if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -5582,6 +5816,89 @@ fn decode_remote_origin(r: &mut Reader) -> ::std::result::Result<RemoteOrigin, R
     })
 }
 
+fn decode_service_event(r: &mut Reader) -> ::std::result::Result<ServiceEvent, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_service: ::std::string::String = ::std::default::Default::default();
+    let mut field_subject: ::std::string::String = ::std::default::Default::default();
+    let mut field_state: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "service" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_service = r.string()?;
+                }
+                "subject" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_subject = r.string()?;
+                }
+                "state" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_state = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_service.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_service.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_subject.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_subject.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_state.len();
+    if !(1..=32).contains(&n) { return r.refuse("bad_value"); }
+    if field_state.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(ServiceEvent {
+        service: field_service,
+        subject: field_subject,
+        state: field_state,
+    })
+}
+
 fn decode_message_ref(r: &mut Reader) -> ::std::result::Result<MessageRef, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -6047,6 +6364,7 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
     let mut field_chat_title: ::std::string::String = ::std::default::Default::default();
     let mut field_loop_replies: i64 = ::std::default::Default::default();
     let mut field_wake_blocked: ::std::option::Option<::std::string::String> = None;
+    let mut field_receiver_activity: ::std::option::Option<::std::string::String> = None;
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -6162,6 +6480,13 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
                     seen |= 8192;
                     field_wake_blocked = Some(r.string()?);
                 }
+                "receiver_activity" => {
+                    if seen & 16384 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16384;
+                    field_receiver_activity = Some(r.string()?);
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -6215,6 +6540,7 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
         chat_title: field_chat_title,
         loop_replies: field_loop_replies,
         wake_blocked: field_wake_blocked,
+        receiver_activity: field_receiver_activity,
     })
 }
 
@@ -7171,6 +7497,7 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
     let mut field_hints: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
     let mut field_last_exchanged_unix_ms: i64 = ::std::default::Default::default();
     let mut field_wake_blocked: ::std::option::Option<::std::string::String> = None;
+    let mut field_activity: ::std::option::Option<::std::string::String> = None;
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -7272,6 +7599,13 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
                     seen |= 2048;
                     field_wake_blocked = Some(r.string()?);
                 }
+                "activity" => {
+                    if seen & 4096 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4096;
+                    field_activity = Some(r.string()?);
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -7334,6 +7668,7 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
         hints: field_hints,
         last_exchanged_unix_ms: field_last_exchanged_unix_ms,
         wake_blocked: field_wake_blocked,
+        activity: field_activity,
     })
 }
 
@@ -7403,6 +7738,88 @@ fn decode_agent_application(r: &mut Reader) -> ::std::result::Result<AgentApplic
     Ok(AgentApplication {
         program: field_program,
         title: field_title,
+    })
+}
+
+fn decode_agent_applications(r: &mut Reader) -> ::std::result::Result<AgentApplications, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_agent_applications: ::std::vec::Vec<AgentApplication> = ::std::default::Default::default();
+    let mut field_reason: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "agent_applications" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_agent_applications = decode_list(r, decode_agent_application)?;
+                }
+                "reason" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_reason = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_agent_applications.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    let n = field_reason.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if field_reason.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(Outcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(AgentApplications {
+        outcome: field_outcome,
+        agent_applications: field_agent_applications,
+        reason: field_reason,
     })
 }
 
@@ -8046,6 +8463,7 @@ fn decode_header(r: &mut Reader) -> ::std::result::Result<Header, Refusal> {
     let mut field_delivery: ::std::option::Option<::std::string::String> = None;
     let mut field_undelivered: ::std::option::Option<::std::string::String> = None;
     let mut field_count: ::std::option::Option<i64> = None;
+    let mut field_event: ::std::option::Option<ServiceEvent> = None;
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -8196,6 +8614,13 @@ fn decode_header(r: &mut Reader) -> ::std::result::Result<Header, Refusal> {
                     seen |= 262144;
                     field_count = Some(r.integer(i64::MIN, i64::MAX)?);
                 }
+                "event" => {
+                    if seen & 524288 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 524288;
+                    field_event = Some(decode_service_event(r)?);
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -8278,6 +8703,7 @@ fn decode_header(r: &mut Reader) -> ::std::result::Result<Header, Refusal> {
         delivery: field_delivery,
         undelivered: field_undelivered,
         count: field_count,
+        event: field_event,
     })
 }
 
@@ -11139,6 +11565,191 @@ fn decode_oa_messages_person_turn_arguments(r: &mut Reader) -> ::std::result::Re
     })
 }
 
+fn decode_oa_messages_turn_activity_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesTurnActivityArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_instance: ::std::string::String = ::std::default::Default::default();
+    let mut field_source_context: ::std::string::String = ::std::default::Default::default();
+    let mut field_activity: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "instance" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_instance = r.string()?;
+                }
+                "source_context" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_source_context = r.string()?;
+                }
+                "activity" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_activity = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_instance.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_source_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OAMessagesTurnActivityArguments {
+        instance: field_instance,
+        source_context: field_source_context,
+        activity: field_activity,
+    })
+}
+
+fn decode_oa_messages_interrupt_turn_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesInterruptTurnArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_instance: ::std::string::String = ::std::default::Default::default();
+    let mut field_source_context: ::std::string::String = ::std::default::Default::default();
+    let mut field_message_id: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "instance" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_instance = r.string()?;
+                }
+                "source_context" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_source_context = r.string()?;
+                }
+                "message_id" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_message_id = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_instance.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_source_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_message_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_message_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OAMessagesInterruptTurnArguments {
+        instance: field_instance,
+        source_context: field_source_context,
+        message_id: field_message_id,
+    })
+}
+
+fn decode_oa_messages_agent_applications_list_arguments(r: &mut Reader) -> ::std::result::Result<OAMessagesAgentApplicationsListArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    r.skip_ws();
+    if r.at() != b'}' {
+        if r.at() != b'"' {
+            return r.refuse("malformed");
+        }
+        r.string()?;
+        r.skip_ws();
+        if r.at() != b':' {
+            return r.refuse("malformed");
+        }
+        return r.refuse("unknown_field");
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    Ok(OAMessagesAgentApplicationsListArguments {})
+}
+
 fn decode_oa_box_chats_open_arguments(r: &mut Reader) -> ::std::result::Result<OABoxChatsOpenArguments, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -12641,6 +13252,177 @@ fn decode_oa_messages_person_turn_result(r: &mut Reader) -> ::std::result::Resul
     })
 }
 
+fn decode_oa_messages_turn_activity_result(r: &mut Reader) -> ::std::result::Result<OAMessagesTurnActivityResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<TurnWakeResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_turn_wake_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAMessagesTurnActivityResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_messages_interrupt_turn_result(r: &mut Reader) -> ::std::result::Result<OAMessagesInterruptTurnResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<StopResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_stop_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAMessagesInterruptTurnResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_messages_agent_applications_list_result(r: &mut Reader) -> ::std::result::Result<OAMessagesAgentApplicationsListResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<AgentApplications> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_agent_applications(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAMessagesAgentApplicationsListResult {
+        value: field_value,
+    })
+}
+
 fn decode_oa_box_chats_open_result(r: &mut Reader) -> ::std::result::Result<OABoxChatsOpenResult, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -12933,6 +13715,24 @@ impl JsonRecord for RemoteOrigin {
         let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_remote_origin(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for ServiceEvent {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_service_event(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+        r.skip_ws();
+        let v = decode_service_event(&mut r)?;
         r.skip_ws();
         if r.pos < r.buf.len() {
             return r.refuse("trailing_bytes");
@@ -13239,6 +14039,24 @@ impl JsonRecord for AgentApplication {
         let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
         r.skip_ws();
         let v = decode_agent_application(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for AgentApplications {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_agent_applications(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+        r.skip_ws();
+        let v = decode_agent_applications(&mut r)?;
         r.skip_ws();
         if r.pos < r.buf.len() {
             return r.refuse("trailing_bytes");
@@ -14065,6 +14883,35 @@ fn service_check_oa_messages_person_turn_arguments(v: &OAMessagesPersonTurnArgum
     Ok(())
 }
 
+fn service_check_oa_messages_turn_activity_arguments(v: &OAMessagesTurnActivityArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+    let n = v.instance.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.source_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
+fn service_check_oa_messages_interrupt_turn_arguments(v: &OAMessagesInterruptTurnArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+    let n = v.instance.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.instance.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.source_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.source_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.message_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.message_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
+fn service_check_oa_messages_agent_applications_list_arguments(_v: &OAMessagesAgentApplicationsListArguments) -> ::std::result::Result<(), Refusal> {
+    Ok(())
+}
+
 fn service_check_oa_box_chats_open_arguments(v: &OABoxChatsOpenArguments) -> ::std::result::Result<(), Refusal> {
     let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     let n = v.chat_id.len();
@@ -14137,26 +14984,62 @@ fn service_encode<T>(value: &T, check: fn(&T) -> ::std::result::Result<(), Refus
     Ok(data)
 }
 
-fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+/// identity's ipc_client_max_frame: no client binding sends a larger request in
+/// one frame, and a request in parts never carries timeout_ms.
+const SERVICE_CLIENT_MAX_FRAME: usize = 2097152;
+
+fn service_exchange_timed<T: FrameTransport>(transport: &T, request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+    // One encoded request is the frame that is sent; its arguments go once it is.
+    let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    drop(request);
+    // The closed, depth-zero envelope writes timeout_ms last, in place of the
+    // closing LF and }. A small request shows those bytes up to the value.
+    let probe = |timeout_ms: ::std::option::Option<i64>| {
+        let request = OAServiceFrame { version: 1, service: "a.b/c@1".into(), method: "M".into(), arguments: b"{}".to_vec(), timeout_ms };
+        service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame)
+    };
+    let plain = probe(None).map_err(CallError::Refusal)?;
+    let timed = probe(Some(0)).map_err(CallError::Refusal)?;
+    let malformed = || CallError::Refusal(Refusal { word: "malformed", offset: frame.len() });
+    let cut = plain.len().checked_sub(2).ok_or_else(malformed)?;
+    if !plain.ends_with(b"\n}") || !frame.ends_with(b"\n}") || !timed.starts_with(&plain[..cut]) || !timed.ends_with(b"\"timeout_ms\": 0\n}") {
+        return Err(malformed());
+    }
+    let (insert, tail) = (&timed[cut..timed.len() - 3], &timed[timed.len() - 2..]);
+    // A transport that reads timeout_ms gets the timed form only for a request
+    // that fits one frame.
+    if frame.len() + insert.len() + 10 > SERVICE_CLIENT_MAX_FRAME {
+        return transport.exchange_frame(&frame).map_err(CallError::Transport);
+    }
+    let mut head = ::std::vec::Vec::with_capacity(frame.len() - 2 + insert.len());
+    head.extend_from_slice(&frame[..frame.len() - 2]);
+    head.extend_from_slice(insert);
+    transport.exchange_frame_timed(&frame, &head, tail).map_err(CallError::Transport)
+}
+
+// A call whose receiver may hold the reply for wait_ms, the wait it declares:
+// a transport with a per-call time limit widens it by wait_ms.
+fn service_exchange_waiting<T: FrameTransport>(transport: &T, mut request: OAServiceFrame, wait_ms: u64) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
     let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
     request.timeout_ms = Some(0);
     let timed = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-    // The closed, depth-zero envelope writes timeout_ms last. Anchor the
-    // split after the arguments, which can contain opaque JSON.
     let prefix = timed.strip_suffix(b"\"timeout_ms\": 0\n}").ok_or_else(|| {
         CallError::Refusal(Refusal { word: "malformed", offset: timed.len() })
     })?;
     let value = prefix.len() + b"\"timeout_ms\": ".len();
-    transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
+    transport.exchange_frame_waiting(&frame, &timed[..value], &timed[value + 1..], wait_ms).map_err(CallError::Transport)
 }
 
-/// PRIVATE DEVELOPMENT kept-agent communication at the existing native
-/// applications host. Codex sender and Claude receiver use separate explicitly
-/// kept native launchers. OA derives actors from current
-/// account/program/process evidence and never impersonates the person. Durable
-/// CAS acceptance, native inbox ownership and person-only pair consent remain
-/// receiving authority. Active Wait is the first milestone; reliable idle
-/// delivery/rearm and public API freeze remain held.
+/// Messages between agent chats on this machine and on paired runtimes: a chat
+/// sends a note or a question to another app's chat, and OA delivers it, wakes
+/// the receiver and carries the reply back. The first calls are InboxOpenChat
+/// to bind the caller's chat, Prepare to pick the receiving chat, Send or
+/// SendChat to send, Wait to read what arrived, and Reply to answer a question.
+/// Use SendChat when InboxOpenChat bound a host chat, so replies reach that
+/// chat; use Send when the sending context itself receives the replies. OA
+/// derives actors from current account/program/process evidence and never
+/// impersonates the person. Durable CAS acceptance, native inbox ownership and
+/// person-only pair consent remain receiving authority.
 pub trait Messages {
     type Error;
     /// Observe body-free delivery evidence for the authenticated original
@@ -14337,12 +15220,38 @@ pub trait Messages {
     fn turn_wake_with_blocked(&self, instance: ::std::string::String, source_context: ::std::string::String, wake: ::std::string::String, _: ::std::option::Option<::std::string::String>) -> ::std::result::Result<TurnWakeResult, Self::Error> {
         self.turn_wake(instance, source_context, wake)
     }
-    /// The actual retained native owner of this inbox records a person turn for
-    /// its exact chat, resetting its reply-loop count. The keyed Claude host
-    /// adapter submits it after an empty TurnWake for an admitted composer
-    /// prompt. It grants, reads and wakes nothing. Remote callers cannot invoke
-    /// it.
+    /// The retained native owner of this inbox reports that the person started
+    /// the chat's current turn. The runtime holds it until the next TurnWake
+    /// for this inbox; an answer to another app's action approval from this
+    /// chat needs it. It also resets the chat's reply-loop count. It grants and
+    /// wakes nothing. Remote callers cannot invoke it.
     fn person_turn(&self, instance: ::std::string::String, source_context: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error>;
+    /// The actual retained native owner of this inbox states what its chat is
+    /// doing now, from its program's own events. Senders read the newest
+    /// statement in SendResult.receiver_activity and Inbox.activity until the
+    /// inbox closes. It grants, acknowledges and wakes nothing. Remote callers
+    /// cannot invoke it.
+    fn turn_activity(&self, instance: ::std::string::String, source_context: ::std::string::String, activity: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error>;
+    /// Ask OA to end the receiving chat's running turn so that it reads this
+    /// message next. message_id is the id Send, SendChat or Reply returned to
+    /// this inbox. The message itself is an ordinary one in every case. page
+    /// means OA asked the receiving chat's program to stop its turn through its
+    /// own stop; the turn keeps what it wrote. forbidden with reason
+    /// urgent_not_allowed means the person has not turned on the sending app's
+    /// application.message_interrupt for the receiving app. conflict means
+    /// nothing is stopped and the message waits as an ordinary one, with reason
+    /// not_busy (the chat states no running turn), read (the chat already read
+    /// it), held (it waits for the person's permission), no_stop (the receiving
+    /// app declares no stop) or paired_computer (the receiver is on a paired
+    /// computer). unknown means this inbox sent no such message that OA still
+    /// holds. A repeated call answers as the first and stops nothing twice.
+    fn interrupt_turn(&self, instance: ::std::string::String, source_context: ::std::string::String, message_id: ::std::string::String) -> ::std::result::Result<StopResult, Self::Error>;
+    /// Read the agent applications the caller can message now or may ask the
+    /// person to message. The read looks at registrations, enrollments and the
+    /// caller's message rights only. It opens no conversation and waits for no
+    /// agent program. page answers the list; unavailable answers while the
+    /// caller is not admitted or the registrations cannot be read.
+    fn agent_applications_list(&self) -> ::std::result::Result<AgentApplications, Self::Error>;
 }
 
 pub struct MessagesClient<T> {
@@ -14634,7 +15543,7 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
         let args = OAMessagesWaitArguments { instance, context, view, after, revision, wait_ms };
         let arguments = service_encode(&args, service_check_oa_messages_wait_arguments, enc_oa_messages_wait_arguments, decode_oa_messages_wait_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "Wait".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -14754,6 +15663,75 @@ impl<T: FrameTransport> Messages for MessagesClient<T> {
             return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
         }
         let result = service_decode(&reply.payload, decode_oa_messages_person_turn_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn turn_activity(&self, instance: ::std::string::String, source_context: ::std::string::String, activity: ::std::string::String) -> ::std::result::Result<TurnWakeResult, Self::Error> {
+        let args = OAMessagesTurnActivityArguments { instance, source_context, activity };
+        let arguments = service_encode(&args, service_check_oa_messages_turn_activity_arguments, enc_oa_messages_turn_activity_arguments, decode_oa_messages_turn_activity_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "TurnActivity".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "TurnActivity" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_turn_activity_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn interrupt_turn(&self, instance: ::std::string::String, source_context: ::std::string::String, message_id: ::std::string::String) -> ::std::result::Result<StopResult, Self::Error> {
+        let args = OAMessagesInterruptTurnArguments { instance, source_context, message_id };
+        let arguments = service_encode(&args, service_check_oa_messages_interrupt_turn_arguments, enc_oa_messages_interrupt_turn_arguments, decode_oa_messages_interrupt_turn_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "InterruptTurn".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "InterruptTurn" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_interrupt_turn_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn agent_applications_list(&self) -> ::std::result::Result<AgentApplications, Self::Error> {
+        let args = OAMessagesAgentApplicationsListArguments {};
+        let arguments = service_encode(&args, service_check_oa_messages_agent_applications_list_arguments, enc_oa_messages_agent_applications_list_arguments, decode_oa_messages_agent_applications_list_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/messages@1".into(), method: "AgentApplicationsList".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/messages@1" || reply.method != "AgentApplicationsList" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_messages_agent_applications_list_result).map_err(CallError::Refusal)?;
         Ok(result.value)
     }
 }
@@ -15164,6 +16142,63 @@ pub fn encode_remote_origin_document(v: &RemoteOrigin) -> ::std::result::Result<
 
 pub fn decode_remote_origin_document(data: &[u8]) -> ::std::result::Result<RemoteOrigin, Refusal> {
     let (v, n) = decode_remote_origin_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_service_event(v: &ServiceEvent, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_service_event(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_service_event_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ServiceEvent, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_service_event(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_service_event(v: &ServiceEvent, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_service_event(v, depth)?;
+    decode_service_event_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_service_event_at(v: &ServiceEvent, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_service_event(v, depth)?;
+    decode_service_event_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_service_event_document(v: &ServiceEvent) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_service_event_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_service_event_document(data: &[u8]) -> ::std::result::Result<ServiceEvent, Refusal> {
+    let (v, n) = decode_service_event_at(data, 0, DEPTH_LIMIT)?;
     let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
@@ -16133,6 +17168,63 @@ pub fn encode_agent_application_document(v: &AgentApplication) -> ::std::result:
 
 pub fn decode_agent_application_document(data: &[u8]) -> ::std::result::Result<AgentApplication, Refusal> {
     let (v, n) = decode_agent_application_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_agent_applications(v: &AgentApplications, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_agent_applications(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_agent_applications_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(AgentApplications, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_agent_applications(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_agent_applications(v: &AgentApplications, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_agent_applications(v, depth)?;
+    decode_agent_applications_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_agent_applications_at(v: &AgentApplications, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_agent_applications(v, depth)?;
+    decode_agent_applications_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_agent_applications_document(v: &AgentApplications) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_agent_applications_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_agent_applications_document(data: &[u8]) -> ::std::result::Result<AgentApplications, Refusal> {
+    let (v, n) = decode_agent_applications_at(data, 0, DEPTH_LIMIT)?;
     let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
@@ -17263,6 +18355,18 @@ pub mod internal {
         super::encode_remote_origin_at(v, depth)
     }
 
+    pub fn decode_service_event_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ServiceEvent, usize), super::Refusal> {
+        super::decode_service_event_at(data, depth, limit)
+    }
+
+    pub fn check_service_event(v: &super::ServiceEvent, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_service_event(v, depth, limit)
+    }
+
+    pub fn encode_service_event_at(v: &super::ServiceEvent, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_service_event_at(v, depth)
+    }
+
     pub fn decode_message_ref_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::MessageRef, usize), super::Refusal> {
         super::decode_message_ref_at(data, depth, limit)
     }
@@ -17465,6 +18569,18 @@ pub mod internal {
 
     pub fn encode_agent_application_at(v: &super::AgentApplication, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_agent_application_at(v, depth)
+    }
+
+    pub fn decode_agent_applications_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::AgentApplications, usize), super::Refusal> {
+        super::decode_agent_applications_at(data, depth, limit)
+    }
+
+    pub fn check_agent_applications(v: &super::AgentApplications, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_agent_applications(v, depth, limit)
+    }
+
+    pub fn encode_agent_applications_at(v: &super::AgentApplications, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_agent_applications_at(v, depth)
     }
 
     pub fn decode_program_chats_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ProgramChats, usize), super::Refusal> {

@@ -15,6 +15,8 @@ pub const STORAGE_HOLDS_CONTRACT: &str = "abstraction.storage/holds@1";
 pub const STORAGE_MANIFESTS_CONTRACT: &str = "abstraction.storage/manifests@1";
 /// The contract identity of resolve_storage_inventory.
 pub const STORAGE_INVENTORY_CONTRACT: &str = "abstraction.storage/inventory@1";
+/// The contract identity of resolve_storage_operator.
+pub const STORAGE_OPERATOR_CONTRACT: &str = "abstraction.storage/operator@1";
 /// The contract identity of resolve_storage_remover.
 pub const STORAGE_REMOVER_CONTRACT: &str = "abstraction.storage/content-remover@1";
 /// The contract identity of resolve_storage_removal_inventory.
@@ -59,6 +61,12 @@ pub trait StorageMachine<C: abstraction_facade_service::Connector> {
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::InventoryClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
+    /// Bind abstraction.storage/operator@1. The person's view of everything this computer's storage inventory composes, for the operator programs installed with the runtime.
+    fn resolve_storage_operator(
+        &self,
+        guarantees: Vec<String>,
+        scope: abstraction_facade_service::wire::Scope,
+    ) -> Result<wire::StorageOperatorClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
     /// Bind abstraction.storage/content-remover@1.
     fn resolve_storage_remover(
         &self,
@@ -114,6 +122,13 @@ impl<C: abstraction_facade_service::Connector> StorageMachine<C> for abstraction
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::InventoryClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>> {
         Ok(wire::InventoryClient::new(self.resolve_service(STORAGE_INVENTORY_CONTRACT, guarantees, scope)?))
+    }
+    fn resolve_storage_operator(
+        &self,
+        guarantees: Vec<String>,
+        scope: abstraction_facade_service::wire::Scope,
+    ) -> Result<wire::StorageOperatorClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>> {
+        Ok(wire::StorageOperatorClient::new(self.resolve_service(STORAGE_OPERATOR_CONTRACT, guarantees, scope)?))
     }
     fn resolve_storage_remover(
         &self,

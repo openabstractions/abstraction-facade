@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/openabstractions/abstraction-facade/go/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 )
 
 func TestProviderDiagnosticsPreserveFirstErrorAndBoundPending(t *testing.T) {
@@ -53,7 +53,7 @@ func TestHostCloseBeforeServeDiscardsProviderCatalogueDiagnostics(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = host.Close() })
-	provider.candidates.Store(&resolution.Candidate{})
+	provider.candidates.Store(&resolverhost.Candidate{})
 	provider.changed()
 	if len(host.providerDiagnostics.pending) != 1 {
 		t.Fatal("pre-Serve provider error was not retained as a dynamic diagnostic")
@@ -61,7 +61,7 @@ func TestHostCloseBeforeServeDiscardsProviderCatalogueDiagnostics(t *testing.T) 
 	if err := host.Close(); err != nil {
 		t.Fatal(err)
 	}
-	provider.candidates.Store(&resolution.Candidate{})
+	provider.candidates.Store(&resolverhost.Candidate{})
 	provider.changed()
 	if q := host.providerDiagnostics; !q.sealed || len(q.pending) != 0 || q.discarded != 2 {
 		t.Fatal("pre-Serve or late provider diagnostic survived direct Close")

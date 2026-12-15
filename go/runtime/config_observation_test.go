@@ -45,7 +45,7 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := observer.ObserveContext(ctx, wire.RunOverrides{}, "", 0)
+	first, err := observer.WithContext(ctx).Observe(wire.RunOverrides{}, "", 0)
 	if err != nil || first.Outcome.String() != "snapshot" || first.Snapshot == nil {
 		t.Fatal(first, err)
 	}
@@ -53,25 +53,25 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, err := editor.ReadUserContext(ctx)
+	current, err := editor.WithContext(ctx).ReadUser()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, value := range []string{"intermediate", "latest"} {
 		current.Values.Store = value
-		result, e := editor.ReplaceUserContext(ctx, current.Revision, current.Values)
+		result, e := editor.WithContext(ctx).ReplaceUser(current.Revision, current.Values)
 		if e != nil || result.Outcome.String() != "applied" {
 			t.Fatal(result, e)
 		}
 		current = result.Snapshot
 	}
 	changes <- struct{}{}
-	next, err := observer.ObserveContext(ctx, wire.RunOverrides{}, first.Cursor, 1000)
+	next, err := observer.WithContext(ctx).Observe(wire.RunOverrides{}, first.Cursor, 1000)
 	if err != nil || next.Snapshot == nil || next.Snapshot.Store != "latest" {
 		t.Fatal(next, err)
 	}
 	short, endWait := context.WithTimeout(ctx, 15*time.Millisecond)
-	_, err = observer.ObserveContext(short, wire.RunOverrides{}, next.Cursor, 1000)
+	_, err = observer.WithContext(short).Observe(wire.RunOverrides{}, next.Cursor, 1000)
 	endWait()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("wait budget", err)
@@ -92,7 +92,7 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	failure, err := observer.ObserveContext(ctx, wire.RunOverrides{}, next.Cursor, 0)
+	failure, err := observer.WithContext(ctx).Observe(wire.RunOverrides{}, next.Cursor, 0)
 	if err != nil || failure.Outcome.String() != "unavailable" {
 		t.Fatal(failure, err)
 	}
@@ -123,11 +123,11 @@ func TestResolvedConfigObservationComposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gap, err := observer.ObserveContext(ctx, wire.RunOverrides{}, next.Cursor, 0)
+	gap, err := observer.WithContext(ctx).Observe(wire.RunOverrides{}, next.Cursor, 0)
 	if err != nil || gap.Outcome.String() != "gap" || gap.Snapshot != nil {
 		t.Fatal(gap, err)
 	}
-	recovered, err := observer.ObserveContext(ctx, wire.RunOverrides{}, "", 0)
+	recovered, err := observer.WithContext(ctx).Observe(wire.RunOverrides{}, "", 0)
 	if err != nil || recovered.Snapshot == nil || recovered.Snapshot.Store != "latest" {
 		t.Fatal(recovered, err)
 	}

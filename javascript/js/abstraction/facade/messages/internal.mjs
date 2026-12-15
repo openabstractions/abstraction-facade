@@ -176,6 +176,13 @@ export const WakeBlocked = Object.freeze({
   WakeUnsupported: "wake_unsupported",
   AppClosed: "app_closed",
   HopLimit: "hop_limit",
+  WorkNotAllowed: "work_not_allowed",
+});
+
+export const ChatActivity = Object.freeze({
+  Idle: "idle",
+  Busy: "busy",
+  WaitingForPerson: "waiting_for_person",
 });
 
 export const DeliveryObservationOutcome = Object.freeze({
@@ -404,6 +411,36 @@ function writeRemoteOrigin(out, v, depth) {
   esc(out, "claim");
   out.ascii(": ");
   writeOriginClaim(out, v.claim, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeServiceEvent(out, v, depth) {
+  { const n = ENC.encode(v.service).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.service)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.subject).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.subject)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.state).length; if (n < 1 || n > 32) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.state)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "service");
+  out.ascii(": ");
+  esc(out, v.service);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "subject");
+  out.ascii(": ");
+  esc(out, v.subject);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "state");
+  out.ascii(": ");
+  esc(out, v.state);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -647,6 +684,9 @@ function writeSendResult(out, v, depth) {
     if (v.wakeBlocked !== null) {
     if (typeof v.wakeBlocked !== "string") throw new Refusal("wrong_type",0);
     }
+    if (v.receiverActivity !== null) {
+    if (typeof v.receiverActivity !== "string") throw new Refusal("wrong_type",0);
+    }
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -746,6 +786,14 @@ function writeSendResult(out, v, depth) {
     esc(out, "wake_blocked");
     out.ascii(": ");
     esc(out, v.wakeBlocked);
+  }
+  if (v.receiverActivity !== undefined && v.receiverActivity !== null) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "receiver_activity");
+    out.ascii(": ");
+    esc(out, v.receiverActivity);
   }
   out.byte(0x0a);
   pad(out, depth);
@@ -1191,6 +1239,9 @@ function writeInbox(out, v, depth) {
     if (v.wakeBlocked !== null) {
     if (typeof v.wakeBlocked !== "string") throw new Refusal("wrong_type",0);
     }
+    if (v.activity !== null) {
+    if (typeof v.activity !== "string") throw new Refusal("wrong_type",0);
+    }
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -1275,6 +1326,14 @@ function writeInbox(out, v, depth) {
     out.ascii(": ");
     esc(out, v.wakeBlocked);
   }
+  if (v.activity !== undefined && v.activity !== null) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "activity");
+    out.ascii(": ");
+    esc(out, v.activity);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -1295,6 +1354,37 @@ function writeAgentApplication(out, v, depth) {
   esc(out, "title");
   out.ascii(": ");
   esc(out, v.title);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeAgentApplications(out, v, depth) {
+  { const n = v.agentApplications.length; if (n > 64) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.reason).length; if (n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw new Refusal("bad_value",0);
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "agent_applications");
+  out.ascii(": ");
+  writeList(out, v.agentApplications, depth + 1, writeAgentApplication);
+  if (v.reason !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out.ascii(": ");
+    esc(out, v.reason);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -1715,6 +1805,14 @@ function writeHeader(out, v, depth) {
     esc(out, "count");
     out.ascii(": ");
     num(out, v.count);
+  }
+  if (v.event !== undefined && v.event !== null) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "event");
+    out.ascii(": ");
+    writeServiceEvent(out, v.event, depth + 1);
   }
   out.byte(0x0a);
   pad(out, depth);
@@ -2863,6 +2961,70 @@ function writeOAMessagesPersonTurnArguments(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOAMessagesTurnActivityArguments(out, v, depth) {
+  { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw new Refusal("bad_value",0);
+    if (typeof v.activity !== "string") throw new Refusal("wrong_type",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "instance");
+  out.ascii(": ");
+  esc(out, v.instance);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "source_context");
+  out.ascii(": ");
+  esc(out, v.sourceContext);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "activity");
+  out.ascii(": ");
+  esc(out, v.activity);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesInterruptTurnArguments(out, v, depth) {
+  { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.messageId).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.messageId)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "instance");
+  out.ascii(": ");
+  esc(out, v.instance);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "source_context");
+  out.ascii(": ");
+  esc(out, v.sourceContext);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "message_id");
+  out.ascii(": ");
+  esc(out, v.messageId);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesAgentApplicationsListArguments(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x7d);
+}
+
 function writeOABoxChatsOpenArguments(out, v, depth) {
   { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw new Refusal("bad_value",0);
@@ -3227,6 +3389,42 @@ function writeOAMessagesPersonTurnResult(out, v, depth) {
   esc(out, "value");
   out.ascii(": ");
   writeTurnWakeResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesTurnActivityResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeTurnWakeResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesInterruptTurnResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeStopResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAMessagesAgentApplicationsListResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeAgentApplications(out, v.value, depth + 1);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -3761,18 +3959,30 @@ export function newRemoteOrigin() {
   return { peerKey: "", claim: newOriginClaim() };
 }
 
+// One service's record for one party: service names the producing service,
+// subject names the thing in that service the record is about, and state is
+// that thing's current state in the service's own words. OpenAbstractions
+// writes every field from the producing service's own record; no app or peer
+// writes one. The party acts through the producing service's own call. A
+// party's inbox holds one record per service and subject, replaced by its newer
+// state.
+export function newServiceEvent() {
+  return { service: "", subject: "", state: "" };
+}
+
 // A peer-qualified canonical locator. It supplies no permission, body access or
 // terminal authority.
 export function newMessageRef() {
   return { ownerPeerKey: "", messageId: "" };
 }
 
-// Local listing omits peer_key, receiver and pairing_epoch. Paired listing
-// requires one exact active peer_key and exact app:<receiver>; both runtimes
-// quietly authorize that target before pagination. Other receivers cannot
-// affect its rows or cursor. Local callers omit pairing_epoch; the source
-// supplies its frozen pairing transcript, which must match the remote leaf's
-// current epoch. Cursor binds native observer, peer, epoch and receiver.
+// Local listing omits peer_key and pairing_epoch. A local receiver app:<name>
+// keeps only that app's rows of the listing the caller gets without it. Paired
+// listing requires one exact active peer_key and exact app:<receiver>; both
+// runtimes quietly authorize that target before pagination. Other receivers
+// cannot affect its rows or cursor. Local callers omit pairing_epoch; the
+// source supplies its frozen pairing transcript, which must match the remote
+// leaf's current epoch. Cursor binds native observer, peer, epoch and receiver.
 export function newInboxQuery() {
   return { cursor: "", peerKey: "", pairingEpoch: "", receiver: "" };
 }
@@ -3823,7 +4033,7 @@ export function newChatSendRequest() {
 // configured display threshold for forbidden with reason loop and is absent on
 // other results.
 export function newSendResult() {
-  return { outcome: "", messageId: "", contextId: "", receiverWatching: false, awaitingPermission: false, retryAfterMs: 0n, reference: null, reason: "", refused: false, refusal: null, context: "", chatTitle: "", loopReplies: 0n, wakeBlocked: null };
+  return { outcome: "", messageId: "", contextId: "", receiverWatching: false, awaitingPermission: false, retryAfterMs: 0n, reference: null, reason: "", refused: false, refusal: null, context: "", chatTitle: "", loopReplies: 0n, wakeBlocked: null, receiverActivity: null };
 }
 
 // receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -3850,7 +4060,7 @@ export function newPrepareResult() {
 // page means the receiver start this question woke is stopped: its attempt is
 // marked stopped and a running turn is cancelled. conflict means no start of
 // this question is pending or running. Stopping withdraws no permit and changes
-// no message.
+// no message. InterruptTurn's doc states what its outcomes mean.
 export function newStopResult() {
   return { outcome: "", reason: "" };
 }
@@ -3871,8 +4081,10 @@ export function newFullToolsRequest() {
 
 // question is the open Asks question's id, set with pending, which the agent
 // tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed means
-// the person allowed this sender's messages full use of the caller's tools in
-// this one thread until until_unix_ms. pending means the person's question is
+// a Rights rule lets this sender chat's messages use the caller's tools in
+// full: the person's Allow for the sender chat or for the sender program, which
+// lasts until the person turns it off or either app is removed. The current
+// runtime leaves until_unix_ms absent. pending means the person's question is
 // open. not_allowed means no answer allows it: never asked, Not now, expired or
 // closed. forbidden means the caller does not own the chat or the two chats
 // share no thread. The answer grants no Messages, Rights or other permission.
@@ -3956,7 +4168,7 @@ export function newChatInboxChange() {
 // calling chat; it is display data, absent when they never exchanged one, and a
 // send still names its chat.
 export function newInbox() {
-  return { program: "", context: "", status: "", revision: "", watching: false, lastSeenUnixMs: 0n, reach: null, chatTitle: "", mine: undefined, hints: [], lastExchangedUnixMs: 0n, wakeBlocked: null };
+  return { program: "", context: "", status: "", revision: "", watching: false, lastSeenUnixMs: 0n, reach: null, chatTitle: "", mine: undefined, hints: [], lastExchangedUnixMs: 0n, wakeBlocked: null, activity: null };
 }
 
 // Registered agent application the kept local caller may ask the person to
@@ -3966,8 +4178,16 @@ export function newAgentApplication() {
   return { program: "", title: "" };
 }
 
-// The number of other reachable chats of one registered program that a local
-// listing counts instead of listing. It names no chat, title or context.
+// The agent applications the caller can message now or may ask the person to
+// message, by program and sanitized registration title, in registration order.
+// The caller's own image is left out. Reading it grants nothing.
+export function newAgentApplications() {
+  return { outcome: "", agentApplications: [], reason: "" };
+}
+
+// The number of other reachable chats of one registered program, a count
+// earlier runtimes gave instead of listing them. The current runtime lists
+// every chat and returns no ProgramChats. It names no chat, title or context.
 export function newProgramChats() {
   return { program: "", chats: 0 };
 }
@@ -4015,8 +4235,8 @@ export function newLoopEditResult() {
 // identity; returned rows carry fresh observed last_seen_unix_ms. Rights outage
 // returns unavailable with no partial page. A local listing returns every chat
 // of the programs the caller may message, by program, title and context, each
-// with last_exchanged_unix_ms when it exchanged a message with the caller.
-// other_chats stays empty on a local listing.
+// with last_exchanged_unix_ms when it exchanged a message with the caller. The
+// current runtime leaves other_chats empty on every listing.
 export function newInboxPage() {
   return { outcome: "", cursor: "", inboxes: [], reason: "", needsPermission: [], otherChats: [] };
 }
@@ -4032,13 +4252,15 @@ export function newInboxPage() {
 // original acceptance; paired reference qualifies it with the owner peer.
 // Delivery is independent of a question TaskState. Sanitized untrusted
 // assistant-audience metadata. Contains no body or acknowledgment authority.
-// Local sender and receiver are registered app resources derived by OA. A
+// event occurs only on a note OpenAbstractions writes for another service; that
+// note has an empty body and its from is the app whose act it records. Local
+// sender and receiver are registered app resources derived by OA. A
 // remote_origin supplies the authenticated peer separately from unverified
 // origin labels; from is then a claimed application label. reference is the
 // receiving runtime's canonical locator. A foreign reply_reference supplies
 // correlation only.
 export function newHeader() {
-  return { messageId: "", from: "", fromContext: "", to: "", context: "", kind: "", subject: "", contextId: "", expiresUnixMs: 0n, replyTo: "", answerByUnixMs: 0n, taskState: null, refused: false, reference: null, remoteOrigin: null, replyReference: null, delivery: null, undelivered: null, count: undefined };
+  return { messageId: "", from: "", fromContext: "", to: "", context: "", kind: "", subject: "", contextId: "", expiresUnixMs: 0n, replyTo: "", answerByUnixMs: 0n, taskState: null, refused: false, reference: null, remoteOrigin: null, replyReference: null, delivery: null, undelivered: null, count: undefined, event: null };
 }
 
 // Body is untrusted text. Expiry removes body and subject. Persisted opaque
@@ -4294,6 +4516,18 @@ function newOAMessagesPersonTurnArguments() {
   return { instance: "", sourceContext: "" };
 }
 
+function newOAMessagesTurnActivityArguments() {
+  return { instance: "", sourceContext: "", activity: "" };
+}
+
+function newOAMessagesInterruptTurnArguments() {
+  return { instance: "", sourceContext: "", messageId: "" };
+}
+
+function newOAMessagesAgentApplicationsListArguments() {
+  return { };
+}
+
 function newOABoxChatsOpenArguments() {
   return { chatId: "" };
 }
@@ -4392,6 +4626,18 @@ function newOAMessagesTurnWakeResult() {
 
 function newOAMessagesPersonTurnResult() {
   return { value: newTurnWakeResult() };
+}
+
+function newOAMessagesTurnActivityResult() {
+  return { value: newTurnWakeResult() };
+}
+
+function newOAMessagesInterruptTurnResult() {
+  return { value: newStopResult() };
+}
+
+function newOAMessagesAgentApplicationsListResult() {
+  return { value: newAgentApplications() };
 }
 
 function newOABoxChatsOpenResult() {
@@ -4556,6 +4802,58 @@ function readRemoteOrigin(r) {
   if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
   { const n = ENC.encode(v.peerKey).length; if (n < 64 || n > 64) throw r.refuse("bad_value"); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.peerKey)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readServiceEvent(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newServiceEvent();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "service") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.service = r.string();
+      } else if (key === "subject") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.subject = r.string();
+      } else if (key === "state") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.state = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.service).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.service)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.subject).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.subject)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.state).length; if (n < 1 || n > 32) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.state)) throw r.refuse("bad_value");
   return v;
 }
 
@@ -4880,6 +5178,10 @@ function readSendResult(r) {
         if (seen & 8192) throw r.refuse("duplicate_field");
         seen |= 8192;
         v.wakeBlocked = r.string();
+      } else if (key === "receiver_activity") {
+        if (seen & 16384) throw r.refuse("duplicate_field");
+        seen |= 16384;
+        v.receiverActivity = r.string();
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -5522,6 +5824,10 @@ function readInbox(r) {
         if (seen & 2048) throw r.refuse("duplicate_field");
         seen |= 2048;
         v.wakeBlocked = r.string();
+      } else if (key === "activity") {
+        if (seen & 4096) throw r.refuse("duplicate_field");
+        seen |= 4096;
+        v.activity = r.string();
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -5598,6 +5904,56 @@ function readAgentApplication(r) {
   if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
   { const n = ENC.encode(v.program).length; if (n < 1 || n > 68) throw r.refuse("bad_value"); }
   { const n = ENC.encode(v.title).length; if (n > 800) throw r.refuse("bad_value"); }
+  return v;
+}
+
+function readAgentApplications(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newAgentApplications();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "agent_applications") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.agentApplications = readList(r, readAgentApplication);
+      } else if (key === "reason") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.reason = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = v.agentApplications.length; if (n > 64) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.reason).length; if (n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.reason)) throw r.refuse("bad_value");
+    if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw r.refuse("bad_enum"); }
   return v;
 }
 
@@ -6069,6 +6425,10 @@ function readHeader(r) {
         if (seen & 262144) throw r.refuse("duplicate_field");
         seen |= 262144;
         v.count = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else if (key === "event") {
+        if (seen & 524288) throw r.refuse("duplicate_field");
+        seen |= 524288;
+        v.event = readServiceEvent(r);
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -7826,6 +8186,133 @@ function readOAMessagesPersonTurnArguments(r) {
   return v;
 }
 
+function readOAMessagesTurnActivityArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesTurnActivityArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "instance") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.instance = r.string();
+      } else if (key === "source_context") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.sourceContext = r.string();
+      } else if (key === "activity") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.activity = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readOAMessagesInterruptTurnArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesInterruptTurnArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "instance") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.instance = r.string();
+      } else if (key === "source_context") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.sourceContext = r.string();
+      } else if (key === "message_id") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.messageId = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.instance).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.instance)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.sourceContext).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.sourceContext)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.messageId).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.messageId)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readOAMessagesAgentApplicationsListArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesAgentApplicationsListArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (false) {
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  return v;
+}
+
 function readOABoxChatsOpenArguments(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -8746,6 +9233,111 @@ function readOAMessagesPersonTurnResult(r) {
   return v;
 }
 
+function readOAMessagesTurnActivityResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesTurnActivityResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readTurnWakeResult(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAMessagesInterruptTurnResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesInterruptTurnResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readStopResult(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAMessagesAgentApplicationsListResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAMessagesAgentApplicationsListResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readAgentApplications(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
 function readOABoxChatsOpenResult(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -8899,6 +9491,7 @@ const JSON_RECORDS = Object.freeze({
   ObserveDeliveryResult: [writeObserveDeliveryResult, readObserveDeliveryResult],
   OriginClaim: [writeOriginClaim, readOriginClaim],
   RemoteOrigin: [writeRemoteOrigin, readRemoteOrigin],
+  ServiceEvent: [writeServiceEvent, readServiceEvent],
   MessageRef: [writeMessageRef, readMessageRef],
   InboxQuery: [writeInboxQuery, readInboxQuery],
   SendRequest: [writeSendRequest, readSendRequest],
@@ -8916,6 +9509,7 @@ const JSON_RECORDS = Object.freeze({
   ChatInboxChange: [writeChatInboxChange, readChatInboxChange],
   Inbox: [writeInbox, readInbox],
   AgentApplication: [writeAgentApplication, readAgentApplication],
+  AgentApplications: [writeAgentApplications, readAgentApplications],
   ProgramChats: [writeProgramChats, readProgramChats],
   LoopStop: [writeLoopStop, readLoopStop],
   LoopPair: [writeLoopPair, readLoopPair],
@@ -9032,11 +9626,12 @@ const _serviceRecords = Object.create(null);
 _serviceRecords["ObserveDeliveryResult"] = [["outcome","string","never"],["delivery","string","absent"],["undelivered","string","absent"],];
 _serviceRecords["OriginClaim"] = [["namespace","string","never"],["application","string","never"],["programLabel","string","never"],["returnContext","string","zero"],];
 _serviceRecords["RemoteOrigin"] = [["peerKey","string","never"],["claim","OriginClaim","never"],];
+_serviceRecords["ServiceEvent"] = [["service","string","never"],["subject","string","never"],["state","string","never"],];
 _serviceRecords["MessageRef"] = [["ownerPeerKey","string","never"],["messageId","string","never"],];
 _serviceRecords["InboxQuery"] = [["cursor","string","never"],["peerKey","string","zero"],["pairingEpoch","string","zero"],["receiver","string","zero"],];
 _serviceRecords["SendRequest"] = [["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["body","string","never"],["idempotencyKey","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["withdraw","string","zero"],["answerByUnixMs","i64","zero"],["peerKey","string","zero"],["origin","OriginClaim","absent"],["replyReference","MessageRef","absent"],["withdrawReference","MessageRef","absent"],["pairingEpoch","string","zero"],["notifyDelivered","bool","absent"],];
 _serviceRecords["ChatSendRequest"] = [["request","SendRequest","never"],["returnContext","string","never"],];
-_serviceRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],["wakeBlocked","string","absent"],];
+_serviceRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],["wakeBlocked","string","absent"],["receiverActivity","string","absent"],];
 _serviceRecords["PrepareRequest"] = [["receiver","string","never"],["body","string","never"],["context","string","zero"],["kind","string","absent"],["subject","string","zero"],["ttlMs","i64","zero"],["answerWithinMs","i64","zero"],["contextTitle","string","zero"],];
 _serviceRecords["PrepareResult"] = [["outcome","string","never"],["sendRequest","SendRequest","absent"],["reason","string","zero"],["choices","list<Inbox>","zero"],["chatTitle","string","zero"],];
 _serviceRecords["StopResult"] = [["outcome","string","never"],["reason","string","zero"],];
@@ -9047,8 +9642,9 @@ _serviceRecords["ChatLaunch"] = [["session","string","never"],["origin","string"
 _serviceRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
 _serviceRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],["reason","string","zero"],];
 _serviceRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],["reason","string","zero"],];
-_serviceRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],["lastExchangedUnixMs","i64","zero"],["wakeBlocked","string","absent"],];
+_serviceRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],["lastExchangedUnixMs","i64","zero"],["wakeBlocked","string","absent"],["activity","string","absent"],];
 _serviceRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
+_serviceRecords["AgentApplications"] = [["outcome","string","never"],["agentApplications","list<AgentApplication>","never"],["reason","string","zero"],];
 _serviceRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
 _serviceRecords["LoopStop"] = [["conversation","string","never"],["id","string","never"],["stoppedAtUnixMs","i64","never"],];
 _serviceRecords["LoopPair"] = [["id","string","never"],["firstApplication","string","never"],["secondApplication","string","never"],["replies","i32","absent"],["stops","list<LoopStop>","never"],];
@@ -9056,7 +9652,7 @@ _serviceRecords["LoopPage"] = [["outcome","string","never"],["revision","string"
 _serviceRecords["LoopRepliesEdit"] = [["revision","string","never"],["pair","string","never"],["replies","i32","absent"],];
 _serviceRecords["LoopEditResult"] = [["outcome","string","never"],];
 _serviceRecords["InboxPage"] = [["outcome","string","never"],["cursor","string","never"],["inboxes","list<Inbox>","never"],["reason","string","zero"],["needsPermission","list<AgentApplication>","zero"],["otherChats","list<ProgramChats>","zero"],];
-_serviceRecords["Header"] = [["messageId","string","never"],["from","string","never"],["fromContext","string","never"],["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["contextId","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["answerByUnixMs","i64","zero"],["taskState","string","absent"],["refused","bool","never"],["reference","MessageRef","absent"],["remoteOrigin","RemoteOrigin","absent"],["replyReference","MessageRef","absent"],["delivery","string","absent"],["undelivered","string","absent"],["count","i64","absent"],];
+_serviceRecords["Header"] = [["messageId","string","never"],["from","string","never"],["fromContext","string","never"],["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["contextId","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["answerByUnixMs","i64","zero"],["taskState","string","absent"],["refused","bool","never"],["reference","MessageRef","absent"],["remoteOrigin","RemoteOrigin","absent"],["replyReference","MessageRef","absent"],["delivery","string","absent"],["undelivered","string","absent"],["count","i64","absent"],["event","ServiceEvent","absent"],];
 _serviceRecords["Message"] = [["header","Header","never"],["idempotencyKey","string","never"],["body","string","never"],];
 _serviceRecords["Page"] = [["outcome","string","never"],["cursor","string","never"],["revision","string","never"],["messages","list<Message>","never"],["headers","list<Header>","never"],["pendingUntilUnixMs","i64","zero"],["replyUntilUnixMs","i64","zero"],["wake","string","zero"],["unread","i64","absent"],["pendingQuestions","i64","absent"],["oldestUnreadUnixMs","i64","absent"],["newestUnreadUnixMs","i64","absent"],["awaitedReplies","i64","absent"],["oldestWake","string","zero"],];
 _serviceRecords["BoxChatCall"] = [["chatId","string","never"],["helper","string","never"],["tool","string","never"],["arguments","json","never"],];
@@ -9091,6 +9687,9 @@ _serviceRecords["OAMessagesStopForPersonArguments"] = [["messageId","string","ne
 _serviceRecords["OAMessagesRequestFullToolsArguments"] = [["instance","string","never"],["sourceContext","string","never"],["request","FullToolsRequest","never"],];
 _serviceRecords["OAMessagesTurnWakeArguments"] = [["instance","string","never"],["sourceContext","string","never"],["wake","string","never"],["blocked","string","absent"],];
 _serviceRecords["OAMessagesPersonTurnArguments"] = [["instance","string","never"],["sourceContext","string","never"],];
+_serviceRecords["OAMessagesTurnActivityArguments"] = [["instance","string","never"],["sourceContext","string","never"],["activity","string","never"],];
+_serviceRecords["OAMessagesInterruptTurnArguments"] = [["instance","string","never"],["sourceContext","string","never"],["messageId","string","never"],];
+_serviceRecords["OAMessagesAgentApplicationsListArguments"] = [];
 _serviceRecords["OABoxChatsOpenArguments"] = [["chatId","string","never"],];
 _serviceRecords["OABoxChatsRetainChatsArguments"] = [["chats","list<BoxChat>","never"],["complete","bool","never"],];
 _serviceRecords["OABoxChatsCallToolArguments"] = [["call","BoxChatCall","never"],];
@@ -9116,6 +9715,9 @@ _serviceRecords["OAMessagesStopForPersonResult"] = [["value","StopResult","never
 _serviceRecords["OAMessagesRequestFullToolsResult"] = [["value","FullToolsResult","never"],];
 _serviceRecords["OAMessagesTurnWakeResult"] = [["value","TurnWakeResult","never"],];
 _serviceRecords["OAMessagesPersonTurnResult"] = [["value","TurnWakeResult","never"],];
+_serviceRecords["OAMessagesTurnActivityResult"] = [["value","TurnWakeResult","never"],];
+_serviceRecords["OAMessagesInterruptTurnResult"] = [["value","StopResult","never"],];
+_serviceRecords["OAMessagesAgentApplicationsListResult"] = [["value","AgentApplications","never"],];
 _serviceRecords["OABoxChatsOpenResult"] = [["value","BoxChatReply","never"],];
 _serviceRecords["OABoxChatsRetainChatsResult"] = [["value","BoxChatsResult","never"],];
 _serviceRecords["OABoxChatsCallToolResult"] = [["value","BoxChatReply","never"],];
@@ -9127,19 +9729,44 @@ function _serviceRequest(service, method, argumentsBytes, timeoutMs) {
   },0);
 }
 
-// The frame is encoded once. Its arguments were checked before encoding;
-// the receiver decodes them.
+// identity's ipc_client_max_frame: no client binding sends a larger request in
+// one frame, and a request in parts never carries timeout_ms.
+const _serviceClientMaxFrame = 2097152;
+let _serviceTimed;
+// The bytes the depth-zero writer puts in place of a request's closing LF and }
+// when it carries timeout_ms, up to the value, and the closing bytes. The
+// writer puts timeout_ms last and ends it with 0, LF, and }.
+function _serviceTimedParts() {
+  if (_serviceTimed === undefined) {
+    const empty = new TextEncoder().encode("{}");
+    const plain = _serviceRequest("a.b/c@1", "M", empty);
+    const timed = _serviceRequest("a.b/c@1", "M", empty, 0n);
+    const cut = plain.length - 2, at = timed.length - 3;
+    let same = cut >= 0 && plain[cut] === 0x0a && plain[cut+1] === 0x7d &&
+      timed[at] === 0x30 && timed[at+1] === 0x0a && timed[at+2] === 0x7d;
+    for (let i = 0; same && i < cut; i++) same = plain[i] === timed[i];
+    if (!same) throw new Refusal("malformed", Math.max(0,at));
+    _serviceTimed = [timed.slice(cut, at), timed.slice(at+1)];
+  }
+  return _serviceTimed;
+}
+// The frame is encoded once and is the frame that is sent. Its arguments were
+// checked before encoding; the receiver decodes them. A transport that reads
+// timeout_ms gets the timed form only for a request that fits one frame.
 function _serviceExchange(transport, service, method, argumentsBytes) {
   const frame = _serviceRequest(service, method, argumentsBytes);
   const timedExchange = transport.exchangeFrameTimed;
   if (typeof timedExchange !== "function") return transport.exchangeFrame(frame);
-  const timed = _serviceRequest(service, method, argumentsBytes, 0n);
-  // The generated depth-zero writer ends its last member with 0, LF, and }.
-  const at = timed.length - 3;
-  if (timed[at] !== 0x30 || timed[at+1] !== 0x0a || timed[at+2] !== 0x7d) {
-    throw new Refusal("malformed", Math.max(0,at));
-  }
-  return timedExchange.call(transport, frame, timed.subarray(0,at), timed.subarray(at+1));
+  const [insert, tail] = _serviceTimedParts();
+  const max = transport.maxFrame;
+  const limit = Number.isInteger(max) && max > 0 && max <= _serviceClientMaxFrame ? max : _serviceClientMaxFrame;
+  if (frame.length + insert.length + 10 > limit) return transport.exchangeFrame(frame);
+  const cut = frame.length - tail.length;
+  if (cut < 0 || frame[cut] !== tail[0] || frame[cut+1] !== tail[1]) throw new Refusal("malformed", Math.max(0,cut));
+  const head = new Uint8Array(cut + insert.length);
+  head.set(frame.subarray(0,cut));
+  head.set(insert, cut);
+  return timedExchange.call(transport, frame, head, tail);
 }
 function _serviceResponse(frame, service, method) {
   if (!(frame instanceof Uint8Array)) throw new TypeError("transport frame must be Uint8Array");
@@ -9154,6 +9781,14 @@ function _serviceResponse(frame, service, method) {
   return reply.payload;
 }
 
+// The transport with its own time limit widened by waitMs, the time the
+// receiver may hold this call's reply, when it offers withCallWait as a facade
+// Binding does; any other transport is unchanged.
+function _withCallWait(transport, waitMs) {
+  const widen = transport?.withCallWait;
+  return typeof widen === "function" && waitMs > 0 ? widen.call(transport, waitMs) : transport;
+}
+
 function _sessionDescriptionArguments(description, contract) {
   if (description?.outcome !== "described") return new Set();
   const services = description.services.filter(service => service.service === contract);
@@ -9163,6 +9798,8 @@ function _sessionDescriptionArguments(description, contract) {
 
 export class MessagesClient {
   constructor(transport) { this._transport = transport; }
+  /** The frame transport the client calls through, the one its constructor received. */
+  get transport() { return this._transport; }
   #describedArguments = new Set();
   #describedTransport;
   /** Use the Describe result of this retained session. */
@@ -9353,7 +9990,7 @@ export class MessagesClient {
     _args.waitMs = waitMs;
     _serviceCheck("OAMessagesWaitArguments", _args);
     const _payload = _serviceEncode(writeOAMessagesWaitArguments, _args, 1);
-    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "Wait", _payload);
+    const _frame = await _serviceExchange(_withCallWait(this._transport, waitMs), "abstraction.facade/messages@1", "Wait", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "Wait");
     const _result = _serviceDecode(readOAMessagesWaitResult, _reply, 1);
     return _result.value;
@@ -9428,11 +10065,49 @@ export class MessagesClient {
     const _result = _serviceDecode(readOAMessagesPersonTurnResult, _reply, 1);
     return _result.value;
   }
+
+  async turnActivity(instance, sourceContext, activity) {
+    const _args = newOAMessagesTurnActivityArguments();
+    _args.instance = instance;
+    _args.sourceContext = sourceContext;
+    _args.activity = activity;
+    _serviceCheck("OAMessagesTurnActivityArguments", _args);
+    const _payload = _serviceEncode(writeOAMessagesTurnActivityArguments, _args, 1);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "TurnActivity", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "TurnActivity");
+    const _result = _serviceDecode(readOAMessagesTurnActivityResult, _reply, 1);
+    return _result.value;
+  }
+
+  async interruptTurn(instance, sourceContext, messageId) {
+    const _args = newOAMessagesInterruptTurnArguments();
+    _args.instance = instance;
+    _args.sourceContext = sourceContext;
+    _args.messageId = messageId;
+    _serviceCheck("OAMessagesInterruptTurnArguments", _args);
+    const _payload = _serviceEncode(writeOAMessagesInterruptTurnArguments, _args, 1);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "InterruptTurn", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "InterruptTurn");
+    const _result = _serviceDecode(readOAMessagesInterruptTurnResult, _reply, 1);
+    return _result.value;
+  }
+
+  async agentApplicationsList() {
+    const _args = newOAMessagesAgentApplicationsListArguments();
+    _serviceCheck("OAMessagesAgentApplicationsListArguments", _args);
+    const _payload = _serviceEncode(writeOAMessagesAgentApplicationsListArguments, _args, 1);
+    const _frame = await _serviceExchange(this._transport, "abstraction.facade/messages@1", "AgentApplicationsList", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/messages@1", "AgentApplicationsList");
+    const _result = _serviceDecode(readOAMessagesAgentApplicationsListResult, _reply, 1);
+    return _result.value;
+  }
 }
 export const MessagesService = Object.freeze({wireName:"abstraction.facade/messages@1",Client:MessagesClient});
 
 export class BoxChatsClient {
   constructor(transport) { this._transport = transport; }
+  /** The frame transport the client calls through, the one its constructor received. */
+  get transport() { return this._transport; }
 
   async open(chatId) {
     const _args = newOABoxChatsOpenArguments();
@@ -9490,7 +10165,7 @@ export function newIdempotencyKey() {
 
 /** The contract identity resolveMessages requests. */
 export const messagesContract = "abstraction.facade/messages@1";
-/** Bind abstraction.facade/messages@1 through a facade Machine. PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host. */
+/** Bind abstraction.facade/messages@1 through a facade Machine. Messages between agent chats on this machine and on paired runtimes: a chat sends a note or a question to another app's chat, and OA delivers it, wakes the receiver and carries the reply back. */
 export async function resolveMessages(machine, options = {}) {
   const {guarantees = [], scope = 'any'} = options;
   const binding = await machine.resolveService(messagesContract, {guarantees, scope, waitMs: 30000});
@@ -9546,11 +10221,12 @@ const _namedRecords = Object.create(null);
 _namedRecords["ObserveDeliveryResult"] = [["outcome","string","never"],["delivery","string","absent"],["undelivered","string","absent"],];
 _namedRecords["OriginClaim"] = [["namespace","string","never"],["application","string","never"],["programLabel","string","never"],["returnContext","string","zero"],];
 _namedRecords["RemoteOrigin"] = [["peerKey","string","never"],["claim","OriginClaim","never"],];
+_namedRecords["ServiceEvent"] = [["service","string","never"],["subject","string","never"],["state","string","never"],];
 _namedRecords["MessageRef"] = [["ownerPeerKey","string","never"],["messageId","string","never"],];
 _namedRecords["InboxQuery"] = [["cursor","string","never"],["peerKey","string","zero"],["pairingEpoch","string","zero"],["receiver","string","zero"],];
 _namedRecords["SendRequest"] = [["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["body","string","never"],["idempotencyKey","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["withdraw","string","zero"],["answerByUnixMs","i64","zero"],["peerKey","string","zero"],["origin","OriginClaim","absent"],["replyReference","MessageRef","absent"],["withdrawReference","MessageRef","absent"],["pairingEpoch","string","zero"],["notifyDelivered","bool","absent"],];
 _namedRecords["ChatSendRequest"] = [["request","SendRequest","never"],["returnContext","string","never"],];
-_namedRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],["wakeBlocked","string","absent"],];
+_namedRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],["wakeBlocked","string","absent"],["receiverActivity","string","absent"],];
 _namedRecords["PrepareRequest"] = [["receiver","string","never"],["body","string","never"],["context","string","zero"],["kind","string","absent"],["subject","string","zero"],["ttlMs","i64","zero"],["answerWithinMs","i64","zero"],["contextTitle","string","zero"],];
 _namedRecords["PrepareResult"] = [["outcome","string","never"],["sendRequest","SendRequest","absent"],["reason","string","zero"],["choices","list<Inbox>","zero"],["chatTitle","string","zero"],];
 _namedRecords["StopResult"] = [["outcome","string","never"],["reason","string","zero"],];
@@ -9561,8 +10237,9 @@ _namedRecords["ChatLaunch"] = [["session","string","never"],["origin","string","
 _namedRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
 _namedRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],["reason","string","zero"],];
 _namedRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],["reason","string","zero"],];
-_namedRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],["lastExchangedUnixMs","i64","zero"],["wakeBlocked","string","absent"],];
+_namedRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],["lastExchangedUnixMs","i64","zero"],["wakeBlocked","string","absent"],["activity","string","absent"],];
 _namedRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
+_namedRecords["AgentApplications"] = [["outcome","string","never"],["agentApplications","list<AgentApplication>","never"],["reason","string","zero"],];
 _namedRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
 _namedRecords["LoopStop"] = [["conversation","string","never"],["id","string","never"],["stoppedAtUnixMs","i64","never"],];
 _namedRecords["LoopPair"] = [["id","string","never"],["firstApplication","string","never"],["secondApplication","string","never"],["replies","i32","absent"],["stops","list<LoopStop>","never"],];
@@ -9570,7 +10247,7 @@ _namedRecords["LoopPage"] = [["outcome","string","never"],["revision","string","
 _namedRecords["LoopRepliesEdit"] = [["revision","string","never"],["pair","string","never"],["replies","i32","absent"],];
 _namedRecords["LoopEditResult"] = [["outcome","string","never"],];
 _namedRecords["InboxPage"] = [["outcome","string","never"],["cursor","string","never"],["inboxes","list<Inbox>","never"],["reason","string","zero"],["needsPermission","list<AgentApplication>","zero"],["otherChats","list<ProgramChats>","zero"],];
-_namedRecords["Header"] = [["messageId","string","never"],["from","string","never"],["fromContext","string","never"],["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["contextId","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["answerByUnixMs","i64","zero"],["taskState","string","absent"],["refused","bool","never"],["reference","MessageRef","absent"],["remoteOrigin","RemoteOrigin","absent"],["replyReference","MessageRef","absent"],["delivery","string","absent"],["undelivered","string","absent"],["count","i64","absent"],];
+_namedRecords["Header"] = [["messageId","string","never"],["from","string","never"],["fromContext","string","never"],["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["contextId","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["answerByUnixMs","i64","zero"],["taskState","string","absent"],["refused","bool","never"],["reference","MessageRef","absent"],["remoteOrigin","RemoteOrigin","absent"],["replyReference","MessageRef","absent"],["delivery","string","absent"],["undelivered","string","absent"],["count","i64","absent"],["event","ServiceEvent","absent"],];
 _namedRecords["Message"] = [["header","Header","never"],["idempotencyKey","string","never"],["body","string","never"],];
 _namedRecords["Page"] = [["outcome","string","never"],["cursor","string","never"],["revision","string","never"],["messages","list<Message>","never"],["headers","list<Header>","never"],["pendingUntilUnixMs","i64","zero"],["replyUntilUnixMs","i64","zero"],["wake","string","zero"],["unread","i64","absent"],["pendingQuestions","i64","absent"],["oldestUnreadUnixMs","i64","absent"],["newestUnreadUnixMs","i64","absent"],["awaitedReplies","i64","absent"],["oldestWake","string","zero"],];
 _namedRecords["BoxChatCall"] = [["chatId","string","never"],["helper","string","never"],["tool","string","never"],["arguments","json","never"],];
@@ -9633,6 +10310,10 @@ export function checkOriginClaim(v, depth = 0, limit = DEPTH_LIMIT) {
 
 export function checkRemoteOrigin(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("RemoteOrigin", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkServiceEvent(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("ServiceEvent", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
 
 export function checkMessageRef(v, depth = 0, limit = DEPTH_LIMIT) {
@@ -9701,6 +10382,10 @@ export function checkInbox(v, depth = 0, limit = DEPTH_LIMIT) {
 
 export function checkAgentApplication(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("AgentApplication", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkAgentApplications(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("AgentApplications", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
 
 export function checkProgramChats(v, depth = 0, limit = DEPTH_LIMIT) {
@@ -9877,6 +10562,41 @@ export function encodeRemoteOrigin(v) {
 
 export function decodeRemoteOrigin(data) {
   const [v, n] = decodeRemoteOriginAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeServiceEventAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readServiceEvent(r);
+  return [v, r.pos];
+}
+
+export function encodeServiceEventAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkServiceEvent(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeServiceEvent(out, v, depth);
+  return out.bytes();
+}
+
+export function encodeServiceEvent(v) {
+  const bytes = encodeServiceEventAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeServiceEvent(data) {
+  const [v, n] = decodeServiceEventAt(data, 0, DEPTH_LIMIT);
   const r = new Reader(data);
   r.pos = n;
   r.ws();
@@ -10472,6 +11192,41 @@ export function encodeAgentApplication(v) {
 
 export function decodeAgentApplication(data) {
   const [v, n] = decodeAgentApplicationAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeAgentApplicationsAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readAgentApplications(r);
+  return [v, r.pos];
+}
+
+export function encodeAgentApplicationsAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkAgentApplications(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeAgentApplications(out, v, depth);
+  return out.bytes();
+}
+
+export function encodeAgentApplications(v) {
+  const bytes = encodeAgentApplicationsAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeAgentApplications(data) {
+  const [v, n] = decodeAgentApplicationsAt(data, 0, DEPTH_LIMIT);
   const r = new Reader(data);
   r.pos = n;
   r.ws();

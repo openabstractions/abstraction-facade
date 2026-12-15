@@ -36,6 +36,11 @@ const (
 	// the receiver's tools (S5 ruling, 2026-11-22). Without it such a turn is
 	// reply-only. Only the person sets it, on the Panel; it is never asked.
 	ApplicationMessageFullToolsAction = "abstraction.facade/application.message_full_tools"
+	// ApplicationMessageInterruptAction is the sending agent's rule on
+	// app:<receiver>: an urgent message from it ends the receiving chat's
+	// running turn. Only the person sets it, on the receiving app's Panel
+	// page; it is never asked.
+	ApplicationMessageInterruptAction = "abstraction.facade/application.message_interrupt"
 	// completeResourcePrefix is inference.ResourceHost's prefix: the resource
 	// of complete names one inference server.
 	completeResourcePrefix = "host:"
@@ -84,7 +89,7 @@ func listedLookup(action, resource string, facts TierFacts) bool {
 // read by the runtime's answerer check and by the Panel. The first row that
 // matches decides; a permission no row names is sensitive.
 var FirstUseTierClasses = []TierClass{
-	{asks.TierSensitive, "ask another assistant to read any of your conversations with it and work in them with the tools and access they have, also while you are away", func(action, _ string, _ TierFacts) bool { return action == ApplicationMessageStartAction }},
+	{asks.TierSensitive, "ask another assistant to read any of your chats with it and work in them with the tools and access they have, also while you are away", func(action, _ string, _ TierFacts) bool { return action == ApplicationMessageStartAction }},
 	{asks.TierSensitive, "send messages to another agent, which receives them as tasks in its own chat and can act on them, also while you are away", func(action, _ string, _ TierFacts) bool {
 		return action == ApplicationMessageAction
 	}},
@@ -94,12 +99,12 @@ var FirstUseTierClasses = []TierClass{
 	{asks.TierAdministrative, "change what apps may do or who answers for you", func(action, _ string, _ TierFacts) bool {
 		return strings.HasPrefix(action, "abstraction.asks/") || strings.HasPrefix(action, "abstraction.rights/")
 	}},
-	{asks.TierRoutine, "use a model on this device", localComplete},
+	{asks.TierRoutine, "use a model on this PC", localComplete},
 	{asks.TierAdministrative, "use a model on a server OpenAbstractions does not run, which can cost money", func(action, _ string, _ TierFacts) bool {
 		return action == CompleteAction
 	}},
 	{asks.TierRoutine, "look up a model in a registry OpenAbstractions lists", listedLookup},
-	{asks.TierRoutine, "start a model job on this device", func(action, resource string, _ TierFacts) bool {
+	{asks.TierRoutine, "start a model job on this PC", func(action, resource string, _ TierFacts) bool {
 		return action == JobSubmitAction && resource == "job:inference"
 	}},
 	{asks.TierRoutine, "save and show the pictures, speech or video it made", outputContent},

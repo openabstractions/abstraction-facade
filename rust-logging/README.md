@@ -38,14 +38,17 @@ log.log(0, "service client", Default::default());
 ```
 
 One-line adoption is generated from logging.thrift into `src/adopt.rs`
-(LOG-S17, LOG-S18). `start(program)` resolves the sink and
-`abstraction.logging/crash@1` through the installed runtime;
+(LOG-S17, LOG-S18). `start(program)` returns at once and binds the sink
+through the installed runtime on the writer's thread;
 `start_with(machine, program)` takes any machine. The returned `Started`
 queues records through an `AsyncWriter` and waits for the queue when dropped.
 The first start also sets `logger()`, the process's `Started`, for code that
 does not hold the handle. The generated panic hook reports a panic with its
-backtrace after the queued records and then runs the hook it replaced. With
-no runtime, `start` returns the facade's resolution error.
+backtrace after the queued records and then runs the hook it replaced;
+`abstraction.logging/crash@1` resolves after the sink binds or at the first
+panic. With no runtime, `start` still succeeds: `Started::check(deadline)`
+returns the facade's resolution error, and closing reports the records that
+were not delivered.
 
 ```rust
 let log = abstraction_facade_logging::start("my-app")?;

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openabstractions/abstraction-facade/go/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 )
 
 type shutdownPublicationProvider struct {
@@ -20,8 +20,8 @@ type shutdownPublicationProvider struct {
 
 type shutdownPublicationContexts struct{ provider, application error }
 
-func (*shutdownPublicationProvider) Candidates() []resolution.Candidate { return nil }
-func (*shutdownPublicationProvider) Watch(func())                       {}
+func (*shutdownPublicationProvider) Candidates() []resolverhost.Candidate { return nil }
+func (*shutdownPublicationProvider) Watch(func())                         {}
 
 func (p *shutdownPublicationProvider) Serve(ctx context.Context) error {
 	p.mu.Lock()

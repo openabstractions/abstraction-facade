@@ -15,8 +15,8 @@ const ApplicationMessageStartAction = "abstraction.facade/application.message_st
 const MessageStartDisplaySlot = "{receiver}"
 
 // MessageStartWords is the start question's verb and object for a receiver
-// shown as display, its registered display name such as Codex: "give Codex
-// tasks in your Codex chats" (architect popup ruling 2026-11-10, row 5).
+// shown as display, its registered display name: "give <name>
+// tasks in your <name> chats" (architect popup ruling 2026-11-10, row 5).
 // MessageStartBody and MessageStartDetails carry VISION 2026-10-31 (the
 // session's own access, reading any of its conversations) and 2026-10-23
 // (also while you are away).
@@ -31,7 +31,7 @@ func MessageStartBody(display string) string {
 
 // MessageStartDetails is what the start question's details add.
 func MessageStartDetails(display string) string {
-	return "It can read any " + display + " conversation to answer. This permission covers this direction only. Only you can allow it."
+	return "It can read any " + display + " chat to answer. This permission covers this direction only. Only you can allow it."
 }
 
 // MessageStartPreviousWords is the start question's verb and object before

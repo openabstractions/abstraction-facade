@@ -14,8 +14,9 @@ import (
 // RetainedProcess owns the launcher observation and the handle of an
 // independent job that can outlive its launching program.
 type RetainedProcess struct {
-	pid     int
-	started time.Time
+	childJob uintptr
+	pid      int
+	started  time.Time
 	// mu guards job, which Release closes; Stop and WaitTree use it until
 	// then. stopped holds the processes Stop ended, until Release.
 	mu       sync.Mutex
@@ -28,16 +29,18 @@ type RetainedProcess struct {
 }
 
 // StartRetained uses the same atomic job assignment and handle inheritance as
-// Start. Its independent job survives Release and launcher exit. When the
-// caller's job refuses breakaway, that job nests under the caller's, whose
-// kill-on-close, limits and stop still reach the process. The context bounds
+// Start. Its independent job survives Release and launcher exit. The process
+// leaves the caller's job when the jobs around the caller allow breakaway;
+// otherwise its job nests under the caller's, whose kill-on-close, limits
+// and stop still reach the process. AllowBreakaway lets the retained job's
+// members start retained processes that leave it in turn. The context bounds
 // creation. The process's own shutdown path controls its lifetime.
 func StartRetained(ctx context.Context, options Options) (*RetainedProcess, error) {
 	process, err := startProcess(ctx, options, true)
 	if err != nil {
 		return nil, err
 	}
-	retained := &RetainedProcess{pid: process.id, started: process.started, job: process.job, done: make(chan struct{})}
+	retained := &RetainedProcess{childJob: process.heldJob, pid: process.id, started: process.started, job: process.job, done: make(chan struct{})}
 	go func() {
 		defer close(retained.done)
 		defer windows.CloseHandle(process.handle)
@@ -55,6 +58,58 @@ func StartRetained(ctx context.Context, options Options) (*RetainedProcess, erro
 		retained.code = int(code)
 	}()
 	return retained, nil
+}
+
+// QueryJob is a handle to the retained job with JOB_OBJECT_QUERY access
+// alone, as Options.BeforeRun receives one. The caller closes it.
+func (p *RetainedProcess) QueryJob() (uintptr, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.released {
+		return 0, errRetainedReleased
+	}
+	var query windows.Handle
+	if err := windows.DuplicateHandle(windows.CurrentProcess(), p.job, windows.CurrentProcess(), &query, jobObjectQuery, false, 0); err != nil {
+		return 0, err
+	}
+	return uintptr(query), nil
+}
+
+// HeldJob is the value of the job handle the first process holds with
+// HoldJob, 0 without it. It names a handle in that process, never in the
+// caller.
+func (p *RetainedProcess) HeldJob() uintptr { return p.childJob }
+
+// OpenHeldJob duplicates the job handle value that process pid, started at
+// started, holds (Options.HoldJob) with JOB_OBJECT_QUERY access alone, and
+// proves pid a member of that job. A reused process id, another object or
+// another job is refused. The caller closes the returned handle.
+func OpenHeldJob(pid int, started time.Time, value uintptr) (uintptr, error) {
+	if pid <= 0 || value == 0 {
+		return 0, errors.New("supervision: no held job")
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_DUP_HANDLE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(process)
+	var creation, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(process, &creation, &exited, &kernel, &user); err != nil {
+		return 0, err
+	}
+	if !time.Unix(0, creation.Nanoseconds()).Equal(started) {
+		return 0, errors.New("supervision: the process id names another process")
+	}
+	var job windows.Handle
+	if err := windows.DuplicateHandle(process, windows.Handle(value), windows.CurrentProcess(), &job, jobObjectQuery, false, 0); err != nil {
+		return 0, err
+	}
+	var in int32
+	if r, _, _ := isProcessInJobProc.Call(uintptr(process), uintptr(job), uintptr(unsafe.Pointer(&in))); r == 0 || in == 0 {
+		windows.CloseHandle(job)
+		return 0, errors.New("supervision: the held handle is no job of the process")
+	}
+	return uintptr(job), nil
 }
 
 func (p *RetainedProcess) PID() int           { return p.pid }

@@ -13,6 +13,7 @@ import (
 	rightsservice "github.com/openabstractions/abstraction-rights/go/authorization"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
 	rightsenforce "github.com/openabstractions/abstraction-rights/go/service/enforce"
+	storageapi "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -79,7 +80,7 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		denied, err := content.Open(ctx, digest)
+		denied, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Open(digest)
 		if err != nil || denied.Outcome.String() != "forbidden" || provider.finds.Load() != 0 {
 			t.Fatal(denied, err)
 		}
@@ -116,14 +117,14 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 		if err != nil || retry.Outcome.String() != "conflict" || retry.Revision != grant.Revision {
 			t.Fatal(retry, err)
 		}
-		opened, err := content.Open(ctx, digest)
+		opened, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Open(digest)
 		if err != nil || opened.Resource == nil {
 			t.Fatal(opened, err)
 		}
 		resource := *opened.Resource
 		var got bytes.Buffer
 		for {
-			chunk, err := content.Read(ctx, resource, int64(got.Len()), 65536)
+			chunk, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Read(resource.Handle, int64(got.Len()), 65536)
 			if err != nil || chunk.Chunk == nil || len(chunk.Chunk.Data) > 65536 {
 				t.Fatal(chunk, err)
 			}
@@ -158,14 +159,14 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 			t.Fatal(unavailable, err)
 		}
 		outage.Store(false)
-		if chunk, err := content.Read(ctx, resource, 0, 1); err != nil || chunk.Outcome.String() != "data" {
+		if chunk, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Read(resource.Handle, 0, 1); err != nil || chunk.Outcome.String() != "data" {
 			t.Fatal("refused edit changed grant", chunk, err)
 		}
 		revoked, err := operator.RevokeRuleContext(ctx, page.Revision, subject, action, digest)
 		if err != nil || revoked.Outcome.String() != "applied" || revoked.Current != nil {
 			t.Fatal(revoked, err)
 		}
-		if chunk, err := content.Read(ctx, resource, 0, 1); err != nil || chunk.Outcome.String() != "forbidden" {
+		if chunk, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Read(resource.Handle, 0, 1); err != nil || chunk.Outcome.String() != "forbidden" {
 			t.Fatal("revoked grant still enforced", chunk, err)
 		}
 		gap, err := operator.ListPolicyContext(ctx, oldCursor, 1)
@@ -201,10 +202,10 @@ func TestResolvedRightsOperatorEnforcesStorageAndRestart(t *testing.T) {
 		if _, err = m.ResolveRightsAuthorization(ctx, client.Requirements{}); !errors.As(err, &binding) || binding.Status != "not_ready" {
 			t.Fatal("shared decision readiness", err)
 		}
-		if chunk, err := content.Read(ctx, resource, 0, 1); err != nil || chunk.Outcome.String() != "unavailable" {
+		if chunk, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Read(resource.Handle, 0, 1); err != nil || chunk.Outcome.String() != "unavailable" {
 			t.Fatal("decision outage hidden", chunk, err)
 		}
-		if closed, err := content.Close(ctx, resource); err != nil || closed.Outcome.String() != "closed" {
+		if closed, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Close(resource.Handle); err != nil || closed.Outcome.String() != "closed" {
 			t.Fatal(closed, err)
 		}
 		if _, err = m.ResolveConfigReader(ctx, client.Requirements{}); err != nil {

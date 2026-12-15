@@ -16,6 +16,10 @@ import (
 // possible again when the installation finishes.
 var ErrUpgradeInProgress = errors.New("bootstrap: an upgrade of the installed runtime is in progress")
 
+// ErrRemovalInProgress is returned, wrapped together with
+// ErrUpgradeInProgress, while an installer removes the installed runtime.
+var ErrRemovalInProgress = errors.New("bootstrap: an installer is removing the installed runtime")
+
 // ErrActivationRefused is an activation this process may not perform, such as
 // one requested from an elevated token. Nothing is launched.
 var ErrActivationRefused = errors.New("bootstrap: runtime activation refused")
@@ -65,6 +69,9 @@ func activateInstalledForCaller(ctx context.Context, selection Selection, testBi
 // holds the upgrade exclusion of its installation.
 const startUpgradeRecord = "an upgrade of this installation is in progress"
 
+// startRemovalClause is what start adds to startUpgradeRecord for a removal.
+const startRemovalClause = "the installer is removing this installation"
+
 // Exit statuses of `openabstractions start` from the binary's one table
 // (serve/CONTRACT.md RUN-E2).
 const (
@@ -79,6 +86,8 @@ func startOutcome(code int, detail, program string) error {
 	switch {
 	case code == 0:
 		return nil
+	case code == startNotNow && strings.Contains(detail, startUpgradeRecord) && strings.Contains(detail, startRemovalClause):
+		return fmt.Errorf("%w: %w: %s", ErrRemovalInProgress, ErrUpgradeInProgress, detail)
 	case code == startNotNow && strings.Contains(detail, startUpgradeRecord):
 		return fmt.Errorf("%w: %s", ErrUpgradeInProgress, detail)
 	case code == startRefused:

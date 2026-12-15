@@ -243,7 +243,7 @@ func (v *Verifier) RecheckRecord(ctx context.Context, record string, olderThan t
 		}
 		nodes = append(nodes, file)
 		m, err := file.fileMeta()
-		if err != nil || !m.usnOK || f.line != metaLine(f.path, m, f.sha) {
+		if err != nil || !m.usnOK || (f.line != metaLine(f.path, m, f.sha) && f.line != sealedLine(f.path, m, f.sha)) {
 			return Recheck{}, nil
 		}
 		held[i] = file

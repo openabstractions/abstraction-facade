@@ -1,0 +1,14 @@
+{
+  "instance": "binding-cases",
+  "kind": "item",
+  "command": {"name": "item.edit", "class": "edit"},
+  "context": "document",
+  "cases": [
+    {"name": "declare", "expect": {"described": "item.edit"}},
+    {"name": "called", "arguments": {"value": 7}, "handler": "answer", "answer": {}, "expect": {"saw": {"value": 7}, "outcome": "applied"}},
+    {"name": "answer", "arguments": {}, "handler": "answer", "answer": {"effects": {"answer": 42}}, "expect": {"outcome": "applied", "effects": {"answer": 42}}},
+    {"name": "refuse", "arguments": {}, "handler": "answer", "answer": {"outcome": "unknown", "reason": "app:not_allowed"}, "expect": {"outcome": "unknown", "reason": "app:not_allowed"}},
+    {"name": "exception", "arguments": {}, "handler": "throw", "expect": {"fault": true}},
+    {"name": "close_while_running", "arguments": {}, "handler": "close", "answer": {}, "expect": {"outcome": "applied", "closed": true}}
+  ]
+}

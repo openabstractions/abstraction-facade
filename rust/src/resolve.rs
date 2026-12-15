@@ -14,6 +14,17 @@ pub const APPLICATIONS_V2_CONTRACT: &str = "abstraction.facade/applications@2";
 pub const MACHINES_CONTRACT: &str = "abstraction.facade/machines@1";
 
 impl<C: Connector> Machine<C> {
+    /// Binds a reference saved for contract again without asking the
+    /// resolver, as Binding::reference returned it before a restart. A
+    /// reference that names another service is refused; the reference is
+    /// authenticated as resolution authenticates a resolved one.
+    pub fn restore_binding(
+        &self,
+        contract: &str,
+        saved: wire::ServiceReference,
+    ) -> Result<Binding<C>, Error<TransportError<C>>> {
+        self.restore_service(contract, saved)
+    }
     /// Bind abstraction.facade/registry@1. The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS.
     pub fn resolve_registry(
         &self,

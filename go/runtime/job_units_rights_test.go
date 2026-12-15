@@ -43,11 +43,11 @@ func TestAccountUnitReadsAreDecidedPerCall(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		window, err := jobs.GetHistoryWindow(ctx)
+		window, err := jobs.WithContext(ctx).GetHistoryWindow()
 		if err != nil {
 			t.Fatal(err)
 		}
-		accepted, err := jobs.Submit(ctx, api.Submission{Identity: api.RequestIdentity{Key: "unit-1", HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: []byte(`{}`), Label: "Model D"})
+		accepted, err := jobs.WithContext(ctx).Submit(api.Submission{Identity: api.RequestIdentity{Key: "unit-1", HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: []byte(`{}`), Label: "Model D"})
 		if err != nil || accepted.Receipt == nil {
 			t.Fatalf("submit %+v %v", accepted, err)
 		}
@@ -58,15 +58,15 @@ func TestAccountUnitReadsAreDecidedPerCall(t *testing.T) {
 		}
 		refusedAlike := func(want api.ObservationOutcome) {
 			t.Helper()
-			a, err1 := operator.ReadAccountUnit(ctx, held)
-			b, err2 := operator.ReadAccountUnit(ctx, "1-absent")
+			a, err1 := operator.WithContext(ctx).ReadAccountUnit(held)
+			b, err2 := operator.WithContext(ctx).ReadAccountUnit("1-absent")
 			ra, _ := json.Marshal(a)
 			rb, _ := json.Marshal(b)
 			if err1 != nil || err2 != nil || a.Outcome != want || string(ra) != string(rb) {
 				t.Fatalf("refused reads %s and %s (%v %v)", ra, rb, err1, err2)
 			}
 		}
-		if page, err := operator.ListAccountUnits(ctx, "", 8); err != nil || page.Outcome != api.InventoryOutcomeForbidden || len(page.Units) != 0 {
+		if page, err := operator.WithContext(ctx).ListAccountUnits("", 8); err != nil || page.Outcome != api.InventoryOutcomeForbidden || len(page.Units) != 0 {
 			t.Fatalf("units with no rule %+v %v", page, err)
 		}
 		refusedAlike(api.ObservationOutcomeForbidden)
@@ -79,30 +79,30 @@ func TestAccountUnitReadsAreDecidedPerCall(t *testing.T) {
 		if err := f.policy.Set(subject, JobInventoryAction, JobResource, true); err != nil {
 			t.Fatal(err)
 		}
-		page, err := operator.ListAccountUnits(ctx, "", 8)
+		page, err := operator.WithContext(ctx).ListAccountUnits("", 8)
 		if err != nil || page.Outcome != api.InventoryOutcomePage || len(page.Units) != 1 || page.Units[0].Head != held || page.Units[0].Label != "Model D" || page.Units[0].Operations != 1 {
 			t.Fatalf("units under the rule %+v %v", page, err)
 		}
-		if tree, err := operator.ReadAccountUnit(ctx, held); err != nil || tree.Outcome != api.ObservationOutcomeObserved || len(tree.Nodes) != 1 {
+		if tree, err := operator.WithContext(ctx).ReadAccountUnit(held); err != nil || tree.Outcome != api.ObservationOutcomeObserved || len(tree.Nodes) != 1 {
 			t.Fatalf("unit under the rule %+v %v", tree, err)
 		}
 		// A rule revoked between calls refuses the very next call.
 		if err := f.policy.Revoke(subject, JobInventoryAction, JobResource); err != nil {
 			t.Fatal(err)
 		}
-		if page, err := operator.ListAccountUnits(ctx, "", 8); err != nil || page.Outcome != api.InventoryOutcomeForbidden {
+		if page, err := operator.WithContext(ctx).ListAccountUnits("", 8); err != nil || page.Outcome != api.InventoryOutcomeForbidden {
 			t.Fatalf("units after the rule was revoked %+v %v", page, err)
 		}
 		refusedAlike(api.ObservationOutcomeForbidden)
 		if err := f.policy.Set(subject, JobInventoryAction, JobResource, false); err != nil {
 			t.Fatal(err)
 		}
-		if page, err := operator.ListAccountUnits(ctx, "", 8); err != nil || page.Outcome != api.InventoryOutcomeForbidden {
+		if page, err := operator.WithContext(ctx).ListAccountUnits("", 8); err != nil || page.Outcome != api.InventoryOutcomeForbidden {
 			t.Fatalf("units under a deny %+v %v", page, err)
 		}
 		refusedAlike(api.ObservationOutcomeForbidden)
 		f.outage(t, h)
-		if page, err := operator.ListAccountUnits(ctx, "", 8); err != nil || page.Outcome != api.InventoryOutcomeUnavailable || len(page.Units) != 0 {
+		if page, err := operator.WithContext(ctx).ListAccountUnits("", 8); err != nil || page.Outcome != api.InventoryOutcomeUnavailable || len(page.Units) != 0 {
 			t.Fatalf("units during a decision outage %+v %v", page, err)
 		}
 		refusedAlike(api.ObservationOutcomeUnavailable)

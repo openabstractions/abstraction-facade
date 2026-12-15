@@ -11747,17 +11747,50 @@ fn service_encode<T>(value: &T, check: fn(&T) -> ::std::result::Result<(), Refus
     Ok(data)
 }
 
-fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+/// identity's ipc_client_max_frame: no client binding sends a larger request in
+/// one frame, and a request in parts never carries timeout_ms.
+const SERVICE_CLIENT_MAX_FRAME: usize = 2097152;
+
+fn service_exchange_timed<T: FrameTransport>(transport: &T, request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+    // One encoded request is the frame that is sent; its arguments go once it is.
+    let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    drop(request);
+    // The closed, depth-zero envelope writes timeout_ms last, in place of the
+    // closing LF and }. A small request shows those bytes up to the value.
+    let probe = |timeout_ms: ::std::option::Option<i64>| {
+        let request = OAServiceFrame { version: 1, service: "a.b/c@1".into(), method: "M".into(), arguments: b"{}".to_vec(), timeout_ms };
+        service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame)
+    };
+    let plain = probe(None).map_err(CallError::Refusal)?;
+    let timed = probe(Some(0)).map_err(CallError::Refusal)?;
+    let malformed = || CallError::Refusal(Refusal { word: "malformed", offset: frame.len() });
+    let cut = plain.len().checked_sub(2).ok_or_else(malformed)?;
+    if !plain.ends_with(b"\n}") || !frame.ends_with(b"\n}") || !timed.starts_with(&plain[..cut]) || !timed.ends_with(b"\"timeout_ms\": 0\n}") {
+        return Err(malformed());
+    }
+    let (insert, tail) = (&timed[cut..timed.len() - 3], &timed[timed.len() - 2..]);
+    // A transport that reads timeout_ms gets the timed form only for a request
+    // that fits one frame.
+    if frame.len() + insert.len() + 10 > SERVICE_CLIENT_MAX_FRAME {
+        return transport.exchange_frame(&frame).map_err(CallError::Transport);
+    }
+    let mut head = ::std::vec::Vec::with_capacity(frame.len() - 2 + insert.len());
+    head.extend_from_slice(&frame[..frame.len() - 2]);
+    head.extend_from_slice(insert);
+    transport.exchange_frame_timed(&frame, &head, tail).map_err(CallError::Transport)
+}
+
+// A call whose receiver may hold the reply for wait_ms, the wait it declares:
+// a transport with a per-call time limit widens it by wait_ms.
+fn service_exchange_waiting<T: FrameTransport>(transport: &T, mut request: OAServiceFrame, wait_ms: u64) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
     let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
     request.timeout_ms = Some(0);
     let timed = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-    // The closed, depth-zero envelope writes timeout_ms last. Anchor the
-    // split after the arguments, which can contain opaque JSON.
     let prefix = timed.strip_suffix(b"\"timeout_ms\": 0\n}").ok_or_else(|| {
         CallError::Refusal(Refusal { word: "malformed", offset: timed.len() })
     })?;
     let value = prefix.len() + b"\"timeout_ms\": ".len();
-    transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
+    transport.exchange_frame_waiting(&frame, &timed[..value], &timed[value + 1..], wait_ms).map_err(CallError::Transport)
 }
 
 /// Common provider resolution vocabulary. Authorization comes from the
@@ -12100,7 +12133,7 @@ impl<T: FrameTransport> Registry for RegistryClient<T> {
         let args = OARegistryObserveArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_registry_observe_arguments, enc_oa_registry_observe_arguments, decode_oa_registry_observe_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12254,7 +12287,7 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
         let args = OARegistryV2ObserveArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_registry_v2_observe_arguments, enc_oa_registry_v2_observe_arguments, decode_oa_registry_v2_observe_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "Observe".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12346,7 +12379,7 @@ impl<T: FrameTransport> RegistryV2 for RegistryV2Client<T> {
         let args = OARegistryV2ObservePinnedArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_registry_v2_observe_pinned_arguments, enc_oa_registry_v2_observe_pinned_arguments, decode_oa_registry_v2_observe_pinned_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@2".into(), method: "ObservePinned".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12439,7 +12472,10 @@ pub trait Applications {
     /// caller:low_integrity, the program runs at low integrity;
     /// caller:no_program, the program could not be named; caller:no_account,
     /// the account could not be named; caller:no_binding, the connection binds
-    /// no program.
+    /// no program. A name the caller's program does not hold answers forbidden
+    /// with reason app:not_held: no registration names it, another program
+    /// holds it, or the named instance belongs to another program, account or
+    /// session; the three answer alike.
     fn announce(&self, presence: ApplicationPresence) -> ::std::result::Result<ApplicationChange, Self::Error>;
     /// Withdraw only the bound program and session's own current instance.
     /// Requires application.announce on app:<name>. Does not terminate the
@@ -12601,7 +12637,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         let args = OAApplicationsObserveArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_applications_observe_arguments, enc_oa_applications_observe_arguments, decode_oa_applications_observe_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@2".into(), method: "Observe".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));

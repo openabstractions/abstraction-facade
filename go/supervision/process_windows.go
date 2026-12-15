@@ -202,6 +202,8 @@ func setJob(job windows.Handle, class int32, data unsafe.Pointer, size uint32) e
 
 type Process struct {
 	handle, job windows.Handle
+	// heldJob is the job handle's value in the process, 0 without HoldJob.
+	heldJob uintptr
 	// rootMu serializes a nonblocking liveness check with the root handle's
 	// close. The job and its members have their own lock.
 	rootMu              sync.Mutex
@@ -718,10 +720,13 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	if o.DenyNetwork && o.Container == "" {
 		return nil, fmt.Errorf("%w: on Windows the AppContainer is the network deny; the start names none", ErrNetworkDeny)
 	}
+	if !retained && o.HoldJob {
+		return nil, errors.New("supervision: only a retained start holds its job")
+	}
 	if !retained && o.ForceTimeout <= 0 {
 		return nil, errors.New("supervision: positive force timeout required")
 	}
-	if retained && (o.Container != "" || o.AllowBreakaway || o.InheritConsole || o.BeforeRun != nil) {
+	if retained && (o.Container != "" || o.InheritConsole || o.BeforeRun != nil) {
 		return nil, errors.New("supervision: retained start needs an independent hidden job")
 	}
 	if strings.IndexByte(o.Dir, 0) >= 0 {
@@ -851,6 +856,14 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	// The handle list names everything the child inherits: its standard
 	// handles and the caller's Inherit handles, which stay the caller's.
 	list := slices.Clone(handles)
+	var held windows.Handle
+	if o.HoldJob {
+		if err = windows.DuplicateHandle(windows.CurrentProcess(), job, windows.CurrentProcess(), &held, jobObjectQuery, true, 0); err != nil {
+			return nil, fmt.Errorf("supervision: the job handle the process holds: %w", err)
+		}
+		defer windows.CloseHandle(held)
+		list = append(list, held)
+	}
 	for _, h := range o.Inherit {
 		list = append(list, windows.Handle(h))
 	}
@@ -936,6 +949,11 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	}
 	var pi windows.ProcessInformation
 	err = windows.CreateProcess(exe, command, nil, nil, true, flags, envPtr, dir, &si.StartupInfo, &pi)
+	if err != nil && retained && flags&windows.CREATE_BREAKAWAY_FROM_JOB != 0 && errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		// A job further out refuses breakaway: the new job nests under this
+		// process's job instead.
+		err = windows.CreateProcess(exe, command, nil, nil, true, flags&^windows.CREATE_BREAKAWAY_FROM_JOB, envPtr, dir, &si.StartupInfo, &pi)
+	}
 	runtime.KeepAlive(handles)
 	runtime.KeepAlive(list)
 	runtime.KeepAlive(job)
@@ -971,7 +989,7 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	if container != nil {
 		containerName = container.String()
 	}
-	return &Process{handle: pi.Process, job: job, container: containerName, id: int(pi.ProcessId), started: time.Unix(0, creation.Nanoseconds()), budget: o.ForceTimeout,
+	return &Process{heldJob: uintptr(held), handle: pi.Process, job: job, container: containerName, id: int(pi.ProcessId), started: time.Unix(0, creation.Nanoseconds()), budget: o.ForceTimeout,
 		waitDone: make(chan struct{}), port: port, memoryLimit: o.ProcessMemoryLimit}, nil
 }
 

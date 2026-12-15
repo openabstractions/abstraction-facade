@@ -96,7 +96,16 @@ func CheckDocuments(application, panel []byte) (Integration, error) {
 			return Integration{}, errors.New("application manifest: the wake verb takes a payload without both context and pointer")
 		}
 	}
-	p, err := manifest.ParsePanelManifest(panel, app.Name, app.Offers.Commands)
+	// The documents are checked as written for every system. Parsing for
+	// the running system would leave out a host whose signer only another
+	// system checks.
+	if len(panel) > manifest.MaxPanelManifestBytes {
+		return Integration{}, errors.New("panel manifest: panel:size")
+	}
+	p, err := registrationwire.DecodePanelManifest(panel)
+	if err == nil {
+		err = manifest.ValidatePanelManifest(p, app.Name, app.Offers.Commands)
+	}
 	if err != nil {
 		return Integration{}, fmt.Errorf("panel manifest: %w", err)
 	}

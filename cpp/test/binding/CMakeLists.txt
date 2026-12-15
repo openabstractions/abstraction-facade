@@ -109,7 +109,8 @@ add_test(NAME facade_registry_pinned COMMAND facade_registry_pinned)
 set_tests_properties(facade_registry_pinned PROPERTIES TIMEOUT 30)
 
 # The one-line C++ adoption (abstraction/facade/logging_start.hpp, generated
-# from logging.thrift): no runtime is the resolution error and no hook, and
+# from logging.thrift): start returns at once with no runtime, check throws
+# the resolution error, close reports the record, a late runtime receives it, and
 # the README's adoption: cpp block compiles and matches.
 add_executable(facade_start_logging_no_runtime start_logging_no_runtime.cpp)
 target_link_libraries(facade_start_logging_no_runtime PRIVATE abstraction::facade_client)

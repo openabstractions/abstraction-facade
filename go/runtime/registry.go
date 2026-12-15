@@ -5,9 +5,10 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	registration "github.com/openabstractions/abstraction-facade/go/abstraction/facade/registration"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 // RegistryContract is the provider registry profile a registry service publishes.
@@ -47,7 +48,7 @@ func (h *Host) addRegistryCandidate(options Options) {
 		}
 	}
 	for _, contract := range contracts {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.facade", Contract: contract,
 			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RegistryEndpoint, Guarantees: []string{},
 		}})

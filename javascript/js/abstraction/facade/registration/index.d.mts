@@ -34,22 +34,31 @@ export interface ActivationVerb {
 // package family name, found with the package matcher; program is then the
 // executable's path inside the package and signer the package's signer.
 // bundle_id names a macOS app bundle; program is then the executable's path
-// inside the bundle and signer the Developer ID team in abstraction-identity's
-// macOS signer form. A manifest sets at most one of the two; uninstall_key
-// applies only to a host named by path (ruling 2026-12-13 agent-roster
-// amendment 1). program is a clean relative path under the account's local
-// application data. signer is the vendor's P-06 Authenticode key,
-// authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-// names the vendor's per-user uninstall entry. programs are the file names of
-// the host's other programs, each signed by signer, such as a command-line
-// program beside a desktop app. A program with one of these names and a valid
-// signature of signer joins this app at its place, as the host program does. A
-// name is a file name, with no folder. tested is the range of host versions the
-// integration was tested on; the integration publishes the version it reads as
-// property host_version of entity host in its connection context. Outside
-// tested, or with that version empty or absent, the integration's features that
-// read host internals show off_untested and the runtime calls no wake. Reading
-// a declaration grants nothing.
+// inside the bundle and signer its publisher subject. A manifest sets at most
+// one of the two; uninstall_key applies only to a host named by path (ruling
+// 2026-12-13 agent-roster amendment 1). program is a clean relative path under
+// the account's local application data. signer is the host's signer:
+// authenticode-dn-sha256: followed by 64 lowercase hex digits, or its publisher
+// subject as abstraction-identity writes it, publisher:<publisher>/<product>.
+// On macOS that is publisher:<team>/<signing identifier>. A signer this system
+// cannot check leaves the host absent and the rest of the manifest stands.
+// uninstall_key names the vendor's per-user uninstall entry. programs are the
+// file names of the host's other programs, each signed by signer, such as a
+// command-line program beside a desktop app. A program with one of these names
+// and a valid signature of signer joins this app at its place, as the host
+// program does. A name is a file name, with no folder. tested is the range of
+// host versions the integration was tested on; the integration publishes the
+// version it reads as property host_version of entity host in its connection
+// context. Outside tested, or with that version empty or absent, the
+// integration's features that read host internals show off_untested and the
+// runtime calls no wake. other_names are other names people use for this app
+// when they ask to message it, such as a product's longer name. The names count
+// only while OpenAbstractions honours this agent_host. A name only routes a
+// message, and the person still allows each direction. A word reaches, in this
+// order: an honoured app's own registration title or program names; then an
+// honoured app's other names; then the registration title of any other app.
+// Another app's title never takes a name an honoured app lists here. Reading
+// the list grants nothing. Reading a declaration grants nothing.
 export interface AgentHost {
   program: string;
   signer: string;
@@ -58,6 +67,7 @@ export interface AgentHost {
   packageFamily: string;
   bundleId: string;
   programs: string[];
+  otherNames: string[];
 }
 
 // An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
@@ -73,10 +83,18 @@ export interface AgentHost {
 // unlimited. The integration applies agent_host.tested to the installed host
 // version and answers unsupported with reason untested when it cannot keep the
 // limit. Only the runtime calls the wake verb. An app without wake has no wake:
-// messages to its closed chats wait, and the send answers receiver_closed. A
-// declaration grants nothing.
+// messages to its closed chats wait, and the send answers receiver_closed.
+// states_turn_start declares that the helper reports the start of every turn of
+// the app's chats through TurnWake and PersonTurn. It needs no release proof.
+// The runtime then offers the app's chats the path that answers another app's
+// action approval; a turn whose start the runtime does not hold answers
+// nothing. Absent is false. stops_turn declares that the integration ends its
+// chat's running turn through the program's own stop when the runtime writes an
+// interrupt record for an urgent message. A declaration grants nothing.
 export interface AgentWake {
   limitsHostTools: boolean;
+  statesTurnStart: boolean;
+  stopsTurn: boolean;
 }
 
 // Application facet over the shared signed Manifest. Receiver independently
@@ -102,10 +120,13 @@ export interface ApplicationReading {
 // chose receives no adopter widening. host is the program a box runs, read,
 // held and verified as agent_host is; its signer may differ from agent_host's.
 // A box without host has no program and answers unavailable with no_box_program
-// (ruling 2026-12-04 A5-HOSTS).
+// (ruling 2026-12-04 A5-HOSTS). host_download is where the runtime fetches host
+// when the person turns the box on and the program is absent or differs from
+// the declared digest; it requires host.
 export interface BoxDeclaration {
   widenings: BoxWidening[];
   host: AgentHost | null;
+  hostDownload: ProgramDownload | null;
 }
 
 // An adopter box's ancestor-attributes or write-attributes widening and the
@@ -189,6 +210,8 @@ export declare class DispatchError extends Error {
 /** Typed successor description. The complete shape is drafted; automatic dispatcher/runtime support remains pending implementation and review. */
 export declare class EndpointV2Client {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Read readiness, definition hashes and optional producer-check observations. Starts, verifies, repairs and grants nothing. Unavailable producer checks stay unverified; a supervised exit may establish refusal but never successful verification. */
   describe(): Promise<Description>;
 }
@@ -239,6 +262,7 @@ export interface JsonRecords {
   ModelRecipe: ModelRecipe;
   OfferFile: OfferFile;
   OfferResources: OfferResources;
+  OfferTiming: OfferTiming;
   OfferOption: OfferOption;
   ModelOffer: ModelOffer;
   ModelOffers: ModelOffers;
@@ -263,6 +287,7 @@ export interface JsonRecords {
   TestedVersions: TestedVersions;
   AgentHost: AgentHost;
   BoxWidening: BoxWidening;
+  ProgramDownload: ProgramDownload;
   BoxDeclaration: BoxDeclaration;
   AgentWake: AgentWake;
   PanelManifest: PanelManifest;
@@ -279,6 +304,20 @@ export interface JsonRecords {
   Page: Page;
   ProviderOffers: ProviderOffers;
   OffersPage: OffersPage;
+}
+
+export declare class ListRefusal extends Error {
+  constructor(service: string, method: string, outcome: string, page: unknown);
+  service: string;
+  method: string;
+  outcome: string;
+  page: unknown;
+}
+
+export declare class ListRestart extends Error {
+  constructor(service: string, method: string);
+  service: string;
+  method: string;
 }
 
 // choosers absent preserves legacy chooser conventions; present empty declares
@@ -329,15 +368,24 @@ export interface ModelNeed {
 }
 
 // A model offered by a declared engine. model uses the name its recipe uses
-// when installed, title is display text, engine names its EngineFact, and
-// modalities name its uses. license is an SPDX identifier or the terms' name.
-// terms is the licence URL when the licence is not an SPDX identifier. Every
-// file is required. license_url is the page of the licence text and source_page
-// the model's publisher page, both display data. sizes are the output sizes the
-// model makes, each WIDTHxHEIGHT as an image request spells its size. resources
-// are what a launch of the model leases, and options the choices a person may
-// make for it, both launch data. An offer conveys no readiness or download
-// authority, and none of its fields grants anything.
+// when installed, title is display text, engine is the id of one of the
+// provider's EngineFact entries, and modalities name its uses. license is an
+// SPDX identifier or the terms' name. terms is the name of terms the person
+// accepts before the files are fetched. Every file is required. license_url is
+// a display link to the page of the licence text, which nothing accepts or
+// enforces, and source_page the model's publisher page, both display data.
+// sizes are the output sizes the model makes, each WIDTHxHEIGHT as an image
+// request spells its size. resources are what a launch of the model leases, and
+// options the choices a person may make for it, both launch data. max_context
+// is the most tokens one conversation may hold, at most the trained length;
+// absent, the runtime's context for the use is the only one. base_model is the
+// model of another offer in the same models.json that this offer is a variant
+// of, such as another quantisation or a fine-tune; an unknown name is ignored
+// with one log line, and an offer without base_model is ranked as a model of
+// its own. timings are measured runs of a picture or video model on the
+// package's own engine; absent, no time is stated for the model. An offer
+// conveys no readiness or download authority, and none of its fields grants
+// anything.
 export interface ModelOffer {
   model: string;
   title: string;
@@ -351,10 +399,17 @@ export interface ModelOffer {
   sizes: string[];
   resources: OfferResources | null;
   options: OfferOption[];
+  maxContext: bigint | undefined;
+  baseModel: string;
+  timings: OfferTiming[];
 }
 
 // Complete model offers decoded from models.json in an admitted provider
-// package. It does not assert readiness or download authority.
+// package. The runtime reads this file from a package root that only an
+// administrator can change; a provider in any other folder states its offers
+// with DeclareOffers. Where both name the same model on the same engine, the
+// provider's declared offer wins. It does not assert readiness or download
+// authority.
 export interface ModelOffers {
   offers: ModelOffer[];
 }
@@ -408,11 +463,29 @@ export interface OfferOption {
 }
 
 // What a launch of an offered model needs, as launch data that grants nothing.
-// base is the bytes a launch of the model leases, and peak its measured peak
-// commit in bytes.
+// base is the bytes a launch needs beyond its files and the cache term. peak is
+// the measured need of a launch at this offer's settings; a reader that states
+// a need takes it where present. Otherwise a launch needs the size of its
+// files, plus kv_bytes_per_token times its context times conversation_slots,
+// plus base. kv_bytes_per_token is the bytes of cache one token of one
+// conversation holds, main and draft model together. conversation_slots is the
+// most conversations one launch keeps resident, each with its full context. An
+// absent number adds zero, and an absent conversation_slots reads as one.
 export interface OfferResources {
   base: bigint | undefined;
   peak: bigint | undefined;
+  kvBytesPerToken: bigint | undefined;
+  conversationSlots: number | undefined;
+}
+
+// A measured run of an offered model that makes pictures or video, on the
+// package's own engine: the output size, spelled as an offer's sizes spell it,
+// the frames made and the seconds the run took. It is display data and grants
+// nothing.
+export interface OfferTiming {
+  size: string;
+  frames: number;
+  seconds: bigint;
 }
 
 // A page of complete provider offer lists. Only page carries providers and
@@ -554,6 +627,20 @@ export interface ProducerCheck {
 export type ProducerCheckState = (typeof ProducerCheckState)[keyof typeof ProducerCheckState];
 export declare const ProducerCheckState: Readonly<{ Current: "current"; Repaired: "repaired"; Stale: "stale"; Refused: "refused"; Unverified: "unverified" }>;
 
+// Where OpenAbstractions fetches a declared program the person has not got yet.
+// url is an https address. sha256 is the lowercase hex SHA-256 of the file at
+// url and size its bytes. member is the program's clean relative path inside
+// that file when the file is a zip or gzip tar archive; absent, the file is the
+// program itself. The program's signer stays the authority: a placed program
+// runs only when it carries the declared signer. Reading a declaration grants
+// nothing.
+export interface ProgramDownload {
+  url: string;
+  sha256: string;
+  size: bigint;
+  member: string;
+}
+
 // Native oa-native@1 provider facet. Literal arguments retain {endpoint}
 // substitution only. Modalities/models/extensions are validated as one
 // registration epoch. Its producer owns argument interpretation and recipe
@@ -666,12 +753,14 @@ export interface RegistrationSpec {
   applications: ApplicationFacet[];
 }
 
-/** Complete Facade program-directory successor DRAFT. Published registry@1/@2 projections and closed records retain exact shape and behavior. Runtime store/producer/client migration remains pending implementation, review and the dated F-window gate. */
+/** The program directory the runtime serves. New programs use registry@3. Published registry@1/@2 projections and closed records retain exact shape and behavior. */
 export declare class RegistryV3Client {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Read the operator directory under provider.manage, with one revision and exact caller-bound continuation. Starts and repairs nothing. */
   registrations(cursor: string, limit: bigint): Promise<Page>;
-  /** Create only; an existing registration returns conflict. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A registration grants no ungoverned rights. Unsupported facets return unsupported before effects. */
+  /** Create only; an existing registration returns conflict with reason registration and its current revision, also for a retry with the same body. The caller then reads that registration, or changes it through Replace with that revision. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A registration grants no ungoverned rights. Unsupported facets return unsupported before effects. */
   register(registration: RegistrationSpec): Promise<Change>;
   /** Replace only at current nonempty revision. Existing owner rechecks program/install/publisher/authority and invalidates old-epoch readiness/checks together. Source precedence and disable/shadow rules remain enforced. Producer refreshes after its pin/config change through this same method. */
   replace(expectedRevision: string, registration: RegistrationSpec): Promise<Change>;
@@ -681,10 +770,13 @@ export declare class RegistryV3Client {
   setEnabled(expectedRevision: string, facet: FacetReference, enabled: boolean): Promise<Change>;
   /** Observe current registrations, producer checks and removal receipts under provider.manage. No presence lease is renewed. Empty cursor answers now; otherwise wait boundedly for a changed observation. Refusal discloses no rows. */
   observe(cursor: string, waitMs: bigint): Promise<Page>;
-  /** Replace the whole offer list for the current registration. The caller must hold that provider's registration, proved as for Replace. An empty list clears the offers. Removal of the registration removes its offers. */
+  /** Replace the whole offer list for the current registration. A provider whose package root is in a folder its person's programs can write states its offers here; a package root that only an administrator can change is read from its models.json, and a declared offer of the same model on the same engine wins over that file. The caller must hold that provider's registration, proved as for Replace. An empty list clears the offers. Removal of the registration removes its offers. */
   declareOffers(provider: string, offers: ModelOffer[]): Promise<Change>;
   /** Read the current kept providers' model offers for the router. An empty cursor starts a reading. Return whole provider lists within the reply limit. A caller without the registry's authority is forbidden; one provider list over the reply limit is unavailable. */
   listOffers(cursor: string): Promise<OffersPage>;
+  listOffersPages(): AsyncIterableIterator<OffersPage>;
+  listOffersItems(): AsyncIterableIterator<ProviderOffers>;
+  listOffersAll(): Promise<ProviderOffers[]>;
 }
 
 export declare const RegistryV3Service: Readonly<{ wireName: "abstraction.facade/registry@3"; Client: typeof RegistryV3Client }>;
@@ -876,6 +968,8 @@ export declare function decodeOfferOption(data: Uint8Array): OfferOption;
 
 export declare function decodeOfferResources(data: Uint8Array): OfferResources;
 
+export declare function decodeOfferTiming(data: Uint8Array): OfferTiming;
+
 export declare function decodeOffersPage(data: Uint8Array): OffersPage;
 
 export declare function decodePage(data: Uint8Array): Page;
@@ -891,6 +985,8 @@ export declare function decodePanelPane(data: Uint8Array): PanelPane;
 export declare function decodePanelSection(data: Uint8Array): PanelSection;
 
 export declare function decodeProducerCheck(data: Uint8Array): ProducerCheck;
+
+export declare function decodeProgramDownload(data: Uint8Array): ProgramDownload;
 
 export declare function decodeProviderFacet(data: Uint8Array): ProviderFacet;
 
@@ -974,6 +1070,8 @@ export declare function encodeOfferOption(v: OfferOption): Uint8Array;
 
 export declare function encodeOfferResources(v: OfferResources): Uint8Array;
 
+export declare function encodeOfferTiming(v: OfferTiming): Uint8Array;
+
 export declare function encodeOffersPage(v: OffersPage): Uint8Array;
 
 export declare function encodePage(v: Page): Uint8Array;
@@ -989,6 +1087,8 @@ export declare function encodePanelPane(v: PanelPane): Uint8Array;
 export declare function encodePanelSection(v: PanelSection): Uint8Array;
 
 export declare function encodeProducerCheck(v: ProducerCheck): Uint8Array;
+
+export declare function encodeProgramDownload(v: ProgramDownload): Uint8Array;
 
 export declare function encodeProviderFacet(v: ProviderFacet): Uint8Array;
 
@@ -1072,6 +1172,8 @@ export declare function newOfferOption(): OfferOption;
 
 export declare function newOfferResources(): OfferResources;
 
+export declare function newOfferTiming(): OfferTiming;
+
 export declare function newOffersPage(): OffersPage;
 
 export declare function newPage(): Page;
@@ -1087,6 +1189,8 @@ export declare function newPanelPane(): PanelPane;
 export declare function newPanelSection(): PanelSection;
 
 export declare function newProducerCheck(): ProducerCheck;
+
+export declare function newProgramDownload(): ProgramDownload;
 
 export declare function newProviderFacet(): ProviderFacet;
 

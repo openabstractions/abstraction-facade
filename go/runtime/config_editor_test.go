@@ -27,13 +27,13 @@ func TestResolvedConfigEditorSharesServiceOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial, err := editor.ReadUserContext(ctx)
+	initial, err := editor.WithContext(ctx).ReadUser()
 	if err != nil || initial.Values.Store != "" {
 		t.Fatalf("user rung includes host override: %+v %v", initial, err)
 	}
 	values := initial.Values
 	values.Off["paused-provider"] = "user choice"
-	applied, err := editor.ReplaceUserContext(ctx, initial.Revision, values)
+	applied, err := editor.WithContext(ctx).ReplaceUser(initial.Revision, values)
 	if err != nil || applied.Outcome != configwire.UserReplaceOutcomeApplied {
 		t.Fatalf("selected editor did not apply: %+v %v", applied, err)
 	}
@@ -41,7 +41,7 @@ func TestResolvedConfigEditorSharesServiceOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conflict, err := other.ReplaceUserContext(ctx, initial.Revision, initial.Values)
+	conflict, err := other.WithContext(ctx).ReplaceUser(initial.Revision, initial.Values)
 	if err != nil || conflict.Outcome != configwire.UserReplaceOutcomeConflict {
 		t.Fatalf("stale editor overwrote newer state: %+v %v", conflict, err)
 	}
@@ -49,7 +49,7 @@ func TestResolvedConfigEditorSharesServiceOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	effective, err := reader.ReadWithOverridesContext(ctx, configwire.RunOverrides{})
+	effective, err := reader.WithContext(ctx).Read(configwire.RunOverrides{})
 	if err != nil || effective.Off["paused-provider"] != "user choice" || effective.Store != "" {
 		t.Fatalf("reader disagrees with service edit: %+v %v", effective, err)
 	}
@@ -66,7 +66,7 @@ func TestResolvedConfigEditorSharesServiceOwnership(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if _, err := editor.ReadUserContext(ctx); err == nil {
+	if _, err := editor.WithContext(ctx).ReadUser(); err == nil {
 		t.Fatal("stale binding still called stopped config host")
 	}
 	if _, err := machine.ResolveConfigReader(ctx, client.Requirements{}); err == nil {

@@ -1,5 +1,5 @@
 // Declarations for index.js, the pure service resolution and binding facade.
-import type { Description, ResolveRequest, ResolveResult, ServiceReference } from './js/abstraction/facade/index.mjs';
+import type { ResolveRequest, ResolveResult, ServiceReference } from './js/abstraction/facade/index.mjs';
 
 /** Waiting and frame bounds a machine or binding applies to each call. */
 export interface WaitingOptions {
@@ -71,9 +71,9 @@ export declare class ResolutionError extends Error {
     }
   );
   status: string;
-  /** The requested capability, such as `abstraction.job`. */
+  /** The requested capability: the contract's part before its slash. */
   capability: string | null;
-  /** The requested contract, such as `abstraction.job/acceptance@1`. */
+  /** The requested contract, as a generated client's contract constant names it. */
   contract: string | null;
   /** What resolution looked for: the installed runtime or an explicit endpoint. */
   lookedFor: string | null;
@@ -100,6 +100,7 @@ export declare class Binding implements FrameTransport {
   /** One budget frozen for several calls. */
   callScope(): Binding;
   withWaiting(options?: { deadline?: number | null; cancellation?: AbortSignal | null }): Binding;
+  withCallWait(waitMs: number | bigint): Binding;
   /** One call keeps any earlier retained deadline, cancellation and binding. */
   withCallDeadline(deadline: number): Binding;
   client<T>(Client: new (transport: FrameTransport) => T): T;
@@ -114,7 +115,7 @@ export declare class Machine {
   /** The resolver binding; for the installed runtime it selects identity and endpoint and may reject with ResolutionError. */
   resolverBinding(): Promise<Binding>;
   /**
-   * Select one provider for a contract such as `abstraction.job/acceptance@1`. Rejects with ResolutionError
+   * Select one provider for a contract, as a generated client's contract constant names it. Rejects with ResolutionError
    * when the runtime is absent, unreachable or refuses; the caller's own cancellation rejects with the connector's error.
    * waitMs is the longest wait one call of the service takes; each call's budget is the call budget plus waitMs.
    */
@@ -122,8 +123,6 @@ export declare class Machine {
     contract: string,
     options?: { guarantees?: string[]; scope?: Scope; maxFrame?: number; waitMs?: number }
   ): Promise<Binding>;
-  /** abstraction.facade/endpoint@1 Describe on one local endpoint; its program is the provider's own claim. */
-  describeEndpoint(endpoint: string): Promise<Description>;
   /** One explicit budget covering resolution and all calls derived from the scope. */
   callScope(): Machine;
 }

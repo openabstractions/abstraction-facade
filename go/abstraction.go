@@ -45,9 +45,6 @@ const (
 	UnsupportedTransport = client.UnsupportedTransport
 )
 
-type JobsClient = client.JobsClient
-type JobsOptions = client.JobsOptions
-
 // Contract identities requested by the typed Machine accessors.
 const (
 	ApplicationsV2Contract      = client.ApplicationsV2Contract
@@ -95,8 +92,3 @@ func Discover() *Machine { return client.Discover() }
 
 // New binds the trusted runtime endpoint supplied by installation or a host.
 func New(endpoint string) *Machine { return client.New(endpoint) }
-
-// NewJobs restores an explicitly retained endpoint and logical owner for recovery.
-func NewJobs(endpoint string, options JobsOptions) (*JobsClient, error) {
-	return client.NewJobs(endpoint, options)
-}

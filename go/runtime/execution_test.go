@@ -48,13 +48,13 @@ func TestExecutionSurvivesCallerBudgetAndHostRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	history, err := jobs.GetHistoryWindow(ctx)
+	history, err := jobs.WithContext(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload := request.Encode(&request.Request{Artifact: request.Artifact{Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(body)), Size: int64(len(body))}, Sources: []request.Source{{Scheme: "http", Locator: server.URL}}})
 	submission := api.Submission{Identity: api.RequestIdentity{Key: "persisted-request", HistoryEpoch: history.HistoryEpoch}, Kind: "download", Spec: payload}
-	accepted, err := jobs.Submit(ctx, submission)
+	accepted, err := jobs.WithContext(ctx).Submit(submission)
 	if err != nil || accepted.Receipt == nil {
 		t.Fatalf("acceptance: %+v %v", accepted, err)
 	}
@@ -73,7 +73,7 @@ func TestExecutionSurvivesCallerBudgetAndHostRestart(t *testing.T) {
 	defer stopAgain()
 	recovery, cancelRecovery := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancelRecovery()
-	result, err := jobs.Reconcile(recovery, submission.Identity)
+	result, err := jobs.WithContext(recovery).Reconcile(submission.Identity)
 	if err != nil || result.Receipt == nil || result.Receipt.OperationID != accepted.Receipt.OperationID {
 		t.Fatalf("owner changed: %+v %v", result, err)
 	}
@@ -107,7 +107,7 @@ func TestExecutionSurvivesCallerBudgetAndHostRestart(t *testing.T) {
 	if err != nil || len(all) != 1 {
 		t.Fatalf("duplicate work: %d, %v", len(all), err)
 	}
-	again, err := jobs.Submit(recovery, submission)
+	again, err := jobs.WithContext(recovery).Submit(submission)
 	if err != nil || again.Receipt == nil || again.Receipt.OperationID != result.Receipt.OperationID {
 		t.Fatalf("duplicate receipt: %+v %v", again, err)
 	}

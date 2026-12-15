@@ -8,9 +8,9 @@ import (
 	"time"
 
 	configwire "github.com/openabstractions/abstraction-config/go/abstraction/config"
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	"github.com/openabstractions/abstraction-facade/go/client"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 	"github.com/openabstractions/abstraction-identity/listen"
 )
 
@@ -129,7 +129,7 @@ func TestStartupCapabilityIsolation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = c.GetHistoryWindow(ctx); err != nil {
+				if _, err = c.WithContext(ctx).GetHistoryWindow(); err != nil {
 					t.Fatal(err)
 				}
 			}

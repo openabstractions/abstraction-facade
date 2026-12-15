@@ -378,11 +378,32 @@ class OfferFile:
 @dataclasses.dataclass(kw_only=True)
 class OfferResources:
     """What a launch of an offered model needs, as launch data that grants nothing.
-    base is the bytes a launch of the model leases, and peak its measured peak
-    commit in bytes."""
+    base is the bytes a launch needs beyond its files and the cache term. peak
+    is the measured need of a launch at this offer's settings; a reader that
+    states a need takes it where present. Otherwise a launch needs the size of
+    its files, plus kv_bytes_per_token times its context times
+    conversation_slots, plus base. kv_bytes_per_token is the bytes of cache one
+    token of one conversation holds, main and draft model together.
+    conversation_slots is the most conversations one launch keeps resident, each
+    with its full context. An absent number adds zero, and an absent
+    conversation_slots reads as one."""
 
     base: int | None = None
     peak: int | None = None
+    kv_bytes_per_token: int | None = None
+    conversation_slots: int | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class OfferTiming:
+    """A measured run of an offered model that makes pictures or video, on the
+    package's own engine: the output size, spelled as an offer's sizes spell it,
+    the frames made and the seconds the run took. It is display data and grants
+    nothing."""
+
+    size: str = ""
+    frames: int = 0
+    seconds: int = 0
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -397,15 +418,24 @@ class OfferOption:
 @dataclasses.dataclass(kw_only=True)
 class ModelOffer:
     """A model offered by a declared engine. model uses the name its recipe uses
-    when installed, title is display text, engine names its EngineFact, and
-    modalities name its uses. license is an SPDX identifier or the terms' name.
-    terms is the licence URL when the licence is not an SPDX identifier. Every
-    file is required. license_url is the page of the licence text and
-    source_page the model's publisher page, both display data. sizes are the
-    output sizes the model makes, each WIDTHxHEIGHT as an image request spells
-    its size. resources are what a launch of the model leases, and options the
-    choices a person may make for it, both launch data. An offer conveys no
-    readiness or download authority, and none of its fields grants anything."""
+    when installed, title is display text, engine is the id of one of the
+    provider's EngineFact entries, and modalities name its uses. license is an
+    SPDX identifier or the terms' name. terms is the name of terms the person
+    accepts before the files are fetched. Every file is required. license_url is
+    a display link to the page of the licence text, which nothing accepts or
+    enforces, and source_page the model's publisher page, both display data.
+    sizes are the output sizes the model makes, each WIDTHxHEIGHT as an image
+    request spells its size. resources are what a launch of the model leases,
+    and options the choices a person may make for it, both launch data.
+    max_context is the most tokens one conversation may hold, at most the
+    trained length; absent, the runtime's context for the use is the only one.
+    base_model is the model of another offer in the same models.json that this
+    offer is a variant of, such as another quantisation or a fine-tune; an
+    unknown name is ignored with one log line, and an offer without base_model
+    is ranked as a model of its own. timings are measured runs of a picture or
+    video model on the package's own engine; absent, no time is stated for the
+    model. An offer conveys no readiness or download authority, and none of its
+    fields grants anything."""
 
     model: str = ""
     title: str = ""
@@ -419,12 +449,19 @@ class ModelOffer:
     sizes: list[str] = dataclasses.field(default_factory=list)
     resources: OfferResources | None = None
     options: list[OfferOption] = dataclasses.field(default_factory=list)
+    max_context: int | None = None
+    base_model: str = ""
+    timings: list[OfferTiming] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
 class ModelOffers:
     """Complete model offers decoded from models.json in an admitted provider
-    package. It does not assert readiness or download authority."""
+    package. The runtime reads this file from a package root that only an
+    administrator can change; a provider in any other folder states its offers
+    with DeclareOffers. Where both name the same model on the same engine, the
+    provider's declared offer wins. It does not assert readiness or download
+    authority."""
 
     offers: list[ModelOffer] = dataclasses.field(default_factory=list)
 
@@ -714,22 +751,32 @@ class AgentHost:
     package family name, found with the package matcher; program is then the
     executable's path inside the package and signer the package's signer.
     bundle_id names a macOS app bundle; program is then the executable's path
-    inside the bundle and signer the Developer ID team in abstraction-identity's
-    macOS signer form. A manifest sets at most one of the two; uninstall_key
-    applies only to a host named by path (ruling 2026-12-13 agent-roster
-    amendment 1). program is a clean relative path under the account's local
-    application data. signer is the vendor's P-06 Authenticode key,
-    authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-    names the vendor's per-user uninstall entry. programs are the file names of
-    the host's other programs, each signed by signer, such as a command-line
-    program beside a desktop app. A program with one of these names and a valid
-    signature of signer joins this app at its place, as the host program does. A
-    name is a file name, with no folder. tested is the range of host versions
-    the integration was tested on; the integration publishes the version it
-    reads as property host_version of entity host in its connection context.
-    Outside tested, or with that version empty or absent, the integration's
-    features that read host internals show off_untested and the runtime calls no
-    wake. Reading a declaration grants nothing."""
+    inside the bundle and signer its publisher subject. A manifest sets at most
+    one of the two; uninstall_key applies only to a host named by path (ruling
+    2026-12-13 agent-roster amendment 1). program is a clean relative path under
+    the account's local application data. signer is the host's signer:
+    authenticode-dn-sha256: followed by 64 lowercase hex digits, or its
+    publisher subject as abstraction-identity writes it,
+    publisher:<publisher>/<product>. On macOS that is publisher:<team>/<signing
+    identifier>. A signer this system cannot check leaves the host absent and
+    the rest of the manifest stands. uninstall_key names the vendor's per-user
+    uninstall entry. programs are the file names of the host's other programs,
+    each signed by signer, such as a command-line program beside a desktop app.
+    A program with one of these names and a valid signature of signer joins this
+    app at its place, as the host program does. A name is a file name, with no
+    folder. tested is the range of host versions the integration was tested on;
+    the integration publishes the version it reads as property host_version of
+    entity host in its connection context. Outside tested, or with that version
+    empty or absent, the integration's features that read host internals show
+    off_untested and the runtime calls no wake. other_names are other names
+    people use for this app when they ask to message it, such as a product's
+    longer name. The names count only while OpenAbstractions honours this
+    agent_host. A name only routes a message, and the person still allows each
+    direction. A word reaches, in this order: an honoured app's own registration
+    title or program names; then an honoured app's other names; then the
+    registration title of any other app. Another app's title never takes a name
+    an honoured app lists here. Reading the list grants nothing. Reading a
+    declaration grants nothing."""
 
     program: str = ""
     signer: str = ""
@@ -738,6 +785,7 @@ class AgentHost:
     package_family: str = ""
     bundle_id: str = ""
     programs: list[str] = dataclasses.field(default_factory=list)
+    other_names: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -750,15 +798,34 @@ class BoxWidening:
 
 
 @dataclasses.dataclass(kw_only=True)
+class ProgramDownload:
+    """Where OpenAbstractions fetches a declared program the person has not got
+    yet. url is an https address. sha256 is the lowercase hex SHA-256 of the
+    file at url and size its bytes. member is the program's clean relative path
+    inside that file when the file is a zip or gzip tar archive; absent, the
+    file is the program itself. The program's signer stays the authority: a
+    placed program runs only when it carries the declared signer. Reading a
+    declaration grants nothing."""
+
+    url: str = ""
+    sha256: str = ""
+    size: int = 0
+    member: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class BoxDeclaration:
     """An adopter's box declaration. Widening kinds are unique. A box the person
     chose receives no adopter widening. host is the program a box runs, read,
     held and verified as agent_host is; its signer may differ from agent_host's.
     A box without host has no program and answers unavailable with
-    no_box_program (ruling 2026-12-04 A5-HOSTS)."""
+    no_box_program (ruling 2026-12-04 A5-HOSTS). host_download is where the
+    runtime fetches host when the person turns the box on and the program is
+    absent or differs from the declared digest; it requires host."""
 
     widenings: list[BoxWidening] = dataclasses.field(default_factory=list)
     host: AgentHost | None = None
+    host_download: ProgramDownload | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -777,9 +844,18 @@ class AgentWake:
     version and answers unsupported with reason untested when it cannot keep the
     limit. Only the runtime calls the wake verb. An app without wake has no
     wake: messages to its closed chats wait, and the send answers
-    receiver_closed. A declaration grants nothing."""
+    receiver_closed. states_turn_start declares that the helper reports the
+    start of every turn of the app's chats through TurnWake and PersonTurn. It
+    needs no release proof. The runtime then offers the app's chats the path
+    that answers another app's action approval; a turn whose start the runtime
+    does not hold answers nothing. Absent is false. stops_turn declares that the
+    integration ends its chat's running turn through the program's own stop when
+    the runtime writes an interrupt record for an urgent message. A declaration
+    grants nothing."""
 
     limits_host_tools: bool = False
+    states_turn_start: bool = False
+    stops_turn: bool = False
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1550,12 +1626,22 @@ def _write_offer_resources(out, v, depth):
     if v.base is not None and not (-9223372036854775808 <= v.base <= 9223372036854775807): raise Refusal("number_spelling", 0)
     if v.peak is not None and type(v.peak) is not int: raise Refusal("wrong_type", 0)
     if v.peak is not None and not (-9223372036854775808 <= v.peak <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if v.kv_bytes_per_token is not None and type(v.kv_bytes_per_token) is not int: raise Refusal("wrong_type", 0)
+    if v.kv_bytes_per_token is not None and not (-9223372036854775808 <= v.kv_bytes_per_token <= 9223372036854775807): raise Refusal("number_spelling", 0)
+    if v.conversation_slots is not None and type(v.conversation_slots) is not int: raise Refusal("wrong_type", 0)
+    if v.conversation_slots is not None and not (-2147483648 <= v.conversation_slots <= 2147483647): raise Refusal("number_spelling", 0)
     if v.base is not None:
         if type(v.base) is not int: raise Refusal("wrong_type", 0)
         if v.base < 0 or v.base > 9223372036854775807: raise Refusal("bad_value", 0)
     if v.peak is not None:
         if type(v.peak) is not int: raise Refusal("wrong_type", 0)
         if v.peak < 0 or v.peak > 9223372036854775807: raise Refusal("bad_value", 0)
+    if v.kv_bytes_per_token is not None:
+        if type(v.kv_bytes_per_token) is not int: raise Refusal("wrong_type", 0)
+        if v.kv_bytes_per_token < 0 or v.kv_bytes_per_token > 1099511627776: raise Refusal("bad_value", 0)
+    if v.conversation_slots is not None:
+        if type(v.conversation_slots) is not int: raise Refusal("wrong_type", 0)
+        if v.conversation_slots < 1 or v.conversation_slots > 256: raise Refusal("bad_value", 0)
     out += b"{"
     first = True
     if v.base is not None:
@@ -1574,9 +1660,59 @@ def _write_offer_resources(out, v, depth):
         _esc(out, "peak")
         out += b": "
         _num(out, v.peak)
+    if v.kv_bytes_per_token is not None:
+        if not first:
+            out += b","
+        first = False
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "kv_bytes_per_token")
+        out += b": "
+        _num(out, v.kv_bytes_per_token)
+    if v.conversation_slots is not None:
+        if not first:
+            out += b","
+        first = False
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "conversation_slots")
+        out += b": "
+        _num(out, v.conversation_slots)
     if not first:
         out += b"\n"
         _pad(out, depth)
+    out += b"}"
+
+
+def _write_offer_timing(out, v, depth):
+    if isinstance(v.size, str):
+        _size = len(v.size.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.size, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.size): raise Refusal("bad_value", 0)
+    if type(v.frames) is not int: raise Refusal("wrong_type", 0)
+    if v.frames < 1 or v.frames > 100000: raise Refusal("bad_value", 0)
+    if type(v.seconds) is not int: raise Refusal("wrong_type", 0)
+    if v.seconds < 1 or v.seconds > 86400: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "size")
+    out += b": "
+    _esc(out, v.size)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "frames")
+    out += b": "
+    _num(out, v.frames)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "seconds")
+    out += b": "
+    _num(out, v.seconds)
+    out += b"\n"
+    _pad(out, depth)
     out += b"}"
 
 
@@ -1614,6 +1750,8 @@ def _write_offer_option(out, v, depth):
 
 
 def _write_model_offer(out, v, depth):
+    if v.max_context is not None and type(v.max_context) is not int: raise Refusal("wrong_type", 0)
+    if v.max_context is not None and not (-9223372036854775808 <= v.max_context <= 9223372036854775807): raise Refusal("number_spelling", 0)
     if isinstance(v.model, str):
         _size = len(v.model.encode("utf-8", "surrogatepass"))
         if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
@@ -1669,6 +1807,16 @@ def _write_model_offer(out, v, depth):
             if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
     if isinstance(v.options, list):
         _size = len(v.options)
+        if _size > 16: raise Refusal("bad_value", 0)
+    if v.max_context is not None:
+        if type(v.max_context) is not int: raise Refusal("wrong_type", 0)
+        if v.max_context < 1 or v.max_context > 1073741824: raise Refusal("bad_value", 0)
+    if isinstance(v.base_model, str):
+        _size = len(v.base_model.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 256): raise Refusal("bad_value", 0)
+    if isinstance(v.base_model, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.base_model): raise Refusal("bad_value", 0)
+    if isinstance(v.timings, list):
+        _size = len(v.timings)
         if _size > 16: raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
@@ -1748,6 +1896,27 @@ def _write_model_offer(out, v, depth):
         _esc(out, "options")
         out += b": "
         _write_list(out, v.options, depth + 1, _write_offer_option)
+    if v.max_context is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "max_context")
+        out += b": "
+        _num(out, v.max_context)
+    if v.base_model:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "base_model")
+        out += b": "
+        _esc(out, v.base_model)
+    if v.timings:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "timings")
+        out += b": "
+        _write_list(out, v.timings, depth + 1, _write_offer_timing)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2733,6 +2902,17 @@ def _write_agent_host(out, v, depth):
             if isinstance(oa_element, str):
                 _size = len(oa_element.encode("utf-8", "surrogatepass"))
                 if _size < 1 or _size > 255: raise Refusal("bad_value", 0)
+    if isinstance(v.other_names, list):
+        _size = len(v.other_names)
+        if _size > 8: raise Refusal("bad_value", 0)
+    if isinstance(v.other_names, list):
+        for oa_element in v.other_names:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.other_names, list):
+        for oa_element in v.other_names:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2780,6 +2960,13 @@ def _write_agent_host(out, v, depth):
         _esc(out, "programs")
         out += b": "
         _strs(out, v.programs, depth + 1)
+    if v.other_names:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "other_names")
+        out += b": "
+        _strs(out, v.other_names, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2811,6 +2998,51 @@ def _write_box_widening(out, v, depth):
     out += b"}"
 
 
+def _write_program_download(out, v, depth):
+    if isinstance(v.url, str):
+        _size = len(v.url.encode("utf-8", "surrogatepass"))
+        if _size < 9 or _size > 2048: raise Refusal("bad_value", 0)
+    if isinstance(v.url, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.url): raise Refusal("bad_value", 0)
+    if isinstance(v.sha256, str):
+        _size = len(v.sha256.encode("utf-8", "surrogatepass"))
+        if _size < 64 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.sha256, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.sha256): raise Refusal("bad_value", 0)
+    if type(v.size) is not int: raise Refusal("wrong_type", 0)
+    if v.size < 1 or v.size > 9223372036854775807: raise Refusal("bad_value", 0)
+    if isinstance(v.member, str):
+        _size = len(v.member.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 256): raise Refusal("bad_value", 0)
+    if isinstance(v.member, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.member): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "url")
+    out += b": "
+    _esc(out, v.url)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "sha256")
+    out += b": "
+    _esc(out, v.sha256)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "size")
+    out += b": "
+    _num(out, v.size)
+    if v.member:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "member")
+        out += b": "
+        _esc(out, v.member)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_box_declaration(out, v, depth):
     if isinstance(v.widenings, list):
         _size = len(v.widenings)
@@ -2828,6 +3060,13 @@ def _write_box_declaration(out, v, depth):
         _esc(out, "host")
         out += b": "
         _write_agent_host(out, v.host, depth + 1)
+    if v.host_download is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "host_download")
+        out += b": "
+        _write_program_download(out, v.host_download, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2840,6 +3079,20 @@ def _write_agent_wake(out, v, depth):
     _esc(out, "limits_host_tools")
     out += b": "
     out += b"true" if v.limits_host_tools else b"false"
+    if v.states_turn_start:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "states_turn_start")
+        out += b": "
+        out += b"true" if v.states_turn_start else b"false"
+    if v.stops_turn:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "stops_turn")
+        out += b": "
+        out += b"true" if v.stops_turn else b"false"
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -5109,6 +5362,7 @@ def _read_offer_resources(r):
     v = OfferResources()
     seen = 0
     r.ws()
+    unknown_keys = set()
     if r.at() != _RBRACE:
         while True:
             r.ws()
@@ -5130,8 +5384,21 @@ def _read_offer_resources(r):
                     raise r.refuse("duplicate_field")
                 seen |= 2
                 v.peak = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "kv_bytes_per_token":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.kv_bytes_per_token = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "conversation_slots":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.conversation_slots = r.integer(-2147483648, 2147483647)
             else:
-                raise r.refuse("unknown_field")
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
             r.ws()
             if r.at() != _COMMA:
                 break
@@ -5144,6 +5411,68 @@ def _read_offer_resources(r):
         if v.base < 0 or v.base > 9223372036854775807: raise r.refuse("bad_value")
     if v.peak is not None:
         if v.peak < 0 or v.peak > 9223372036854775807: raise r.refuse("bad_value")
+    if v.kv_bytes_per_token is not None:
+        if v.kv_bytes_per_token < 0 or v.kv_bytes_per_token > 1099511627776: raise r.refuse("bad_value")
+    if v.conversation_slots is not None:
+        if v.conversation_slots < 1 or v.conversation_slots > 256: raise r.refuse("bad_value")
+    return v
+
+
+def _read_offer_timing(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OfferTiming()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "size":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.size = r.string()
+            elif key == "frames":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.frames = r.integer(-2147483648, 2147483647)
+            elif key == "seconds":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.seconds = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.size.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.size): raise r.refuse("bad_value")
+    if v.frames < 1 or v.frames > 100000: raise r.refuse("bad_value")
+    if v.seconds < 1 or v.seconds > 86400: raise r.refuse("bad_value")
     return v
 
 
@@ -5155,6 +5484,7 @@ def _read_offer_option(r):
     v = OfferOption()
     seen = 0
     r.ws()
+    unknown_keys = set()
     if r.at() != _RBRACE:
         while True:
             r.ws()
@@ -5177,7 +5507,10 @@ def _read_offer_option(r):
                 seen |= 2
                 v.values = r.str_list()
             else:
-                raise r.refuse("unknown_field")
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
             r.ws()
             if r.at() != _COMMA:
                 break
@@ -5211,6 +5544,7 @@ def _read_model_offer(r):
     v = ModelOffer()
     seen = 0
     r.ws()
+    unknown_keys = set()
     if r.at() != _RBRACE:
         while True:
             r.ws()
@@ -5282,8 +5616,26 @@ def _read_model_offer(r):
                     raise r.refuse("duplicate_field")
                 seen |= 2048
                 v.options = _read_list(r, _read_offer_option)
+            elif key == "max_context":
+                if seen & 4096:
+                    raise r.refuse("duplicate_field")
+                seen |= 4096
+                v.max_context = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "base_model":
+                if seen & 8192:
+                    raise r.refuse("duplicate_field")
+                seen |= 8192
+                v.base_model = r.string()
+            elif key == "timings":
+                if seen & 16384:
+                    raise r.refuse("duplicate_field")
+                seen |= 16384
+                v.timings = _read_list(r, _read_offer_timing)
             else:
-                raise r.refuse("unknown_field")
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
             r.ws()
             if r.at() != _COMMA:
                 break
@@ -5337,6 +5689,13 @@ def _read_model_offer(r):
             if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
     _size = len(v.options)
     if _size > 16: raise r.refuse("bad_value")
+    if v.max_context is not None:
+        if v.max_context < 1 or v.max_context > 1073741824: raise r.refuse("bad_value")
+    _size = len(v.base_model.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 256): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.base_model): raise r.refuse("bad_value")
+    _size = len(v.timings)
+    if _size > 16: raise r.refuse("bad_value")
     return v
 
 
@@ -5348,6 +5707,7 @@ def _read_model_offers(r):
     v = ModelOffers()
     seen = 0
     r.ws()
+    unknown_keys = set()
     if r.at() != _RBRACE:
         while True:
             r.ws()
@@ -5365,7 +5725,10 @@ def _read_model_offers(r):
                 seen |= 1
                 v.offers = _read_list(r, _read_model_offer)
             else:
-                raise r.refuse("unknown_field")
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
             r.ws()
             if r.at() != _COMMA:
                 break
@@ -6750,6 +7113,11 @@ def _read_agent_host(r):
                     raise r.refuse("duplicate_field")
                 seen |= 64
                 v.programs = r.str_list()
+            elif key == "other_names":
+                if seen & 128:
+                    raise r.refuse("duplicate_field")
+                seen |= 128
+                v.other_names = r.str_list()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -6786,6 +7154,15 @@ def _read_agent_host(r):
         for oa_element in v.programs:
             _size = len(oa_element.encode("utf-8", "surrogatepass"))
             if _size < 1 or _size > 255: raise r.refuse("bad_value")
+    _size = len(v.other_names)
+    if _size > 8: raise r.refuse("bad_value")
+    if isinstance(v.other_names, list):
+        for oa_element in v.other_names:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if isinstance(v.other_names, list):
+        for oa_element in v.other_names:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
     return v
 
 
@@ -6843,6 +7220,74 @@ def _read_box_widening(r):
     return v
 
 
+def _read_program_download(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ProgramDownload()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "url":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.url = r.string()
+            elif key == "sha256":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.sha256 = r.string()
+            elif key == "size":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.size = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "member":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.member = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.url.encode("utf-8", "surrogatepass"))
+    if _size < 9 or _size > 2048: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.url): raise r.refuse("bad_value")
+    _size = len(v.sha256.encode("utf-8", "surrogatepass"))
+    if _size < 64 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.sha256): raise r.refuse("bad_value")
+    if v.size < 1 or v.size > 9223372036854775807: raise r.refuse("bad_value")
+    _size = len(v.member.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 256): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.member): raise r.refuse("bad_value")
+    return v
+
+
 def _read_box_declaration(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -6873,6 +7318,11 @@ def _read_box_declaration(r):
                     raise r.refuse("duplicate_field")
                 seen |= 2
                 v.host = _read_agent_host(r)
+            elif key == "host_download":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.host_download = _read_program_download(r)
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -6918,6 +7368,16 @@ def _read_agent_wake(r):
                     raise r.refuse("duplicate_field")
                 seen |= 1
                 v.limits_host_tools = r.boolean()
+            elif key == "states_turn_start":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.states_turn_start = r.boolean()
+            elif key == "stops_turn":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.stops_turn = r.boolean()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -8919,6 +9379,7 @@ _JSON_RECORDS = {
     ModelRecipe: (_write_model_recipe, _read_model_recipe),
     OfferFile: (_write_offer_file, _read_offer_file),
     OfferResources: (_write_offer_resources, _read_offer_resources),
+    OfferTiming: (_write_offer_timing, _read_offer_timing),
     OfferOption: (_write_offer_option, _read_offer_option),
     ModelOffer: (_write_model_offer, _read_model_offer),
     ModelOffers: (_write_model_offers, _read_model_offers),
@@ -8943,6 +9404,7 @@ _JSON_RECORDS = {
     TestedVersions: (_write_tested_versions, _read_tested_versions),
     AgentHost: (_write_agent_host, _read_agent_host),
     BoxWidening: (_write_box_widening, _read_box_widening),
+    ProgramDownload: (_write_program_download, _read_program_download),
     BoxDeclaration: (_write_box_declaration, _read_box_declaration),
     AgentWake: (_write_agent_wake, _read_agent_wake),
     PanelManifest: (_write_panel_manifest, _read_panel_manifest),
@@ -9040,16 +9502,41 @@ def _service_request(service, method, arguments, timeout_ms=None):
     return frame
 
 
+# identity's ipc_client_max_frame: no client binding sends a larger request in
+# one frame, and a request in parts never carries timeout_ms.
+_SERVICE_CLIENT_MAX_FRAME = 2097152
+_SERVICE_TIMED = []
+
+
+def _service_timed():
+    """The bytes the encoder writes in place of a request's closing LF and }
+    when it carries timeout_ms, up to the value, and the closing bytes."""
+    if not _SERVICE_TIMED:
+        plain = _service_request("a.b/c@1", "M", b"{}")
+        timed = _service_request("a.b/c@1", "M", b"{}", timeout_ms=0)
+        # The encoder writes timeout_ms last; split its known final zero only.
+        if not (plain.endswith(b"\n}") and timed.startswith(plain[:-2]) and timed.endswith(b'"timeout_ms": 0\n}')):
+            raise Refusal("missing_field", 0)
+        _SERVICE_TIMED.extend((timed[len(plain) - 2:-3], timed[-2:]))
+    return _SERVICE_TIMED
+
+
 def _service_exchange(transport, service, method, arguments):
+    # One encoded request is the frame that is sent. A transport that reads
+    # timeout_ms gets its timed form only for a request that fits one frame.
     frame = _service_request(service, method, arguments)
     exchange = getattr(transport, "_exchange_frame_timed", None)
     if exchange is None:
         return transport.exchange_frame(frame)
-    timed = _service_request(service, method, arguments, timeout_ms=0)
-    # The encoder writes timeout_ms last. Split its known final zero only.
-    if not timed.endswith(b'"timeout_ms": 0\n}'):
+    insert, tail = _service_timed()
+    limit = getattr(transport, "max_frame", None)
+    if type(limit) is not int or not 0 < limit <= _SERVICE_CLIENT_MAX_FRAME:
+        limit = _SERVICE_CLIENT_MAX_FRAME
+    if len(frame) + len(insert) + 10 > limit:
+        return transport.exchange_frame(frame)
+    if not frame.endswith(tail):
         raise Refusal("missing_field", 0)
-    return exchange(frame, timed[:-3], timed[-2:])
+    return exchange(frame, frame[:-len(tail)] + insert, tail)
 
 
 def _service_check(kind, value, depth=0):
@@ -9099,6 +9586,108 @@ def _service_check(kind, value, depth=0):
                 _service_check(field_kind, item, depth + 1)
     if not valid:
         raise Refusal("wrong_type", 0)
+
+
+def _with_call_wait(transport, wait_ms):
+    # The transport with its own time limit widened by wait_ms, the time the
+    # receiver may hold this call's reply, when it offers with_call_wait as
+    # abstraction.ipc.FrameTransport does; any other transport is unchanged.
+    widen = getattr(transport, "with_call_wait", None)
+    if widen is None or type(wait_ms) is not int or wait_ms <= 0:
+        return transport
+    return widen(wait_ms)
+
+
+class ListRestart(Exception):
+    """A list helper's report of a gap after it gave items: the next step reads
+    the list again from its first item. Drop what this reading gave."""
+
+    def __init__(self, service, method):
+        super().__init__(f"{service} {method}: the list restarts after a gap")
+        self.service = service
+        self.method = method
+
+
+class ListRefusal(Exception):
+    """Ends a list helper when a page answers outcome, which is neither the
+    list's page word nor gap, or stalled: a page whose next cursor is the one
+    just asked for, or a gap directly after a restart. page is that page
+    record."""
+
+    def __init__(self, service, method, outcome, page):
+        super().__init__(f"{service} {method}: list refused: {outcome}")
+        self.service = service
+        self.method = method
+        self.outcome = outcome
+        self.page = page
+
+
+class _ListItems:
+    # A follower (follow=True) reads an observation: pages answers whose outcome
+    # is in pages from cursor, never ends by itself, keeps a repeated cursor and
+    # asks again after a call's error.
+    def __init__(self, read, service, method, pages, items, next, end, cursor="", gap="gap", follow=False):
+        self._read, self._service, self._method = read, service, method
+        self._pages, self._items_name, self._next, self._end = pages, items, next, end
+        self._gap, self._follow = gap, follow
+        self._cursor, self._held, self._items, self._at, self._last, self._done = cursor, False, [], 0, False, False
+        self._restarted, self._stalled = False, None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        while True:
+            if self._at < len(self._items):
+                item = self._items[self._at]
+                self._at += 1
+                self._held = True
+                return item
+            if self._done or self._last:
+                self._done = True
+                raise StopIteration
+            if self._stalled is not None:
+                self._done = True
+                raise ListRefusal(self._service, self._method, "stalled", self._stalled)
+            try:
+                page = self._read(self._cursor)
+            except BaseException:
+                # A follower's next step asks again from the last cursor.
+                self._done = not self._follow
+                raise
+            outcome = getattr(page.outcome, "value", page.outcome)
+            if outcome == self._gap:
+                if self._restarted:
+                    self._done = True
+                    raise ListRefusal(self._service, self._method, "stalled", page)
+                self._restarted, self._cursor = True, ""
+                if self._held:
+                    self._held = False
+                    raise ListRestart(self._service, self._method)
+                continue
+            if outcome not in self._pages:
+                self._done = True
+                raise ListRefusal(self._service, self._method, outcome, page)
+            self._items, self._at = [page] if self._items_name is None else getattr(page, self._items_name), 0
+            asked, self._cursor, self._restarted = self._cursor, getattr(page, self._next), False
+            self._last = not self._follow and (self._cursor == "" or (self._end is not None and getattr(page, self._end)))
+            if not self._follow and not self._last and self._cursor == asked:
+                self._stalled = page
+
+    def close(self):
+        """Stop the list; the next step ends it."""
+        self._done = True
+
+
+def _list_all(items):
+    out = []
+    while True:
+        try:
+            for item in items:
+                out.append(item)
+            return out
+        except ListRestart:
+            out = []
 
 def service_name(frame):
     """Validate envelope/version for routing; dispatchers validate typed arguments."""
@@ -9313,9 +9902,10 @@ _SERVICE_RECORDS = {
     "RecipeObject": (RecipeObject, [("role", "string", "never"), ("digest", "string", "never"), ("store", "string", "never"), ("object", "string", "never"), ]),
     "ModelRecipe": (ModelRecipe, [("model", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("objects", "list<RecipeObject>", "never"), ]),
     "OfferFile": (OfferFile, [("role", "string", "never"), ("name", "string", "never"), ("artifact", "OAImported2", "never"), ("sources", "list<OAImported3>", "never"), ("path", "string", "zero"), ]),
-    "OfferResources": (OfferResources, [("base", "i64", "absent"), ("peak", "i64", "absent"), ]),
+    "OfferResources": (OfferResources, [("base", "i64", "absent"), ("peak", "i64", "absent"), ("kv_bytes_per_token", "i64", "absent"), ("conversation_slots", "i32", "absent"), ]),
+    "OfferTiming": (OfferTiming, [("size", "string", "never"), ("frames", "i32", "never"), ("seconds", "i64", "never"), ]),
     "OfferOption": (OfferOption, [("name", "string", "never"), ("values", "list<string>", "never"), ]),
-    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ("license_url", "string", "zero"), ("source_page", "string", "zero"), ("sizes", "list<string>", "zero"), ("resources", "OfferResources", "absent"), ("options", "list<OfferOption>", "zero"), ]),
+    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ("license_url", "string", "zero"), ("source_page", "string", "zero"), ("sizes", "list<string>", "zero"), ("resources", "OfferResources", "absent"), ("options", "list<OfferOption>", "zero"), ("max_context", "i64", "absent"), ("base_model", "string", "zero"), ("timings", "list<OfferTiming>", "zero"), ]),
     "ModelOffers": (ModelOffers, [("offers", "list<ModelOffer>", "never"), ]),
     "ScopedModel": (ScopedModel, [("modality", "string", "never"), ("model", "string", "never"), ]),
     "RequiredExtension": (RequiredExtension, [("modality", "string", "never"), ("key", "string", "never"), ]),
@@ -9336,10 +9926,11 @@ _SERVICE_RECORDS = {
     "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ("description", "string", "zero"), ]),
     "PanelDeclaration": (PanelDeclaration, [("sections", "list<PanelSection>", "never"), ]),
     "TestedVersions": (TestedVersions, [("lowest", "string", "never"), ("highest", "string", "never"), ]),
-    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ("programs", "list<string>", "zero"), ]),
+    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ("programs", "list<string>", "zero"), ("other_names", "list<string>", "zero"), ]),
     "BoxWidening": (BoxWidening, [("kind", "string", "never"), ("reason", "string", "never"), ]),
-    "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ]),
-    "AgentWake": (AgentWake, [("limits_host_tools", "bool", "never"), ]),
+    "ProgramDownload": (ProgramDownload, [("url", "string", "never"), ("sha256", "string", "never"), ("size", "i64", "never"), ("member", "string", "zero"), ]),
+    "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ("host_download", "ProgramDownload", "absent"), ]),
+    "AgentWake": (AgentWake, [("limits_host_tools", "bool", "never"), ("states_turn_start", "bool", "zero"), ("stops_turn", "bool", "zero"), ]),
     "PanelManifest": (PanelManifest, [("name", "string", "never"), ("settings", "list<SettingDeclaration>", "zero"), ("panel", "PanelDeclaration", "absent"), ("agent_host", "AgentHost", "absent"), ("box", "BoxDeclaration", "absent"), ("wake", "AgentWake", "absent"), ]),
     "Manifest": (Manifest, [("version", "string", "never"), ("name", "string", "never"), ("title", "string", "never"), ("description", "string", "never"), ("offers", "OAImported7", "never"), ("host", "HostRecipe", "never"), ("script_host", "bool", "never"), ("requests", "list<RequestedPermission>", "never"), ("network", "NetworkRequirement", "never"), ("needs", "Needs", "never"), ("purpose", "string", "never"), ("verbs", "list<ActivationVerb>", "never"), ("choosers", "Choosers", "absent"), ]),
     "ApplicationFacet": (ApplicationFacet, [("name", "string", "never"), ("manifest", "Manifest", "never"), ]),
@@ -9478,10 +10069,9 @@ class EndpointV2Dispatcher:
 
 
 class RegistryV3:
-    """Complete Facade program-directory successor DRAFT. Published registry@1/@2
-    projections and closed records retain exact shape and behavior. Runtime
-    store/producer/client migration remains pending implementation, review and
-    the dated F-window gate."""
+    """The program directory the runtime serves. New programs use registry@3.
+    Published registry@1/@2 projections and closed records retain exact shape
+    and behavior."""
 
     def registrations(self, cursor: str, limit: int) -> Page:
         """Read the operator directory under provider.manage, with one revision and
@@ -9489,12 +10079,14 @@ class RegistryV3:
         raise NotImplementedError
 
     def register(self, registration: RegistrationSpec) -> Change:
-        """Create only; an existing registration returns conflict. No constant
-        expected-revision argument is transmitted. Revalidate operator/native
-        image/publisher/manifest and entire spec before one atomic
-        epoch/revision commit. Source is derived from actual
-        installation/operator/self context. A registration grants no ungoverned
-        rights. Unsupported facets return unsupported before effects."""
+        """Create only; an existing registration returns conflict with reason
+        registration and its current revision, also for a retry with the same
+        body. The caller then reads that registration, or changes it through
+        Replace with that revision. No constant expected-revision argument is
+        transmitted. Revalidate operator/native image/publisher/manifest and
+        entire spec before one atomic epoch/revision commit. Source is derived
+        from actual installation/operator/self context. A registration grants no
+        ungoverned rights. Unsupported facets return unsupported before effects."""
         raise NotImplementedError
 
     def replace(self, expected_revision: str, registration: RegistrationSpec) -> Change:
@@ -9533,9 +10125,13 @@ class RegistryV3:
         raise NotImplementedError
 
     def declare_offers(self, provider: str, offers: list[ModelOffer]) -> Change:
-        """Replace the whole offer list for the current registration. The caller
-        must hold that provider's registration, proved as for Replace. An empty
-        list clears the offers. Removal of the registration removes its offers."""
+        """Replace the whole offer list for the current registration. A provider
+        whose package root is in a folder its person's programs can write states
+        its offers here; a package root that only an administrator can change is
+        read from its models.json, and a declared offer of the same model on the
+        same engine wins over that file. The caller must hold that provider's
+        registration, proved as for Replace. An empty list clears the offers.
+        Removal of the registration removes its offers."""
         raise NotImplementedError
 
     def list_offers(self, cursor: str) -> OffersPage:
@@ -9620,7 +10216,7 @@ class RegistryV3Client(RegistryV3):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_registry_v3_observe_arguments, _args, 1)
         _service_decode(_read_oa_registry_v3_observe_arguments, _arguments, 1)
-        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "Observe", _arguments), "abstraction.facade/registry@3", "Observe")
+        _payload = _service_response(_service_exchange(_with_call_wait(self._transport, wait_ms), "abstraction.facade/registry@3", "Observe", _arguments), "abstraction.facade/registry@3", "Observe")
         _result = _service_decode(_read_oa_registry_v3_observe_result, _payload, 1)
         return _result.value
 
@@ -9645,6 +10241,32 @@ class RegistryV3Client(RegistryV3):
         _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@3", "ListOffers", _arguments), "abstraction.facade/registry@3", "ListOffers")
         _result = _service_decode(_read_oa_registry_v3_list_offers_result, _payload, 1)
         return _result.value
+
+    def list_offers_pages(self):
+        """list_offers_pages gives every page of ListOffers whole, in order, from the first page.
+        A gap before any page starts the list again silently. A gap after pages reports
+        ListRestart, and the next step gives the list again from its first page: drop
+        what this reading gave. Another outcome ends the list with ListRefusal, and a
+        call's error ends it unchanged. A page whose next cursor is the one just asked
+        for, or a gap directly after a restart, ends it with ListRefusal "stalled".
+        The client's deadline and cancel apply; the helper adds no time and no limit."""
+        return _ListItems(lambda _list_cursor: self.list_offers(_list_cursor), "abstraction.facade/registry@3", "ListOffers", ("page",), None, "next", None)
+
+    def list_offers_items(self):
+        """list_offers_items gives the items of every page of ListOffers in order, from the first page.
+        It holds one page. A gap before any item starts the list again silently.
+        A gap after items reports ListRestart, and the next step gives the list again
+        from its first item: drop what this reading gave. Another outcome ends the list
+        with ListRefusal, and a call's error ends it unchanged. A page whose next cursor
+        is the one just asked for, or a gap directly after a restart, ends it with
+        ListRefusal "stalled". The client's deadline and cancel apply; the helper adds
+        no time and no limit."""
+        return _ListItems(lambda _list_cursor: self.list_offers(_list_cursor), "abstraction.facade/registry@3", "ListOffers", ("page",), "providers", "next", None)
+
+    def list_offers_all(self) -> list[ProviderOffers]:
+        """list_offers_all returns every item of one complete reading of ListOffers. A gap discards
+        what it read and starts again."""
+        return _list_all(self.list_offers_items())
 
 
 class RegistryV3Dispatcher:
@@ -10023,9 +10645,10 @@ _NAMED_RECORDS = {
     "RecipeObject": (RecipeObject, [("role", "string", "never"), ("digest", "string", "never"), ("store", "string", "never"), ("object", "string", "never"), ]),
     "ModelRecipe": (ModelRecipe, [("model", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("objects", "list<RecipeObject>", "never"), ]),
     "OfferFile": (OfferFile, [("role", "string", "never"), ("name", "string", "never"), ("artifact", "OAImported2", "never"), ("sources", "list<OAImported3>", "never"), ("path", "string", "zero"), ]),
-    "OfferResources": (OfferResources, [("base", "i64", "absent"), ("peak", "i64", "absent"), ]),
+    "OfferResources": (OfferResources, [("base", "i64", "absent"), ("peak", "i64", "absent"), ("kv_bytes_per_token", "i64", "absent"), ("conversation_slots", "i32", "absent"), ]),
+    "OfferTiming": (OfferTiming, [("size", "string", "never"), ("frames", "i32", "never"), ("seconds", "i64", "never"), ]),
     "OfferOption": (OfferOption, [("name", "string", "never"), ("values", "list<string>", "never"), ]),
-    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ("license_url", "string", "zero"), ("source_page", "string", "zero"), ("sizes", "list<string>", "zero"), ("resources", "OfferResources", "absent"), ("options", "list<OfferOption>", "zero"), ]),
+    "ModelOffer": (ModelOffer, [("model", "string", "never"), ("title", "string", "never"), ("engine", "string", "never"), ("modalities", "list<string>", "never"), ("license", "string", "never"), ("terms", "string", "zero"), ("files", "list<OfferFile>", "never"), ("license_url", "string", "zero"), ("source_page", "string", "zero"), ("sizes", "list<string>", "zero"), ("resources", "OfferResources", "absent"), ("options", "list<OfferOption>", "zero"), ("max_context", "i64", "absent"), ("base_model", "string", "zero"), ("timings", "list<OfferTiming>", "zero"), ]),
     "ModelOffers": (ModelOffers, [("offers", "list<ModelOffer>", "never"), ]),
     "ScopedModel": (ScopedModel, [("modality", "string", "never"), ("model", "string", "never"), ]),
     "RequiredExtension": (RequiredExtension, [("modality", "string", "never"), ("key", "string", "never"), ]),
@@ -10046,10 +10669,11 @@ _NAMED_RECORDS = {
     "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ("description", "string", "zero"), ]),
     "PanelDeclaration": (PanelDeclaration, [("sections", "list<PanelSection>", "never"), ]),
     "TestedVersions": (TestedVersions, [("lowest", "string", "never"), ("highest", "string", "never"), ]),
-    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ("programs", "list<string>", "zero"), ]),
+    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ("programs", "list<string>", "zero"), ("other_names", "list<string>", "zero"), ]),
     "BoxWidening": (BoxWidening, [("kind", "string", "never"), ("reason", "string", "never"), ]),
-    "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ]),
-    "AgentWake": (AgentWake, [("limits_host_tools", "bool", "never"), ]),
+    "ProgramDownload": (ProgramDownload, [("url", "string", "never"), ("sha256", "string", "never"), ("size", "i64", "never"), ("member", "string", "zero"), ]),
+    "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ("host_download", "ProgramDownload", "absent"), ]),
+    "AgentWake": (AgentWake, [("limits_host_tools", "bool", "never"), ("states_turn_start", "bool", "zero"), ("stops_turn", "bool", "zero"), ]),
     "PanelManifest": (PanelManifest, [("name", "string", "never"), ("settings", "list<SettingDeclaration>", "zero"), ("panel", "PanelDeclaration", "absent"), ("agent_host", "AgentHost", "absent"), ("box", "BoxDeclaration", "absent"), ("wake", "AgentWake", "absent"), ]),
     "Manifest": (Manifest, [("version", "string", "never"), ("name", "string", "never"), ("title", "string", "never"), ("description", "string", "never"), ("offers", "OAImported7", "never"), ("host", "HostRecipe", "never"), ("script_host", "bool", "never"), ("requests", "list<RequestedPermission>", "never"), ("network", "NetworkRequirement", "never"), ("needs", "Needs", "never"), ("purpose", "string", "never"), ("verbs", "list<ActivationVerb>", "never"), ("choosers", "Choosers", "absent"), ]),
     "ApplicationFacet": (ApplicationFacet, [("name", "string", "never"), ("manifest", "Manifest", "never"), ]),
@@ -10150,6 +10774,10 @@ def _check_offer_resources(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("OfferResources", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_offer_timing(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OfferTiming", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_offer_option(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("OfferOption", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -10244,6 +10872,10 @@ def _check_agent_host(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_box_widening(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("BoxWidening", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_program_download(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ProgramDownload", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_box_declaration(v, depth=0, limit=_DEPTH_LIMIT):
@@ -10574,6 +11206,40 @@ def encode_offer_resources(v):
 
 def decode_offer_resources(data):
     v, n = _decode_offer_resources_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_offer_timing_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_offer_timing(r)
+    return v, r.pos
+
+
+def _encode_offer_timing_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_offer_timing(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_offer_timing(out, v, depth)
+    return bytes(out)
+
+
+def encode_offer_timing(v):
+    return _encode_offer_timing_at(v, 0) + "\n".encode()
+
+
+def decode_offer_timing(data):
+    v, n = _decode_offer_timing_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()
@@ -11390,6 +12056,40 @@ def encode_box_widening(v):
 
 def decode_box_widening(data):
     v, n = _decode_box_widening_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_program_download_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_program_download(r)
+    return v, r.pos
+
+
+def _encode_program_download_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_program_download(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_program_download(out, v, depth)
+    return bytes(out)
+
+
+def encode_program_download(v):
+    return _encode_program_download_at(v, 0) + "\n".encode()
+
+
+def decode_program_download(data):
+    v, n = _decode_program_download_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

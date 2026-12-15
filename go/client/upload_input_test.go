@@ -10,23 +10,34 @@ import (
 
 	askswire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
-	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
 	storage "github.com/openabstractions/abstraction-storage/go/client"
 )
 
+// fakeInputPermission is permission@1 as UploadInput reaches it: through the
+// generated client and dispatcher (client).
 type fakeInputPermission struct {
+	askswire.PermissionApplication
+	ctx       context.Context
 	requested []askswire.PermissionIntent
 	request   askswire.PermissionObservation
 	observed  []askswire.PermissionObservation
 	observes  int
 }
 
-func (f *fakeInputPermission) RequestContext(_ context.Context, intent askswire.PermissionIntent) (askswire.PermissionObservation, error) {
+func (f *fakeInputPermission) client() *askswire.PermissionApplicationClient {
+	return askswire.NewPermissionApplicationClient(&askswire.PermissionApplicationDispatcher{HandlerFor: func(ctx context.Context) askswire.PermissionApplication {
+		f.ctx = ctx
+		return f
+	}})
+}
+
+func (f *fakeInputPermission) Request(intent askswire.PermissionIntent) (askswire.PermissionObservation, error) {
 	f.requested = append(f.requested, intent)
 	return f.request, nil
 }
 
-func (f *fakeInputPermission) ObserveQuestionContext(ctx context.Context, id string, waitMS int64) (askswire.PendingQuestion, error) {
+func (f *fakeInputPermission) ObserveQuestion(id string, waitMS int64) (askswire.PendingQuestion, error) {
+	ctx := f.ctx
 	f.observes++
 	if len(f.observed) == 0 {
 		select {
@@ -87,7 +98,7 @@ func TestUploadInputAsksThenWritesOnlyWhenPermitted(t *testing.T) {
 				ctx, cancel = context.WithTimeout(ctx, row.budget)
 				defer cancel()
 			}
-			stored, err := UploadInput(ctx, permission, writer, InputImageProfile, "request-0123456789", "sha256:"+string(bytes.Repeat([]byte("a"), 64)), bytes.NewReader(data), int64(len(data)))
+			stored, err := UploadInput(ctx, permission.client(), writer, InputImageProfile, "request-0123456789", "sha256:"+string(bytes.Repeat([]byte("a"), 64)), bytes.NewReader(data), int64(len(data)))
 			if writer.writes != row.writes {
 				t.Fatalf("%d writes, want %d (err %v)", writer.writes, row.writes, err)
 			}
@@ -102,7 +113,7 @@ func TestUploadInputAsksThenWritesOnlyWhenPermitted(t *testing.T) {
 				t.Fatalf("%d requests", len(permission.requested))
 			}
 			selection := permission.requested[0].Selection
-			if selection == nil || selection.Permission.Action != "abstraction.storage/content.write" || selection.Permission.ResourceProfile != rightsclient.LegacyExactResourceProfile ||
+			if selection == nil || selection.Permission.Action != "abstraction.storage/content.write" || selection.Permission.ResourceProfile != rwire.LegacyExactResourceProfile ||
 				selection.Selector.Kind != rwire.ResourceSelectorKindOne || string(selection.Selector.Target) != "input:image" {
 				t.Fatalf("requested %+v", permission.requested[0])
 			}
@@ -112,13 +123,13 @@ func TestUploadInputAsksThenWritesOnlyWhenPermitted(t *testing.T) {
 	// and write nothing; the question would grant nothing this upload uses.
 	for profile, content := range map[string][]byte{InputAudioProfile: data, InputImageProfile: []byte("plain text")} {
 		permission, writer := &fakeInputPermission{request: permitted}, &fakeInputWriter{}
-		_, err := UploadInput(context.Background(), permission, writer, profile, "request-0123456789", "sha256:"+string(bytes.Repeat([]byte("a"), 64)), bytes.NewReader(content), int64(len(content)))
+		_, err := UploadInput(context.Background(), permission.client(), writer, profile, "request-0123456789", "sha256:"+string(bytes.Repeat([]byte("a"), 64)), bytes.NewReader(content), int64(len(content)))
 		var refused *InputPermissionError
 		if !errors.As(err, &refused) || refused.Outcome != "invalid" || len(permission.requested) != 0 || writer.writes != 0 {
 			t.Fatalf("%q under %s: %v, %d requests, %d writes", content, profile, err, len(permission.requested), writer.writes)
 		}
 	}
-	if _, err := UploadInput(context.Background(), &fakeInputPermission{}, &fakeInputWriter{}, "input:video", "request-0123456789", "sha256:x", bytes.NewReader(nil), 0); err == nil {
+	if _, err := UploadInput(context.Background(), (&fakeInputPermission{}).client(), &fakeInputWriter{}, "input:video", "request-0123456789", "sha256:x", bytes.NewReader(nil), 0); err == nil {
 		t.Fatal("a profile other than input:image or input:audio was accepted")
 	}
 }

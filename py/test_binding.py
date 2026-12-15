@@ -13,7 +13,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tes
 from personfolders import setUpModule, tearDownModule  # noqa: E402,F401 (per-user folders in a stand-in)
 from abstraction.ipc import ServerExpectation, FrameError, CANCELLED, DISCONNECTED, IO_ERROR, OPEN_IO_ERROR, TIMEOUT, UNTRUSTED
 from abstraction.facade.client import Machine, ResolutionError, unsupported_platform
-from abstraction.facade.jobs import Jobs, restore_jobs
 import abstraction.facade as wire
 
 
@@ -257,10 +256,9 @@ class BindingTests(unittest.TestCase):
         self.assertEqual(self.selections[0]["deadline"], end)
         self.assertIs(self.transports[0].server, self.expected)
         self.assertIs(jobs._transport.server, self.expected)
-        self.assertIs(jobs.with_waiting()._transport.server, self.expected)
-        restored = restore_jobs(Machine(library=self.lib), "provider", "owner")
-        self.assertIs(restored._transport.server, self.expected)
-        self.assertEqual(restored.owner, "owner")
+        self.assertIs(jobs._transport.with_waiting().server, self.expected)
+        restored = Machine(library=self.lib).restore_binding("abstraction.job/acceptance@1", jobs._transport.reference)
+        self.assertIs(restored.server, self.expected)
 
     def test_a_resolved_binding_carries_the_reference_the_runtime_returned(self):
         binding = Machine(library=self.lib).resolve_service("abstraction.storage/content-reader@1",
@@ -291,6 +289,39 @@ class BindingTests(unittest.TestCase):
         self.assertEqual(reference(jobs).provider, "catalogue-label")
         self.assertEqual(reference(jobs).contract, "abstraction.job/acceptance@1")
         self.assertIsNone(reference(object()))
+
+    def test_a_restarted_app_restores_its_binding_and_another_programs_is_refused(self):
+        # The shared restore case: an app saves the reference of its job
+        # binding, restarts, and binds the same provider again without asking
+        # the resolver, authenticated as the installed runtime; a saved
+        # reference this connector cannot use, or that provider_trust gives to
+        # no program, is refused.
+        saved = Machine(library=self.lib).resolve_service("abstraction.job/acceptance@1").reference
+        asked = len(self.transports)
+        restored = Machine(library=self.lib).restore_binding("abstraction.job/acceptance@1", saved)
+        self.assertEqual(len(self.transports), asked)
+        self.assertEqual(restored.reference, saved)
+        self.assertEqual(restored.endpoint, b"provider")
+        self.assertIs(restored.server, self.expected)
+        self.assertEqual(len(self.selections), 2)
+        other = ServerExpectation(2, "1000", "/other/program")
+        self.assertIs(Machine(library=self.lib, provider_trust=lambda ref: other).restore_binding("abstraction.job/acceptance@1", saved).server, other)
+        with self.assertRaises(ValueError):
+            Machine(library=self.lib, provider_trust=lambda ref: None).restore_binding("abstraction.job/acceptance@1", saved)
+        with self.assertRaises(ResolutionError) as caught:
+            Machine(library=self.lib).restore_binding("abstraction.job/acceptance@1", dataclasses.replace(saved, transport="tcp@1"))
+        self.assertEqual(caught.exception.status, "unsupported_transport")
+        for other_service in (dataclasses.replace(saved, capability=""),
+                              dataclasses.replace(saved, contract="abstraction.job/operations@1")):
+            with self.assertRaises(ResolutionError) as caught:
+                Machine(library=self.lib).restore_binding("abstraction.job/acceptance@1", other_service)
+            self.assertEqual(caught.exception.status, "invalid_resolution")
+        def refuse(**options): raise FrameError(UNTRUSTED, "no installation")
+        self.lib.select_runtime = refuse
+        with self.assertRaises(ResolutionError) as caught:
+            Machine(library=self.lib).restore_binding("abstraction.job/acceptance@1", saved)
+        self.assertEqual(caught.exception.status, "runtime_unavailable")
+        self.assertEqual(len(self.transports), asked)
 
     def test_resolve_service_refuses_a_contract_that_names_no_capability(self):
         machine = Machine(library=self.lib)
@@ -448,20 +479,10 @@ class BindingTests(unittest.TestCase):
         self.assertEqual((result.outcome, result.limits.secure_store, result.complete),
                          (credentials.PageOutcome.PAGE, "windows-credential-manager", True))
 
-    def test_registry_and_endpoint_description(self):
+    def test_registry_resolves_through_the_selected_runtime(self):
         registry = Machine(library=self.lib).resolve_registry()
         self.assertIsInstance(registry, wire.RegistryClient)
         self.assertEqual(self.transports[-1].server, self.expected)
-        described = wire.Description(outcome="described", program="fixture", version="1", services=[
-            wire.ServiceState(contract="abstraction.logging/sink@1", readiness="ready", why="", guarantees=[], capabilities={})])
-        seen = []
-        def endpoint_client(transport):
-            seen.append(transport)
-            return SimpleNamespace(describe=lambda: described)
-        with patch("abstraction.facade.client.wire.EndpointClient", side_effect=endpoint_client):
-            self.assertIs(Machine(library=self.lib).describe_endpoint("provider-endpoint"), described)
-        self.assertEqual(seen[0].endpoint, b"provider-endpoint")
-        with self.assertRaises(ValueError): Machine(library=self.lib).describe_endpoint("")
 
     def test_resource_table_and_leases_resolve_typed_clients(self):
         import abstraction.resource as resource

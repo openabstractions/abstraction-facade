@@ -4047,17 +4047,65 @@ fn service_encode<T>(value: &T, check: fn(&T) -> ::std::result::Result<(), Refus
     Ok(data)
 }
 
-fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+/// How a generated list helper stops or starts again.
+#[derive(Debug)]
+pub enum ListError<E, P> {
+    /// A gap after items were given: the next step reads the list again from
+    /// its first item. Drop what this reading gave.
+    Restarted,
+    /// A page answered this outcome, which is neither the list's page word nor
+    /// gap, or "stalled": a page whose next cursor is the one just asked for,
+    /// or a gap directly after a restart. The list ends; the page is the
+    /// refusing record.
+    Refused(&'static str, Box<P>),
+    /// The call failed. The list ends.
+    Call(E),
+}
+
+/// identity's ipc_client_max_frame: no client binding sends a larger request in
+/// one frame, and a request in parts never carries timeout_ms.
+const SERVICE_CLIENT_MAX_FRAME: usize = 2097152;
+
+fn service_exchange_timed<T: FrameTransport>(transport: &T, request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+    // One encoded request is the frame that is sent; its arguments go once it is.
+    let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    drop(request);
+    // The closed, depth-zero envelope writes timeout_ms last, in place of the
+    // closing LF and }. A small request shows those bytes up to the value.
+    let probe = |timeout_ms: ::std::option::Option<i64>| {
+        let request = OAServiceFrame { version: 1, service: "a.b/c@1".into(), method: "M".into(), arguments: b"{}".to_vec(), timeout_ms };
+        service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame)
+    };
+    let plain = probe(None).map_err(CallError::Refusal)?;
+    let timed = probe(Some(0)).map_err(CallError::Refusal)?;
+    let malformed = || CallError::Refusal(Refusal { word: "malformed", offset: frame.len() });
+    let cut = plain.len().checked_sub(2).ok_or_else(malformed)?;
+    if !plain.ends_with(b"\n}") || !frame.ends_with(b"\n}") || !timed.starts_with(&plain[..cut]) || !timed.ends_with(b"\"timeout_ms\": 0\n}") {
+        return Err(malformed());
+    }
+    let (insert, tail) = (&timed[cut..timed.len() - 3], &timed[timed.len() - 2..]);
+    // A transport that reads timeout_ms gets the timed form only for a request
+    // that fits one frame.
+    if frame.len() + insert.len() + 10 > SERVICE_CLIENT_MAX_FRAME {
+        return transport.exchange_frame(&frame).map_err(CallError::Transport);
+    }
+    let mut head = ::std::vec::Vec::with_capacity(frame.len() - 2 + insert.len());
+    head.extend_from_slice(&frame[..frame.len() - 2]);
+    head.extend_from_slice(insert);
+    transport.exchange_frame_timed(&frame, &head, tail).map_err(CallError::Transport)
+}
+
+// A call whose receiver may hold the reply for wait_ms, the wait it declares:
+// a transport with a per-call time limit widens it by wait_ms.
+fn service_exchange_waiting<T: FrameTransport>(transport: &T, mut request: OAServiceFrame, wait_ms: u64) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
     let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
     request.timeout_ms = Some(0);
     let timed = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-    // The closed, depth-zero envelope writes timeout_ms last. Anchor the
-    // split after the arguments, which can contain opaque JSON.
     let prefix = timed.strip_suffix(b"\"timeout_ms\": 0\n}").ok_or_else(|| {
         CallError::Refusal(Refusal { word: "malformed", offset: timed.len() })
     })?;
     let value = prefix.len() + b"\"timeout_ms\": ".len();
-    transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
+    transport.exchange_frame_waiting(&frame, &timed[..value], &timed[value + 1..], wait_ms).map_err(CallError::Transport)
 }
 
 /// Native operator-only machine control on the normal local Facade registry
@@ -4154,7 +4202,7 @@ impl<T: FrameTransport> MachineControl for MachineControlClient<T> {
         let args = OAMachineControlObserveArguments { operation_id, after, wait_ms };
         let arguments = service_encode(&args, service_check_oa_machine_control_observe_arguments, enc_oa_machine_control_observe_arguments, decode_oa_machine_control_observe_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/machines@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -4240,5 +4288,146 @@ impl<T: FrameTransport> MachineControl for MachineControlClient<T> {
         }
         let result = service_decode(&reply.payload, decode_oa_machine_control_remove_result).map_err(CallError::Refusal)?;
         Ok(result.value)
+    }
+}
+
+impl<T: FrameTransport> MachineControlClient<T> {
+    /// list_pages gives every page of List whole, in order, from the first page.
+    /// A gap before any page starts the list again silently. A gap after pages reports
+    /// ListRestart, and the next step gives the list again from its first page: drop
+    /// what this reading gave. Another outcome ends the list with ListRefusal, and a
+    /// call's error ends it unchanged. A page whose next cursor is the one just asked
+    /// for, or a gap directly after a restart, ends it with ListRefusal "stalled".
+    /// The client's deadline and cancel apply; the helper adds no time and no limit.
+    pub fn list_pages(&self, limit: i64) -> impl ::std::iter::Iterator<Item = ::std::result::Result<MachinePage, ListError<CallError<T::Error>, MachinePage>>> + '_ {
+        let mut _list_cursor = ::std::string::String::new();
+        let mut _list_held = false;
+        let mut _list_last = false;
+        let mut _list_done = false;
+        let mut _list_restarted = false;
+        let mut _list_stalled: ::std::option::Option<MachinePage> = None;
+        ::std::iter::from_fn(move || loop {
+            if _list_done || _list_last {
+                _list_done = true;
+                return None;
+            }
+            if let Some(_list_page) = _list_stalled.take() {
+                _list_done = true;
+                return Some(Err(ListError::Refused("stalled", Box::new(_list_page))));
+            }
+            let _list_page = match self.list(_list_cursor.clone(), limit) {
+                Ok(_list_page) => _list_page,
+                Err(e) => {
+                    _list_done = true;
+                    return Some(Err(ListError::Call(e)));
+                }
+            };
+            match _list_page.outcome.as_str() {
+                "page" => _list_restarted = false,
+                "gap" => {
+                    if _list_restarted {
+                        _list_done = true;
+                        return Some(Err(ListError::Refused("stalled", Box::new(_list_page))));
+                    }
+                    _list_restarted = true;
+                    _list_cursor.clear();
+                    if _list_held {
+                        _list_held = false;
+                        return Some(Err(ListError::Restarted));
+                    }
+                    continue;
+                }
+                outcome => {
+                    _list_done = true;
+                    return Some(Err(ListError::Refused(outcome, Box::new(_list_page))));
+                }
+            }
+            _list_last = _list_page.next_cursor.is_empty();
+            if !_list_last && _list_page.next_cursor == _list_cursor {
+                _list_stalled = Some(_list_page.clone());
+            }
+            _list_cursor = _list_page.next_cursor.clone();
+            _list_held = true;
+            return Some(Ok(_list_page));
+        })
+    }
+
+    /// list_items gives the items of every page of List in order, from the first page.
+    /// It holds one page. A gap before any item starts the list again silently.
+    /// A gap after items reports ListRestart, and the next step gives the list again
+    /// from its first item: drop what this reading gave. Another outcome ends the list
+    /// with ListRefusal, and a call's error ends it unchanged. A page whose next cursor
+    /// is the one just asked for, or a gap directly after a restart, ends it with
+    /// ListRefusal "stalled". The client's deadline and cancel apply; the helper adds
+    /// no time and no limit.
+    pub fn list_items(&self, limit: i64) -> impl ::std::iter::Iterator<Item = ::std::result::Result<MachineRecord, ListError<CallError<T::Error>, MachinePage>>> + '_ {
+        let mut _list_cursor = ::std::string::String::new();
+        let mut _list_held = false;
+        let mut _list_items: ::std::vec::IntoIter<MachineRecord> = ::std::vec::Vec::new().into_iter();
+        let mut _list_last = false;
+        let mut _list_done = false;
+        let mut _list_restarted = false;
+        let mut _list_stalled: ::std::option::Option<MachinePage> = None;
+        ::std::iter::from_fn(move || loop {
+            if let Some(_list_item) = _list_items.next() {
+                _list_held = true;
+                return Some(Ok(_list_item));
+            }
+            if _list_done || _list_last {
+                _list_done = true;
+                return None;
+            }
+            if let Some(_list_page) = _list_stalled.take() {
+                _list_done = true;
+                return Some(Err(ListError::Refused("stalled", Box::new(_list_page))));
+            }
+            let _list_page = match self.list(_list_cursor.clone(), limit) {
+                Ok(_list_page) => _list_page,
+                Err(e) => {
+                    _list_done = true;
+                    return Some(Err(ListError::Call(e)));
+                }
+            };
+            match _list_page.outcome.as_str() {
+                "page" => _list_restarted = false,
+                "gap" => {
+                    if _list_restarted {
+                        _list_done = true;
+                        return Some(Err(ListError::Refused("stalled", Box::new(_list_page))));
+                    }
+                    _list_restarted = true;
+                    _list_cursor.clear();
+                    if _list_held {
+                        _list_held = false;
+                        return Some(Err(ListError::Restarted));
+                    }
+                    continue;
+                }
+                outcome => {
+                    _list_done = true;
+                    return Some(Err(ListError::Refused(outcome, Box::new(_list_page))));
+                }
+            }
+            _list_last = _list_page.next_cursor.is_empty();
+            if !_list_last && _list_page.next_cursor == _list_cursor {
+                _list_stalled = Some(_list_page.clone());
+            }
+            _list_cursor = _list_page.next_cursor.clone();
+            _list_items = _list_page.machines.into_iter();
+        })
+    }
+
+    /// list_all returns every item of one complete reading of List. A gap discards
+    /// what it read and starts again.
+    pub fn list_all(&self, limit: i64) -> ::std::result::Result<::std::vec::Vec<MachineRecord>, ListError<CallError<T::Error>, MachinePage>> {
+        let mut _list_out = ::std::vec::Vec::new();
+        for _list_step in self.list_items(limit) {
+            match _list_step {
+                Ok(_list_item) => _list_out.push(_list_item),
+                Err(ListError::Restarted) => _list_out.clear(),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(_list_out)
     }
 }

@@ -30,6 +30,8 @@ var classedSentinels = []error{
 	rights.ErrMetaHolderUnavailable, rights.ErrNoMetaRule, rights.ErrMetaTarget, rights.ErrMetaHolder,
 	rights.ErrPermissionUnavailable, rights.ErrDecisionStateMissing, rights.ErrNoService, rights.ErrRuleDeadline,
 	rights.ErrNotGranted, rights.ErrExclusiveHeld,
+	rights.ErrHostDecisionsNotAdopted, rights.ErrHostViewNotReady, rights.ErrHostNotServing, rights.ErrHostBindingChanged,
+	rights.ErrHostBindingUnavailable, rights.ErrAskerPathUnread, rights.ErrAskerImageMissing, rights.ErrAllowPinUnsaved,
 }
 
 // PermissionErrorClass names why a permission save failed, for diagnostics:

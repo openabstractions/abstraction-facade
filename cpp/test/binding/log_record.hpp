@@ -1,7 +1,7 @@
 #pragma once
 // One version-1 log record, as an application's handler builds it, for tests
-// that write through a resolved Logger and check the synchronous result.
-#include <abstraction/logging/client.hpp>
+// that write through the generated sink client and check the synchronous result.
+#include <abstraction/logging/rec.h>
 #include <cstdint>
 #include <string>
 #include <utility>

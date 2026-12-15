@@ -7,9 +7,14 @@ package ownpublisher
 import (
 	"crypto/x509"
 	"encoding/base64"
+	"log"
+	"sync"
 
 	identity "github.com/openabstractions/abstraction-identity"
 )
+
+// noAppleTeam writes the log line for a build without an Apple team once.
+var noAppleTeam sync.Once
 
 type authenticodeSubject struct {
 	organization, commonName, country string
@@ -33,7 +38,13 @@ func Signed(ev identity.ImageEvidence) bool {
 	}
 	switch {
 	case code.TeamID != "":
-		return appleTeam != "" && code.TeamID == appleTeam && code.TeamAnchored
+		if appleTeam == "" {
+			noAppleTeam.Do(func() {
+				log.Printf("ownpublisher: this build names no Apple team; no macOS program counts as OA's release")
+			})
+			return false
+		}
+		return code.TeamID == appleTeam && code.TeamAnchored
 	case code.Organization != "":
 		return code.Organization == windowsSigner.organization && code.CommonName == windowsSigner.commonName &&
 			code.Country == windowsSigner.country

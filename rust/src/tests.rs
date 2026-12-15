@@ -213,6 +213,39 @@ fn alternate_connector_preserves_one_budget_and_fixed_binding() {
     assert!(restored.reference().is_none());
     assert_eq!(restored.endpoint(), "selected");
 }
+/// The shared restore case: an app saves the reference of its job binding,
+/// restarts, and binds the same provider again through the connector
+/// resolution would use, without asking the resolver; a saved reference this
+/// connector cannot use, or that is malformed, connects nowhere.
+#[test]
+fn a_restarted_app_restores_its_binding_and_an_unusable_reference_is_refused() {
+    let saved = reference();
+    let c = connector(None, "unavailable");
+    let restored = Machine::with_connector("resolver", c.clone())
+        .restore_binding(&saved.contract, saved.clone())
+        .unwrap();
+    assert_eq!(restored.reference(), Some(&saved));
+    assert_eq!(restored.endpoint(), "selected");
+    assert_eq!(c.calls.borrow().len(), 1);
+    assert_eq!(c.calls.borrow()[0].0, "selected");
+    let refused: Vec<fn(&mut wire::ServiceReference)> = vec![
+        |r| r.transport = "unknown".into(),
+        |r| r.scope = wire::Scope::Local,
+        |r| r.provider.clear(),
+        |r| r.endpoint = "bad\0endpoint".into(),
+        |r| r.capability.clear(),
+        |r| r.contract = "abstraction.job/operations@1".into(),
+    ];
+    for mutate in refused {
+        let mut r = saved.clone();
+        mutate(&mut r);
+        let c = connector(None, "unavailable");
+        assert!(Machine::with_connector("resolver", c.clone())
+            .restore_binding(&saved.contract, r)
+            .is_err());
+        assert!(c.calls.borrow().is_empty());
+    }
+}
 #[test]
 fn malformed_reference_never_connects_selected_endpoint() {
     let mutations: Vec<fn(&mut wire::ServiceReference)> = vec![
@@ -778,8 +811,9 @@ fn describe_endpoint_reads_the_description_through_the_connector() {
         calls: Rc::new(RefCell::new(vec![])),
         reply: Rc::new(reply.as_bytes().to_vec()),
     };
-    let m = Machine::with_connector("resolver", c.clone());
-    let description = m.describe_endpoint("provider-endpoint").unwrap();
+    use wire::Endpoint;
+    let binding = Binding::restore(c.clone(), "provider-endpoint", None, None, DEFAULT_MAX_FRAME).unwrap();
+    let description = wire::EndpointClient::new(binding).describe().unwrap();
     assert_eq!(description.program, "fixture");
     assert_eq!(description.services.len(), 1);
     assert_eq!(description.services[0].contract, "abstraction.logging/sink@1");

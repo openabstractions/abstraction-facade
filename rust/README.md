@@ -24,6 +24,9 @@ the resolver's [`wire::ServiceReference`](https://openabstractions.github.io/ref
 binding from `Binding::restore` reads `None`.
 
 ```rust
+use abstraction_facade_service::wire;
+
+let machine = abstraction_facade_native::discover();
 let binding = machine.resolve_service("abstraction.storage/content-reader@1", vec![], wire::Scope::Local)?;
 println!("reused from {}", binding.reference().unwrap().provider);
 ```

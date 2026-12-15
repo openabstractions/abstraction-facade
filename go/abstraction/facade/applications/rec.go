@@ -212,19 +212,20 @@ func encList[T any](out []byte, v []T, depth int, enc func([]byte, *T, int) []by
 
 type oaImported0 = oa_dependency_registration.PanelManifest
 type oaImported1 = oa_dependency_registration.Registration
-type oaImported10 = oa_dependency_appmodel.ApplicationsQuery
-type oaImported11 = oa_dependency_appmodel.OpenHandleQuery
-type oaImported12 = oa_dependency_appmodel.CommandsQuery
-type oaImported13 = oa_dependency_appmodel.GatewayCall
-type oaImported14 = oa_dependency_acceptance.SetAcceptance
-type oaImported2 = oa_dependency_appmodel.ApplicationListing
-type oaImported3 = oa_dependency_appmodel.CommandListing
-type oaImported4 = oa_dependency_appmodel.Envelope
-type oaImported5 = oa_dependency_facade.ApplicationDescriptor
-type oaImported6 = oa_dependency_facade.ApplicationActivationRecipe
-type oaImported7 = oa_dependency_registration.ModelOffer
-type oaImported8 = oa_dependency_facade.ApplicationChange
-type oaImported9 = oa_dependency_facade.ApplicationPresence
+type oaImported10 = oa_dependency_facade.ApplicationPresence
+type oaImported11 = oa_dependency_appmodel.ApplicationsQuery
+type oaImported12 = oa_dependency_appmodel.OpenHandleQuery
+type oaImported13 = oa_dependency_appmodel.CommandsQuery
+type oaImported14 = oa_dependency_appmodel.GatewayCall
+type oaImported15 = oa_dependency_acceptance.SetAcceptance
+type oaImported2 = oa_dependency_registration.ProviderFacet
+type oaImported3 = oa_dependency_appmodel.ApplicationListing
+type oaImported4 = oa_dependency_appmodel.CommandListing
+type oaImported5 = oa_dependency_appmodel.Envelope
+type oaImported6 = oa_dependency_facade.ApplicationDescriptor
+type oaImported7 = oa_dependency_facade.ApplicationActivationRecipe
+type oaImported8 = oa_dependency_registration.ModelOffer
+type oaImported9 = oa_dependency_facade.ApplicationChange
 
 // Outcome is a closed vocabulary. Its numeric values are private implementation
 // tags; String and ParseOutcome preserve the exact wire words.
@@ -1303,19 +1304,20 @@ func (v OwnRegistrationState) Known() bool {
 type ConnectionState string
 
 const (
-	ConnectionStateConnected    ConnectionState = "connected"
-	ConnectionStateNeedsRestart ConnectionState = "needs_restart"
-	ConnectionStateConnecting   ConnectionState = "connecting"
-	ConnectionStateCouldntCheck ConnectionState = "couldnt_check"
-	ConnectionStateFailed       ConnectionState = "failed"
-	ConnectionStateTurnedOff    ConnectionState = "turned_off"
-	ConnectionStateNotTurnedOn  ConnectionState = "not_turned_on"
-	ConnectionStateAppMissing   ConnectionState = "app_missing"
+	ConnectionStateConnected     ConnectionState = "connected"
+	ConnectionStateNeedsRestart  ConnectionState = "needs_restart"
+	ConnectionStateConnecting    ConnectionState = "connecting"
+	ConnectionStateCouldntCheck  ConnectionState = "couldnt_check"
+	ConnectionStateFailed        ConnectionState = "failed"
+	ConnectionStateTurnedOff     ConnectionState = "turned_off"
+	ConnectionStateNotTurnedOn   ConnectionState = "not_turned_on"
+	ConnectionStateAppMissing    ConnectionState = "app_missing"
+	ConnectionStateWaitingForYou ConnectionState = "waiting_for_you"
 )
 
 // ConnectionStateValues returns every member of ConnectionState in declaration order, in a new slice.
 func ConnectionStateValues() []ConnectionState {
-	return []ConnectionState{ConnectionStateConnected, ConnectionStateNeedsRestart, ConnectionStateConnecting, ConnectionStateCouldntCheck, ConnectionStateFailed, ConnectionStateTurnedOff, ConnectionStateNotTurnedOn, ConnectionStateAppMissing}
+	return []ConnectionState{ConnectionStateConnected, ConnectionStateNeedsRestart, ConnectionStateConnecting, ConnectionStateCouldntCheck, ConnectionStateFailed, ConnectionStateTurnedOff, ConnectionStateNotTurnedOn, ConnectionStateAppMissing, ConnectionStateWaitingForYou}
 }
 
 // IsKnown reports whether v is a declared member of ConnectionState.
@@ -1324,7 +1326,7 @@ func (v ConnectionState) IsKnown() bool { return v.Known() }
 // Known reports whether v is a member of ConnectionState.
 func (v ConnectionState) Known() bool {
 	switch v {
-	case ConnectionStateConnected, ConnectionStateNeedsRestart, ConnectionStateConnecting, ConnectionStateCouldntCheck, ConnectionStateFailed, ConnectionStateTurnedOff, ConnectionStateNotTurnedOn, ConnectionStateAppMissing:
+	case ConnectionStateConnected, ConnectionStateNeedsRestart, ConnectionStateConnecting, ConnectionStateCouldntCheck, ConnectionStateFailed, ConnectionStateTurnedOff, ConnectionStateNotTurnedOn, ConnectionStateAppMissing, ConnectionStateWaitingForYou:
 		return true
 	}
 	return false
@@ -2296,6 +2298,52 @@ type Query struct {
 	WaitMs      int32
 }
 
+// Register, Update and Remove answer an outcome, the registration's revision
+// and a reason. An empty reason comes with applied, and with a refusal whose
+// authority check answered it. One of these words. asks: The question service
+// is not running; register again once OpenAbstractions has started fully.
+// capacity: The account holds the most registrations it keeps; the person
+// removes an app before this one registers. changed: The program's image,
+// manifest or name changed while the person was asked; register again from the
+// current copy. declaration: The new manifest drops a declaration that limited
+// who may call a command; the person keeps this revision in the Panel.
+// identity: The program's signer, image or title differs from the copy the
+// person kept; the person connects the new copy in the Panel. image_unread: The
+// program's image could not be read before the call ended; register again with
+// more time. installer_expectation_expired: The installer's expected revision
+// is past its time; run the installer again. manifest: The embedded manifest
+// does not decode or breaks its rules; fix it with openabstractions app check.
+// manifest:request:looser: The manifest asks for wider requests than its
+// earlier revision; ask for the same or narrower requests. manifest_owner: The
+// registration store is not open yet; register again once OpenAbstractions has
+// started fully. message_binding: The app's message inbox could not be bound;
+// register again. name: Another app holds the name, or the person blocked it
+// for this app; pick another name. name_pending: The person is asked whether to
+// connect this app; register again after the person allows it. name_unread: The
+// installed integration's name is not read yet; register again shortly. panel:
+// The embedded Panel manifest does not decode or names another app; fix the
+// Panel manifest. persistence: The registration could not be saved; register
+// again. program: Another copy of the program holds this registration; register
+// from that copy or let the person move it. protected_name: The name belongs to
+// an OpenAbstractions integration and the program is not its trusted image;
+// pick another name. removed: The person removed this app; it registers again
+// after the person connects it in the Panel. removing: The registration is
+// being removed; register again after the removal finishes. revision: The
+// expected revision is stale; read the registration again and send its current
+// revision. revision_or_persistence: The registration changed or could not be
+// saved; read it again and repeat the call. script_host: The program is a
+// shared script host such as an interpreter; register the app's own program.
+// shared_gateway: The program is OpenAbstractions' shared gateway, which
+// registers as no app; register the app's own program. signed_source: The
+// program image has no trusted signature or changed after it was read; sign the
+// program and register from its installed copy. source: The caller may not
+// register or change this app; the app registers itself, or an operator program
+// does it. state: The requested state is not one the call accepts or the
+// entry's state does not allow the change; read the registration and send a
+// valid state. unconfirmed: Another registration of the same program waits for
+// the person's answer; register again after the person answers.
+// unsigned_source: An operator program may not register an unsigned program;
+// the unsigned program registers itself.
 type Change struct {
 	Outcome  Outcome
 	Revision string
@@ -2327,12 +2375,15 @@ type OwnRegistrationKeep struct {
 }
 
 // A caller's own registration. Keep is present only for the exact committed
-// Keep revision. A legacy record may have no recoverable receipt.
+// Keep revision. A legacy record may have no recoverable receipt. providers are
+// the caller's own provider facets as recorded, with the models and recipes the
+// person hosts with it.
 type OwnRegistration struct {
-	Name     string
-	Revision string
-	State    OwnRegistrationState
-	Keep     *OwnRegistrationKeep
+	Name      string
+	Revision  string
+	State     OwnRegistrationState
+	Keep      *OwnRegistrationKeep
+	Providers []oaImported2
 }
 
 // Complete bounded snapshot of registrations belonging to the native caller's
@@ -2390,7 +2441,7 @@ type OpenResult struct {
 // successful mediation asserts no domain effect.
 type DescribeResult struct {
 	Outcome Outcome
-	Answer  *oaImported2
+	Answer  *oaImported3
 	Reason  string
 }
 
@@ -2402,7 +2453,7 @@ type DescribeResult struct {
 // no answer; nested canonical application refusals retain their meaning.
 type CommandsResult struct {
 	Outcome Outcome
-	Answer  *oaImported3
+	Answer  *oaImported4
 	Reason  string
 }
 
@@ -2413,7 +2464,7 @@ type CommandsResult struct {
 // was received, including an application refusal; it asserts no domain effect.
 type CallResult struct {
 	Outcome Outcome
-	Answer  *oaImported4
+	Answer  *oaImported5
 	Reason  string
 }
 
@@ -2426,7 +2477,7 @@ type CallResult struct {
 // own fixed wording.
 type CallWithDetailResult struct {
 	Outcome Outcome
-	Answer  *oaImported4
+	Answer  *oaImported5
 	Reason  string
 	Detail  string
 }
@@ -2437,8 +2488,8 @@ type CallWithDetailResult struct {
 // exact-image enrollment are independently checked. Signed-manifest entries
 // refuse. No launch, enrollment answer or permission is created.
 type ActivationConfiguration struct {
-	Expected   oaImported5
-	Activation *oaImported6
+	Expected   oaImported6
+	Activation *oaImported7
 }
 
 // A kept app's loopback HTTP listener and profiles. job is a handle value in
@@ -2446,9 +2497,11 @@ type ActivationConfiguration struct {
 // alone. Owner, generation and epoch come from the native binding and its kept
 // registration. wire names the protocol the listener speaks. Empty means the
 // protocol of the server kind named after the calling app. models_wire names
-// the protocol its model list and loaded models are read through, one of
-// abstraction.router models_wires; empty means that kind's, or the wire's own
-// model list. job is a Windows job handle; elsewhere omit it.
+// the protocol its model list and loaded models are read through: one of
+// abstraction.router models_wires, or empty for that kind's, or the wire's own
+// model list. The runtime reads a value outside models_wires as empty; a server
+// read another way is reached through its package's provider. job is a Windows
+// job handle; elsewhere omit it.
 type LocalHostDeclaration struct {
 	Base       string
 	Profiles   []string
@@ -2489,43 +2542,34 @@ type LocalHostObservation struct {
 	Reason  string
 }
 
-// The start profile an earlier release stored for the integration's app. name
-// is the profile's name in the stored start recipe. chat_settings_wake says
-// that release ran the app's woken turns with the chat's own settings; a start
-// permit carried from such a recipe keeps that wake. receives_before_chat_named
-// says that release's helper received messages through an open inbox before its
-// chat was named; without it, such an inbox counts as a receiver only while it
-// watches the addressed context. It grants no right on its own.
-type FormerStartProfile struct {
-	Name                    string
-	ChatSettingsWake        bool
-	ReceivesBeforeChatNamed bool
-}
-
 // One integration OpenAbstractions knows (ruling 2026-12-13 agent-roster 4).
 // name is the app name its declaration registers. title names the agent to the
-// person. signer is the helper image's signer: openabstractions-release for the
-// current OA release signer, or authenticode-dn-sha256: followed by 64
-// lowercase hex digits. self_registers lets the entry's own helper image,
-// carrying signer, register the name; otherwise only the operator path with the
-// person's Keep registers it. helper_images maps an operating system (windows,
-// darwin, linux) to the helper image's file name. download is the publisher's
-// page. core_min and core_below bound the runtime versions the integration
-// supports. labels are further words a person may use for the agent; they
-// translate a receiver label only. former_start_profile names the start profile
-// an earlier release stored for the app, which carries that release's start
-// permits. An entry protects its name and grants no right, enrollment or Keep.
+// person. signer is read by no runtime: the runtime proves a helper image by
+// its own release signer. self_registers lets the entry's own helper image,
+// carrying the release signature, register the name; otherwise only the
+// operator path with the person's Keep registers it. application is the app
+// name the entry's package registers; only an image that package placed holds
+// it, and its helper image file is that name, with .exe on Windows. An entry
+// without application names no agent helper. download is the publisher's page.
+// core_min and core_below bound the runtime versions the integration supports.
+// labels is read by no runtime: a person's other words for an agent come from
+// its application manifest. replaces lists the UpgradeCodes of earlier Windows
+// packages the integration's package takes over; when that package is installed
+// for the machine, each account's runtime removes a per-user product of a
+// listed UpgradeCode in the account's own context as an upgrade, after the app
+// connected. An entry protects its name and grants no right, enrollment or
+// Keep.
 type Integration struct {
-	Name               string
-	Title              string
-	Signer             string
-	SelfRegisters      bool
-	HelperImages       map[string]string
-	Download           string
-	CoreMin            string
-	CoreBelow          string
-	Labels             []string
-	FormerStartProfile *FormerStartProfile
+	Name          string
+	Title         string
+	Signer        string
+	SelfRegisters bool
+	Download      string
+	CoreMin       string
+	CoreBelow     string
+	Labels        []string
+	Application   string
+	Replaces      []string
 }
 
 // The signed integration catalogue integrations.json, shipped from
@@ -2544,7 +2588,7 @@ type Integrations struct {
 type ModelOfferDownloadPlan struct {
 	Outcome   Outcome
 	Reason    string
-	Offer     *oaImported7
+	Offer     *oaImported8
 	TotalSize *int64
 	Token     string
 }
@@ -2562,16 +2606,20 @@ type ModelOfferRow struct {
 
 // One app of this account on the Apps page. title is the app's name from its
 // manifest. revision is the registration revision Connect and RemoveForPerson
-// take, empty for app_missing. reason is the failing call's one sentence, for
-// failed and couldnt_check. running says whether the app runs now. chats counts
-// the open chats attached to the helper; it is absent when none is attached or
-// the count is not known. connected_at is the last successful connection as an
-// RFC 3339 time. publisher is the verified publisher, empty for an unknown one.
+// take, or the revision of a registration that waits for the person's answer,
+// empty for app_missing. reason is the failing call's one sentence, for failed
+// and couldnt_check. running says whether the app runs now. chats counts the
+// open chats attached to the helper; it is absent when none is attached or the
+// count is not known. connected_at is the last successful connection as an RFC
+// 3339 time. publisher is the verified publisher, empty for an unknown one.
 // installed_at is when the current install first appeared, as an RFC 3339 time.
 // connected_by says what made the connection. integration_version is the
 // installed integration's version from its manifest, and app_version the
-// version the app reports, empty when unread. Every field is display data and
-// carries no authority.
+// version the app reports, empty when unread. host is the registered name of
+// the app this app's helper serves: its declared agent host, when the runtime
+// holds that host's image at the declared place under the declared signer and
+// the host's registration names the same program. The Panel shows the two apps
+// as one. Every field is display data and carries no authority.
 type ApplicationConnection struct {
 	Application        string
 	Title              string
@@ -2586,6 +2634,7 @@ type ApplicationConnection struct {
 	ConnectedBy        *ConnectedBy
 	IntegrationVersion string
 	AppVersion         string
+	Host               string
 }
 
 // Every app of this account, ordered by name, in pages of at most 64. next is
@@ -2757,7 +2806,7 @@ type oaApplicationsSetActivationArguments struct {
 }
 
 type oaApplicationsReconcileActivationArguments struct {
-	Expected oaImported5
+	Expected oaImported6
 }
 
 type oaApplicationsConfirmReceiverStartArguments struct {
@@ -2786,7 +2835,7 @@ type oaApplicationsRemoveArguments struct {
 
 type oaApplicationsAnnounceArguments struct {
 	Key      string
-	Presence oaImported9
+	Presence oaImported10
 }
 
 type oaApplicationsWithdrawArguments struct {
@@ -2815,7 +2864,7 @@ type oaApplicationsActivateArguments struct {
 }
 
 type oaApplicationsDescribeArguments struct {
-	Query oaImported10
+	Query oaImported11
 }
 
 type oaApplicationsOpenArguments struct {
@@ -2824,21 +2873,21 @@ type oaApplicationsOpenArguments struct {
 }
 
 type oaApplicationsDescribeOpenArguments struct {
-	Query oaImported11
+	Query oaImported12
 }
 
 type oaApplicationsCommandsArguments struct {
-	Query oaImported12
+	Query oaImported13
 }
 
 type oaApplicationsCallArguments struct {
 	Key  string
-	Call oaImported13
+	Call oaImported14
 }
 
 type oaApplicationsCallWithDetailArguments struct {
 	Key  string
-	Call oaImported13
+	Call oaImported14
 }
 
 type oaApplicationsReadSignInStartArguments struct {
@@ -2967,15 +3016,15 @@ type oaApplicationsCommitAgentUpdateResult struct {
 }
 
 type oaApplicationsSetActivationResult struct {
-	Value oaImported8
+	Value oaImported9
 }
 
 type oaApplicationsReconcileActivationResult struct {
-	Value oaImported8
+	Value oaImported9
 }
 
 type oaApplicationsConfirmReceiverStartResult struct {
-	Value oaImported8
+	Value oaImported9
 }
 
 type oaApplicationsReadAgentEnrollmentResult struct {
@@ -2991,7 +3040,7 @@ type oaApplicationsRegisterResult struct {
 }
 
 type oaApplicationsAskConfirmationResult struct {
-	Value oaImported8
+	Value oaImported9
 }
 
 type oaApplicationsRemoveResult struct {
@@ -2999,15 +3048,15 @@ type oaApplicationsRemoveResult struct {
 }
 
 type oaApplicationsAnnounceResult struct {
-	Value oaImported8
+	Value oaImported9
 }
 
 type oaApplicationsWithdrawResult struct {
-	Value oaImported8
+	Value oaImported9
 }
 
 type oaApplicationsHoldResult struct {
-	Value oaImported8
+	Value oaImported9
 }
 
 type oaApplicationsObserveResult struct {
@@ -3079,11 +3128,11 @@ type oaApplicationsOperatorReadModelOfferResult struct {
 }
 
 type oaApplicationsOperatorReserveOfferDownloadResult struct {
-	Value oaImported14
+	Value oaImported15
 }
 
 type oaApplicationsOperatorExpectConnectResult struct {
-	Value oaImported8
+	Value oaImported9
 }
 
 type oaApplicationsOperatorConnectResult struct {
@@ -4585,6 +4634,7 @@ func encOwnRegistrationKeep(out []byte, v *OwnRegistrationKeep, depth int) []byt
 }
 
 func encOwnRegistration(out []byte, v *OwnRegistration, depth int) []byte {
+	encodedCounter := compactEncodedCounter{start: len(out), pos: len(out)}
 	if n := len(v.Name); n < 1 || n > 64 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
@@ -4601,6 +4651,9 @@ func encOwnRegistration(out []byte, v *OwnRegistration, depth int) []byte {
 			panic(&Refusal{Word: "bad_value", Offset: 0})
 		}
 	}
+	if n := len(v.Providers); n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
 	if !(v.State).Known() {
 		panic(&Refusal{Word: "bad_enum", Offset: 0})
 	}
@@ -4610,18 +4663,21 @@ func encOwnRegistration(out []byte, v *OwnRegistration, depth int) []byte {
 	out = esc(out, "name")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Name)
+	encodedCounter.check(out, 1048576)
 	out = append(out, ',')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
 	out = esc(out, "revision")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Revision)
+	encodedCounter.check(out, 1048576)
 	out = append(out, ',')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
 	out = esc(out, "state")
 	out = append(out, ':', ' ')
 	out = esc(out, v.State.String())
+	encodedCounter.check(out, 1048576)
 	if v.Keep != nil {
 		out = append(out, ',')
 		out = append(out, '\n')
@@ -4630,12 +4686,25 @@ func encOwnRegistration(out []byte, v *OwnRegistration, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = encOwnRegistrationKeep(out, v.Keep, depth+1)
 	}
+	encodedCounter.check(out, 1048576)
+	if len(v.Providers) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "providers")
+		out = append(out, ':', ' ')
+		out = encList(out, v.Providers, depth+1, encOAImported2)
+	}
+	encodedCounter.check(out, 1048576)
 	out = append(out, '\n')
 	out = pad(out, depth)
-	return append(out, '}')
+	out = append(out, '}')
+	encodedCounter.check(out, 1048576)
+	return out
 }
 
 func encOwnRegistrationPage(out []byte, v *OwnRegistrationPage, depth int) []byte {
+	encodedCounter := compactEncodedCounter{start: len(out), pos: len(out)}
 	if n := len(v.Cursor); n > 256 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
@@ -4659,27 +4728,33 @@ func encOwnRegistrationPage(out []byte, v *OwnRegistrationPage, depth int) []byt
 	out = esc(out, "outcome")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Outcome.String())
+	encodedCounter.check(out, 1048576)
 	out = append(out, ',')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
 	out = esc(out, "cursor")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Cursor)
+	encodedCounter.check(out, 1048576)
 	out = append(out, ',')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
 	out = esc(out, "registrations")
 	out = append(out, ':', ' ')
 	out = encList(out, v.Registrations, depth+1, encOwnRegistration)
+	encodedCounter.check(out, 1048576)
 	out = append(out, ',')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
 	out = esc(out, "reason")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Reason)
+	encodedCounter.check(out, 1048576)
 	out = append(out, '\n')
 	out = pad(out, depth)
-	return append(out, '}')
+	out = append(out, '}')
+	encodedCounter.check(out, 1048576)
+	return out
 }
 
 func encActivationResult(out []byte, v *ActivationResult, depth int) []byte {
@@ -4829,7 +4904,7 @@ func encDescribeResult(out []byte, v *DescribeResult, depth int) []byte {
 		out = pad(out, depth+1)
 		out = esc(out, "answer")
 		out = append(out, ':', ' ')
-		out = encOAImported2(out, v.Answer, depth+1)
+		out = encOAImported3(out, v.Answer, depth+1)
 	}
 	out = append(out, ',')
 	out = append(out, '\n')
@@ -4861,7 +4936,7 @@ func encCommandsResult(out []byte, v *CommandsResult, depth int) []byte {
 		out = pad(out, depth+1)
 		out = esc(out, "answer")
 		out = append(out, ':', ' ')
-		out = encOAImported3(out, v.Answer, depth+1)
+		out = encOAImported4(out, v.Answer, depth+1)
 	}
 	out = append(out, ',')
 	out = append(out, '\n')
@@ -4893,7 +4968,7 @@ func encCallResult(out []byte, v *CallResult, depth int) []byte {
 		out = pad(out, depth+1)
 		out = esc(out, "answer")
 		out = append(out, ':', ' ')
-		out = encOAImported4(out, v.Answer, depth+1)
+		out = encOAImported5(out, v.Answer, depth+1)
 	}
 	out = append(out, ',')
 	out = append(out, '\n')
@@ -4933,7 +5008,7 @@ func encCallWithDetailResult(out []byte, v *CallWithDetailResult, depth int) []b
 		out = pad(out, depth+1)
 		out = esc(out, "answer")
 		out = append(out, ':', ' ')
-		out = encOAImported4(out, v.Answer, depth+1)
+		out = encOAImported5(out, v.Answer, depth+1)
 	}
 	out = append(out, ',')
 	out = append(out, '\n')
@@ -4960,14 +5035,14 @@ func encActivationConfiguration(out []byte, v *ActivationConfiguration, depth in
 	out = pad(out, depth+1)
 	out = esc(out, "expected")
 	out = append(out, ':', ' ')
-	out = encOAImported5(out, &v.Expected, depth+1)
+	out = encOAImported6(out, &v.Expected, depth+1)
 	if v.Activation != nil {
 		out = append(out, ',')
 		out = append(out, '\n')
 		out = pad(out, depth+1)
 		out = esc(out, "activation")
 		out = append(out, ':', ' ')
-		out = encOAImported6(out, v.Activation, depth+1)
+		out = encOAImported7(out, v.Activation, depth+1)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -5206,50 +5281,6 @@ func encLocalHostObservation(out []byte, v *LocalHostObservation, depth int) []b
 	return append(out, '}')
 }
 
-func encFormerStartProfile(out []byte, v *FormerStartProfile, depth int) []byte {
-	if n := len(v.Name); n < 1 || n > 64 {
-		panic(&Refusal{Word: "bad_value", Offset: 0})
-	}
-	for _, c := range v.Name {
-		if c < 0x20 || c >= 0x7f && c <= 0x9f {
-			panic(&Refusal{Word: "bad_value", Offset: 0})
-		}
-	}
-	out = append(out, '{')
-	out = append(out, '\n')
-	out = pad(out, depth+1)
-	out = esc(out, "name")
-	out = append(out, ':', ' ')
-	out = esc(out, v.Name)
-	if v.ChatSettingsWake {
-		out = append(out, ',')
-		out = append(out, '\n')
-		out = pad(out, depth+1)
-		out = esc(out, "chat_settings_wake")
-		out = append(out, ':', ' ')
-		if v.ChatSettingsWake {
-			out = append(out, 't', 'r', 'u', 'e')
-		} else {
-			out = append(out, 'f', 'a', 'l', 's', 'e')
-		}
-	}
-	if v.ReceivesBeforeChatNamed {
-		out = append(out, ',')
-		out = append(out, '\n')
-		out = pad(out, depth+1)
-		out = esc(out, "receives_before_chat_named")
-		out = append(out, ':', ' ')
-		if v.ReceivesBeforeChatNamed {
-			out = append(out, 't', 'r', 'u', 'e')
-		} else {
-			out = append(out, 'f', 'a', 'l', 's', 'e')
-		}
-	}
-	out = append(out, '\n')
-	out = pad(out, depth)
-	return append(out, '}')
-}
-
 func encIntegration(out []byte, v *Integration, depth int) []byte {
 	if n := len(v.Name); n < 1 || n > 64 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
@@ -5267,39 +5298,12 @@ func encIntegration(out []byte, v *Integration, depth int) []byte {
 			panic(&Refusal{Word: "bad_value", Offset: 0})
 		}
 	}
-	if n := len(v.Signer); n < 1 || n > 256 {
+	if n := len(v.Signer); n > 256 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
 	for _, c := range v.Signer {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
 			panic(&Refusal{Word: "bad_value", Offset: 0})
-		}
-	}
-	if n := len(v.HelperImages); n < 1 || n > 8 {
-		panic(&Refusal{Word: "bad_value", Offset: 0})
-	}
-	for oaElement := range v.HelperImages {
-		if n := len(oaElement); n < 1 || n > 16 {
-			panic(&Refusal{Word: "bad_value", Offset: 0})
-		}
-	}
-	for oaElement := range v.HelperImages {
-		for _, c := range oaElement {
-			if c < 0x20 || c >= 0x7f && c <= 0x9f {
-				panic(&Refusal{Word: "bad_value", Offset: 0})
-			}
-		}
-	}
-	for _, oaElement := range v.HelperImages {
-		if n := len(oaElement); n < 1 || n > 128 {
-			panic(&Refusal{Word: "bad_value", Offset: 0})
-		}
-	}
-	for _, oaElement := range v.HelperImages {
-		for _, c := range oaElement {
-			if c < 0x20 || c >= 0x7f && c <= 0x9f {
-				panic(&Refusal{Word: "bad_value", Offset: 0})
-			}
 		}
 	}
 	if n := len(v.Download); n > 512 {
@@ -5341,6 +5345,29 @@ func encIntegration(out []byte, v *Integration, depth int) []byte {
 			}
 		}
 	}
+	if n := len(v.Application); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Application {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Replaces); n > 8 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Replaces {
+		if n := len(oaElement); n < 1 || n > 64 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Replaces {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -5353,12 +5380,14 @@ func encIntegration(out []byte, v *Integration, depth int) []byte {
 	out = esc(out, "title")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Title)
-	out = append(out, ',')
-	out = append(out, '\n')
-	out = pad(out, depth+1)
-	out = esc(out, "signer")
-	out = append(out, ':', ' ')
-	out = esc(out, v.Signer)
+	if v.Signer != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "signer")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Signer)
+	}
 	if v.SelfRegisters {
 		out = append(out, ',')
 		out = append(out, '\n')
@@ -5371,12 +5400,6 @@ func encIntegration(out []byte, v *Integration, depth int) []byte {
 			out = append(out, 'f', 'a', 'l', 's', 'e')
 		}
 	}
-	out = append(out, ',')
-	out = append(out, '\n')
-	out = pad(out, depth+1)
-	out = esc(out, "helper_images")
-	out = append(out, ':', ' ')
-	out = strmap(out, v.HelperImages, depth+1)
 	if v.Download != "" {
 		out = append(out, ',')
 		out = append(out, '\n')
@@ -5409,13 +5432,21 @@ func encIntegration(out []byte, v *Integration, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = strs(out, v.Labels, depth+1)
 	}
-	if v.FormerStartProfile != nil {
+	if v.Application != "" {
 		out = append(out, ',')
 		out = append(out, '\n')
 		out = pad(out, depth+1)
-		out = esc(out, "former_start_profile")
+		out = esc(out, "application")
 		out = append(out, ':', ' ')
-		out = encFormerStartProfile(out, v.FormerStartProfile, depth+1)
+		out = esc(out, v.Application)
+	}
+	if len(v.Replaces) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "replaces")
+		out = append(out, ':', ' ')
+		out = strs(out, v.Replaces, depth+1)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -5480,7 +5511,7 @@ func encModelOfferDownloadPlan(out []byte, v *ModelOfferDownloadPlan, depth int)
 		out = pad(out, depth+1)
 		out = esc(out, "offer")
 		out = append(out, ':', ' ')
-		out = encOAImported7(out, v.Offer, depth+1)
+		out = encOAImported8(out, v.Offer, depth+1)
 	}
 	if v.TotalSize != nil {
 		out = append(out, ',')
@@ -5650,6 +5681,14 @@ func encApplicationConnection(out []byte, v *ApplicationConnection, depth int) [
 			panic(&Refusal{Word: "bad_value", Offset: 0})
 		}
 	}
+	if n := len(v.Host); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Host {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -5749,6 +5788,14 @@ func encApplicationConnection(out []byte, v *ApplicationConnection, depth int) [
 		out = esc(out, "app_version")
 		out = append(out, ':', ' ')
 		out = esc(out, v.AppVersion)
+	}
+	if v.Host != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "host")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Host)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -6507,7 +6554,7 @@ func encOAApplicationsReconcileActivationArguments(out []byte, v *oaApplications
 	out = pad(out, depth+1)
 	out = esc(out, "expected")
 	out = append(out, ':', ' ')
-	out = encOAImported5(out, &v.Expected, depth+1)
+	out = encOAImported6(out, &v.Expected, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6629,7 +6676,7 @@ func encOAApplicationsAnnounceArguments(out []byte, v *oaApplicationsAnnounceArg
 	out = pad(out, depth+1)
 	out = esc(out, "presence")
 	out = append(out, ':', ' ')
-	out = encOAImported9(out, &v.Presence, depth+1)
+	out = encOAImported10(out, &v.Presence, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6780,7 +6827,7 @@ func encOAApplicationsDescribeArguments(out []byte, v *oaApplicationsDescribeArg
 	out = pad(out, depth+1)
 	out = esc(out, "query")
 	out = append(out, ':', ' ')
-	out = encOAImported10(out, &v.Query, depth+1)
+	out = encOAImported11(out, &v.Query, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6818,7 +6865,7 @@ func encOAApplicationsDescribeOpenArguments(out []byte, v *oaApplicationsDescrib
 	out = pad(out, depth+1)
 	out = esc(out, "query")
 	out = append(out, ':', ' ')
-	out = encOAImported11(out, &v.Query, depth+1)
+	out = encOAImported12(out, &v.Query, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6830,7 +6877,7 @@ func encOAApplicationsCommandsArguments(out []byte, v *oaApplicationsCommandsArg
 	out = pad(out, depth+1)
 	out = esc(out, "query")
 	out = append(out, ':', ' ')
-	out = encOAImported12(out, &v.Query, depth+1)
+	out = encOAImported13(out, &v.Query, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6856,7 +6903,7 @@ func encOAApplicationsCallArguments(out []byte, v *oaApplicationsCallArguments, 
 	out = pad(out, depth+1)
 	out = esc(out, "call")
 	out = append(out, ':', ' ')
-	out = encOAImported13(out, &v.Call, depth+1)
+	out = encOAImported14(out, &v.Call, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6882,7 +6929,7 @@ func encOAApplicationsCallWithDetailArguments(out []byte, v *oaApplicationsCallW
 	out = pad(out, depth+1)
 	out = esc(out, "call")
 	out = append(out, ':', ' ')
-	out = encOAImported13(out, &v.Call, depth+1)
+	out = encOAImported14(out, &v.Call, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7528,7 +7575,7 @@ func encOAApplicationsSetActivationResult(out []byte, v *oaApplicationsSetActiva
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported8(out, &v.Value, depth+1)
+	out = encOAImported9(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7540,7 +7587,7 @@ func encOAApplicationsReconcileActivationResult(out []byte, v *oaApplicationsRec
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported8(out, &v.Value, depth+1)
+	out = encOAImported9(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7552,7 +7599,7 @@ func encOAApplicationsConfirmReceiverStartResult(out []byte, v *oaApplicationsCo
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported8(out, &v.Value, depth+1)
+	out = encOAImported9(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7600,7 +7647,7 @@ func encOAApplicationsAskConfirmationResult(out []byte, v *oaApplicationsAskConf
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported8(out, &v.Value, depth+1)
+	out = encOAImported9(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7624,7 +7671,7 @@ func encOAApplicationsAnnounceResult(out []byte, v *oaApplicationsAnnounceResult
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported8(out, &v.Value, depth+1)
+	out = encOAImported9(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7636,7 +7683,7 @@ func encOAApplicationsWithdrawResult(out []byte, v *oaApplicationsWithdrawResult
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported8(out, &v.Value, depth+1)
+	out = encOAImported9(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7648,7 +7695,7 @@ func encOAApplicationsHoldResult(out []byte, v *oaApplicationsHoldResult, depth 
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported8(out, &v.Value, depth+1)
+	out = encOAImported9(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7864,7 +7911,7 @@ func encOAApplicationsOperatorReserveOfferDownloadResult(out []byte, v *oaApplic
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported14(out, &v.Value, depth+1)
+	out = encOAImported15(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7876,7 +7923,7 @@ func encOAApplicationsOperatorExpectConnectResult(out []byte, v *oaApplicationsO
 	out = pad(out, depth+1)
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
-	out = encOAImported8(out, &v.Value, depth+1)
+	out = encOAImported9(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -12205,6 +12252,9 @@ func (r *reader) decodeOwnRegistration() (*OwnRegistration, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
 	}
+	if err := r.checkEncodedSize(1048576); err != nil {
+		return nil, err
+	}
 	if err := r.enter(); err != nil {
 		return nil, err
 	}
@@ -12274,6 +12324,16 @@ func (r *reader) decodeOwnRegistration() (*OwnRegistration, error) {
 					return nil, err
 				}
 				v.Keep = x
+			case "providers":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := decodeList(r, (*reader).decodeOAImported2)
+				if err != nil {
+					return nil, err
+				}
+				v.Providers = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -12317,6 +12377,9 @@ func (r *reader) decodeOwnRegistration() (*OwnRegistration, error) {
 			return nil, r.refuse("bad_value")
 		}
 	}
+	if n := len(v.Providers); n > 16 {
+		return nil, r.refuse("bad_value")
+	}
 	if !(v.State).Known() {
 		return nil, r.refuse("bad_enum")
 	}
@@ -12326,6 +12389,9 @@ func (r *reader) decodeOwnRegistration() (*OwnRegistration, error) {
 func (r *reader) decodeOwnRegistrationPage() (*OwnRegistrationPage, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
+	}
+	if err := r.checkEncodedSize(1048576); err != nil {
+		return nil, err
 	}
 	if err := r.enter(); err != nil {
 		return nil, err
@@ -12789,7 +12855,7 @@ func (r *reader) decodeDescribeResult() (*DescribeResult, error) {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported2()
+				x, err := r.decodeOAImported3()
 				if err != nil {
 					return nil, err
 				}
@@ -12878,7 +12944,7 @@ func (r *reader) decodeCommandsResult() (*CommandsResult, error) {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported3()
+				x, err := r.decodeOAImported4()
 				if err != nil {
 					return nil, err
 				}
@@ -12967,7 +13033,7 @@ func (r *reader) decodeCallResult() (*CallResult, error) {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported4()
+				x, err := r.decodeOAImported5()
 				if err != nil {
 					return nil, err
 				}
@@ -13057,7 +13123,7 @@ func (r *reader) decodeCallWithDetailResult() (*CallWithDetailResult, error) {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported4()
+				x, err := r.decodeOAImported5()
 				if err != nil {
 					return nil, err
 				}
@@ -13159,7 +13225,7 @@ func (r *reader) decodeActivationConfiguration() (*ActivationConfiguration, erro
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported5()
+				x, err := r.decodeOAImported6()
 				if err != nil {
 					return nil, err
 				}
@@ -13169,7 +13235,7 @@ func (r *reader) decodeActivationConfiguration() (*ActivationConfiguration, erro
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported6()
+				x, err := r.decodeOAImported7()
 				if err != nil {
 					return nil, err
 				}
@@ -13677,103 +13743,6 @@ func (r *reader) decodeLocalHostObservation() (*LocalHostObservation, error) {
 	return v, nil
 }
 
-func (r *reader) decodeFormerStartProfile() (*FormerStartProfile, error) {
-	if r.at() != '{' {
-		return nil, r.refuse("wrong_type")
-	}
-	if err := r.enter(); err != nil {
-		return nil, err
-	}
-	r.pos++
-	v := &FormerStartProfile{}
-	var unknownKeys map[string]bool
-	var seen uint32
-	r.ws()
-	if r.at() != '}' {
-		for {
-			r.ws()
-			if r.at() != '"' {
-				return nil, r.refuse("malformed")
-			}
-			key, err := r.str()
-			if err != nil {
-				return nil, err
-			}
-			r.ws()
-			if r.at() != ':' {
-				return nil, r.refuse("malformed")
-			}
-			r.pos++
-			r.ws()
-			switch key {
-			case "name":
-				if seen&1 != 0 {
-					return nil, r.refuse("duplicate_field")
-				}
-				seen |= 1
-				x, err := r.str()
-				if err != nil {
-					return nil, err
-				}
-				v.Name = x
-			case "chat_settings_wake":
-				if seen&2 != 0 {
-					return nil, r.refuse("duplicate_field")
-				}
-				seen |= 2
-				x, err := r.boolean()
-				if err != nil {
-					return nil, err
-				}
-				v.ChatSettingsWake = x
-			case "receives_before_chat_named":
-				if seen&4 != 0 {
-					return nil, r.refuse("duplicate_field")
-				}
-				seen |= 4
-				x, err := r.boolean()
-				if err != nil {
-					return nil, err
-				}
-				v.ReceivesBeforeChatNamed = x
-			default:
-				if unknownKeys[key] {
-					return nil, r.refuse("duplicate_key")
-				}
-				if unknownKeys == nil {
-					unknownKeys = map[string]bool{}
-				}
-				unknownKeys[key] = true
-				if err := r.skipValue(); err != nil {
-					return nil, err
-				}
-			}
-			r.ws()
-			if r.at() != ',' {
-				break
-			}
-			r.pos++
-		}
-	}
-	if r.at() != '}' {
-		return nil, r.refuse("malformed")
-	}
-	r.pos++
-	r.depth--
-	if seen&1 != 1 {
-		return nil, r.refuse("missing_field")
-	}
-	if n := len(v.Name); n < 1 || n > 64 {
-		return nil, r.refuse("bad_value")
-	}
-	for _, c := range v.Name {
-		if c < 0x20 || c >= 0x7f && c <= 0x9f {
-			return nil, r.refuse("bad_value")
-		}
-	}
-	return v, nil
-}
-
 func (r *reader) decodeIntegration() (*Integration, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -13843,17 +13812,17 @@ func (r *reader) decodeIntegration() (*Integration, error) {
 					return nil, err
 				}
 				v.SelfRegisters = x
-			case "helper_images":
+			case "download":
 				if seen&16 != 0 {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 16
-				x, err := r.strMap()
+				x, err := r.str()
 				if err != nil {
 					return nil, err
 				}
-				v.HelperImages = x
-			case "download":
+				v.Download = x
+			case "core_min":
 				if seen&32 != 0 {
 					return nil, r.refuse("duplicate_field")
 				}
@@ -13862,8 +13831,8 @@ func (r *reader) decodeIntegration() (*Integration, error) {
 				if err != nil {
 					return nil, err
 				}
-				v.Download = x
-			case "core_min":
+				v.CoreMin = x
+			case "core_below":
 				if seen&64 != 0 {
 					return nil, r.refuse("duplicate_field")
 				}
@@ -13872,37 +13841,37 @@ func (r *reader) decodeIntegration() (*Integration, error) {
 				if err != nil {
 					return nil, err
 				}
-				v.CoreMin = x
-			case "core_below":
+				v.CoreBelow = x
+			case "labels":
 				if seen&128 != 0 {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 128
-				x, err := r.str()
-				if err != nil {
-					return nil, err
-				}
-				v.CoreBelow = x
-			case "labels":
-				if seen&256 != 0 {
-					return nil, r.refuse("duplicate_field")
-				}
-				seen |= 256
 				x, err := r.strList()
 				if err != nil {
 					return nil, err
 				}
 				v.Labels = x
-			case "former_start_profile":
+			case "application":
+				if seen&256 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 256
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Application = x
+			case "replaces":
 				if seen&512 != 0 {
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 512
-				x, err := r.decodeFormerStartProfile()
+				x, err := r.strList()
 				if err != nil {
 					return nil, err
 				}
-				v.FormerStartProfile = x
+				v.Replaces = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -13927,7 +13896,7 @@ func (r *reader) decodeIntegration() (*Integration, error) {
 	}
 	r.pos++
 	r.depth--
-	if seen&23 != 23 {
+	if seen&3 != 3 {
 		return nil, r.refuse("missing_field")
 	}
 	if n := len(v.Name); n < 1 || n > 64 {
@@ -13946,39 +13915,12 @@ func (r *reader) decodeIntegration() (*Integration, error) {
 			return nil, r.refuse("bad_value")
 		}
 	}
-	if n := len(v.Signer); n < 1 || n > 256 {
+	if n := len(v.Signer); n > 256 {
 		return nil, r.refuse("bad_value")
 	}
 	for _, c := range v.Signer {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
 			return nil, r.refuse("bad_value")
-		}
-	}
-	if n := len(v.HelperImages); n < 1 || n > 8 {
-		return nil, r.refuse("bad_value")
-	}
-	for oaElement := range v.HelperImages {
-		if n := len(oaElement); n < 1 || n > 16 {
-			return nil, r.refuse("bad_value")
-		}
-	}
-	for oaElement := range v.HelperImages {
-		for _, c := range oaElement {
-			if c < 0x20 || c >= 0x7f && c <= 0x9f {
-				return nil, r.refuse("bad_value")
-			}
-		}
-	}
-	for _, oaElement := range v.HelperImages {
-		if n := len(oaElement); n < 1 || n > 128 {
-			return nil, r.refuse("bad_value")
-		}
-	}
-	for _, oaElement := range v.HelperImages {
-		for _, c := range oaElement {
-			if c < 0x20 || c >= 0x7f && c <= 0x9f {
-				return nil, r.refuse("bad_value")
-			}
 		}
 	}
 	if n := len(v.Download); n > 512 {
@@ -14014,6 +13956,29 @@ func (r *reader) decodeIntegration() (*Integration, error) {
 		}
 	}
 	for _, oaElement := range v.Labels {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	if n := len(v.Application); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Application {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Replaces); n > 8 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Replaces {
+		if n := len(oaElement); n < 1 || n > 64 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Replaces {
 		for _, c := range oaElement {
 			if c < 0x20 || c >= 0x7f && c <= 0x9f {
 				return nil, r.refuse("bad_value")
@@ -14152,7 +14117,7 @@ func (r *reader) decodeModelOfferDownloadPlan() (*ModelOfferDownloadPlan, error)
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 4
-				x, err := r.decodeOAImported7()
+				x, err := r.decodeOAImported8()
 				if err != nil {
 					return nil, err
 				}
@@ -14516,6 +14481,16 @@ func (r *reader) decodeApplicationConnection() (*ApplicationConnection, error) {
 					return nil, err
 				}
 				v.AppVersion = x
+			case "host":
+				if seen&8192 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8192
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Host = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -14614,6 +14589,14 @@ func (r *reader) decodeApplicationConnection() (*ApplicationConnection, error) {
 		return nil, r.refuse("bad_value")
 	}
 	for _, c := range v.AppVersion {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Host); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Host {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
 			return nil, r.refuse("bad_value")
 		}
@@ -16336,7 +16319,7 @@ func (r *reader) decodeOAApplicationsReconcileActivationArguments() (*oaApplicat
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported5()
+				x, err := r.decodeOAImported6()
 				if err != nil {
 					return nil, err
 				}
@@ -16783,7 +16766,7 @@ func (r *reader) decodeOAApplicationsAnnounceArguments() (*oaApplicationsAnnounc
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported9()
+				x, err := r.decodeOAImported10()
 				if err != nil {
 					return nil, err
 				}
@@ -17244,7 +17227,7 @@ func (r *reader) decodeOAApplicationsDescribeArguments() (*oaApplicationsDescrib
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported10()
+				x, err := r.decodeOAImported11()
 				if err != nil {
 					return nil, err
 				}
@@ -17380,7 +17363,7 @@ func (r *reader) decodeOAApplicationsDescribeOpenArguments() (*oaApplicationsDes
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported11()
+				x, err := r.decodeOAImported12()
 				if err != nil {
 					return nil, err
 				}
@@ -17439,7 +17422,7 @@ func (r *reader) decodeOAApplicationsCommandsArguments() (*oaApplicationsCommand
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported12()
+				x, err := r.decodeOAImported13()
 				if err != nil {
 					return nil, err
 				}
@@ -17508,7 +17491,7 @@ func (r *reader) decodeOAApplicationsCallArguments() (*oaApplicationsCallArgumen
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported13()
+				x, err := r.decodeOAImported14()
 				if err != nil {
 					return nil, err
 				}
@@ -17585,7 +17568,7 @@ func (r *reader) decodeOAApplicationsCallWithDetailArguments() (*oaApplicationsC
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 2
-				x, err := r.decodeOAImported13()
+				x, err := r.decodeOAImported14()
 				if err != nil {
 					return nil, err
 				}
@@ -19560,7 +19543,7 @@ func (r *reader) decodeOAApplicationsSetActivationResult() (*oaApplicationsSetAc
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported8()
+				x, err := r.decodeOAImported9()
 				if err != nil {
 					return nil, err
 				}
@@ -19619,7 +19602,7 @@ func (r *reader) decodeOAApplicationsReconcileActivationResult() (*oaApplication
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported8()
+				x, err := r.decodeOAImported9()
 				if err != nil {
 					return nil, err
 				}
@@ -19678,7 +19661,7 @@ func (r *reader) decodeOAApplicationsConfirmReceiverStartResult() (*oaApplicatio
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported8()
+				x, err := r.decodeOAImported9()
 				if err != nil {
 					return nil, err
 				}
@@ -19914,7 +19897,7 @@ func (r *reader) decodeOAApplicationsAskConfirmationResult() (*oaApplicationsAsk
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported8()
+				x, err := r.decodeOAImported9()
 				if err != nil {
 					return nil, err
 				}
@@ -20032,7 +20015,7 @@ func (r *reader) decodeOAApplicationsAnnounceResult() (*oaApplicationsAnnounceRe
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported8()
+				x, err := r.decodeOAImported9()
 				if err != nil {
 					return nil, err
 				}
@@ -20091,7 +20074,7 @@ func (r *reader) decodeOAApplicationsWithdrawResult() (*oaApplicationsWithdrawRe
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported8()
+				x, err := r.decodeOAImported9()
 				if err != nil {
 					return nil, err
 				}
@@ -20150,7 +20133,7 @@ func (r *reader) decodeOAApplicationsHoldResult() (*oaApplicationsHoldResult, er
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported8()
+				x, err := r.decodeOAImported9()
 				if err != nil {
 					return nil, err
 				}
@@ -21212,7 +21195,7 @@ func (r *reader) decodeOAApplicationsOperatorReserveOfferDownloadResult() (*oaAp
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported14()
+				x, err := r.decodeOAImported15()
 				if err != nil {
 					return nil, err
 				}
@@ -21271,7 +21254,7 @@ func (r *reader) decodeOAApplicationsOperatorExpectConnectResult() (*oaApplicati
 					return nil, r.refuse("duplicate_field")
 				}
 				seen |= 1
-				x, err := r.decodeOAImported8()
+				x, err := r.decodeOAImported9()
 				if err != nil {
 					return nil, err
 				}
@@ -22237,13 +22220,6 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encLocalHostObservation(nil, v, 0), nil
-	case FormerStartProfile:
-		return encFormerStartProfile(nil, &v, 0), nil
-	case *FormerStartProfile:
-		if v == nil {
-			return nil, &Refusal{Word: "wrong_type"}
-		}
-		return encFormerStartProfile(nil, v, 0), nil
 	case Integration:
 		return encIntegration(nil, &v, 0), nil
 	case *Integration:
@@ -23001,20 +22977,6 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeLocalHostObservation()
-		if err != nil {
-			return err
-		}
-		r.ws()
-		if r.pos < len(r.buf) {
-			return r.refuse("trailing_bytes")
-		}
-		*p = *x
-		return nil
-	case *FormerStartProfile:
-		if p == nil {
-			return &Refusal{Word: "wrong_type"}
-		}
-		x, err := r.decodeFormerStartProfile()
 		if err != nil {
 			return err
 		}
@@ -23871,6 +23833,20 @@ func (c contextTransport) WriteFrame(frame []byte) error {
 	return t.WriteFrame(frame)
 }
 
+// withCallWait is t with its own time limit widened by wait, the time the
+// receiver may hold this call's reply: a transport offering WithCallWait, as
+// listen.FrameClient does, gains the wait; any other is unchanged, and the
+// caller's context deadline stays the whole budget.
+func withCallWait(t interface{}, wait time.Duration) interface{} {
+	if w, ok := t.(interface{ WithCallWait(time.Duration) any }); ok && wait > 0 {
+		return w.WithCallWait(wait)
+	}
+	return t
+}
+func (c contextTransport) WithCallWait(wait time.Duration) any {
+	return contextTransport{transport: withCallWait(c.transport, wait), ctx: c.ctx}
+}
+
 func (c contextTransport) ExchangeFrameParked(frame []byte, timed func(int64) ([]byte, error), parked func(*int64) ([]byte, error)) ([]byte, bool, error) {
 	if err := c.ctx.Err(); err != nil {
 		return nil, false, err
@@ -23932,26 +23908,26 @@ type Applications interface {
 	FindAgentUpdate(request AgentUpdateRequest) (AgentUpdateResult, error)
 	PrepareAgentUpdate(request AgentUpdateRequest) (AgentUpdateResult, error)
 	CommitAgentUpdate(intent string) (AgentUpdateResult, error)
-	SetActivation(request ActivationConfiguration) (oaImported8, error)
-	ReconcileActivation(expected oaImported5) (oaImported8, error)
-	ConfirmReceiverStart(recipeDigest string) (oaImported8, error)
+	SetActivation(request ActivationConfiguration) (oaImported9, error)
+	ReconcileActivation(expected oaImported6) (oaImported9, error)
+	ConfirmReceiverStart(recipeDigest string) (oaImported9, error)
 	ReadAgentEnrollment(application string) (AgentEnrollmentResult, error)
 	SetAgentEnrollment(request AgentEnrollmentRequest) (AgentEnrollmentResult, error)
 	Register(request RegisterRequest) (Change, error)
-	AskConfirmation(application string) (oaImported8, error)
+	AskConfirmation(application string) (oaImported9, error)
 	Remove(request ChangeRequest) (Change, error)
-	Announce(key string, presence oaImported9) (oaImported8, error)
-	Withdraw(application, instance string) (oaImported8, error)
-	Hold(application, instance string, waitMs int64) (oaImported8, error)
+	Announce(key string, presence oaImported10) (oaImported9, error)
+	Withdraw(application, instance string) (oaImported9, error)
+	Hold(application, instance string, waitMs int64) (oaImported9, error)
 	Observe(query Query) (Page, error)
 	ObserveOwn(cursor string, waitMs int64) (OwnRegistrationPage, error)
 	Activate(key string, request ActivateRequest) (ActivationResult, error)
-	Describe(query oaImported10) (DescribeResult, error)
+	Describe(query oaImported11) (DescribeResult, error)
 	Open(key string, request OpenRequest) (OpenResult, error)
-	DescribeOpen(query oaImported11) (DescribeResult, error)
-	Commands(query oaImported12) (CommandsResult, error)
-	Call(key string, call oaImported13) (CallResult, error)
-	CallWithDetail(key string, call oaImported13) (CallWithDetailResult, error)
+	DescribeOpen(query oaImported12) (DescribeResult, error)
+	Commands(query oaImported13) (CommandsResult, error)
+	Call(key string, call oaImported14) (CallResult, error)
+	CallWithDetail(key string, call oaImported14) (CallWithDetailResult, error)
 	ReadSignInStart() (SignInStartResult, error)
 	RequestSetup(use string) (SetupResult, error)
 	ReceiveSetupRequest(after string) (SetupRequestRead, error)
@@ -24186,7 +24162,7 @@ func (c *ApplicationsClient) CommitAgentUpdate(intent string) (result AgentUpdat
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) SetActivation(request ActivationConfiguration) (result oaImported8, err error) {
+func (c *ApplicationsClient) SetActivation(request ActivationConfiguration) (result oaImported9, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24228,7 +24204,7 @@ func (c *ApplicationsClient) SetActivation(request ActivationConfiguration) (res
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) ReconcileActivation(expected oaImported5) (result oaImported8, err error) {
+func (c *ApplicationsClient) ReconcileActivation(expected oaImported6) (result oaImported9, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24270,7 +24246,7 @@ func (c *ApplicationsClient) ReconcileActivation(expected oaImported5) (result o
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) ConfirmReceiverStart(recipeDigest string) (result oaImported8, err error) {
+func (c *ApplicationsClient) ConfirmReceiverStart(recipeDigest string) (result oaImported9, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24438,7 +24414,7 @@ func (c *ApplicationsClient) Register(request RegisterRequest) (result Change, e
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) AskConfirmation(application string) (result oaImported8, err error) {
+func (c *ApplicationsClient) AskConfirmation(application string) (result oaImported9, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24522,7 +24498,7 @@ func (c *ApplicationsClient) Remove(request ChangeRequest) (result Change, err e
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) Announce(key string, presence oaImported9) (result oaImported8, err error) {
+func (c *ApplicationsClient) Announce(key string, presence oaImported10) (result oaImported9, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24564,7 +24540,7 @@ func (c *ApplicationsClient) Announce(key string, presence oaImported9) (result 
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) Withdraw(application, instance string) (result oaImported8, err error) {
+func (c *ApplicationsClient) Withdraw(application, instance string) (result oaImported9, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24606,7 +24582,7 @@ func (c *ApplicationsClient) Withdraw(application, instance string) (result oaIm
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) Hold(application, instance string, waitMs int64) (result oaImported8, err error) {
+func (c *ApplicationsClient) Hold(application, instance string, waitMs int64) (result oaImported9, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24625,7 +24601,7 @@ func (c *ApplicationsClient) Hold(application, instance string, waitMs int64) (r
 	var response []byte
 	if args.WaitMs == 30000 {
 		var expired bool
-		response, expired, err = exchangeParkedWait(c.transport, frame, v)
+		response, expired, err = exchangeParkedWait(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 		if expired {
 			if err == nil {
 				err = context.DeadlineExceeded
@@ -24635,7 +24611,7 @@ func (c *ApplicationsClient) Hold(application, instance string, waitMs int64) (r
 			return
 		}
 	} else {
-		response, err = exchangeTimed(c.transport, frame, v)
+		response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	}
 	if err != nil {
 		return
@@ -24666,7 +24642,7 @@ func (c *ApplicationsClient) Hold(application, instance string, waitMs int64) (r
 // reading must be the empty terminal page for the same query, cursor and caller.
 // A parked local deadline preserves that reading without receiving a reply.
 func (c *ApplicationsClient) ObserveWithPrevious(query Query, previous Page) (Page, error) {
-	if query.WaitMs != 30000 || query.Limit < 1 || query.Limit > 64 || previous.Outcome != OutcomePage || previous.Cursor == "" || len(previous.Cursor) > 256 || query.Cursor != previous.Cursor || len(previous.Registrations) != 0 || previous.Reason != "" {
+	if query.WaitMs != 30000 || query.Limit < 1 || query.Limit > 64 || previous.Outcome != OutcomePage || previous.Cursor == "" || len(previous.Cursor) > 256 || query.Cursor != previous.Cursor || previous.Reason != "" {
 		return Page{}, DispatchError("bad_value")
 	}
 	return c.sendObserve(oaApplicationsObserveArguments{Query: query}, &previous)
@@ -24755,12 +24731,12 @@ func (c *ApplicationsClient) sendObserveOwn(args oaApplicationsObserveOwnArgumen
 	var response []byte
 	if previous != nil {
 		var expired bool
-		response, expired, err = exchangeParkedWait(c.transport, frame, v)
+		response, expired, err = exchangeParkedWait(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 		if expired && err == nil {
 			return *previous, nil
 		}
 	} else {
-		response, err = exchangeTimed(c.transport, frame, v)
+		response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	}
 	if err != nil {
 		return
@@ -24828,7 +24804,7 @@ func (c *ApplicationsClient) Activate(key string, request ActivateRequest) (resu
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) Describe(query oaImported10) (result DescribeResult, err error) {
+func (c *ApplicationsClient) Describe(query oaImported11) (result DescribeResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24912,7 +24888,7 @@ func (c *ApplicationsClient) Open(key string, request OpenRequest) (result OpenR
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) DescribeOpen(query oaImported11) (result DescribeResult, err error) {
+func (c *ApplicationsClient) DescribeOpen(query oaImported12) (result DescribeResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24954,7 +24930,7 @@ func (c *ApplicationsClient) DescribeOpen(query oaImported11) (result DescribeRe
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) Commands(query oaImported12) (result CommandsResult, err error) {
+func (c *ApplicationsClient) Commands(query oaImported13) (result CommandsResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -24996,7 +24972,7 @@ func (c *ApplicationsClient) Commands(query oaImported12) (result CommandsResult
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) Call(key string, call oaImported13) (result CallResult, err error) {
+func (c *ApplicationsClient) Call(key string, call oaImported14) (result CallResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -25038,7 +25014,7 @@ func (c *ApplicationsClient) Call(key string, call oaImported13) (result CallRes
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsClient) CallWithDetail(key string, call oaImported13) (result CallWithDetailResult, err error) {
+func (c *ApplicationsClient) CallWithDetail(key string, call oaImported14) (result CallWithDetailResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -25329,12 +25305,12 @@ func (c *ApplicationsClient) sendObserveLocalHost(args oaApplicationsObserveLoca
 	var response []byte
 	if previous != nil {
 		var expired bool
-		response, expired, err = exchangeParkedWait(c.transport, frame, v)
+		response, expired, err = exchangeParkedWait(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 		if expired && err == nil {
 			return *previous, nil
 		}
 	} else {
-		response, err = exchangeTimed(c.transport, frame, v)
+		response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	}
 	if err != nil {
 		return
@@ -25410,7 +25386,7 @@ func (d *ApplicationsDispatcher) ServiceContract() string { return "abstraction.
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *ApplicationsDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:08ef44e4597f705f9840c0359bb82443cfab3c0e8d3bc93a575b2bafc3e1c34b"
+	return "sha256:801f2191010281ca26354d3db1596fbab8f001b08851f096d6c422b043685e71"
 }
 func (d *ApplicationsDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -26237,7 +26213,7 @@ func (d *ApplicationsDispatcher) invokeSetActivation(h Applications, args *oaApp
 			}
 		}
 	}()
-	var result oaImported8
+	var result oaImported9
 	result, err = h.SetActivation(args.Request)
 	if err != nil {
 		return
@@ -26270,7 +26246,7 @@ func (d *ApplicationsDispatcher) invokeReconcileActivation(h Applications, args 
 			}
 		}
 	}()
-	var result oaImported8
+	var result oaImported9
 	result, err = h.ReconcileActivation(args.Expected)
 	if err != nil {
 		return
@@ -26303,7 +26279,7 @@ func (d *ApplicationsDispatcher) invokeConfirmReceiverStart(h Applications, args
 			}
 		}
 	}()
-	var result oaImported8
+	var result oaImported9
 	result, err = h.ConfirmReceiverStart(args.RecipeDigest)
 	if err != nil {
 		return
@@ -26435,7 +26411,7 @@ func (d *ApplicationsDispatcher) invokeAskConfirmation(h Applications, args *oaA
 			}
 		}
 	}()
-	var result oaImported8
+	var result oaImported9
 	result, err = h.AskConfirmation(args.Application)
 	if err != nil {
 		return
@@ -26501,7 +26477,7 @@ func (d *ApplicationsDispatcher) invokeAnnounce(h Applications, args *oaApplicat
 			}
 		}
 	}()
-	var result oaImported8
+	var result oaImported9
 	result, err = h.Announce(args.Key, args.Presence)
 	if err != nil {
 		return
@@ -26534,7 +26510,7 @@ func (d *ApplicationsDispatcher) invokeWithdraw(h Applications, args *oaApplicat
 			}
 		}
 	}()
-	var result oaImported8
+	var result oaImported9
 	result, err = h.Withdraw(args.Application, args.Instance)
 	if err != nil {
 		return
@@ -26567,7 +26543,7 @@ func (d *ApplicationsDispatcher) invokeHold(h Applications, args *oaApplications
 			}
 		}
 	}()
-	var result oaImported8
+	var result oaImported9
 	result, err = h.Hold(args.Application, args.Instance, args.WaitMs)
 	if err != nil {
 		return
@@ -27087,8 +27063,8 @@ func (d *ApplicationsDispatcher) invokeObserveLocalHost(h Applications, args *oa
 type ApplicationsOperator interface {
 	ListModelOffers(cursor string) (ModelOfferPage, error)
 	ReadModelOffer(provider, model, engine string) (ModelOfferDownloadPlan, error)
-	ReserveOfferDownload(plan, key string) (oaImported14, error)
-	ExpectConnect(expectation ConnectExpectation) (oaImported8, error)
+	ReserveOfferDownload(plan, key string) (oaImported15, error)
+	ExpectConnect(expectation ConnectExpectation) (oaImported9, error)
 	Connect(request ChangeRequest) (ConnectResult, error)
 	RemoveForPerson(request ChangeRequest) (Change, error)
 	RemovalsForPerson(cursor string) (RemovalPage, error)
@@ -27255,7 +27231,7 @@ func (c *ApplicationsOperatorClient) ReadModelOffer(provider, model, engine stri
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsOperatorClient) ReserveOfferDownload(plan, key string) (result oaImported14, err error) {
+func (c *ApplicationsOperatorClient) ReserveOfferDownload(plan, key string) (result oaImported15, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -27297,7 +27273,7 @@ func (c *ApplicationsOperatorClient) ReserveOfferDownload(plan, key string) (res
 	result = decoded.Value
 	return
 }
-func (c *ApplicationsOperatorClient) ExpectConnect(expectation ConnectExpectation) (result oaImported8, err error) {
+func (c *ApplicationsOperatorClient) ExpectConnect(expectation ConnectExpectation) (result oaImported9, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if e, ok := p.(*Refusal); ok {
@@ -27482,7 +27458,7 @@ func (c *ApplicationsOperatorClient) ObserveConnections(cursor string, waitMs in
 		return
 	}
 	var response []byte
-	response, err = exchangeTimed(c.transport, frame, v)
+	response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	if err != nil {
 		return
 	}
@@ -27811,7 +27787,7 @@ func (d *ApplicationsOperatorDispatcher) ServiceContract() string {
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *ApplicationsOperatorDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:1f0eab361d61c1e8d17415ce8e21cf929ccef928fa94e8b798b147653e9ae8f8"
+	return "sha256:70c7e9f1d924665b963c07572faa818a7bae2b4fffb74c3c40b01de936fcae1b"
 }
 func (d *ApplicationsOperatorDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -28186,7 +28162,7 @@ func (d *ApplicationsOperatorDispatcher) invokeReserveOfferDownload(h Applicatio
 			}
 		}
 	}()
-	var result oaImported14
+	var result oaImported15
 	result, err = h.ReserveOfferDownload(args.Plan, args.Key)
 	if err != nil {
 		return
@@ -28219,7 +28195,7 @@ func (d *ApplicationsOperatorDispatcher) invokeExpectConnect(h ApplicationsOpera
 			}
 		}
 	}()
-	var result oaImported8
+	var result oaImported9
 	result, err = h.ExpectConnect(args.Expectation)
 	if err != nil {
 		return
@@ -28591,44 +28567,47 @@ func(r *reader)decodeOAImported0()(*oaImported0,error){v,n,e:=oa_dependency_regi
 func encOAImported1(out []byte,v *oaImported1,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_registration.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_registration.EncodeRegistrationAt(v,depth)...)}
 func(r *reader)decodeOAImported1()(*oaImported1,error){v,n,e:=oa_dependency_registration.DecodeRegistrationAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_registration.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported10(out []byte,v *oaImported10,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeApplicationsQueryAt(v,depth)...)}
-func(r *reader)decodeOAImported10()(*oaImported10,error){v,n,e:=oa_dependency_appmodel.DecodeApplicationsQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported10(out []byte,v *oaImported10,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationPresenceAt(v,depth)...)}
+func(r *reader)decodeOAImported10()(*oaImported10,error){v,n,e:=oa_dependency_facade.DecodeApplicationPresenceAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported11(out []byte,v *oaImported11,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeOpenHandleQueryAt(v,depth)...)}
-func(r *reader)decodeOAImported11()(*oaImported11,error){v,n,e:=oa_dependency_appmodel.DecodeOpenHandleQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported11(out []byte,v *oaImported11,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeApplicationsQueryAt(v,depth)...)}
+func(r *reader)decodeOAImported11()(*oaImported11,error){v,n,e:=oa_dependency_appmodel.DecodeApplicationsQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported12(out []byte,v *oaImported12,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandsQueryAt(v,depth)...)}
-func(r *reader)decodeOAImported12()(*oaImported12,error){v,n,e:=oa_dependency_appmodel.DecodeCommandsQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported12(out []byte,v *oaImported12,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeOpenHandleQueryAt(v,depth)...)}
+func(r *reader)decodeOAImported12()(*oaImported12,error){v,n,e:=oa_dependency_appmodel.DecodeOpenHandleQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported13(out []byte,v *oaImported13,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeGatewayCallAt(v,depth)...)}
-func(r *reader)decodeOAImported13()(*oaImported13,error){v,n,e:=oa_dependency_appmodel.DecodeGatewayCallAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported13(out []byte,v *oaImported13,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandsQueryAt(v,depth)...)}
+func(r *reader)decodeOAImported13()(*oaImported13,error){v,n,e:=oa_dependency_appmodel.DecodeCommandsQueryAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported14(out []byte,v *oaImported14,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_acceptance.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_acceptance.EncodeSetAcceptanceAt(v,depth)...)}
-func(r *reader)decodeOAImported14()(*oaImported14,error){v,n,e:=oa_dependency_acceptance.DecodeSetAcceptanceAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_acceptance.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported14(out []byte,v *oaImported14,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeGatewayCallAt(v,depth)...)}
+func(r *reader)decodeOAImported14()(*oaImported14,error){v,n,e:=oa_dependency_appmodel.DecodeGatewayCallAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported2(out []byte,v *oaImported2,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeApplicationListingAt(v,depth)...)}
-func(r *reader)decodeOAImported2()(*oaImported2,error){v,n,e:=oa_dependency_appmodel.DecodeApplicationListingAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported15(out []byte,v *oaImported15,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_acceptance.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_acceptance.EncodeSetAcceptanceAt(v,depth)...)}
+func(r *reader)decodeOAImported15()(*oaImported15,error){v,n,e:=oa_dependency_acceptance.DecodeSetAcceptanceAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_acceptance.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported3(out []byte,v *oaImported3,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandListingAt(v,depth)...)}
-func(r *reader)decodeOAImported3()(*oaImported3,error){v,n,e:=oa_dependency_appmodel.DecodeCommandListingAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported2(out []byte,v *oaImported2,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_registration.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_registration.EncodeProviderFacetAt(v,depth)...)}
+func(r *reader)decodeOAImported2()(*oaImported2,error){v,n,e:=oa_dependency_registration.DecodeProviderFacetAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_registration.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported4(out []byte,v *oaImported4,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeEnvelopeAt(v,depth)...)}
-func(r *reader)decodeOAImported4()(*oaImported4,error){v,n,e:=oa_dependency_appmodel.DecodeEnvelopeAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported3(out []byte,v *oaImported3,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeApplicationListingAt(v,depth)...)}
+func(r *reader)decodeOAImported3()(*oaImported3,error){v,n,e:=oa_dependency_appmodel.DecodeApplicationListingAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported5(out []byte,v *oaImported5,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationDescriptorAt(v,depth)...)}
-func(r *reader)decodeOAImported5()(*oaImported5,error){v,n,e:=oa_dependency_facade.DecodeApplicationDescriptorAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported4(out []byte,v *oaImported4,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeCommandListingAt(v,depth)...)}
+func(r *reader)decodeOAImported4()(*oaImported4,error){v,n,e:=oa_dependency_appmodel.DecodeCommandListingAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported6(out []byte,v *oaImported6,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationActivationRecipeAt(v,depth)...)}
-func(r *reader)decodeOAImported6()(*oaImported6,error){v,n,e:=oa_dependency_facade.DecodeApplicationActivationRecipeAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported5(out []byte,v *oaImported5,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_appmodel.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_appmodel.EncodeEnvelopeAt(v,depth)...)}
+func(r *reader)decodeOAImported5()(*oaImported5,error){v,n,e:=oa_dependency_appmodel.DecodeEnvelopeAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_appmodel.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported7(out []byte,v *oaImported7,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_registration.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_registration.EncodeModelOfferAt(v,depth)...)}
-func(r *reader)decodeOAImported7()(*oaImported7,error){v,n,e:=oa_dependency_registration.DecodeModelOfferAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_registration.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported6(out []byte,v *oaImported6,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationDescriptorAt(v,depth)...)}
+func(r *reader)decodeOAImported6()(*oaImported6,error){v,n,e:=oa_dependency_facade.DecodeApplicationDescriptorAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported8(out []byte,v *oaImported8,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationChangeAt(v,depth)...)}
-func(r *reader)decodeOAImported8()(*oaImported8,error){v,n,e:=oa_dependency_facade.DecodeApplicationChangeAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported7(out []byte,v *oaImported7,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationActivationRecipeAt(v,depth)...)}
+func(r *reader)decodeOAImported7()(*oaImported7,error){v,n,e:=oa_dependency_facade.DecodeApplicationActivationRecipeAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
-func encOAImported9(out []byte,v *oaImported9,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationPresenceAt(v,depth)...)}
-func(r *reader)decodeOAImported9()(*oaImported9,error){v,n,e:=oa_dependency_facade.DecodeApplicationPresenceAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+func encOAImported8(out []byte,v *oaImported8,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_registration.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_registration.EncodeModelOfferAt(v,depth)...)}
+func(r *reader)decodeOAImported8()(*oaImported8,error){v,n,e:=oa_dependency_registration.DecodeModelOfferAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_registration.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
+
+func encOAImported9(out []byte,v *oaImported9,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_facade.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_facade.EncodeApplicationChangeAt(v,depth)...)}
+func(r *reader)decodeOAImported9()(*oaImported9,error){v,n,e:=oa_dependency_facade.DecodeApplicationChangeAt(r.buf[r.pos:],r.depth,r.depthLimit());if x,ok:=e.(*oa_dependency_facade.Refusal);ok{e=&Refusal{Word:x.Word,Offset:r.pos+x.Offset}};r.pos+=n;return v,e}
 
 func DecodeNamedApplicationTargetAt(in []byte,depth,limit int)(*NamedApplicationTarget,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeNamedApplicationTarget();return v,r.pos,e}
 func EncodeNamedApplicationTargetAt(v *NamedApplicationTarget,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encNamedApplicationTarget(nil,v,depth);if _,_,e:=DecodeNamedApplicationTargetAt(out,depth,1000);e!=nil{panic(e)};return out}
@@ -28859,11 +28838,6 @@ func DecodeLocalHostObservationAt(in []byte,depth,limit int)(*LocalHostObservati
 func EncodeLocalHostObservationAt(v *LocalHostObservation,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encLocalHostObservation(nil,v,depth);if _,_,e:=DecodeLocalHostObservationAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeLocalHostObservation(v *LocalHostObservation)[]byte{return append(EncodeLocalHostObservationAt(v,0),"\n"...)}
 func DecodeLocalHostObservation(in []byte)(*LocalHostObservation,error){v,n,e:=DecodeLocalHostObservationAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
-
-func DecodeFormerStartProfileAt(in []byte,depth,limit int)(*FormerStartProfile,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeFormerStartProfile();return v,r.pos,e}
-func EncodeFormerStartProfileAt(v *FormerStartProfile,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encFormerStartProfile(nil,v,depth);if _,_,e:=DecodeFormerStartProfileAt(out,depth,1000);e!=nil{panic(e)};return out}
-func EncodeFormerStartProfile(v *FormerStartProfile)[]byte{return append(EncodeFormerStartProfileAt(v,0),"\n"...)}
-func DecodeFormerStartProfile(in []byte)(*FormerStartProfile,error){v,n,e:=DecodeFormerStartProfileAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeIntegrationAt(in []byte,depth,limit int)(*Integration,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeIntegration();return v,r.pos,e}
 func EncodeIntegrationAt(v *Integration,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encIntegration(nil,v,depth);if _,_,e:=DecodeIntegrationAt(out,depth,1000);e!=nil{panic(e)};return out}

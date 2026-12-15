@@ -48,11 +48,11 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			EnforcedBy: []string{"abstraction.asks/notification@1", "abstraction.asks/notification-operator@1"}, Disclosure: "Post the caller's own one-way notification with attributed text and up to two actions; an action records application intent only. A block also refuses actions on posted notifications.",
 			Lifecycle: "Every notification of one program in the receiving account; within service rate and live bounds.", FirstUse: wire.PermissionFirstUseNone, Served: true},
 		{Action: "abstraction.asks/question.answer", OwnerContract: "abstraction.asks/responder@1",
-			Operations: []string{"abstraction.asks/responder@1#ListAnswerable", "abstraction.asks/responder@1#Answer", "abstraction.asks/responder@1#ListChoices", "abstraction.asks/responder@1#AnswerChoice", "abstraction.asks/responder@1#RequestAnswering"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
+			Operations: []string{"abstraction.asks/responder@1#ListAnswerable", "abstraction.asks/responder@1#Answer", "abstraction.asks/responder@1#ListChoices", "abstraction.asks/responder@1#AnswerChoice", "abstraction.asks/responder@1#RequestAnswering", "abstraction.asks/responder@1#ListActionApprovals", "abstraction.asks/responder@1#AnswerActionApproval"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.asks/responder@1"}, Disclosure: "List answerable; apply attributed allow/refusal under enrollment and renew expiry; paired allows atomic. List shared ordinary choices and record a shared option; audited, no OA permission effect. The enrollment on apps is asked at first use and answered by the person only.",
 			Lifecycle: "apps = every current and later app in receiving account; routine admitted first-use requests and the options apps share in ordinary choices only. Stays until Stop.", FirstUse: wire.PermissionFirstUseExact, Served: true},
 		{Action: "abstraction.asks/question.ask", OwnerContract: "abstraction.asks/application@1",
-			Operations: []string{"abstraction.asks/application@1#Ask", "abstraction.asks/application@2#Ask", "abstraction.asks/application@2#ShareChoice"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
+			Operations: []string{"abstraction.asks/application@1#Ask", "abstraction.asks/application@2#Ask", "abstraction.asks/application@2#ShareChoice", "abstraction.asks/application@2#AskActionApproval"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.asks/application@1", "abstraction.asks/application@2"}, Disclosure: "Admit or replay caller-owned question; question admission itself grants no resource authority. Admit/replay choice; supplied option IDs confer no OA permission.",
 			Lifecycle: "All catalogue questions; one receiving account. Ordinary app-owned intent; one receiving account.", FirstUse: wire.PermissionFirstUseNone, Served: true},
 		{Action: "abstraction.config/user.replace", OwnerContract: "abstraction.config/editor@1",
@@ -66,7 +66,7 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 		{Action: "abstraction.credentials/apply", OwnerContract: "abstraction.credentials/applier@1",
 			Operations: []string{"abstraction.credentials/applier@1#Check", "abstraction.credentials/applier@1#Apply"}, ResourceProfile: credentials.NamedUseResourceProfile, ResourceType: "abstraction.credentials.api.CredentialResource",
 			EnforcedBy: []string{"abstraction.credentials/applier@1"}, Disclosure: "Use a named credential for one request through a designated service to an explicitly registered host. Check reads no secret. Apply gives headers only to the designated service.",
-			Lifecycle: "One account-owned credential name slot. The grant follows rotation and a recreated registration with its current hosts/consumers. It grants no holder management and freezes no current restrictions.", FirstUse: wire.PermissionFirstUseExact, Served: true},
+			Lifecycle: "One account-owned credential name slot. The grant follows rotation with the current hosts/consumers. Deleting the secret removes the grant, and a later registration under that name starts with none. It grants no holder management and freezes no current restrictions.", FirstUse: wire.PermissionFirstUseExact, Served: true},
 		{Action: "abstraction.credentials/holder.manage", OwnerContract: "abstraction.credentials/holder@1",
 			Operations: []string{"abstraction.credentials/holder@1#Store", "abstraction.credentials/holder@1#Rotate", "abstraction.credentials/holder@1#Revoke"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.credentials/holder@1"}, Disclosure: "Store/replace/destroy secure-store bytes; no bytes read back.",
@@ -76,7 +76,7 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			EnforcedBy: []string{"abstraction.credentials/holder@1"}, Disclosure: "Enumerate metadata and audit; no secret bytes returned.",
 			Lifecycle: "All receiving account credential metadata/audit; future registered names included.", FirstUse: wire.PermissionFirstUseNone, Served: true},
 		{Action: "abstraction.download/operator.read", OwnerContract: "abstraction.download/operator@1",
-			Operations: []string{"abstraction.download/operator@1#ListDownloads"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
+			Operations: []string{"abstraction.download/operator@1#ListDownloads", "abstraction.download/operator@1#ReadDownloadDetails"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.download/operator@1"}, Disclosure: "Read every app's downloads with the app that asked for each.",
 			Lifecycle: "All programs' downloads in the receiving account; no host, locator, credential name or path.", FirstUse: wire.PermissionFirstUseNone, Served: true},
 		{Action: "abstraction.download/schedule.raise", OwnerContract: "abstraction.download/operator@1",
@@ -111,6 +111,10 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			Operations: []string{"abstraction.facade/messages@1#Wait"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (exact app:<sending agent>/chat/<sender chat>, or app:<sending agent> for every chat)",
 			EnforcedBy: []string{"abstraction.facade/messages@1"}, Disclosure: "Work with all of this app's tools on tasks from the named agent's chat, also while you are away. Without it such a turn may only read and reply.",
 			Lifecycle: "One receiving app and one sending agent's chat, asked at first use and answered only by the person; every chat of a sender is set on the Panel's Permissions page. It lasts until the person turns it off or either app is removed.", FirstUse: wire.PermissionFirstUseExact, Served: true},
+		{Action: ApplicationMessageInterruptAction, OwnerContract: "abstraction.facade/messages@1",
+			Operations: []string{"abstraction.facade/messages@1#InterruptTurn"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (exact app:<receiving agent>)",
+			EnforcedBy: []string{"abstraction.facade/messages@1"}, Disclosure: "End the named agent's running step with an urgent message, so that it reads the message next. What the step wrote stays.",
+			Lifecycle: "One sending app and one receiving agent, set only by the person on the receiving app's page in the Panel; never asked. It lasts until the person turns it off or either app is removed.", FirstUse: wire.PermissionFirstUseNone, Served: true},
 		{Action: ApplicationMessageRetainAction, OwnerContract: "abstraction.facade/box-chats@1",
 			Operations:      []string{"abstraction.facade/box-chats@1#Open", "abstraction.facade/box-chats@1#RetainChats"},
 			ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (own exact app:<boxed app>)",
@@ -195,8 +199,8 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			Lifecycle: "One receiving account. Public capacities and own holder rows remain available without this right.", FirstUse: wire.PermissionFirstUseNone, Served: true},
 		{Action: "abstraction.resource/yield", OwnerContract: "abstraction.resource/leases@1",
 			Operations: []string{"abstraction.resource/leases@1#Acquire"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
-			EnforcedBy: []string{"abstraction.resource/leases@1"}, Disclosure: "Ask an app's lease back under the runtime own program per-app yield decision; on with no rule, and a deny keeps that app's memory.",
-			Lifecycle: "One app's program as its lease names it; runtime yieldPolicy is the receiving check. The app hold right supplies no runtime yield authority.", FirstUse: wire.PermissionFirstUseNone, Served: true},
+			EnforcedBy: []string{}, Disclosure: "No longer decided: the newest request gets the memory. Stored rules stay and have no effect.",
+			Lifecycle: "One app's program as its lease names it. Nothing decides it; the runtime logs a stored rule once.", FirstUse: wire.PermissionFirstUseNone, Served: false},
 		{Action: "abstraction.router/inventory.read", OwnerContract: "abstraction.router/router@1",
 			Operations: []string{"abstraction.router/router@1#Models", "abstraction.router/router@1#Hosts", "abstraction.router/router@1#ObserveHosts", "abstraction.router/router@1#Offer", "abstraction.router/router@1#ObserveOffer", "abstraction.model/catalog@1#Fit", "abstraction.model/catalog@1#FitRecipes"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.router/router@1", "abstraction.model/catalog@1"}, Disclosure: "Read inventory/offer candidates; no loading/unloading. Fit ranks the model catalogue against what runtimes serve and whether this computer holds each recipe's files; no download or selection.",
@@ -245,6 +249,10 @@ func buildPermissionDefinitions() *rights.DefinitionCatalog {
 			Operations: []string{"abstraction.storage/inventory@1#List", "abstraction.storage/inventory@1#ListStore", "abstraction.storage/inventory@1#Holders", "abstraction.storage/inventory@1#Unheld", "abstraction.storage/inventory@1#Find"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.storage/inventory@1"}, Disclosure: "List/find/holders/unheld composed inventory.",
 			Lifecycle: "Composed stores/files/holders; content.read filters objects/manifests. ListStore limits data source selection, not authority.", FirstUse: wire.PermissionFirstUseNone, Served: true},
+		{Action: "abstraction.storage/operator.read", OwnerContract: "abstraction.storage/operator@1",
+			Operations: []string{"abstraction.storage/operator@1#List", "abstraction.storage/operator@1#ListStore", "abstraction.storage/operator@1#Holders", "abstraction.storage/operator@1#Unheld", "abstraction.storage/operator@1#Find"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
+			EnforcedBy: []string{"abstraction.storage/operator@1"}, Disclosure: "List every composed inventory record with no digest filter; no content bytes.",
+			Lifecycle: "Composed stores/files/holders of the receiving account; content.read still decides every byte read.", FirstUse: wire.PermissionFirstUseNone, Served: true},
 		{Action: "abstraction.storage/lend", OwnerContract: "abstraction.storage/lend@1",
 			Operations: []string{"abstraction.storage/lend@1#Lend", "abstraction.storage/lend@1#Unlend", "abstraction.storage/lend@1#Lends"}, ResourceProfile: rights.LegacyExactResourceProfile, ResourceType: "string (legacy exact resource)",
 			EnforcedBy: []string{"abstraction.storage/lend@1"}, Disclosure: "Lend/unlend authorized model link/copy; observe filtered lend ledger.",
@@ -312,7 +320,9 @@ func FirstUseMode(action, resource string) wire.PermissionFirstUse {
 	}
 	// Answering is asked at first use only as the enrollment, on apps (asks
 	// ASK-R10); an exact delegation is an operator's rule, never a question.
-	if action == rights.MetaAnswerAction && resource != rights.MetaScopeApps {
+	// The pair rule on app:<name> lets one agent answer that app's action
+	// approvals; it too is asked at first use.
+	if action == rights.MetaAnswerAction && !rights.IsMetaRule(action, resource) {
 		return wire.PermissionFirstUseNone
 	}
 	mode := permissionDefinitions.FirstUse(action, resource)

@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	asksapi "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
+
 	"context"
 	"errors"
 	"path/filepath"
@@ -8,7 +10,7 @@ import (
 	"time"
 
 	asks "github.com/openabstractions/abstraction-asks/go"
-	askclient "github.com/openabstractions/abstraction-asks/go/client"
+
 	"github.com/openabstractions/abstraction-facade/go/client"
 )
 
@@ -23,7 +25,7 @@ func TestResolvedQuestionsKeepAdmissionAndAnswer(t *testing.T) {
 	}
 	o := jobOptions(t)
 	o.QuestionBook, o.QuestionEndpoint = book, fixtureSibling(t, o.JobEndpoint, "-asks")
-	question := askclient.ApplicationQuestion{RequestKey: "permission-request", Key: "download.reach", Slots: map[string]string{"host": "example.com"}}
+	question := asksapi.ApplicationQuestion{RequestKey: "permission-request", Key: "download.reach", Slots: map[string]string{"host": "example.com"}}
 	var original string
 	func() {
 		_, stop := runJobRuntime(t, o)

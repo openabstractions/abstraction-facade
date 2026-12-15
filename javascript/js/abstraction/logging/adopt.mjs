@@ -7,19 +7,29 @@
 //   const log = await start('my-app');
 //   log.info('worker started', {component: 'indexer'});
 //
-// start resolves the sink through the facade now and returns Started, a
-// ResolvedSink with debug, info, warn, error. It attaches the sink to the console:
-// console.debug, info, warn, error, log each still write their output and also queue one
-// record at their level, with the message console prints. Started's close
-// detaches the console first. start then installs installCrashHook over
-// abstraction.logging/crash@1, which reports an uncaught exception and ends the process as Node
-// would. With no runtime, start rejects with the facade's ResolutionError and
-// installs nothing [LOG-S11]. A runtime that offers no crash service keeps the
-// sink: one warn record names the refusal and crashes are not reported.
+// start resolves at once to Started, a ResolvedSink with debug, info, warn, error. It
+// attaches the sink to the console: console.debug, info, warn, error, log each still write
+// their output and also queue one record at their level, with the message
+// console prints. Started's close detaches the console first. start installs
+// installCrashHook, which reports an uncaught exception over abstraction.logging/crash@1 and
+// ends the process as Node would. Records queue from the first one; the
+// delivery loop resolves the sink through the facade, waiting as long as the
+// runtime answers, and retries with backoff while the service is absent
+// [LOG-S11, LOG-S12].
+//
+// start never waits and never rejects for an absent runtime. Started's
+// check(timeout) waits for the binding for up to timeout milliseconds (none:
+// as long as the runtime answers) and rejects with the facade's
+// ResolutionError when the sink cannot be resolved. close without a timeout
+// waits for the first binding while the runtime answers; the records that
+// were not delivered are counted failed and reported on process.stderr. The
+// crash service resolves after the sink binds, or when a crash is reported. A
+// runtime that offers no crash service keeps the sink: one warn record names
+// the refusal and crashes are not reported.
 import {format} from 'node:util';
 import {Machine, ResolutionError, runtimeUnavailable} from "../../../index.js";
-import {ResolvedSink} from "../../../logging.js";
-import {SinkClient, CrashReporterClient, installCrashHook, maxMessageBytes, levelDebug, levelInfo, levelWarn, levelError} from "./client/index.mjs";
+import {ResolvedSink, WriteTimeoutError} from "../../../logging.js";
+import {SinkClient, CrashReporterClient, installCrashHook, maxMessageBytes, defaultCloseTimeoutMs, defaultWriteTimeoutMs, levelDebug, levelInfo, levelWarn, levelError} from "./client/index.mjs";
 
 const sinkContract = "abstraction.logging/sink@1";
 const crashContract = "abstraction.logging/crash@1";
@@ -28,6 +38,9 @@ const crashContract = "abstraction.logging/crash@1";
 const consoleLevels = {debug: levelDebug, info: levelInfo, warn: levelWarn, error: levelError, log: levelInfo};
 // Each Started's console detacher, which its close calls.
 const detachers = new WeakMap();
+// Each Started's binding: bind() resolves the sink or joins the resolution in
+// progress, and everBound() tells whether one ever succeeded.
+const bindings = new WeakMap();
 // A console message is cut to maxMessageBytes of utf-8 on a character boundary
 // and marked logging.truncated, as every writer cuts its own (LOG-K6). One large
 // print then fits the binding's frame and never holds the queue's head.
@@ -56,15 +69,52 @@ function startedClass() {
       warn(message, attrs = {}) { return this.log(levelWarn, message, attrs); }
       /** Queues one record at levelError. */
       error(message, attrs = {}) { return this.log(levelError, message, attrs); }
-      /** Detaches the console, then closes the sink. */
-      close(timeout) {
+      /**
+       * Waits until the sink is bound, for up to timeout milliseconds (none:
+       * as long as the runtime answers). Rejects with the resolution error.
+       */
+      async check(timeout) {
+        await within(bindings.get(this).bind(), timeout);
+      }
+
+      /**
+       * Detaches the console, then closes the sink. Without a timeout, a sink
+       * that never bound waits for its first binding as long as the runtime
+       * answers, then the queue drains for defaultCloseTimeoutMs. When the
+       * binding fails, every queued record is counted failed and one line on
+       * process.stderr reports how many records were not delivered and why.
+       */
+      async close(timeout) {
         detachers.get(this)?.();
         detachers.delete(this);
-        return super.close(timeout);
+        const began = Date.now();
+        const binding = bindings.get(this);
+        if (binding && !binding.everBound() && this.counts().accepted > 0) {
+          try {
+            await within(binding.bind(), timeout);
+          } catch (error) {
+            const counts = await super.close(0);
+            const failed = counts.failed + counts.abandoned;
+            process.stderr.write('abstraction.logging: ' + failed + ' records not delivered: ' + String(error?.message ?? error) + '\n');
+            return Object.freeze({...counts, failed, abandoned: 0, lastError: String(error?.message ?? error)});
+          }
+        }
+        return super.close(timeout === undefined ? defaultCloseTimeoutMs : Math.max(0, timeout - (Date.now() - began)));
       }
     };
   }
   return Started;
+}
+
+// within settles as promise does, or rejects once timeout milliseconds pass;
+// with no timeout it waits for the promise.
+function within(promise, timeout) {
+  if (timeout === undefined || timeout === null) return promise;
+  let timer;
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('abstraction.logging: binding still in progress')), timeout);
+  });
+  return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
 }
 
 // Wraps each console method so it also queues a record on log, and returns
@@ -110,20 +160,53 @@ async function installedMachine() {
  */
 export async function start(program, {machine = null} = {}) {
   if (typeof program !== 'string') throw new TypeError('program must be a string');
-  const bound = machine ?? await installedMachine();
-  const resolve = (contract) => bound.resolveService(contract, {scope: 'local'});
-  const sink = async () => (await resolve(sinkContract)).client(SinkClient);
-  const first = await sink();
-  let reporter = null, refusal = null;
-  try {
-    reporter = (await resolve(crashContract)).client(CrashReporterClient);
-  } catch (error) {
-    if (!(error instanceof ResolutionError)) throw error;
-    refusal = error;
-  }
-  const log = new (startedClass())(first, {rebind: sink, program});
+  let found = null;
+  const machineOf = () => machine !== null ? Promise.resolve(machine)
+    : (found ??= installedMachine().catch((error) => { found = null; throw error; }));
+  const resolve = async (contract) => (await machineOf()).resolveService(contract, {scope: 'local'});
+  let client = null, flight = null, bound = false, reporter = null, refused = false, log = null;
+  const crashReporter = async () => {
+    if (reporter === null && !refused) {
+      try {
+        reporter = (await resolve(crashContract)).client(CrashReporterClient);
+      } catch (error) {
+        if (!(error instanceof ResolutionError)) return null;
+        refused = true;
+        log.warn(`${crashContract} not offered (${error.status}); crashes are not reported`);
+      }
+    }
+    return reporter;
+  };
+  const bind = () => {
+    if (client !== null) return Promise.resolve(client);
+    flight ??= resolve(sinkContract).then((binding) => {
+      client = binding.client(SinkClient);
+      flight = null;
+      if (!bound) {
+        bound = true;
+        crashReporter().catch(() => {});
+      }
+      return client;
+    }, (error) => { flight = null; throw error; });
+    return flight;
+  };
+  // The binding takes no time of its own; only the write after it is bounded
+  // by the write timeout, so a slow first binding delivers the record once.
+  const lazy = {write: async (record) => {
+    const bound = await bind();
+    let timer;
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new WriteTimeoutError('abstraction.logging: delivery exceeded its write timeout (' + defaultWriteTimeoutMs + ' ms)')), defaultWriteTimeoutMs);
+    });
+    try { return await Promise.race([Promise.resolve().then(() => bound.write(record)), expired]); } finally { clearTimeout(timer); }
+  }};
+  const rebind = () => {
+    if (flight === null) client = null;
+    return lazy;
+  };
+  log = new (startedClass())(lazy, {rebind, program, writeTimeout: null});
+  bindings.set(log, {bind, everBound: () => bound});
   detachers.set(log, attachConsole(log));
-  if (reporter === null) log.warn(`${crashContract} not offered (${refusal.status}); crashes are not reported`);
-  else installCrashHook(reporter, program);
+  installCrashHook({report: async (crash) => (await crashReporter())?.report(crash)}, program);
   return log;
 }

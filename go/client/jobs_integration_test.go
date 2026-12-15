@@ -15,6 +15,7 @@ import (
 	client "github.com/openabstractions/abstraction-facade/go/client"
 	host "github.com/openabstractions/abstraction-facade/go/runtime"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
+	"github.com/openabstractions/abstraction-job/go/abstraction/job/recipes"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
 )
 
@@ -72,34 +73,35 @@ func TestResolvedGoJobsSurviveServiceRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	required := []string{acceptanceprovider.GuaranteeServiceRestart}
-	c, err := client.New(options.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{Guarantees: required, Scope: client.ScopeLocal})
+	binding, err := client.New(options.Endpoint).ResolveService(ctx, client.JobAcceptanceContract, client.Requirements{Guarantees: required, Scope: client.ScopeLocal})
 	if err != nil {
 		t.Fatal(err)
 	}
-	window, err := c.GetHistoryWindow(ctx)
+	window, err := api.NewRecoverableAcceptanceClient(binding.Transport()).WithContext(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := api.RequestIdentity{Key: "persisted-before-send", HistoryEpoch: window.HistoryEpoch}
-	accepted, err := c.Submit(ctx, api.Submission{Identity: id, Kind: "download", Spec: []byte(`{"source":"test"}`)})
-	if err != nil || accepted.Outcome != api.AcceptanceOutcomeAccepted {
+	accepted, err := recipes.Submit(ctx, binding.Transport(), recipes.SubmitInput{Guarantees: required, Owner: window.LogicalOwner,
+		Submission: api.Submission{Identity: id, Kind: "download", Spec: []byte(`{"source":"test"}`)}})
+	if err != nil || accepted.Receipt == nil {
 		t.Fatalf("acceptance: %+v %v", accepted, err)
 	}
 	stop()
 	runJobHost(t, options)
-	recovered, err := client.NewJobs(c.Endpoint(), client.JobsOptions{ExpectedOwner: accepted.Receipt.LogicalOwner, RequiredGuarantees: required})
+	restored, err := client.New(options.Endpoint).RestoreBinding(ctx, client.JobAcceptanceContract, binding.Reference())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, binding := range []*client.JobsClient{c, recovered} {
-		result, err := binding.Reconcile(ctx, id)
-		if err != nil || result.Receipt == nil || result.Receipt.OperationID != accepted.Receipt.OperationID {
+	for _, transport := range []recipes.Transport{binding.Transport(), restored.Transport()} {
+		result, err := recipes.Reconcile(ctx, transport, recipes.ReconcileInput{Identity: id, Owner: accepted.Owner})
+		if err != nil || result.Result.Receipt == nil || result.Result.Receipt.OperationID != accepted.Receipt.OperationID {
 			t.Fatalf("restart recovery: %+v %v", result, err)
 		}
 	}
-	result, err := recovered.CancelWork(ctx, id)
-	if err != nil || result.Outcome != api.CancellationOutcomeRequested {
-		t.Fatalf("explicit cancellation: %+v %v", result, err)
+	cancelled, err := recipes.Cancel(ctx, restored.Transport(), recipes.CancelInput{Identity: id, Owner: accepted.Owner})
+	if err != nil || cancelled.Outcome != api.CancellationOutcomeRequested {
+		t.Fatalf("explicit cancellation: %+v %v", cancelled, err)
 	}
 	_, err = client.New(options.Endpoint).ResolveJobAcceptance(ctx, client.Requirements{Guarantees: []string{"unprovided"}})
 	var refusal *client.ResolutionError

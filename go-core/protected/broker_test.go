@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openabstractions/abstraction-facade/go-core/internal/personfolders"
+	"github.com/openabstractions/abstraction-identity/testisolation/personfolders"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 )

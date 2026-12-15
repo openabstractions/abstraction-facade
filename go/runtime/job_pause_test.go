@@ -116,11 +116,11 @@ func TestPauseAndResumeReachTheUnit(t *testing.T) {
 	ctx, cancel := testContext(t)
 	defer cancel()
 	m := fixtureMachine(t, o.Endpoint)
-	jobs, err := m.ResolveJobAcceptance(ctx, client.Requirements{})
+	jobs, err := m.ResolveService(ctx, client.JobAcceptanceContract, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	window, err := jobs.GetHistoryWindow(ctx)
+	window, err := api.NewRecoverableAcceptanceClient(jobs.Transport()).WithContext(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestPauseAndResumeReachTheUnit(t *testing.T) {
 			Sources: []request.Source{{Scheme: "http", Locator: server.URL + "/" + name}}})
 		set.Members = append(set.Members, api.SetMember{Submission: api.Submission{Identity: api.RequestIdentity{Key: name, HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: spec}})
 	}
-	accepted, err := jobs.SubmitSet(ctx, set)
+	accepted, err := api.NewRecoverableAcceptanceClient(jobs.Transport()).WithContext(ctx).SubmitSet(set)
 	if err != nil || accepted.Outcome != api.AcceptanceOutcomeAccepted || len(accepted.Receipts) != 3 {
 		t.Fatalf("submit set: %+v %v", accepted, err)
 	}
@@ -144,7 +144,7 @@ func TestPauseAndResumeReachTheUnit(t *testing.T) {
 	}
 	observe := func(name string) api.OperationSnapshot {
 		t.Helper()
-		v, err := jobs.ObserveWork(ctx, byName[name].Identity)
+		v, err := api.NewOperationControlClient(jobs.Transport()).WithContext(ctx).ObserveWork(byName[name].Identity)
 		if err != nil || v.Snapshot == nil {
 			t.Fatalf("observe %s: %+v %v", name, v, err)
 		}
@@ -198,7 +198,7 @@ func TestPauseAndResumeReachTheUnit(t *testing.T) {
 			t.Fatalf("%s ended while paused: %+v", name, s)
 		}
 	}
-	tree, err := operatorClient.ReadAccountUnit(ctx, head)
+	tree, err := operatorClient.WithContext(ctx).ReadAccountUnit(head)
 	if err != nil || tree.Outcome != api.ObservationOutcomeObserved || len(tree.Nodes) != 3 {
 		t.Fatalf("read the unit: %+v %v", tree, err)
 	}
@@ -234,7 +234,7 @@ func TestPauseAndResumeReachTheUnit(t *testing.T) {
 	}
 	var got []byte
 	for {
-		read, err := jobs.ReadResult(ctx, byName["big.bin"].Identity, int64(len(got)), 65536)
+		read, err := api.NewOperationControlClient(jobs.Transport()).WithContext(ctx).ReadResult(byName["big.bin"].Identity, int64(len(got)), 65536)
 		if err != nil || read.Chunk == nil {
 			t.Fatalf("read the big file at %d: %+v %v", len(got), read, err)
 		}
@@ -288,18 +288,18 @@ func TestPauseAndResumeAreDecidedByTheCancelRule(t *testing.T) {
 		defer server.Close()
 		defer close(release)
 		m := fixtureMachine(t, o.Endpoint)
-		jobs, err := m.ResolveJobAcceptance(ctx, client.Requirements{})
+		jobs, err := m.ResolveService(ctx, client.JobAcceptanceContract, client.Requirements{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		window, err := jobs.GetHistoryWindow(ctx)
+		window, err := api.NewRecoverableAcceptanceClient(jobs.Transport()).WithContext(ctx).GetHistoryWindow()
 		if err != nil {
 			t.Fatal(err)
 		}
 		spec := request.Encode(&request.Request{Artifact: request.Artifact{Digest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("held"))), Size: 4},
 			Sources: []request.Source{{Scheme: "http", Locator: server.URL + "/held"}}})
 		id := api.RequestIdentity{Key: "held", HistoryEpoch: window.HistoryEpoch}
-		accepted, err := jobs.Submit(ctx, api.Submission{Identity: id, Kind: "download", Spec: spec})
+		accepted, err := api.NewRecoverableAcceptanceClient(jobs.Transport()).WithContext(ctx).Submit(api.Submission{Identity: id, Kind: "download", Spec: spec})
 		if err != nil || accepted.Receipt == nil {
 			t.Fatalf("submit %+v %v", accepted, err)
 		}
@@ -311,7 +311,7 @@ func TestPauseAndResumeAreDecidedByTheCancelRule(t *testing.T) {
 		operator := api.NewJobOperatorClient(jobBinding.Transport().WithContext(ctx))
 		unpaused := func() {
 			t.Helper()
-			v, err := jobs.ObserveWork(ctx, id)
+			v, err := api.NewOperationControlClient(jobs.Transport()).WithContext(ctx).ObserveWork(id)
 			if err != nil || v.Snapshot == nil || v.Snapshot.Waiting == "intent:paused" {
 				t.Fatalf("a refused call changed the work: %+v %v", v, err)
 			}

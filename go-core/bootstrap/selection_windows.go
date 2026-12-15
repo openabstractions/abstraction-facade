@@ -191,5 +191,5 @@ func selectWindowsInstallation(ctx context.Context, sid, endpointName string, fr
 	if err := ctx.Err(); err != nil {
 		return Selection{}, err
 	}
-	return Selection{Endpoint: endpointName, EndpointFromEnvironment: fromEnvironment, Server: listen.ServerExpectation{Principal: identity.User{Kind: "windows", SID: sid, UID: -1, GID: -1}, Program: chosen.program()}}, nil
+	return Selection{Endpoint: endpointName, EndpointFromEnvironment: fromEnvironment, Server: listen.ServerExpectation{Principal: identity.User{Kind: "windows", SID: sid, UID: -1, GID: -1}, Program: chosen.program(), RuntimeSigned: !fromEnvironment}}, nil
 }

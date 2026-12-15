@@ -41,11 +41,11 @@ func TestPrimaryFacadeAbsenceCreatesNoProviders(t *testing.T) {
 			return err
 		},
 		"jobs": func(ctx context.Context) error {
-			_, err := m.ResolveJobAcceptance(ctx, abstraction.Requirements{})
+			_, err := m.ResolveService(ctx, abstraction.JobAcceptanceContract, abstraction.Requirements{})
 			return err
 		},
 		"operations": func(ctx context.Context) error {
-			_, err := m.ResolveJobOperations(ctx, abstraction.Requirements{})
+			_, err := m.ResolveService(ctx, abstraction.JobOperationsContract, abstraction.Requirements{})
 			return err
 		},
 	} {

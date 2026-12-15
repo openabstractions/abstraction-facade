@@ -16,7 +16,7 @@ import (
 // resolveActivating is the resolver call of default discovery. On Windows/Linux,
 // when an installation was selected and its resolver endpoint does not exist,
 // it runs that installation's `openabstractions start` once within the
-// caller's budget and asks again. After a failed start, the Machine's
+// activation budget and asks again within the caller's own time. After a failed start, the Machine's
 // resolvers report that failure without starting again until its retry time. An explicit endpoint (including one named by
 // ABSTRACTION_RUNTIME_ENDPOINT), a missing installation, a refused connection
 // and an untrusted server are reported as they are. The returned context
@@ -44,15 +44,12 @@ func (m *Machine) resolveActivating(caller, ctx context.Context, resolver *Clien
 		cancelBudget()
 		return wire.ResolveResult{}, ctx, func() {}, errors.Join(err, activation)
 	}
-	// The retry consumes what remains of the activation budget, including when
-	// the caller supplied no deadline. Keep both owners alive until completion.
-	retry, cancelRetry := context.WithTimeout(budget, 2*time.Second)
-	cancel := func() { cancelRetry(); cancelBudget() }
-	result, err = resolver.Resolve(retry, request)
-	if err != nil {
-		cancel()
-	}
-	return result, retry, cancel, err
+	// The start used the activation budget. The runtime it started answers
+	// within the caller's own deadline, or as long as it answers when the
+	// caller gave none.
+	cancelBudget()
+	result, err = resolver.Resolve(caller, request)
+	return result, caller, func() {}, err
 }
 
 // activates reports an absent resolver endpoint of a selected installation, on

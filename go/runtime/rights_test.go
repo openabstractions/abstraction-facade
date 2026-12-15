@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	storageapi "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	"os"
 	"path/filepath"
 	"testing"
@@ -49,7 +50,7 @@ func TestResolvedRightsEnforceStorage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		denied, err := content.Open(ctx, digest)
+		denied, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Open(digest)
 		if err != nil || denied.Outcome.String() != "forbidden" {
 			t.Fatalf("initial %+v %v", denied, err)
 		}
@@ -70,12 +71,12 @@ func TestResolvedRightsEnforceStorage(t *testing.T) {
 		if err != nil || granted.Outcome.String() != "permitted" {
 			t.Fatalf("decision %+v %v", granted, err)
 		}
-		opened, err := content.Open(ctx, digest)
+		opened, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Open(digest)
 		if err != nil || opened.Resource == nil {
 			t.Fatalf("authorized %+v %v", opened, err)
 		}
 		resource := *opened.Resource
-		page, err := content.Read(ctx, resource, 0, 65536)
+		page, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Read(resource.Handle, 0, 65536)
 		if err != nil || page.Chunk == nil || string(page.Chunk.Data) != string(body) {
 			t.Fatalf("content %+v %v", page, err)
 		}
@@ -86,16 +87,16 @@ func TestResolvedRightsEnforceStorage(t *testing.T) {
 		if err != nil || revoked.Outcome.String() == "permitted" || revoked.PolicyRevision == granted.PolicyRevision {
 			t.Fatalf("revoke %+v %v", revoked, err)
 		}
-		page, err = content.Read(ctx, resource, 0, 1)
+		page, err = storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Read(resource.Handle, 0, 1)
 		if err != nil || page.Outcome.String() != "forbidden" {
 			t.Fatalf("revoked read %+v %v", page, err)
 		}
 		f.outage(t, h)
-		page, err = content.Read(ctx, resource, 0, 1)
+		page, err = storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Read(resource.Handle, 0, 1)
 		if err != nil || page.Outcome.String() != "unavailable" {
 			t.Fatalf("policy outage %+v %v", page, err)
 		}
-		closed, err := content.Close(ctx, resource)
+		closed, err := storageapi.NewContentReaderClient(content.Transport().WithContext(ctx)).Close(resource.Handle)
 		if err != nil || closed.Outcome.String() != "closed" {
 			t.Fatalf("release during outage %+v %v", closed, err)
 		}

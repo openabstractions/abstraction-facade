@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -17,11 +18,11 @@ import (
 	oaruntime "github.com/openabstractions/abstraction-facade/go/runtime"
 	identity "github.com/openabstractions/abstraction-identity"
 	model "github.com/openabstractions/abstraction-model/go"
-	modelclient "github.com/openabstractions/abstraction-model/go/client"
+	modelclient "github.com/openabstractions/abstraction-model/go/abstraction/model/api"
 	modelservice "github.com/openabstractions/abstraction-model/go/service"
 	router "github.com/openabstractions/abstraction-router/go"
 	rwire "github.com/openabstractions/abstraction-router/go/abstraction/router"
-	routerclient "github.com/openabstractions/abstraction-router/go/client"
+	routerclient "github.com/openabstractions/abstraction-router/go/abstraction/router"
 	routerservice "github.com/openabstractions/abstraction-router/go/service"
 )
 
@@ -90,14 +91,17 @@ func TestChatGrantAloneReadsOfferAndFit(t *testing.T) {
 	routerDone := make(chan error, 1)
 	go func() { routerDone <- rh.Serve(rctx) }()
 	defer func() { stopRouter(); <-routerDone }()
-	offered, err := routerclient.NewWithTransport(listen.FrameClient{Endpoint: routerEndpoint}).Offer(routerclient.OfferRequest{Placement: routerclient.PlacementHosted, Reserve: 4096, Fresh: true})
+	offered, err := routerclient.NewRouterClient(listen.FrameClient{Endpoint: routerEndpoint}).Offer(routerclient.OfferRequest{Placement: routerclient.PlacementHosted, Reserve: 4096, Fresh: true})
 	if err != nil || offered.Outcome != rwire.OfferOutcomeOffered {
 		t.Fatalf("chat grant Offer = %+v, %v", offered, err)
 	}
 
+	catalogue := modelservice.NewCatalogue("fixture", "1", []modelservice.Offer{{Model: "fixture-chat", Title: "Fixture chat", License: "MIT", Chat: true,
+		Files: []modelservice.OfferFile{{Name: "fixture-chat.gguf", Digest: "sha256:" + strings.Repeat("a", 64), Size: 1 << 30}}}})
 	sources := modelservice.CatalogSources{
-		Pool:   func(context.Context) (int64, error) { return 1 << 40, nil },
-		Served: func(context.Context, string) ([]modelservice.ServedFamily, error) { return nil, nil },
+		Catalogue: func(context.Context) (modelservice.Catalogue, error) { return catalogue, nil },
+		Pool:      func(context.Context) (int64, error) { return 1 << 40, nil },
+		Served:    func(context.Context, string) ([]modelservice.ServedFamily, error) { return nil, nil },
 	}
 	fit := func(policy routerservice.Policy) modelclient.FitResult {
 		t.Helper()
@@ -113,7 +117,7 @@ func TestChatGrantAloneReadsOfferAndFit(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- mh.Serve(mctx) }()
 		defer func() { stop(); <-done }()
-		got, err := modelclient.NewWithTransport(listen.FrameClient{Endpoint: endpoint}).FitContext(ctx, modelclient.CatalogUseCode)
+		got, err := modelclient.NewModelCatalogClient(listen.FrameClient{Endpoint: endpoint}).WithContext(ctx).Fit(modelclient.CatalogUseCode)
 		if err != nil {
 			t.Fatal(err)
 		}

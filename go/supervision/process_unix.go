@@ -147,6 +147,8 @@ func unsupportedOption(o Options) string {
 		return "AppCapability"
 	case o.AllowBreakaway:
 		return "AllowBreakaway"
+	case o.HoldJob:
+		return "HoldJob"
 	case o.BeforeRun != nil:
 		return "BeforeRun"
 	case o.InheritConsole:

@@ -14,12 +14,17 @@ export interface Started extends ResolvedSink {
   warn(message: string, attrs?: Record<string, string>): boolean;
   /** Queues one record at levelError. */
   error(message: string, attrs?: Record<string, string>): boolean;
+  /**
+   * Waits until the sink is bound, for up to timeout milliseconds (none: as
+   * long as the runtime answers). Rejects with ResolutionError.
+   */
+  check(timeout?: number): Promise<void>;
 }
 
 /**
  * Sends this program's records to abstraction.logging/sink@1 and reports its crash through
  * abstraction.logging/crash@1. The console's debug, info, warn, error and log also queue a
- * record each until Started's close. With no runtime it rejects with
- * ResolutionError and installs nothing.
+ * record each until Started's close. It resolves at once and never rejects
+ * for an absent runtime; Started's check reports the resolution error.
  */
 export declare function start(program: string, options?: {machine?: Machine | null}): Promise<Started>;

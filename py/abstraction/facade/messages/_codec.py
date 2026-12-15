@@ -175,6 +175,13 @@ class WakeBlocked(_StrEnum):
     WAKE_UNSUPPORTED = "wake_unsupported"
     APP_CLOSED = "app_closed"
     HOP_LIMIT = "hop_limit"
+    WORK_NOT_ALLOWED = "work_not_allowed"
+
+
+class ChatActivity(_StrEnum):
+    IDLE = "idle"
+    BUSY = "busy"
+    WAITING_FOR_PERSON = "waiting_for_person"
 
 
 class DeliveryObservationOutcome(_StrEnum):
@@ -349,6 +356,21 @@ class RemoteOrigin:
 
 
 @dataclasses.dataclass(kw_only=True)
+class ServiceEvent:
+    """One service's record for one party: service names the producing service,
+    subject names the thing in that service the record is about, and state is
+    that thing's current state in the service's own words. OpenAbstractions
+    writes every field from the producing service's own record; no app or peer
+    writes one. The party acts through the producing service's own call. A
+    party's inbox holds one record per service and subject, replaced by its
+    newer state."""
+
+    service: str = ""
+    subject: str = ""
+    state: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class MessageRef:
     """A peer-qualified canonical locator. It supplies no permission, body access
     or terminal authority."""
@@ -359,12 +381,14 @@ class MessageRef:
 
 @dataclasses.dataclass(kw_only=True)
 class InboxQuery:
-    """Local listing omits peer_key, receiver and pairing_epoch. Paired listing
-    requires one exact active peer_key and exact app:<receiver>; both runtimes
-    quietly authorize that target before pagination. Other receivers cannot
-    affect its rows or cursor. Local callers omit pairing_epoch; the source
-    supplies its frozen pairing transcript, which must match the remote leaf's
-    current epoch. Cursor binds native observer, peer, epoch and receiver."""
+    """Local listing omits peer_key and pairing_epoch. A local receiver app:<name>
+    keeps only that app's rows of the listing the caller gets without it. Paired
+    listing requires one exact active peer_key and exact app:<receiver>; both
+    runtimes quietly authorize that target before pagination. Other receivers
+    cannot affect its rows or cursor. Local callers omit pairing_epoch; the
+    source supplies its frozen pairing transcript, which must match the remote
+    leaf's current epoch. Cursor binds native observer, peer, epoch and
+    receiver."""
 
     cursor: str = ""
     peer_key: str = ""
@@ -454,6 +478,7 @@ class SendResult:
     chat_title: str = ""
     loop_replies: int = 0
     wake_blocked: WakeBlocked | None = None
+    receiver_activity: ChatActivity | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -497,7 +522,7 @@ class StopResult:
     """page means the receiver start this question woke is stopped: its attempt is
     marked stopped and a running turn is cancelled. conflict means no start of
     this question is pending or running. Stopping withdraws no permit and
-    changes no message."""
+    changes no message. InterruptTurn's doc states what its outcomes mean."""
 
     outcome: Outcome | None = None
     reason: str = ""
@@ -528,8 +553,10 @@ class FullToolsRequest:
 class FullToolsResult:
     """question is the open Asks question's id, set with pending, which the agent
     tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed
-    means the person allowed this sender's messages full use of the caller's
-    tools in this one thread until until_unix_ms. pending means the person's
+    means a Rights rule lets this sender chat's messages use the caller's tools
+    in full: the person's Allow for the sender chat or for the sender program,
+    which lasts until the person turns it off or either app is removed. The
+    current runtime leaves until_unix_ms absent. pending means the person's
     question is open. not_allowed means no answer allows it: never asked, Not
     now, expired or closed. forbidden means the caller does not own the chat or
     the two chats share no thread. The answer grants no Messages, Rights or
@@ -653,6 +680,7 @@ class Inbox:
     hints: list[str] = dataclasses.field(default_factory=list)
     last_exchanged_unix_ms: int = 0
     wake_blocked: WakeBlocked | None = None
+    activity: ChatActivity | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -666,9 +694,21 @@ class AgentApplication:
 
 
 @dataclasses.dataclass(kw_only=True)
+class AgentApplications:
+    """The agent applications the caller can message now or may ask the person to
+    message, by program and sanitized registration title, in registration order.
+    The caller's own image is left out. Reading it grants nothing."""
+
+    outcome: Outcome | None = None
+    agent_applications: list[AgentApplication] = dataclasses.field(default_factory=list)
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class ProgramChats:
-    """The number of other reachable chats of one registered program that a local
-    listing counts instead of listing. It names no chat, title or context."""
+    """The number of other reachable chats of one registered program, a count
+    earlier runtimes gave instead of listing them. The current runtime lists
+    every chat and returns no ProgramChats. It names no chat, title or context."""
 
     program: str = ""
     chats: int = 0
@@ -742,7 +782,7 @@ class InboxPage:
     outage returns unavailable with no partial page. A local listing returns
     every chat of the programs the caller may message, by program, title and
     context, each with last_exchanged_unix_ms when it exchanged a message with
-    the caller. other_chats stays empty on a local listing."""
+    the caller. The current runtime leaves other_chats empty on every listing."""
 
     outcome: Outcome | None = None
     cursor: str = ""
@@ -765,7 +805,9 @@ class Header:
     identifies the original acceptance; paired reference qualifies it with the
     owner peer. Delivery is independent of a question TaskState. Sanitized
     untrusted assistant-audience metadata. Contains no body or acknowledgment
-    authority. Local sender and receiver are registered app resources derived by
+    authority. event occurs only on a note OpenAbstractions writes for another
+    service; that note has an empty body and its from is the app whose act it
+    records. Local sender and receiver are registered app resources derived by
     OA. A remote_origin supplies the authenticated peer separately from
     unverified origin labels; from is then a claimed application label.
     reference is the receiving runtime's canonical locator. A foreign
@@ -790,6 +832,7 @@ class Header:
     delivery: Delivery | None = None
     undelivered: UndeliveredReason | None = None
     count: int | None = None
+    event: ServiceEvent | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1177,6 +1220,25 @@ class _MessagesPersonTurnArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _MessagesTurnActivityArguments:
+    instance: str = ""
+    source_context: str = ""
+    activity: ChatActivity | str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesInterruptTurnArguments:
+    instance: str = ""
+    source_context: str = ""
+    message_id: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesAgentApplicationsListArguments:
+    pass
+
+
+@dataclasses.dataclass(kw_only=True)
 class _BoxChatsOpenArguments:
     chat_id: str = ""
 
@@ -1312,6 +1374,21 @@ class _MessagesPersonTurnResult:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _MessagesTurnActivityResult:
+    value: TurnWakeResult = dataclasses.field(default_factory=TurnWakeResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesInterruptTurnResult:
+    value: StopResult = dataclasses.field(default_factory=StopResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _MessagesAgentApplicationsListResult:
+    value: AgentApplications = dataclasses.field(default_factory=AgentApplications)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _BoxChatsOpenResult:
     value: BoxChatReply = dataclasses.field(default_factory=BoxChatReply)
 
@@ -1427,6 +1504,42 @@ def _write_remote_origin(out, v, depth):
     _esc(out, "claim")
     out += b": "
     _write_origin_claim(out, v.claim, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_service_event(out, v, depth):
+    if isinstance(v.service, str):
+        _size = len(v.service.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.service, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.service): raise Refusal("bad_value", 0)
+    if isinstance(v.subject, str):
+        _size = len(v.subject.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.subject, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.subject): raise Refusal("bad_value", 0)
+    if isinstance(v.state, str):
+        _size = len(v.state.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 32: raise Refusal("bad_value", 0)
+    if isinstance(v.state, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.state): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "service")
+    out += b": "
+    _esc(out, v.service)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "subject")
+    out += b": "
+    _esc(out, v.subject)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "state")
+    out += b": "
+    _esc(out, v.state)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -1699,6 +1812,9 @@ def _write_send_result(out, v, depth):
     if v.wake_blocked is not None:
         if not isinstance(v.wake_blocked, str):
             raise Refusal("wrong_type", 0)
+    if v.receiver_activity is not None:
+        if not isinstance(v.receiver_activity, str):
+            raise Refusal("wrong_type", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -1791,6 +1907,13 @@ def _write_send_result(out, v, depth):
         _esc(out, "wake_blocked")
         out += b": "
         _esc(out, v.wake_blocked)
+    if v.receiver_activity is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "receiver_activity")
+        out += b": "
+        _esc(out, v.receiver_activity)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2275,6 +2398,9 @@ def _write_inbox(out, v, depth):
     if v.wake_blocked is not None:
         if not isinstance(v.wake_blocked, str):
             raise Refusal("wrong_type", 0)
+    if v.activity is not None:
+        if not isinstance(v.activity, str):
+            raise Refusal("wrong_type", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2353,6 +2479,13 @@ def _write_inbox(out, v, depth):
         _esc(out, "wake_blocked")
         out += b": "
         _esc(out, v.wake_blocked)
+    if v.activity is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "activity")
+        out += b": "
+        _esc(out, v.activity)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2377,6 +2510,39 @@ def _write_agent_application(out, v, depth):
     _esc(out, "title")
     out += b": "
     _esc(out, v.title)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_agent_applications(out, v, depth):
+    if isinstance(v.agent_applications, list):
+        _size = len(v.agent_applications)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "agent_applications")
+    out += b": "
+    _write_list(out, v.agent_applications, depth + 1, _write_agent_application)
+    if v.reason:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "reason")
+        out += b": "
+        _esc(out, v.reason)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2827,6 +2993,13 @@ def _write_header(out, v, depth):
         _esc(out, "count")
         out += b": "
         _num(out, v.count)
+    if v.event is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "event")
+        out += b": "
+        _write_service_event(out, v.event, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4111,6 +4284,81 @@ def _write_oa_messages_person_turn_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_messages_turn_activity_arguments(out, v, depth):
+    if isinstance(v.instance, str):
+        _size = len(v.instance.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.instance, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise Refusal("bad_value", 0)
+    if isinstance(v.source_context, str):
+        _size = len(v.source_context.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.source_context, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise Refusal("bad_value", 0)
+    if not isinstance(v.activity, str):
+        raise Refusal("wrong_type", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "instance")
+    out += b": "
+    _esc(out, v.instance)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "source_context")
+    out += b": "
+    _esc(out, v.source_context)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "activity")
+    out += b": "
+    _esc(out, v.activity)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_interrupt_turn_arguments(out, v, depth):
+    if isinstance(v.instance, str):
+        _size = len(v.instance.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.instance, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise Refusal("bad_value", 0)
+    if isinstance(v.source_context, str):
+        _size = len(v.source_context.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.source_context, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise Refusal("bad_value", 0)
+    if isinstance(v.message_id, str):
+        _size = len(v.message_id.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.message_id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.message_id): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "instance")
+    out += b": "
+    _esc(out, v.instance)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "source_context")
+    out += b": "
+    _esc(out, v.source_context)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "message_id")
+    out += b": "
+    _esc(out, v.message_id)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_agent_applications_list_arguments(out, v, depth):
+    out += b"{"
+    out += b"}"
+
+
 def _write_oa_box_chats_open_arguments(out, v, depth):
     if isinstance(v.chat_id, str):
         _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
@@ -4480,6 +4728,42 @@ def _write_oa_messages_person_turn_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_turn_wake_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_turn_activity_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_turn_wake_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_interrupt_turn_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_stop_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_messages_agent_applications_list_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_agent_applications(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -5228,6 +5512,68 @@ def _read_remote_origin(r):
     return v
 
 
+def _read_service_event(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ServiceEvent()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "service":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.service = r.string()
+            elif key == "subject":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.subject = r.string()
+            elif key == "state":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.state = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.service.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.service): raise r.refuse("bad_value")
+    _size = len(v.subject.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.subject): raise r.refuse("bad_value")
+    _size = len(v.state.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 32: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.state): raise r.refuse("bad_value")
+    return v
+
+
 def _read_message_ref(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -5621,6 +5967,11 @@ def _read_send_result(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8192
                 v.wake_blocked = r.string()
+            elif key == "receiver_activity":
+                if seen & 16384:
+                    raise r.refuse("duplicate_field")
+                seen |= 16384
+                v.receiver_activity = r.string()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -5657,6 +6008,8 @@ def _read_send_result(r):
         raise r.refuse("bad_enum") from None
     if v.wake_blocked is not None:
         v.wake_blocked = _open_enum(WakeBlocked, v.wake_blocked)
+    if v.receiver_activity is not None:
+        v.receiver_activity = _open_enum(ChatActivity, v.receiver_activity)
     return v
 
 
@@ -6413,6 +6766,11 @@ def _read_inbox(r):
                     raise r.refuse("duplicate_field")
                 seen |= 2048
                 v.wake_blocked = r.string()
+            elif key == "activity":
+                if seen & 4096:
+                    raise r.refuse("duplicate_field")
+                seen |= 4096
+                v.activity = r.string()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -6457,6 +6815,8 @@ def _read_inbox(r):
             raise r.refuse("bad_enum") from None
     if v.wake_blocked is not None:
         v.wake_blocked = _open_enum(WakeBlocked, v.wake_blocked)
+    if v.activity is not None:
+        v.activity = _open_enum(ChatActivity, v.activity)
     return v
 
 
@@ -6509,6 +6869,68 @@ def _read_agent_application(r):
     if _size < 1 or _size > 68: raise r.refuse("bad_value")
     _size = len(v.title.encode("utf-8", "surrogatepass"))
     if _size > 800: raise r.refuse("bad_value")
+    return v
+
+
+def _read_agent_applications(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = AgentApplications()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "agent_applications":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.agent_applications = _read_list(r, _read_agent_application)
+            elif key == "reason":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.agent_applications)
+    if _size > 64: raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
     return v
 
 
@@ -7078,6 +7500,11 @@ def _read_header(r):
                     raise r.refuse("duplicate_field")
                 seen |= 262144
                 v.count = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "event":
+                if seen & 524288:
+                    raise r.refuse("duplicate_field")
+                seen |= 524288
+                v.event = _read_service_event(r)
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -9182,6 +9609,154 @@ def _read_oa_messages_person_turn_arguments(r):
     return v
 
 
+def _read_oa_messages_turn_activity_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesTurnActivityArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "instance":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.instance = r.string()
+            elif key == "source_context":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.source_context = r.string()
+            elif key == "activity":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.activity = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.instance.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise r.refuse("bad_value")
+    _size = len(v.source_context.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise r.refuse("bad_value")
+    v.activity = _open_enum(ChatActivity, v.activity)
+    return v
+
+
+def _read_oa_messages_interrupt_turn_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesInterruptTurnArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "instance":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.instance = r.string()
+            elif key == "source_context":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.source_context = r.string()
+            elif key == "message_id":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.message_id = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.instance.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.instance): raise r.refuse("bad_value")
+    _size = len(v.source_context.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.source_context): raise r.refuse("bad_value")
+    _size = len(v.message_id.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.message_id): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_messages_agent_applications_list_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesAgentApplicationsListArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if False:
+                pass
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    return v
+
+
 def _read_oa_box_chats_open_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -10215,6 +10790,123 @@ def _read_oa_messages_person_turn_result(r):
     return v
 
 
+def _read_oa_messages_turn_activity_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesTurnActivityResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_turn_wake_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_messages_interrupt_turn_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesInterruptTurnResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_stop_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_messages_agent_applications_list_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _MessagesAgentApplicationsListResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_agent_applications(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_box_chats_open_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -10385,6 +11077,7 @@ _JSON_RECORDS = {
     ObserveDeliveryResult: (_write_observe_delivery_result, _read_observe_delivery_result),
     OriginClaim: (_write_origin_claim, _read_origin_claim),
     RemoteOrigin: (_write_remote_origin, _read_remote_origin),
+    ServiceEvent: (_write_service_event, _read_service_event),
     MessageRef: (_write_message_ref, _read_message_ref),
     InboxQuery: (_write_inbox_query, _read_inbox_query),
     SendRequest: (_write_send_request, _read_send_request),
@@ -10402,6 +11095,7 @@ _JSON_RECORDS = {
     ChatInboxChange: (_write_chat_inbox_change, _read_chat_inbox_change),
     Inbox: (_write_inbox, _read_inbox),
     AgentApplication: (_write_agent_application, _read_agent_application),
+    AgentApplications: (_write_agent_applications, _read_agent_applications),
     ProgramChats: (_write_program_chats, _read_program_chats),
     LoopStop: (_write_loop_stop, _read_loop_stop),
     LoopPair: (_write_loop_pair, _read_loop_pair),
@@ -10507,16 +11201,41 @@ def _service_request(service, method, arguments, timeout_ms=None):
     return frame
 
 
+# identity's ipc_client_max_frame: no client binding sends a larger request in
+# one frame, and a request in parts never carries timeout_ms.
+_SERVICE_CLIENT_MAX_FRAME = 2097152
+_SERVICE_TIMED = []
+
+
+def _service_timed():
+    """The bytes the encoder writes in place of a request's closing LF and }
+    when it carries timeout_ms, up to the value, and the closing bytes."""
+    if not _SERVICE_TIMED:
+        plain = _service_request("a.b/c@1", "M", b"{}")
+        timed = _service_request("a.b/c@1", "M", b"{}", timeout_ms=0)
+        # The encoder writes timeout_ms last; split its known final zero only.
+        if not (plain.endswith(b"\n}") and timed.startswith(plain[:-2]) and timed.endswith(b'"timeout_ms": 0\n}')):
+            raise Refusal("missing_field", 0)
+        _SERVICE_TIMED.extend((timed[len(plain) - 2:-3], timed[-2:]))
+    return _SERVICE_TIMED
+
+
 def _service_exchange(transport, service, method, arguments):
+    # One encoded request is the frame that is sent. A transport that reads
+    # timeout_ms gets its timed form only for a request that fits one frame.
     frame = _service_request(service, method, arguments)
     exchange = getattr(transport, "_exchange_frame_timed", None)
     if exchange is None:
         return transport.exchange_frame(frame)
-    timed = _service_request(service, method, arguments, timeout_ms=0)
-    # The encoder writes timeout_ms last. Split its known final zero only.
-    if not timed.endswith(b'"timeout_ms": 0\n}'):
+    insert, tail = _service_timed()
+    limit = getattr(transport, "max_frame", None)
+    if type(limit) is not int or not 0 < limit <= _SERVICE_CLIENT_MAX_FRAME:
+        limit = _SERVICE_CLIENT_MAX_FRAME
+    if len(frame) + len(insert) + 10 > limit:
+        return transport.exchange_frame(frame)
+    if not frame.endswith(tail):
         raise Refusal("missing_field", 0)
-    return exchange(frame, timed[:-3], timed[-2:])
+    return exchange(frame, frame[:-len(tail)] + insert, tail)
 
 
 def _service_check(kind, value, depth=0):
@@ -10566,6 +11285,16 @@ def _service_check(kind, value, depth=0):
                 _service_check(field_kind, item, depth + 1)
     if not valid:
         raise Refusal("wrong_type", 0)
+
+
+def _with_call_wait(transport, wait_ms):
+    # The transport with its own time limit widened by wait_ms, the time the
+    # receiver may hold this call's reply, when it offers with_call_wait as
+    # abstraction.ipc.FrameTransport does; any other transport is unchanged.
+    widen = getattr(transport, "with_call_wait", None)
+    if widen is None or type(wait_ms) is not int or wait_ms <= 0:
+        return transport
+    return widen(wait_ms)
 
 def service_name(frame):
     """Validate envelope/version for routing; dispatchers validate typed arguments."""
@@ -10784,11 +11513,12 @@ _SERVICE_RECORDS = {
     "ObserveDeliveryResult": (ObserveDeliveryResult, [("outcome", "enum", "never"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ]),
     "OriginClaim": (OriginClaim, [("namespace", "string", "never"), ("application", "string", "never"), ("program_label", "string", "never"), ("return_context", "string", "zero"), ]),
     "RemoteOrigin": (RemoteOrigin, [("peer_key", "string", "never"), ("claim", "OriginClaim", "never"), ]),
+    "ServiceEvent": (ServiceEvent, [("service", "string", "never"), ("subject", "string", "never"), ("state", "string", "never"), ]),
     "MessageRef": (MessageRef, [("owner_peer_key", "string", "never"), ("message_id", "string", "never"), ]),
     "InboxQuery": (InboxQuery, [("cursor", "string", "never"), ("peer_key", "string", "zero"), ("pairing_epoch", "string", "zero"), ("receiver", "string", "zero"), ]),
     "SendRequest": (SendRequest, [("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("body", "string", "never"), ("idempotency_key", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("withdraw", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("peer_key", "string", "zero"), ("origin", "OriginClaim", "absent"), ("reply_reference", "MessageRef", "absent"), ("withdraw_reference", "MessageRef", "absent"), ("pairing_epoch", "string", "zero"), ("notify_delivered", "bool", "absent"), ]),
     "ChatSendRequest": (ChatSendRequest, [("request", "SendRequest", "never"), ("return_context", "string", "never"), ]),
-    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
+    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ("wake_blocked", "enum", "absent"), ("receiver_activity", "enum", "absent"), ]),
     "PrepareRequest": (PrepareRequest, [("receiver", "string", "never"), ("body", "string", "never"), ("context", "string", "zero"), ("kind", "enum", "absent"), ("subject", "string", "zero"), ("ttl_ms", "i64", "zero"), ("answer_within_ms", "i64", "zero"), ("context_title", "string", "zero"), ]),
     "PrepareResult": (PrepareResult, [("outcome", "enum", "never"), ("send_request", "SendRequest", "absent"), ("reason", "string", "zero"), ("choices", "list<Inbox>", "zero"), ("chat_title", "string", "zero"), ]),
     "StopResult": (StopResult, [("outcome", "enum", "never"), ("reason", "string", "zero"), ]),
@@ -10799,8 +11529,9 @@ _SERVICE_RECORDS = {
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
     "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ("reason", "string", "zero"), ]),
     "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ("reason", "string", "zero"), ]),
-    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ("last_exchanged_unix_ms", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
+    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ("last_exchanged_unix_ms", "i64", "zero"), ("wake_blocked", "enum", "absent"), ("activity", "enum", "absent"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
+    "AgentApplications": (AgentApplications, [("outcome", "enum", "never"), ("agent_applications", "list<AgentApplication>", "never"), ("reason", "string", "zero"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
     "LoopStop": (LoopStop, [("conversation", "string", "never"), ("id", "string", "never"), ("stopped_at_unix_ms", "i64", "never"), ]),
     "LoopPair": (LoopPair, [("id", "string", "never"), ("first_application", "string", "never"), ("second_application", "string", "never"), ("replies", "i32", "absent"), ("stops", "list<LoopStop>", "never"), ]),
@@ -10808,7 +11539,7 @@ _SERVICE_RECORDS = {
     "LoopRepliesEdit": (LoopRepliesEdit, [("revision", "string", "never"), ("pair", "string", "never"), ("replies", "i32", "absent"), ]),
     "LoopEditResult": (LoopEditResult, [("outcome", "enum", "never"), ]),
     "InboxPage": (InboxPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("inboxes", "list<Inbox>", "never"), ("reason", "string", "zero"), ("needs_permission", "list<AgentApplication>", "zero"), ("other_chats", "list<ProgramChats>", "zero"), ]),
-    "Header": (Header, [("message_id", "string", "never"), ("from_", "string", "never"), ("from_context", "string", "never"), ("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("context_id", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("task_state", "enum", "absent"), ("refused", "bool", "never"), ("reference", "MessageRef", "absent"), ("remote_origin", "RemoteOrigin", "absent"), ("reply_reference", "MessageRef", "absent"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ("count", "i64", "absent"), ]),
+    "Header": (Header, [("message_id", "string", "never"), ("from_", "string", "never"), ("from_context", "string", "never"), ("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("context_id", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("task_state", "enum", "absent"), ("refused", "bool", "never"), ("reference", "MessageRef", "absent"), ("remote_origin", "RemoteOrigin", "absent"), ("reply_reference", "MessageRef", "absent"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ("count", "i64", "absent"), ("event", "ServiceEvent", "absent"), ]),
     "Message": (Message, [("header", "Header", "never"), ("idempotency_key", "string", "never"), ("body", "string", "never"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("revision", "string", "never"), ("messages", "list<Message>", "never"), ("headers", "list<Header>", "never"), ("pending_until_unix_ms", "i64", "zero"), ("reply_until_unix_ms", "i64", "zero"), ("wake", "string", "zero"), ("unread", "i64", "absent"), ("pending_questions", "i64", "absent"), ("oldest_unread_unix_ms", "i64", "absent"), ("newest_unread_unix_ms", "i64", "absent"), ("awaited_replies", "i64", "absent"), ("oldest_wake", "string", "zero"), ]),
     "BoxChatCall": (BoxChatCall, [("chat_id", "string", "never"), ("helper", "string", "never"), ("tool", "string", "never"), ("arguments", "json", "never"), ]),
@@ -10843,6 +11574,9 @@ _SERVICE_RECORDS = {
     "OAMessagesRequestFullToolsArguments": (_MessagesRequestFullToolsArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("request", "FullToolsRequest", "never"), ]),
     "OAMessagesTurnWakeArguments": (_MessagesTurnWakeArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("wake", "string", "never"), ("blocked", "enum", "absent"), ]),
     "OAMessagesPersonTurnArguments": (_MessagesPersonTurnArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ]),
+    "OAMessagesTurnActivityArguments": (_MessagesTurnActivityArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("activity", "enum", "never"), ]),
+    "OAMessagesInterruptTurnArguments": (_MessagesInterruptTurnArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("message_id", "string", "never"), ]),
+    "OAMessagesAgentApplicationsListArguments": (_MessagesAgentApplicationsListArguments, []),
     "OABoxChatsOpenArguments": (_BoxChatsOpenArguments, [("chat_id", "string", "never"), ]),
     "OABoxChatsRetainChatsArguments": (_BoxChatsRetainChatsArguments, [("chats", "list<BoxChat>", "never"), ("complete", "bool", "never"), ]),
     "OABoxChatsCallToolArguments": (_BoxChatsCallToolArguments, [("call", "BoxChatCall", "never"), ]),
@@ -10868,6 +11602,9 @@ _SERVICE_RECORDS = {
     "OAMessagesRequestFullToolsResult": (_MessagesRequestFullToolsResult, [("value", "FullToolsResult", "never"), ]),
     "OAMessagesTurnWakeResult": (_MessagesTurnWakeResult, [("value", "TurnWakeResult", "never"), ]),
     "OAMessagesPersonTurnResult": (_MessagesPersonTurnResult, [("value", "TurnWakeResult", "never"), ]),
+    "OAMessagesTurnActivityResult": (_MessagesTurnActivityResult, [("value", "TurnWakeResult", "never"), ]),
+    "OAMessagesInterruptTurnResult": (_MessagesInterruptTurnResult, [("value", "StopResult", "never"), ]),
+    "OAMessagesAgentApplicationsListResult": (_MessagesAgentApplicationsListResult, [("value", "AgentApplications", "never"), ]),
     "OABoxChatsOpenResult": (_BoxChatsOpenResult, [("value", "BoxChatReply", "never"), ]),
     "OABoxChatsRetainChatsResult": (_BoxChatsRetainChatsResult, [("value", "BoxChatsResult", "never"), ]),
     "OABoxChatsCallToolResult": (_BoxChatsCallToolResult, [("value", "BoxChatReply", "never"), ]),
@@ -10876,13 +11613,16 @@ _SERVICE_RECORDS = {
 
 
 class Messages:
-    """PRIVATE DEVELOPMENT kept-agent communication at the existing native
-    applications host. Codex sender and Claude receiver use separate explicitly
-    kept native launchers. OA derives actors from current
-    account/program/process evidence and never impersonates the person. Durable
-    CAS acceptance, native inbox ownership and person-only pair consent remain
-    receiving authority. Active Wait is the first milestone; reliable idle
-    delivery/rearm and public API freeze remain held."""
+    """Messages between agent chats on this machine and on paired runtimes: a chat
+    sends a note or a question to another app's chat, and OA delivers it, wakes
+    the receiver and carries the reply back. The first calls are InboxOpenChat
+    to bind the caller's chat, Prepare to pick the receiving chat, Send or
+    SendChat to send, Wait to read what arrived, and Reply to answer a question.
+    Use SendChat when InboxOpenChat bound a host chat, so replies reach that
+    chat; use Send when the sending context itself receives the replies. OA
+    derives actors from current account/program/process evidence and never
+    impersonates the person. Durable CAS acceptance, native inbox ownership and
+    person-only pair consent remain receiving authority."""
 
     def observe_delivery(self, reference: MessageRef, pairing_epoch: str) -> ObserveDeliveryResult:
         """Observe body-free delivery evidence for the authenticated original
@@ -11088,11 +11828,43 @@ class Messages:
         raise NotImplementedError
 
     def person_turn(self, instance: str, source_context: str) -> TurnWakeResult:
-        """The actual retained native owner of this inbox records a person turn for
-        its exact chat, resetting its reply-loop count. The keyed Claude host
-        adapter submits it after an empty TurnWake for an admitted composer
-        prompt. It grants, reads and wakes nothing. Remote callers cannot invoke
-        it."""
+        """The retained native owner of this inbox reports that the person started
+        the chat's current turn. The runtime holds it until the next TurnWake
+        for this inbox; an answer to another app's action approval from this
+        chat needs it. It also resets the chat's reply-loop count. It grants and
+        wakes nothing. Remote callers cannot invoke it."""
+        raise NotImplementedError
+
+    def turn_activity(self, instance: str, source_context: str, activity: ChatActivity | str) -> TurnWakeResult:
+        """The actual retained native owner of this inbox states what its chat is
+        doing now, from its program's own events. Senders read the newest
+        statement in SendResult.receiver_activity and Inbox.activity until the
+        inbox closes. It grants, acknowledges and wakes nothing. Remote callers
+        cannot invoke it."""
+        raise NotImplementedError
+
+    def interrupt_turn(self, instance: str, source_context: str, message_id: str) -> StopResult:
+        """Ask OA to end the receiving chat's running turn so that it reads this
+        message next. message_id is the id Send, SendChat or Reply returned to
+        this inbox. The message itself is an ordinary one in every case. page
+        means OA asked the receiving chat's program to stop its turn through its
+        own stop; the turn keeps what it wrote. forbidden with reason
+        urgent_not_allowed means the person has not turned on the sending app's
+        application.message_interrupt for the receiving app. conflict means
+        nothing is stopped and the message waits as an ordinary one, with reason
+        not_busy (the chat states no running turn), read (the chat already read
+        it), held (it waits for the person's permission), no_stop (the receiving
+        app declares no stop) or paired_computer (the receiver is on a paired
+        computer). unknown means this inbox sent no such message that OA still
+        holds. A repeated call answers as the first and stops nothing twice."""
+        raise NotImplementedError
+
+    def agent_applications_list(self) -> AgentApplications:
+        """Read the agent applications the caller can message now or may ask the
+        person to message. The read looks at registrations, enrollments and the
+        caller's message rights only. It opens no conversation and waits for no
+        agent program. page answers the list; unavailable answers while the
+        caller is not admitted or the registrations cannot be read."""
         raise NotImplementedError
 
 
@@ -11300,7 +12072,7 @@ class MessagesClient(Messages):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_messages_wait_arguments, _args, 1)
         _service_decode(_read_oa_messages_wait_arguments, _arguments, 1)
-        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "Wait", _arguments), "abstraction.facade/messages@1", "Wait")
+        _payload = _service_response(_service_exchange(_with_call_wait(self._transport, wait_ms), "abstraction.facade/messages@1", "Wait", _arguments), "abstraction.facade/messages@1", "Wait")
         _result = _service_decode(_read_oa_messages_wait_result, _payload, 1)
         return _result.value
 
@@ -11375,6 +12147,42 @@ class MessagesClient(Messages):
         _result = _service_decode(_read_oa_messages_person_turn_result, _payload, 1)
         return _result.value
 
+    def turn_activity(self, instance: str, source_context: str, activity: ChatActivity | str) -> TurnWakeResult:
+        _service_check("string", instance)
+        _service_check("string", source_context)
+        _service_check("enum", activity)
+        _args = _MessagesTurnActivityArguments()
+        _args.instance = instance
+        _args.source_context = source_context
+        _args.activity = activity
+        _arguments = _service_encode(_write_oa_messages_turn_activity_arguments, _args, 1)
+        _service_decode(_read_oa_messages_turn_activity_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "TurnActivity", _arguments), "abstraction.facade/messages@1", "TurnActivity")
+        _result = _service_decode(_read_oa_messages_turn_activity_result, _payload, 1)
+        return _result.value
+
+    def interrupt_turn(self, instance: str, source_context: str, message_id: str) -> StopResult:
+        _service_check("string", instance)
+        _service_check("string", source_context)
+        _service_check("string", message_id)
+        _args = _MessagesInterruptTurnArguments()
+        _args.instance = instance
+        _args.source_context = source_context
+        _args.message_id = message_id
+        _arguments = _service_encode(_write_oa_messages_interrupt_turn_arguments, _args, 1)
+        _service_decode(_read_oa_messages_interrupt_turn_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "InterruptTurn", _arguments), "abstraction.facade/messages@1", "InterruptTurn")
+        _result = _service_decode(_read_oa_messages_interrupt_turn_result, _payload, 1)
+        return _result.value
+
+    def agent_applications_list(self) -> AgentApplications:
+        _args = _MessagesAgentApplicationsListArguments()
+        _arguments = _service_encode(_write_oa_messages_agent_applications_list_arguments, _args, 1)
+        _service_decode(_read_oa_messages_agent_applications_list_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/messages@1", "AgentApplicationsList", _arguments), "abstraction.facade/messages@1", "AgentApplicationsList")
+        _result = _service_decode(_read_oa_messages_agent_applications_list_result, _payload, 1)
+        return _result.value
+
 
 class MessagesDispatcher:
     """Answers abstraction.facade/messages@1 frames with handler, an object with Messages's methods.
@@ -11447,6 +12255,12 @@ class MessagesDispatcher:
             raise DispatchError("wrong_mode")
         if request.method == "PersonTurn":
             raise DispatchError("wrong_mode")
+        if request.method == "TurnActivity":
+            raise DispatchError("wrong_mode")
+        if request.method == "InterruptTurn":
+            raise DispatchError("wrong_mode")
+        if request.method == "AgentApplicationsList":
+            raise DispatchError("wrong_mode")
         raise DispatchError("unknown_method")
 
     def exchange_frame(self, frame, closed=None):
@@ -11514,6 +12328,15 @@ class MessagesDispatcher:
             if request.method == "PersonTurn":
                 args = _service_decode(_read_oa_messages_person_turn_arguments, request.arguments, 1)
                 return _service_reply(request, self._invoke_person_turn(args))
+            if request.method == "TurnActivity":
+                args = _service_decode(_read_oa_messages_turn_activity_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_turn_activity(args))
+            if request.method == "InterruptTurn":
+                args = _service_decode(_read_oa_messages_interrupt_turn_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_interrupt_turn(args))
+            if request.method == "AgentApplicationsList":
+                args = _service_decode(_read_oa_messages_agent_applications_list_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_agent_applications_list(args))
             raise DispatchError("unknown_method")
         except (ServiceError, DispatchError, Refusal) as error:
             failure = error
@@ -11729,6 +12552,39 @@ class MessagesDispatcher:
             _handler_failed("abstraction.facade/messages@1", "PersonTurn")
             raise ServiceError("internal", "handler failed") from None
         payload = _service_result(_MessagesPersonTurnResult, _write_oa_messages_person_turn_result, _read_oa_messages_person_turn_result, "TurnWakeResult", result)
+        return payload
+
+    def _invoke_turn_activity(self, args):
+        try:
+            result = self.handler.turn_activity(args.instance, args.source_context, args.activity)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "TurnActivity")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesTurnActivityResult, _write_oa_messages_turn_activity_result, _read_oa_messages_turn_activity_result, "TurnWakeResult", result)
+        return payload
+
+    def _invoke_interrupt_turn(self, args):
+        try:
+            result = self.handler.interrupt_turn(args.instance, args.source_context, args.message_id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "InterruptTurn")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesInterruptTurnResult, _write_oa_messages_interrupt_turn_result, _read_oa_messages_interrupt_turn_result, "StopResult", result)
+        return payload
+
+    def _invoke_agent_applications_list(self, args):
+        try:
+            result = self.handler.agent_applications_list()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/messages@1", "AgentApplicationsList")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_MessagesAgentApplicationsListResult, _write_oa_messages_agent_applications_list_result, _read_oa_messages_agent_applications_list_result, "AgentApplications", result)
         return payload
 
 
@@ -11982,11 +12838,12 @@ _NAMED_RECORDS = {
     "ObserveDeliveryResult": (ObserveDeliveryResult, [("outcome", "enum", "never"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ]),
     "OriginClaim": (OriginClaim, [("namespace", "string", "never"), ("application", "string", "never"), ("program_label", "string", "never"), ("return_context", "string", "zero"), ]),
     "RemoteOrigin": (RemoteOrigin, [("peer_key", "string", "never"), ("claim", "OriginClaim", "never"), ]),
+    "ServiceEvent": (ServiceEvent, [("service", "string", "never"), ("subject", "string", "never"), ("state", "string", "never"), ]),
     "MessageRef": (MessageRef, [("owner_peer_key", "string", "never"), ("message_id", "string", "never"), ]),
     "InboxQuery": (InboxQuery, [("cursor", "string", "never"), ("peer_key", "string", "zero"), ("pairing_epoch", "string", "zero"), ("receiver", "string", "zero"), ]),
     "SendRequest": (SendRequest, [("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("body", "string", "never"), ("idempotency_key", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("withdraw", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("peer_key", "string", "zero"), ("origin", "OriginClaim", "absent"), ("reply_reference", "MessageRef", "absent"), ("withdraw_reference", "MessageRef", "absent"), ("pairing_epoch", "string", "zero"), ("notify_delivered", "bool", "absent"), ]),
     "ChatSendRequest": (ChatSendRequest, [("request", "SendRequest", "never"), ("return_context", "string", "never"), ]),
-    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
+    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ("wake_blocked", "enum", "absent"), ("receiver_activity", "enum", "absent"), ]),
     "PrepareRequest": (PrepareRequest, [("receiver", "string", "never"), ("body", "string", "never"), ("context", "string", "zero"), ("kind", "enum", "absent"), ("subject", "string", "zero"), ("ttl_ms", "i64", "zero"), ("answer_within_ms", "i64", "zero"), ("context_title", "string", "zero"), ]),
     "PrepareResult": (PrepareResult, [("outcome", "enum", "never"), ("send_request", "SendRequest", "absent"), ("reason", "string", "zero"), ("choices", "list<Inbox>", "zero"), ("chat_title", "string", "zero"), ]),
     "StopResult": (StopResult, [("outcome", "enum", "never"), ("reason", "string", "zero"), ]),
@@ -11997,8 +12854,9 @@ _NAMED_RECORDS = {
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
     "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ("reason", "string", "zero"), ]),
     "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ("reason", "string", "zero"), ]),
-    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ("last_exchanged_unix_ms", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
+    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ("last_exchanged_unix_ms", "i64", "zero"), ("wake_blocked", "enum", "absent"), ("activity", "enum", "absent"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
+    "AgentApplications": (AgentApplications, [("outcome", "enum", "never"), ("agent_applications", "list<AgentApplication>", "never"), ("reason", "string", "zero"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
     "LoopStop": (LoopStop, [("conversation", "string", "never"), ("id", "string", "never"), ("stopped_at_unix_ms", "i64", "never"), ]),
     "LoopPair": (LoopPair, [("id", "string", "never"), ("first_application", "string", "never"), ("second_application", "string", "never"), ("replies", "i32", "absent"), ("stops", "list<LoopStop>", "never"), ]),
@@ -12006,7 +12864,7 @@ _NAMED_RECORDS = {
     "LoopRepliesEdit": (LoopRepliesEdit, [("revision", "string", "never"), ("pair", "string", "never"), ("replies", "i32", "absent"), ]),
     "LoopEditResult": (LoopEditResult, [("outcome", "enum", "never"), ]),
     "InboxPage": (InboxPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("inboxes", "list<Inbox>", "never"), ("reason", "string", "zero"), ("needs_permission", "list<AgentApplication>", "zero"), ("other_chats", "list<ProgramChats>", "zero"), ]),
-    "Header": (Header, [("message_id", "string", "never"), ("from_", "string", "never"), ("from_context", "string", "never"), ("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("context_id", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("task_state", "enum", "absent"), ("refused", "bool", "never"), ("reference", "MessageRef", "absent"), ("remote_origin", "RemoteOrigin", "absent"), ("reply_reference", "MessageRef", "absent"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ("count", "i64", "absent"), ]),
+    "Header": (Header, [("message_id", "string", "never"), ("from_", "string", "never"), ("from_context", "string", "never"), ("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("context_id", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("task_state", "enum", "absent"), ("refused", "bool", "never"), ("reference", "MessageRef", "absent"), ("remote_origin", "RemoteOrigin", "absent"), ("reply_reference", "MessageRef", "absent"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ("count", "i64", "absent"), ("event", "ServiceEvent", "absent"), ]),
     "Message": (Message, [("header", "Header", "never"), ("idempotency_key", "string", "never"), ("body", "string", "never"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("revision", "string", "never"), ("messages", "list<Message>", "never"), ("headers", "list<Header>", "never"), ("pending_until_unix_ms", "i64", "zero"), ("reply_until_unix_ms", "i64", "zero"), ("wake", "string", "zero"), ("unread", "i64", "absent"), ("pending_questions", "i64", "absent"), ("oldest_unread_unix_ms", "i64", "absent"), ("newest_unread_unix_ms", "i64", "absent"), ("awaited_replies", "i64", "absent"), ("oldest_wake", "string", "zero"), ]),
     "BoxChatCall": (BoxChatCall, [("chat_id", "string", "never"), ("helper", "string", "never"), ("tool", "string", "never"), ("arguments", "json", "never"), ]),
@@ -12084,6 +12942,10 @@ def _check_remote_origin(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("RemoteOrigin", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_service_event(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ServiceEvent", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_message_ref(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("MessageRef", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -12150,6 +13012,10 @@ def _check_inbox(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_agent_application(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("AgentApplication", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_agent_applications(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("AgentApplications", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_program_chats(v, depth=0, limit=_DEPTH_LIMIT):
@@ -12322,6 +13188,40 @@ def encode_remote_origin(v):
 
 def decode_remote_origin(data):
     v, n = _decode_remote_origin_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_service_event_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_service_event(r)
+    return v, r.pos
+
+
+def _encode_service_event_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_service_event(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_service_event(out, v, depth)
+    return bytes(out)
+
+
+def encode_service_event(v):
+    return _encode_service_event_at(v, 0) + "\n".encode()
+
+
+def decode_service_event(data):
+    v, n = _decode_service_event_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()
@@ -12900,6 +13800,40 @@ def encode_agent_application(v):
 
 def decode_agent_application(data):
     v, n = _decode_agent_application_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_agent_applications_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_agent_applications(r)
+    return v, r.pos
+
+
+def _encode_agent_applications_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_agent_applications(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_agent_applications(out, v, depth)
+    return bytes(out)
+
+
+def encode_agent_applications(v):
+    return _encode_agent_applications_at(v, 0) + "\n".encode()
+
+
+def decode_agent_applications(data):
+    v, n = _decode_agent_applications_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

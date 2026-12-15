@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 	inferencewire "github.com/openabstractions/abstraction-inference/go/abstraction/inference/api"
+	"github.com/openabstractions/abstraction-inference/go/abstraction/inference/speeds"
 )
 
 // InferenceContract is the wire contract an inference service publishes.
@@ -69,12 +71,12 @@ func (h *Host) addInferenceCandidate(options Options) {
 	h.inference = options.Inference
 	h.inferenceIndex = len(h.candidates)
 	add := func(contract string) {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.inference", Contract: contract,
 			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.InferenceEndpoint, Guarantees: []string{InferenceLocalGuarantee},
 		}})
 		if options.InferenceRemoteEndpoint != "" {
-			h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+			h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 				Provider: "openabstractions.user-runtime.remote", Capability: "abstraction.inference", Contract: contract,
 				Scope: wire.ScopeRemote, Transport: resolution.LocalTransport, Endpoint: options.InferenceRemoteEndpoint, Guarantees: []string{InferenceHostedGuarantee},
 			}})
@@ -92,12 +94,12 @@ func (h *Host) addInferenceCandidate(options Options) {
 				// chat@4 runs on the same operations as chat@3. The hosted
 				// endpoint serves both beside chat@1.
 				for _, contract := range []string{new(inferencewire.ChatV3Dispatcher).ServiceContract(), new(inferencewire.ChatV4Dispatcher).ServiceContract()} {
-					h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+					h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 						Provider: "openabstractions.user-runtime", Capability: "abstraction.inference", Contract: contract,
 						Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.InferenceEndpoint, Guarantees: []string{InferenceLocalGuarantee},
 					}})
 					if options.InferenceRemoteEndpoint != "" {
-						h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+						h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 							Provider: "openabstractions.user-runtime.remote", Capability: "abstraction.inference", Contract: contract,
 							Scope: wire.ScopeRemote, Transport: resolution.LocalTransport, Endpoint: options.InferenceRemoteEndpoint, Guarantees: []string{InferenceHostedGuarantee},
 						}})
@@ -132,13 +134,20 @@ func (h *Host) addInferenceCandidate(options Options) {
 	}
 	// A service that also serves the operator profile on its endpoint says so.
 	if operator, ok := options.Inference.(interface{ OperatorAvailable() bool }); ok && operator.OperatorAvailable() {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.inference", Contract: InferenceOperatorContract,
 			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.InferenceEndpoint, Guarantees: []string{},
 		}})
 	}
+	// A service that serves the model speeds it measured on its endpoint says so.
+	if measured, ok := options.Inference.(interface{ SpeedsAvailable() bool }); ok && measured.SpeedsAvailable() {
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
+			Provider: "openabstractions.user-runtime", Capability: "abstraction.inference", Contract: new(speeds.SpeedsDispatcher).ServiceContract(),
+			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.InferenceEndpoint, Guarantees: []string{},
+		}})
+	}
 	if selection, ok := options.Inference.(interface{ SelectionOperatorV2Available() bool }); ok && selection.SelectionOperatorV2Available() {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.inference", Contract: InferenceSelectionOperatorV2Contract,
 			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.InferenceEndpoint, Guarantees: []string{},
 		}})

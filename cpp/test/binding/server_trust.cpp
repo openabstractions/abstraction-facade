@@ -125,12 +125,36 @@ static void run(){
  facade::Machine machine;
  const auto machine_selections=selections;
  response_capability="abstraction.logging";response_contract="abstraction.logging/sink@1";
- auto logger=machine.resolve_logging_sink();refused([&]{logger.write(binding_test::record_of(1,"private"));});
+ auto logger=machine.resolve_logging_sink();refused([&]{logger->write(binding_test::record_of(1,"private"));});
  response_capability="abstraction.config";response_contract="abstraction.config/reader@1";
- auto configuration=machine.resolve_config_reader();refused([&]{configuration.read({});});
+ auto configuration=machine.resolve_config_reader();refused([&]{configuration->read({});});
  response_capability="abstraction.job";response_contract="abstraction.job/acceptance@1";
- auto jobs=machine.resolve_job_acceptance();refused([&]{jobs.get_history_window();});
+ auto jobs=machine.resolve_job_acceptance();refused([&]{jobs->get_history_window();});
  if(selections!=machine_selections+1)throw std::runtime_error("default Machine lost pinned selection");
+ // The shared restore case: a restarted app binds the reference it saved
+ // again without asking the resolver, authenticated as the installed runtime
+ // (the fixture throws when a connection loses that expectation); it reaches
+ // its service, and a saved endpoint another program serves is refused.
+ {
+  facade::Machine restarted;
+  const auto before_selections=selections;
+  facade::ServiceReference own=automatic_binding.reference();
+  own.endpoint="resolver";
+  int before_open=opens;
+  auto restored=restarted.restore_binding<facade::ResolverService>(own);
+  if(restored.reference().endpoint!="resolver"||opens!=before_open||selections!=before_selections+1)
+   throw std::runtime_error("restore asked the resolver or skipped the installation's selection");
+  restored->resolve(request);
+  if(opens!=before_open+1)throw std::runtime_error("restored binding did not reach its service");
+  response_capability="abstraction.job";response_contract="abstraction.job/acceptance@1";
+  facade::ServiceReference another=jobs.reference();
+  auto foreign=restarted.restore_binding<abstraction::job::acceptance::RecoverableAcceptanceService>(another);
+  refused([&]{foreign->get_history_window();});
+  another.transport="tcp@1";
+  try{restarted.restore_binding<abstraction::job::acceptance::RecoverableAcceptanceService>(another);throw std::runtime_error("unusable saved reference restored");}
+  catch(const facade::ResolutionError&e){if(e.status!=facade::kUnsupportedTransport)throw;}
+  response_capability="abstraction.facade";response_contract="abstraction.facade/resolver@1";
+ }
  response_capability="abstraction.facade";response_contract="abstraction.facade/resolver@1";
  int before=opens;
  try{facade::ResolutionClient{}.resolve(request,ipc::Clock::now());throw std::runtime_error("expired selection admitted");}
@@ -152,12 +176,11 @@ static void run(){
  auto bound=facade::resolve_service<facade::ResolverService>(resolver);
  const auto q=facade::service_request<facade::ResolverService>();refused([&]{bound->resolve(q);});if(opens!=2)throw std::runtime_error("explicit endpoint open count");
  auto deadline=ipc::Clock::now()+std::chrono::seconds(1);
- refused([&]{logging::Logger("provider").with_server_expectation(s).write(binding_test::record_of(1,"private"));});
- refused([&]{config::Client("provider").with_server_expectation(s).read({});});
- refused([&]{config::Editor("provider").with_server_expectation(s).read_user();});
- refused([&]{router::Client("provider").with_server_expectation(s).models();});
- refused([&]{facade::JobsClient("provider").with_server_expectation(s).with_deadline(deadline).get_history_window();});
- refused([&]{facade::JobInventoryClient("provider").with_server_expectation(s).with_deadline(deadline).list_work("",1);});
+ refused([&]{auto t=ipc::FrameTransport("provider",2000,ipc::kDefaultMaxFrame).with_server_expectation(s);logging::SinkClient<ipc::FrameTransport>(t).write(binding_test::record_of(1,"private"));});
+ refused([&]{auto t=ipc::FrameTransport("provider").with_server_expectation(s);config::ConfigReaderClient<ipc::FrameTransport>(t).read({});});
+ refused([&]{auto t=ipc::FrameTransport("provider").with_server_expectation(s);config::ConfigEditorClient<ipc::FrameTransport>(t).read_user();});
+ refused([&]{auto t=ipc::FrameTransport("provider",10000,ipc::kDefaultMaxFrame).with_server_expectation(s);router::RouterClient<ipc::FrameTransport>(t).models(false);});
+ refused([&]{auto t=ipc::FrameTransport("provider",deadline,ipc::kClientMaxFrame).with_server_expectation(s);abstraction::job::acceptance::RecoverableAcceptanceClient<ipc::FrameTransport>(t).get_history_window();});
 }
 int main(){
  try{run();}

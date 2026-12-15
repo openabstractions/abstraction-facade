@@ -164,6 +164,7 @@ fn refused_records_are_undeliverable_and_other_failures_retry() {
             .class
         };
         assert_eq!(frame(abstraction_ipc::INVALID_ARGUMENT, 0), "undeliverable");
+        assert_eq!(frame(abstraction_ipc::TOO_LARGE, 0), "undeliverable");
         assert_eq!(frame(abstraction_ipc::INVALID_ARGUMENT, 5), "write_failed");
         assert_eq!(frame(abstraction_ipc::IO_ERROR, 0), "write_failed");
     }

@@ -46,11 +46,11 @@ func TestResolvedJobsObserveProgressTotal(t *testing.T) {
 	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	jobs, err := fixtureMachine(t, o.Endpoint).ResolveJobOperations(ctx, client.Requirements{})
+	jobs, err := fixtureMachine(t, o.Endpoint).ResolveService(ctx, client.JobOperationsContract, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	history, err := jobs.GetHistoryWindow(ctx)
+	history, err := api.NewRecoverableAcceptanceClient(jobs.Transport()).WithContext(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,14 +59,14 @@ func TestResolvedJobsObserveProgressTotal(t *testing.T) {
 		id := api.RequestIdentity{Key: key, HistoryEpoch: history.HistoryEpoch}
 		spec := request.Encode(&request.Request{Artifact: request.Artifact{Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(body)), Size: size},
 			Sources: []request.Source{{Scheme: "http", Locator: server.URL + path}}})
-		if v, err := jobs.Submit(ctx, api.Submission{Identity: id, Kind: "download", Spec: spec}); err != nil || v.Outcome.String() != "accepted" {
+		if v, err := api.NewRecoverableAcceptanceClient(jobs.Transport()).WithContext(ctx).Submit(api.Submission{Identity: id, Kind: "download", Spec: spec}); err != nil || v.Outcome.String() != "accepted" {
 			t.Fatalf("submit %s: %+v %v", key, v, err)
 		}
 		return id
 	}
 	snapshot := func(id api.RequestIdentity) *api.OperationSnapshot {
 		t.Helper()
-		v, err := jobs.ObserveWork(ctx, id)
+		v, err := api.NewOperationControlClient(jobs.Transport()).WithContext(ctx).ObserveWork(id)
 		if err != nil || v.Snapshot == nil {
 			t.Fatalf("observe: %+v %v", v, err)
 		}

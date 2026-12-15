@@ -72,7 +72,7 @@ packages and records the dependency revisions of each run.
 abstraction::facade::Machine machine;
 auto events = abstraction::logging::make_async_handler(machine.resolve_logging_sink());
 events->log(1, "connected through resolution");
-auto config = machine.resolve_config_reader().read({});
+auto config = machine.resolve_config_reader()->read({});
 ```
 
 `client.hpp` is generated from the service definitions. It declares one resolver
@@ -88,15 +88,20 @@ and uses scope `any`. Each resolver asks the runtime for the exact capability
 contract, validates the result and creates the capability client at the selected
 endpoint. A returned client keeps that endpoint and never reselects or replays
 work after a failure. An application that supplies a provider endpoint itself
-can construct `logging::Logger(endpoint)`, `config::Client(endpoint)` or
-`router::Client(endpoint)` directly.
+can construct `config::Client(endpoint)` or a generated client such as
+`logging::SinkClient` or `router::RouterClient` over an `ipc::FrameTransport`
+directly.
 
 An explicit absolute deadline gives resolution and the returned client one
 waiting budget:
 
 ```cpp
+#include <abstraction/facade/client.hpp>
+#include <chrono>
+
+abstraction::facade::Machine machine;
 const auto deadline = abstraction::ipc::Clock::now() + std::chrono::seconds(2);
-auto config = machine.resolve_config_reader({}, abstraction::facade::Scope::Any, deadline).read({});
+auto config = machine.resolve_config_reader({}, abstraction::facade::Scope::Any, deadline)->read({});
 // Other typed calls use the same overload:
 // machine.resolve_logging_sink({}, abstraction::facade::Scope::Any, deadline).write(record);
 // machine.resolve_router({}, abstraction::facade::Scope::Any, deadline).hosts();
@@ -178,6 +183,11 @@ PowerShell or cmd, since Git Bash can rewrite `\\.\pipe\` arguments. Pass the
 endpoint to an explicit client:
 
 ```cpp
+#include <abstraction/facade/client.hpp>
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
+
 // Read the value printed by the isolated runtime explicitly.
 const char* configured = std::getenv("ABSTRACTION_RUNTIME_ENDPOINT");
 if (!configured || !*configured) throw std::runtime_error("runtime endpoint required");
@@ -192,30 +202,38 @@ An absent runtime at that endpoint throws `ipc::FrameError` naming the endpoint:
 
 ## Job acceptance
 
-`resolve_job_acceptance` and `resolve_job_operations` return `JobsClient`, and
-`resolve_job_inventory` returns `JobInventoryClient`, both from
-`abstraction::facade_jobs`. Link `abstraction::facade_client`. Configuring with
-`ABSTRACTION_FACADE_BUILD_AGGREGATE=OFF` and `ABSTRACTION_FACADE_BUILD_JOBS=ON`
-installs `abstraction::facade_jobs` alone: the job clients over the generated
-`abstraction::job_acceptance` protocol and shared `abstraction::ipc`, constructed
-from an endpoint. Neither target embeds a job store.
+`resolve_job_acceptance`, `resolve_job_operations` and `resolve_job_inventory`
+return the generated job clients from `abstraction::job_acceptance`. Link
+`abstraction::facade_client`. The short calls in
+`<abstraction/job/recipes/job_recipes.h>` run each job step over the bound
+service's channel: `submit`, `reconcile`, `follow`, `cancel` and `copy_result`.
+Each stops with `abstraction::job::recipes::StepError`, which names the step and
+the service's reason.
 
 ```cpp
 #include <abstraction/facade/client.hpp>
+#include <abstraction/job/recipes/job_recipes.h>
+#include <string>
 using namespace abstraction::facade;
+namespace jr = abstraction::job::recipes;
+namespace ipc = abstraction::ipc;
 auto jobs = resolve_job_acceptance(ResolutionClient{},
                         {"abstraction.job/reconciliation@1"});
-auto history = jobs.get_history_window();
+auto history = jobs->get_history_window();
+auto& channel = jobs.transport();
 // Persist the caller-owned key, history epoch and logical owner before sending.
-job_api::Submission submission;
-submission.identity.key = persisted_caller_key;
-submission.identity.history_epoch = history.history_epoch;
-submission.kind = "download";
-submission.spec = encoded_download_request; // generated Request encoding, described below
-submission.required_guarantees = {"abstraction.job/reconciliation@1"};
-auto result = jobs.submit(submission);
-// After an ambiguous outcome, reconcile this identity at this same binding.
-auto recovered = jobs.reconcile(submission.identity);
+std::string persisted_caller_key;      // the key this program saved before sending
+std::vector<std::uint8_t> encoded_download_request;  // the request, encoded as described below
+jr::SubmitInput in;
+in.guarantees = {"abstraction.job/reconciliation@1"};
+in.owner = history.logical_owner;
+in.submission.identity.key = persisted_caller_key;
+in.submission.identity.history_epoch = history.history_epoch;
+in.submission.kind = "download";
+in.submission.spec = encoded_download_request; // generated Request encoding, described below
+auto accepted = jr::submit(channel, in);
+// After an ambiguous outcome, reconcile this identity at this same endpoint.
+auto recovered = jr::reconcile(channel, {in.submission.identity, accepted.owner});
 ```
 
 For `encoded_download_request`, use the generated download Request encoder and
@@ -223,38 +241,14 @@ link `abstraction::download_request` from `abstraction_download_request`. The
 [complete HTTP consumer](test/jobs/README.md) shows the payload and package
 setup.
 
-`JobsClient` implements the generated `RecoverableAcceptance` interface over a
-fixed shared transport with a 2 MiB frame limit matching the provider. Neither a
-transport failure nor `unknown` triggers another submission or provider
-selection. Returned receipts are checked against request identity and requested
-guarantees. Admission precedes downstream completion.
-
-`resolve_job_acceptance(resolver, guarantees, scope, deadline)` gives job
-resolution, history lookup and submission one budget. An expired wait leaves
-acceptance unresolved, and the provider may already have accepted the request.
-This helper uses a fresh reconciliation budget and never resubmits after a
-timeout:
-
-```cpp
-abstraction::facade::job_api::AcceptanceResult submit_or_reconcile(
-    const abstraction::facade::JobsClient& jobs,
-    const abstraction::facade::job_api::Submission& submission) {
-    using namespace std::chrono_literals;
-    auto attempt = jobs.with_deadline(abstraction::ipc::Clock::now() + 5s);
-    try {
-        return attempt.submit(submission);
-    } catch (const abstraction::ipc::FrameError& error) {
-        if (error.status != abstraction::ipc::Status::Timeout) throw;
-        auto recovery = jobs.with_deadline(abstraction::ipc::Clock::now() + 5s);
-        return recovery.reconcile(submission.identity);
-    }
-}
-```
-
-`with_deadline` leaves the original client unchanged and shares its endpoint,
-required guarantees and logical-owner pin. Reconciliation may itself time out or
-return an unresolved outcome; keep the same identity for later recovery. An
-expired wait never calls `cancel_work`.
+`submit` sends the same submission again under the same request key after a
+lost reply or an `unavailable` answer, so the job is accepted once. The receipt
+must name every required guarantee and come from the expected logical owner.
+`reconcile` asks whether the job service accepted a request key; a definite no
+seals the key against a delayed submission. `transport()` is the bound
+service's channel, opened with the installed runtime's trust and the
+resolver's cancellation. An expired wait never cancels the
+job.
 
 ### Who owns a job
 
@@ -265,46 +259,88 @@ and how it survives restart and reinstall. The `scope` parameter of the
 resolvers is a separate `abstraction::facade::Scope` value (`Local`, `Remote` or
 `Any`).
 
-Before `submit`, persist the identity, the complete submission, the endpoint,
-the required guarantees and the logical owner outside the installation
-directory:
+Before `submit`, persist the identity, the complete submission, the binding's
+reference, the required guarantees and the logical owner outside the
+installation directory:
 
 ```cpp
-auto jobs = resolve_job_operations(ResolutionClient{}, {"abstraction.job/reconciliation@1"});
-auto history = jobs.get_history_window();
-saved.endpoint = jobs.endpoint();
+#include <abstraction/facade/client.hpp>
+using namespace abstraction::facade;
+
+struct Saved {
+    ServiceReference reference;
+    std::string logical_owner;
+    std::vector<std::string> required_guarantees;
+    abstraction::job::acceptance::RequestIdentity identity;
+};
+Saved saved;  // stored outside the installation directory
+
+auto jobs = Machine{}.resolve_job_operations({"abstraction.job/reconciliation@1"});
+auto history = abstraction::job::acceptance::RecoverableAcceptanceClient<abstraction::ipc::FrameTransport>(jobs.transport()).get_history_window();
+saved.reference = jobs.reference();
 saved.logical_owner = history.logical_owner;
 saved.required_guarantees = {"abstraction.job/reconciliation@1"};
 ```
 
-After a restart or reinstall, rebuild the client with the installed runtime's
-trust and reconcile the saved identity:
+After a restart or reinstall, `restore_binding` binds the saved reference again
+with the installed runtime's trust, and `reconcile` asks about the saved
+identity:
 
 ```cpp
-ResolutionClient resolver;
-auto jobs = JobsClient(saved.endpoint, 5000, saved.required_guarantees, saved.logical_owner)
-                .with_server_expectation(resolver.server());
-auto recovered = jobs.reconcile(saved.identity);
+#include <abstraction/facade/client.hpp>
+#include <abstraction/job/recipes/job_recipes.h>
+using namespace abstraction::facade;
+namespace jr = abstraction::job::recipes;
+
+struct Saved {
+    ServiceReference reference;
+    std::string logical_owner;
+    std::vector<std::string> required_guarantees;
+    abstraction::job::acceptance::RequestIdentity identity;
+};
+Saved saved;  // read back after the restart
+
+auto jobs = Machine{}.restore_binding<abstraction::job::acceptance::OperationControlService>(
+    saved.reference, saved.required_guarantees);
+auto recovered = jr::reconcile(jobs.transport(), {saved.identity, saved.logical_owner});
 ```
 
-The same binding offers `observe_work`, `read_result` and `copy_result`.
-Observation returns typed state, progress, cancellation intent and last-attempt
-failure class. `cancel_work` acknowledges intent; later observation reports
-whether cancellation or completion won. `copy_result` reads the result in chunks
-of at most 64 KiB, checks identity and total, and writes to an
-application-owned `std::ostream`:
+`follow` gives each state of a job until it is complete, failed or cancelled; a
+failed state carries its failure class. `cancel` records the intent, and a later
+state reports whether cancellation or completion won. `copy_result` reads the
+result in ranges of at most 64 KiB, several at a time, checks the operation and
+total, and hands the bytes in order to an application-owned writer:
 
 ```cpp
-auto observation = jobs.observe_work(submission.identity);
-if (observation.outcome == "observed" &&
-    observation.snapshot->state == "complete") {
-    auto copied = jobs.copy_result(submission.identity, destination);
-    if (copied.error) std::rethrow_exception(copied.error);
+#include <abstraction/facade/client.hpp>
+#include <abstraction/job/recipes/job_recipes.h>
+#include <fstream>
+
+using namespace abstraction::facade;
+namespace jr = abstraction::job::recipes;
+
+auto jobs = resolve_job_operations(ResolutionClient{});
+auto& channel = jobs.transport();
+abstraction::job::acceptance::RequestIdentity identity;       // the request key this program sent
+std::string owner;                       // the logical owner submit returned
+std::ofstream destination("result.bin", std::ios::binary);
+
+std::string last;
+for (const auto& state : jr::follow(channel, {identity, owner})) last = wire_name(state.state);
+if (last == "complete") {
+    jr::CopyResultInput copy;
+    copy.identity = identity;
+    copy.owner = owner;
+    copy.parallel = 16;
+    copy.destination = [&](const std::uint8_t* data, std::size_t n) {
+        destination.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(n));
+    };
+    auto written = jr::copy_result(channel, copy).written;
 }
 ```
 
-Partial output stays in `destination` on error, and `confirmed` counts confirmed
-writes. Admission-only providers return `unsupported` for result reads.
+Bytes already written stay in `destination` when a step fails. Admission-only
+providers return `unsupported` for result reads.
 
 ## User configuration edits
 
@@ -312,11 +348,14 @@ writes. Admission-only providers return `unsupported` for result reads.
 `config::Editor`.
 
 ```cpp
+#include <abstraction/facade/client.hpp>
+
+abstraction::facade::Machine machine;
 auto editor = machine.resolve_config_editor();
-auto snapshot = editor.read_user();
+auto snapshot = editor->read_user();
 auto values = snapshot.values;
 values.off["example"] = "disabled";
-auto update = editor.replace_user(snapshot.revision, values);
+auto update = editor->replace_user(snapshot.revision, values);
 // update.outcome is applied or conflict; update.snapshot carries current values.
 ```
 
@@ -334,6 +373,9 @@ and config editor with local scope. All resolution calls share one five-second
 deadline; the explicit overload accepts the caller's absolute deadline.
 
 ```cpp
+#include <abstraction/facade/client.hpp>
+
+abstraction::facade::Machine machine;
 auto result = machine.observe();
 for (const auto& capability : result.observation.capabilities) {
     if (capability.result) {
@@ -389,8 +431,9 @@ package.
 ## Logging observation
 
 `resolve_logging_sink`, `resolve_logging_reader` and `resolve_logging_observer`
-return `logging::Logger`, `logging::History` and `logging::Observer`.
-`logging::Observer.observe(cursor, max_records, max_bytes, wait_ms)` long-polls
+return the bound generated `SinkClient`, `HistoryReaderClient` and
+`HistoryObserverClient`; call them through `->`.
+`observe(cursor, max_records, max_bytes, wait_ms)` long-polls
 one selected history instance. `wait_ms` (0..30000) cannot extend the call's
 default budget; pass an absolute deadline to the resolver for longer waits. At
 end, later logs may still arrive. A gap requires a new traversal.
@@ -420,6 +463,13 @@ resolver's [`ServiceReference`](https://openabstractions.github.io/reference.htm
 `guarantees`, `scope`, `transport` and `endpoint`. It grants nothing.
 
 ```cpp
+#include <cstdio>
+
+#include <abstraction/config/rec.h>
+#include <abstraction/facade/resolution.hpp>
+
+auto observer = abstraction::facade::resolve_service<
+    abstraction::config::ConfigObserverService>(abstraction::facade::ResolutionClient{});
 std::printf("reused from %s\n", observer.reference().provider.c_str());
 ```
 

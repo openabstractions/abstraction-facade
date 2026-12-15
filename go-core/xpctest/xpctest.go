@@ -38,7 +38,7 @@ var Services = []string{
 // binary as a launchd job and returns that job's status; run then executes
 // inside the job. Where no job can start, Main writes why and runs in place,
 // and Endpoint reports that no XPC namespace exists. Setting OA_XPCTEST_NAME
-// to empty runs in place over AF_UNIX.
+// to empty runs in place over AF_UNIX; Main sets it so after a job fails to start.
 func Main(run func() int) int {
 	if _, set := os.LookupEnv(nameEnv); set {
 		return inJob(run)
@@ -46,6 +46,9 @@ func Main(run func() int) int {
 	if code, ok := runJob(); ok {
 		return code
 	}
+	// The programs the tests start from this binary inherit the outcome: they
+	// run in place at once and write no second reason to their stderr.
+	os.Setenv(nameEnv, "")
 	return run()
 }
 

@@ -14,9 +14,9 @@ import (
 	"time"
 
 	configwire "github.com/openabstractions/abstraction-config/go/abstraction/config"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	client "github.com/openabstractions/abstraction-facade/go/client"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 type sink struct {
@@ -182,7 +182,7 @@ func TestResolvedRuntime(t *testing.T) {
 	if err := h.resolver.Update(nil); err == nil {
 		t.Fatal("accepted nil catalogue")
 	}
-	if _, err := resolution.Listen(endpoint("invalid"), nil, nil); err == nil {
+	if _, err := resolverhost.Listen(endpoint("invalid"), nil, nil); err == nil {
 		t.Fatal("accepted missing policy")
 	}
 }

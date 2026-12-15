@@ -18,11 +18,11 @@ predating holder is yielded on the service's behalf through the host's own
 mechanism.
 
 ```rust
-use abstraction_facade_resource::{ResourceMachine, resource};
+use abstraction_facade_resource::{ResourceMachine, resource, resource::Table};
 use abstraction_facade_native::Scope;
 let machine = abstraction_facade_native::discover();
 let table = machine.resolve_resource_table(vec![], Scope::Local).expect("resource table");
-let state = table.holders("card:0", false).expect("holders");
+let state = table.holders("card:0".to_string(), false).expect("holders");
 ```
 
 `acquire` returns the closed `AcquireOutcome` vocabulary: `acquired`,

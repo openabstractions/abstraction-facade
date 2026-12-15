@@ -3,6 +3,7 @@ package resolution
 import (
 	"context"
 	"fmt"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -37,13 +38,13 @@ func TestCallerEchoIsTheBoundProgramEvidence(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	candidate, _ := example()
-	catalog, _ := New([]Candidate{candidate})
+	catalog, _ := resolverhost.New([]resolverhost.Candidate{candidate})
 	done := make(chan error, 1)
 	reached := make(chan struct{}, 1)
 	go func() {
 		conn, err := l.Accept()
 		if err == nil {
-			err = HandleConnection(ctx, conn, catalog, func(*identity.Peer, wire.ServiceReference) bool {
+			err = resolverhost.HandleConnection(ctx, conn, catalog, func(*identity.Peer, wire.ServiceReference) bool {
 				reached <- struct{}{}
 				return true
 			})
@@ -93,7 +94,7 @@ func TestCallerEchoIsTheBoundProgramEvidence(t *testing.T) {
 	if got.Attributes[0].Proof != listen.Program.User.String() || got.Attributes[0].Ceiling != limits.Best.User.String() {
 		t.Fatalf("user proof %+v", got.Attributes[0])
 	}
-	if refused := ObserveCaller(nil); refused.Outcome != wire.CallerOutcomeUnavailable || refused.Account != "" || refused.PID != -1 || len(refused.Attributes) != 0 {
+	if refused := resolverhost.ObserveCaller(nil); refused.Outcome != wire.CallerOutcomeUnavailable || refused.Account != "" || refused.PID != -1 || len(refused.Attributes) != 0 {
 		t.Fatalf("unbound caller echoed identity: %+v", refused)
 	}
 }

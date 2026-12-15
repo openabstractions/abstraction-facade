@@ -77,8 +77,8 @@ func TestJobKindBoundaryRefusalCannotUseContractPermit(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				getWindow = func() (api.HistoryWindow, error) { return jobs.GetHistoryWindow(ctx) }
-				submit = func(s api.Submission) (api.AcceptanceResult, error) { return jobs.Submit(ctx, s) }
+				getWindow = func() (api.HistoryWindow, error) { return jobs.WithContext(ctx).GetHistoryWindow() }
+				submit = func(s api.Submission) (api.AcceptanceResult, error) { return jobs.WithContext(ctx).Submit(s) }
 				checkJobKindRefusal(t, root, outcome, getWindow, submit)
 			}
 		})
@@ -132,14 +132,14 @@ func TestSubmitRightsAreScopedByJobKind(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		window, err := jobs.GetHistoryWindow(ctx)
+		window, err := jobs.WithContext(ctx).GetHistoryWindow()
 		if err != nil {
 			t.Fatal(err)
 		}
 		download := func(key string) api.Submission {
 			return api.Submission{Identity: api.RequestIdentity{Key: key, HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: []byte(`{}`)}
 		}
-		if first, err := jobs.Submit(ctx, download("kind-probe")); err != nil || first.Outcome.String() != "forbidden" {
+		if first, err := jobs.WithContext(ctx).Submit(download("kind-probe")); err != nil || first.Outcome.String() != "forbidden" {
 			t.Fatalf("submit with no rule %+v %v", first, err)
 		}
 		var subject rightsclient.Subject
@@ -151,13 +151,13 @@ func TestSubmitRightsAreScopedByJobKind(t *testing.T) {
 		if err := f.policy.Set(subject, JobSubmitAction, JobKindResource("inference"), true); err != nil {
 			t.Fatal(err)
 		}
-		if refused, err := jobs.Submit(ctx, download("inference-bundle-download")); err != nil || refused.Outcome.String() != "forbidden" {
+		if refused, err := jobs.WithContext(ctx).Submit(download("inference-bundle-download")); err != nil || refused.Outcome.String() != "forbidden" {
 			t.Fatalf("a download under the inference kind's rule %+v %v", refused, err)
 		}
 		if err := f.policy.Set(subject, JobSubmitAction, JobKindResource("download"), true); err != nil {
 			t.Fatal(err)
 		}
-		if accepted, err := jobs.Submit(ctx, download("download-kind-download")); err != nil || accepted.Outcome.String() != "accepted" {
+		if accepted, err := jobs.WithContext(ctx).Submit(download("download-kind-download")); err != nil || accepted.Outcome.String() != "accepted" {
 			t.Fatalf("a download under the download kind's rule %+v %v", accepted, err)
 		}
 		// An explicit deny on one kind wins over a permit on the contract:
@@ -171,17 +171,17 @@ func TestSubmitRightsAreScopedByJobKind(t *testing.T) {
 		if err := f.policy.Set(subject, JobSubmitAction, JobKindResource("inference"), false); err != nil {
 			t.Fatal(err)
 		}
-		if refused, err := jobs.Submit(ctx, inference("kind-denied-inference")); err != nil || refused.Outcome.String() != "forbidden" {
+		if refused, err := jobs.WithContext(ctx).Submit(inference("kind-denied-inference")); err != nil || refused.Outcome.String() != "forbidden" {
 			t.Fatalf("an inference job under a contract permit and a kind deny %+v %v", refused, err)
 		}
-		if accepted, err := jobs.Submit(ctx, download("contract-permitted-download")); err != nil || accepted.Outcome.String() != "accepted" {
+		if accepted, err := jobs.WithContext(ctx).Submit(download("contract-permitted-download")); err != nil || accepted.Outcome.String() != "accepted" {
 			t.Fatalf("a download under a contract permit beside an inference deny %+v %v", accepted, err)
 		}
 		// A denial on the contract itself refuses every kind.
 		if err := f.policy.Set(subject, JobSubmitAction, JobResource, false); err != nil {
 			t.Fatal(err)
 		}
-		if denied, err := jobs.Submit(ctx, download("contract-denied-download")); err != nil || denied.Outcome.String() != "forbidden" {
+		if denied, err := jobs.WithContext(ctx).Submit(download("contract-denied-download")); err != nil || denied.Outcome.String() != "forbidden" {
 			t.Fatalf("a download under a contract denial %+v %v", denied, err)
 		}
 	})
@@ -212,7 +212,7 @@ func TestResolvedRightsEnforceJobSubmissionAndOwnCancellation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		window, err := jobs.GetHistoryWindow(ctx)
+		window, err := jobs.WithContext(ctx).GetHistoryWindow()
 		if err != nil {
 			t.Fatal("unmapped method refused", err)
 		}
@@ -220,7 +220,7 @@ func TestResolvedRightsEnforceJobSubmissionAndOwnCancellation(t *testing.T) {
 			return api.Submission{Identity: api.RequestIdentity{Key: key, HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: []byte(`{}`)}
 		}
 		before := policyFiles(t, o.JobRoot)
-		denied, err := jobs.Submit(ctx, submission("rights-denied-submit"))
+		denied, err := jobs.WithContext(ctx).Submit(submission("rights-denied-submit"))
 		if err != nil || denied.Outcome.String() != "forbidden" {
 			t.Fatalf("ungranted submit %+v %v", denied, err)
 		}
@@ -236,13 +236,13 @@ func TestResolvedRightsEnforceJobSubmissionAndOwnCancellation(t *testing.T) {
 		if err := policy.Set(subject, submitAction, resource, true); err != nil {
 			t.Fatal(err)
 		}
-		accepted, err := jobs.Submit(ctx, submission("rights-granted-submit"))
+		accepted, err := jobs.WithContext(ctx).Submit(submission("rights-granted-submit"))
 		if err != nil || accepted.Outcome.String() != "accepted" {
 			t.Fatalf("granted submit %+v %v", accepted, err)
 		}
 		id := accepted.Receipt.Identity
 		// A caller's own work is scoped by ownership: cancelling it needs no rule.
-		if result, err := jobs.CancelWork(ctx, id); err != nil || result.Outcome.String() != "requested" && result.Outcome.String() != "already_terminal" {
+		if result, err := jobs.WithContext(ctx).CancelWork(id); err != nil || result.Outcome.String() != "requested" && result.Outcome.String() != "already_terminal" {
 			t.Fatalf("own cancellation without a cancel rule %+v %v", result, err)
 		}
 		// Account-wide inventory and cancelling by operation id are decided by
@@ -251,10 +251,10 @@ func TestResolvedRightsEnforceJobSubmissionAndOwnCancellation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if page, err := operator.ListAccountWork(ctx, "", 8); err != nil || page.Outcome.String() != "forbidden" {
+		if page, err := operator.WithContext(ctx).ListAccountWork("", 8); err != nil || page.Outcome.String() != "forbidden" {
 			t.Fatalf("account inventory with no rule %+v %v", page, err)
 		}
-		if result, err := operator.CancelOperation(ctx, accepted.Receipt.OperationID); err != nil || result.Outcome.String() != "forbidden" {
+		if result, err := operator.WithContext(ctx).CancelOperation(accepted.Receipt.OperationID); err != nil || result.Outcome.String() != "forbidden" {
 			t.Fatalf("operator cancellation with no rule %+v %v", result, err)
 		}
 		for _, action := range []string{JobInventoryAction, cancelAction} {
@@ -262,35 +262,35 @@ func TestResolvedRightsEnforceJobSubmissionAndOwnCancellation(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if page, err := operator.ListAccountWork(ctx, "", 8); err != nil || page.Outcome.String() != "page" || len(page.Snapshots) != 1 {
+		if page, err := operator.WithContext(ctx).ListAccountWork("", 8); err != nil || page.Outcome.String() != "page" || len(page.Snapshots) != 1 {
 			t.Fatalf("account inventory under its rule %+v %v", page, err)
 		}
-		if result, err := operator.CancelOperation(ctx, accepted.Receipt.OperationID); err != nil || result.Outcome.String() != "requested" && result.Outcome.String() != "already_terminal" {
+		if result, err := operator.WithContext(ctx).CancelOperation(accepted.Receipt.OperationID); err != nil || result.Outcome.String() != "requested" && result.Outcome.String() != "already_terminal" {
 			t.Fatalf("operator cancellation under its rule %+v %v", result, err)
 		}
 		if err := policy.Revoke(subject, submitAction, resource); err != nil {
 			t.Fatal(err)
 		}
 		before = policyFiles(t, o.JobRoot)
-		if revoked, err := jobs.Submit(ctx, submission("rights-revoked-submit")); err != nil || revoked.Outcome.String() != "forbidden" {
+		if revoked, err := jobs.WithContext(ctx).Submit(submission("rights-revoked-submit")); err != nil || revoked.Outcome.String() != "forbidden" {
 			t.Fatalf("revoked submit %+v %v", revoked, err)
 		}
-		if replay, err := jobs.Submit(ctx, submission("rights-granted-submit")); err != nil || replay.Outcome.String() != "forbidden" {
+		if replay, err := jobs.WithContext(ctx).Submit(submission("rights-granted-submit")); err != nil || replay.Outcome.String() != "forbidden" {
 			t.Fatalf("revoked duplicate submit %+v %v", replay, err)
 		}
 		f.outage(t, h)
-		if outage, err := jobs.Submit(ctx, submission("rights-outage-submit")); err != nil || outage.Outcome.String() != "unavailable" || outage.Receipt != nil {
+		if outage, err := jobs.WithContext(ctx).Submit(submission("rights-outage-submit")); err != nil || outage.Outcome.String() != "unavailable" || outage.Receipt != nil {
 			t.Fatalf("decision outage submit %+v %v", outage, err)
 		}
 		if !reflect.DeepEqual(before, policyFiles(t, o.JobRoot)) {
 			t.Fatal("revoked or unavailable decisions changed durable work")
 		}
-		if reconciled, err := jobs.Reconcile(ctx, id); err != nil || reconciled.Outcome.String() != "accepted" {
+		if reconciled, err := jobs.WithContext(ctx).Reconcile(id); err != nil || reconciled.Outcome.String() != "accepted" {
 			t.Fatalf("unmapped reconcile after rights outage %+v %v", reconciled, err)
 		}
 		// The outage recorded no seal: the identity is still absent, and only this
 		// explicit reconciliation seals it now.
-		if absent, err := jobs.Reconcile(ctx, submission("rights-outage-submit").Identity); err != nil || absent.Outcome.String() != "definitely_not_accepted" {
+		if absent, err := jobs.WithContext(ctx).Reconcile(submission("rights-outage-submit").Identity); err != nil || absent.Outcome.String() != "definitely_not_accepted" {
 			t.Fatalf("identity after outage %+v %v", absent, err)
 		}
 	})

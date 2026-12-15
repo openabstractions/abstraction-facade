@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 )
@@ -24,8 +23,8 @@ func DefaultStatusRequests() []wire.ResolveRequest {
 // Observe composes explicit platform evidence with authorized resolver queries.
 // Omitted evidence defaults to unknown; no process is started or inspected here.
 // At most one observation may be supplied. Its source must establish its state.
-// One caller deadline covers all queries; without one the total budget is two
-// seconds. The first error stops querying and is returned alongside partial
+// One caller deadline covers all queries; without one they wait as long as
+// the runtime answers. The first error stops querying and is returned alongside partial
 // observations. All requests remain present; absent results mean unobserved.
 // A resolved candidate does not prove a subsequent provider call will succeed.
 func (m *Machine) Observe(ctx context.Context, requests []wire.ResolveRequest, evidence ...wire.BootstrapObservation) (wire.RuntimeObservation, error) {
@@ -49,11 +48,6 @@ func (m *Machine) Observe(ctx context.Context, requests []wire.ResolveRequest, e
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}
-	if _, bounded := ctx.Deadline(); !bounded {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-	}
 	resolver, err := m.resolver(ctx)
 	if err != nil {
 		return report, err
@@ -63,17 +57,12 @@ func (m *Machine) Observe(ctx context.Context, requests []wire.ResolveRequest, e
 
 // ObserveCaller asks the selected runtime's resolver endpoint how its receiving
 // boundary bound this process (abstraction.facade/caller@1), under the same
-// selection and server trust as resolution. Without a caller deadline the budget
-// is two seconds. A selection or transport failure is the resolution error; the
+// selection and server trust as resolution. The caller's deadline is the
+// budget; without one it waits as long as the runtime answers. A selection or transport failure is the resolution error; the
 // runtime's answer, including a refusal outcome, is returned unchanged.
 func (m *Machine) ObserveCaller(ctx context.Context) (wire.CallerObservation, error) {
 	if err := ctx.Err(); err != nil {
 		return wire.CallerObservation{}, err
-	}
-	if _, bounded := ctx.Deadline(); !bounded {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
 	}
 	const capability, contract = "abstraction.facade", "abstraction.facade/caller@1"
 	resolver, _, _, lookedFor, err := m.resolverSelection(ctx)

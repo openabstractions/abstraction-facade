@@ -466,12 +466,12 @@ func TestInstallFromArchiveRollsBackAFailedReplacement(t *testing.T) {
 func TestInstallFromArchiveDerivesTheManifest(t *testing.T) {
 	a := writeArchive(t,
 		zipEntry{name: "./", dir: true}, zipEntry{name: "./Lib/", dir: true},
-		zipEntry{name: "./thenoise.bat", content: "@echo off\r\n"},
+		zipEntry{name: "./engine.bat", content: "@echo off\r\n"},
 		zipEntry{name: "./Lib/a.py", content: "print(1)\n"})
 	skipElevated(t)
 	base := archiveTestDir(t)
 	root := filepath.Join(base, "e")
-	want := pinnedFiles(map[string]string{"thenoise.bat": "@echo off\r\n", "Lib/a.py": "print(1)\n"})
+	want := pinnedFiles(map[string]string{"engine.bat": "@echo off\r\n", "Lib/a.py": "print(1)\n"})
 	in := ArchiveInstall{Archive: a, Prefix: "./", Tree: Tree{Root: root, Record: filepath.Join(base, "e.files")}}
 	refused := errors.New("not the pinned manifest")
 	in.Derive = func(m Manifest) error { return refused }

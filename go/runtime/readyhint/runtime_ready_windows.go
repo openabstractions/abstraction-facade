@@ -31,19 +31,37 @@ func runtimeReadyChannelOf(endpoint string) (runtimeReadyChannel, error) {
 	if err != nil {
 		return runtimeReadyChannel{}, err
 	}
-	local, err := layout.AccountLocalAppData()
+	folder, err := runtimeReadyFolder()
 	if err != nil {
 		return runtimeReadyChannel{}, err
 	}
 	key := sha256.Sum256([]byte(sid + "\x00" + endpoint))
 	name := fmt.Sprintf("%d-%x", session, key[:16])
 	return runtimeReadyChannel{
-		marker: filepath.Join(local, layout.Name, "runtime-v1", "ready", name+".marker"),
+		marker: filepath.Join(folder, name+readyMarkerSuffix),
 		name:   name,
 	}, nil
 }
 
+// runtimeReadyFolder is the ready folder in the LocalAppData known folder of
+// this process: the account's own, and a test's stand-in folder in a test.
+func runtimeReadyFolder() (string, error) {
+	local, err := layout.LocalAppData()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(local, layout.Name, "runtime-v1", "ready"), nil
+}
+
+// publish records this runtime on the channel first, so a runtime that ends
+// leaves the marker of its successor (remove). A record that could not be
+// written stops no broadcast.
 func (c runtimeReadyChannel) publish(ctx context.Context) error {
+	recorded := c.recordRuntime(ctx)
+	return errors.Join(c.broadcast(ctx), recorded)
+}
+
+func (c runtimeReadyChannel) broadcast(ctx context.Context) error {
 	current, pending, err := c.read(ctx)
 	if err != nil {
 		return err

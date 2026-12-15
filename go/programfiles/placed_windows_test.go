@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/openabstractions/abstraction-identity/placetest"
 )
 
 // junction makes link a directory junction to target, inside the test's own
@@ -142,4 +144,22 @@ func plainTempDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return final
+}
+
+// A share's file is handed to the engine in the spelling Win32 opens as that
+// file: \\server\share\..., and \\?\UNC\... while a name ends in a dot or a
+// space, which plain Win32 parsing strips.
+func TestASharedFileKeepsItsTrailingDotOrSpace(t *testing.T) {
+	for in, want := range map[string]string{
+		`UNC\srv\models\m\f.gguf`:               `\\srv\models\m\f.gguf`,
+		`UNC\srv\models\m.\f.gguf`:              placetest.Verbatim(`UNC\srv\models\m.\f.gguf`),
+		`UNC\srv\models\m \f.gguf`:              placetest.Verbatim(`UNC\srv\models\m \f.gguf`),
+		`UNC\srv\models.\f.gguf`:                placetest.Verbatim(`UNC\srv\models.\f.gguf`),
+		`C:\models\f.gguf`:                      `C:\models\f.gguf`,
+		placetest.Verbatim(`C:\models.\f.gguf`): placetest.Verbatim(`C:\models.\f.gguf`),
+	} {
+		if got := sharePath(in); got != want {
+			t.Errorf("sharePath(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

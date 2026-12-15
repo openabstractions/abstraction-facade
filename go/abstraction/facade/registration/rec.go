@@ -2264,11 +2264,29 @@ type OfferFile struct {
 }
 
 // What a launch of an offered model needs, as launch data that grants nothing.
-// base is the bytes a launch of the model leases, and peak its measured peak
-// commit in bytes.
+// base is the bytes a launch needs beyond its files and the cache term. peak is
+// the measured need of a launch at this offer's settings; a reader that states
+// a need takes it where present. Otherwise a launch needs the size of its
+// files, plus kv_bytes_per_token times its context times conversation_slots,
+// plus base. kv_bytes_per_token is the bytes of cache one token of one
+// conversation holds, main and draft model together. conversation_slots is the
+// most conversations one launch keeps resident, each with its full context. An
+// absent number adds zero, and an absent conversation_slots reads as one.
 type OfferResources struct {
-	Base *int64
-	Peak *int64
+	Base              *int64
+	Peak              *int64
+	KvBytesPerToken   *int64
+	ConversationSlots *int32
+}
+
+// A measured run of an offered model that makes pictures or video, on the
+// package's own engine: the output size, spelled as an offer's sizes spell it,
+// the frames made and the seconds the run took. It is display data and grants
+// nothing.
+type OfferTiming struct {
+	Size    string
+	Frames  int32
+	Seconds int64
 }
 
 // One choice a person may make for an offered model: its name and the values it
@@ -2279,15 +2297,24 @@ type OfferOption struct {
 }
 
 // A model offered by a declared engine. model uses the name its recipe uses
-// when installed, title is display text, engine names its EngineFact, and
-// modalities name its uses. license is an SPDX identifier or the terms' name.
-// terms is the licence URL when the licence is not an SPDX identifier. Every
-// file is required. license_url is the page of the licence text and source_page
-// the model's publisher page, both display data. sizes are the output sizes the
-// model makes, each WIDTHxHEIGHT as an image request spells its size. resources
-// are what a launch of the model leases, and options the choices a person may
-// make for it, both launch data. An offer conveys no readiness or download
-// authority, and none of its fields grants anything.
+// when installed, title is display text, engine is the id of one of the
+// provider's EngineFact entries, and modalities name its uses. license is an
+// SPDX identifier or the terms' name. terms is the name of terms the person
+// accepts before the files are fetched. Every file is required. license_url is
+// a display link to the page of the licence text, which nothing accepts or
+// enforces, and source_page the model's publisher page, both display data.
+// sizes are the output sizes the model makes, each WIDTHxHEIGHT as an image
+// request spells its size. resources are what a launch of the model leases, and
+// options the choices a person may make for it, both launch data. max_context
+// is the most tokens one conversation may hold, at most the trained length;
+// absent, the runtime's context for the use is the only one. base_model is the
+// model of another offer in the same models.json that this offer is a variant
+// of, such as another quantisation or a fine-tune; an unknown name is ignored
+// with one log line, and an offer without base_model is ranked as a model of
+// its own. timings are measured runs of a picture or video model on the
+// package's own engine; absent, no time is stated for the model. An offer
+// conveys no readiness or download authority, and none of its fields grants
+// anything.
 type ModelOffer struct {
 	Model      string
 	Title      string
@@ -2301,10 +2328,17 @@ type ModelOffer struct {
 	Sizes      []string
 	Resources  *OfferResources
 	Options    []OfferOption
+	MaxContext *int64
+	BaseModel  string
+	Timings    []OfferTiming
 }
 
 // Complete model offers decoded from models.json in an admitted provider
-// package. It does not assert readiness or download authority.
+// package. The runtime reads this file from a package root that only an
+// administrator can change; a provider in any other folder states its offers
+// with DeclareOffers. Where both name the same model on the same engine, the
+// provider's declared offer wins. It does not assert readiness or download
+// authority.
 type ModelOffers struct {
 	Offers []ModelOffer
 }
@@ -2551,22 +2585,31 @@ type TestedVersions struct {
 // package family name, found with the package matcher; program is then the
 // executable's path inside the package and signer the package's signer.
 // bundle_id names a macOS app bundle; program is then the executable's path
-// inside the bundle and signer the Developer ID team in abstraction-identity's
-// macOS signer form. A manifest sets at most one of the two; uninstall_key
-// applies only to a host named by path (ruling 2026-12-13 agent-roster
-// amendment 1). program is a clean relative path under the account's local
-// application data. signer is the vendor's P-06 Authenticode key,
-// authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-// names the vendor's per-user uninstall entry. programs are the file names of
-// the host's other programs, each signed by signer, such as a command-line
-// program beside a desktop app. A program with one of these names and a valid
-// signature of signer joins this app at its place, as the host program does. A
-// name is a file name, with no folder. tested is the range of host versions the
-// integration was tested on; the integration publishes the version it reads as
-// property host_version of entity host in its connection context. Outside
-// tested, or with that version empty or absent, the integration's features that
-// read host internals show off_untested and the runtime calls no wake. Reading
-// a declaration grants nothing.
+// inside the bundle and signer its publisher subject. A manifest sets at most
+// one of the two; uninstall_key applies only to a host named by path (ruling
+// 2026-12-13 agent-roster amendment 1). program is a clean relative path under
+// the account's local application data. signer is the host's signer:
+// authenticode-dn-sha256: followed by 64 lowercase hex digits, or its publisher
+// subject as abstraction-identity writes it, publisher:<publisher>/<product>.
+// On macOS that is publisher:<team>/<signing identifier>. A signer this system
+// cannot check leaves the host absent and the rest of the manifest stands.
+// uninstall_key names the vendor's per-user uninstall entry. programs are the
+// file names of the host's other programs, each signed by signer, such as a
+// command-line program beside a desktop app. A program with one of these names
+// and a valid signature of signer joins this app at its place, as the host
+// program does. A name is a file name, with no folder. tested is the range of
+// host versions the integration was tested on; the integration publishes the
+// version it reads as property host_version of entity host in its connection
+// context. Outside tested, or with that version empty or absent, the
+// integration's features that read host internals show off_untested and the
+// runtime calls no wake. other_names are other names people use for this app
+// when they ask to message it, such as a product's longer name. The names count
+// only while OpenAbstractions honours this agent_host. A name only routes a
+// message, and the person still allows each direction. A word reaches, in this
+// order: an honoured app's own registration title or program names; then an
+// honoured app's other names; then the registration title of any other app.
+// Another app's title never takes a name an honoured app lists here. Reading
+// the list grants nothing. Reading a declaration grants nothing.
 type AgentHost struct {
 	Program       string
 	Signer        string
@@ -2575,6 +2618,7 @@ type AgentHost struct {
 	PackageFamily string
 	BundleID      string
 	Programs      []string
+	OtherNames    []string
 }
 
 // An adopter box's ancestor-attributes or write-attributes widening and the
@@ -2584,14 +2628,31 @@ type BoxWidening struct {
 	Reason string
 }
 
+// Where OpenAbstractions fetches a declared program the person has not got yet.
+// url is an https address. sha256 is the lowercase hex SHA-256 of the file at
+// url and size its bytes. member is the program's clean relative path inside
+// that file when the file is a zip or gzip tar archive; absent, the file is the
+// program itself. The program's signer stays the authority: a placed program
+// runs only when it carries the declared signer. Reading a declaration grants
+// nothing.
+type ProgramDownload struct {
+	URL    string
+	SHA256 string
+	Size   int64
+	Member string
+}
+
 // An adopter's box declaration. Widening kinds are unique. A box the person
 // chose receives no adopter widening. host is the program a box runs, read,
 // held and verified as agent_host is; its signer may differ from agent_host's.
 // A box without host has no program and answers unavailable with no_box_program
-// (ruling 2026-12-04 A5-HOSTS).
+// (ruling 2026-12-04 A5-HOSTS). host_download is where the runtime fetches host
+// when the person turns the box on and the program is absent or differs from
+// the declared digest; it requires host.
 type BoxDeclaration struct {
-	Widenings []BoxWidening
-	Host      *AgentHost
+	Widenings    []BoxWidening
+	Host         *AgentHost
+	HostDownload *ProgramDownload
 }
 
 // An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
@@ -2607,10 +2668,18 @@ type BoxDeclaration struct {
 // unlimited. The integration applies agent_host.tested to the installed host
 // version and answers unsupported with reason untested when it cannot keep the
 // limit. Only the runtime calls the wake verb. An app without wake has no wake:
-// messages to its closed chats wait, and the send answers receiver_closed. A
-// declaration grants nothing.
+// messages to its closed chats wait, and the send answers receiver_closed.
+// states_turn_start declares that the helper reports the start of every turn of
+// the app's chats through TurnWake and PersonTurn. It needs no release proof.
+// The runtime then offers the app's chats the path that answers another app's
+// action approval; a turn whose start the runtime does not hold answers
+// nothing. Absent is false. stops_turn declares that the integration ends its
+// chat's running turn through the program's own stop when the runtime writes an
+// interrupt record for an urgent message. A declaration grants nothing.
 type AgentWake struct {
 	LimitsHostTools bool
+	StatesTurnStart bool
+	StopsTurn       bool
 }
 
 // The Panel manifest: a second signed document beside the application manifest
@@ -3503,6 +3572,16 @@ func encOfferResources(out []byte, v *OfferResources, depth int) []byte {
 			panic(&Refusal{Word: "bad_value", Offset: 0})
 		}
 	}
+	if v.KvBytesPerToken != nil {
+		if *v.KvBytesPerToken < 0 || *v.KvBytesPerToken > 1099511627776 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if v.ConversationSlots != nil {
+		if *v.ConversationSlots < 1 || *v.ConversationSlots > 256 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
 	out = append(out, '{')
 	first := true
 	if v.Base != nil {
@@ -3524,10 +3603,70 @@ func encOfferResources(out []byte, v *OfferResources, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = num(out, *v.Peak)
 	}
+	if v.KvBytesPerToken != nil {
+		if !first {
+			out = append(out, ',')
+		}
+		first = false
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "kv_bytes_per_token")
+		out = append(out, ':', ' ')
+		out = num(out, *v.KvBytesPerToken)
+	}
+	if v.ConversationSlots != nil {
+		if !first {
+			out = append(out, ',')
+		}
+		first = false
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "conversation_slots")
+		out = append(out, ':', ' ')
+		out = num(out, int64(*v.ConversationSlots))
+	}
 	if !first {
 		out = append(out, '\n')
 		out = pad(out, depth)
 	}
+	return append(out, '}')
+}
+
+func encOfferTiming(out []byte, v *OfferTiming, depth int) []byte {
+	if n := len(v.Size); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Size {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if v.Frames < 1 || v.Frames > 100000 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if v.Seconds < 1 || v.Seconds > 86400 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "size")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Size)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "frames")
+	out = append(out, ':', ' ')
+	out = num(out, int64(v.Frames))
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "seconds")
+	out = append(out, ':', ' ')
+	out = num(out, v.Seconds)
+	out = append(out, '\n')
+	out = pad(out, depth)
 	return append(out, '}')
 }
 
@@ -3665,6 +3804,22 @@ func encModelOffer(out []byte, v *ModelOffer, depth int) []byte {
 	if n := len(v.Options); n > 16 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
+	if v.MaxContext != nil {
+		if *v.MaxContext < 1 || *v.MaxContext > 1073741824 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.BaseModel); n != 0 && (n < 1 || n > 256) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.BaseModel {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Timings); n > 16 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -3748,6 +3903,30 @@ func encModelOffer(out []byte, v *ModelOffer, depth int) []byte {
 		out = esc(out, "options")
 		out = append(out, ':', ' ')
 		out = encList(out, v.Options, depth+1, encOfferOption)
+	}
+	if v.MaxContext != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "max_context")
+		out = append(out, ':', ' ')
+		out = num(out, *v.MaxContext)
+	}
+	if v.BaseModel != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "base_model")
+		out = append(out, ':', ' ')
+		out = esc(out, v.BaseModel)
+	}
+	if len(v.Timings) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "timings")
+		out = append(out, ':', ' ')
+		out = encList(out, v.Timings, depth+1, encOfferTiming)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -4969,6 +5148,21 @@ func encAgentHost(out []byte, v *AgentHost, depth int) []byte {
 			panic(&Refusal{Word: "bad_value", Offset: 0})
 		}
 	}
+	if n := len(v.OtherNames); n > 8 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.OtherNames {
+		if n := len(oaElement); n < 1 || n > 64 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.OtherNames {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -5021,6 +5215,14 @@ func encAgentHost(out []byte, v *AgentHost, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = strs(out, v.Programs, depth+1)
 	}
+	if len(v.OtherNames) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "other_names")
+		out = append(out, ':', ' ')
+		out = strs(out, v.OtherNames, depth+1)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -5060,6 +5262,65 @@ func encBoxWidening(out []byte, v *BoxWidening, depth int) []byte {
 	return append(out, '}')
 }
 
+func encProgramDownload(out []byte, v *ProgramDownload, depth int) []byte {
+	if n := len(v.URL); n < 9 || n > 2048 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.URL {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.SHA256); n < 64 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.SHA256 {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if v.Size < 1 || v.Size > 9223372036854775807 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Member); n != 0 && (n < 1 || n > 256) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Member {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "url")
+	out = append(out, ':', ' ')
+	out = esc(out, v.URL)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "sha256")
+	out = append(out, ':', ' ')
+	out = esc(out, v.SHA256)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "size")
+	out = append(out, ':', ' ')
+	out = num(out, v.Size)
+	if v.Member != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "member")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Member)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encBoxDeclaration(out []byte, v *BoxDeclaration, depth int) []byte {
 	if n := len(v.Widenings); n > 8 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
@@ -5078,6 +5339,14 @@ func encBoxDeclaration(out []byte, v *BoxDeclaration, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = encAgentHost(out, v.Host, depth+1)
 	}
+	if v.HostDownload != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "host_download")
+		out = append(out, ':', ' ')
+		out = encProgramDownload(out, v.HostDownload, depth+1)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -5093,6 +5362,30 @@ func encAgentWake(out []byte, v *AgentWake, depth int) []byte {
 		out = append(out, 't', 'r', 'u', 'e')
 	} else {
 		out = append(out, 'f', 'a', 'l', 's', 'e')
+	}
+	if v.StatesTurnStart {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "states_turn_start")
+		out = append(out, ':', ' ')
+		if v.StatesTurnStart {
+			out = append(out, 't', 'r', 'u', 'e')
+		} else {
+			out = append(out, 'f', 'a', 'l', 's', 'e')
+		}
+	}
+	if v.StopsTurn {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "stops_turn")
+		out = append(out, ':', ' ')
+		if v.StopsTurn {
+			out = append(out, 't', 'r', 'u', 'e')
+		} else {
+			out = append(out, 'f', 'a', 'l', 's', 'e')
+		}
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -8644,6 +8937,7 @@ func (r *reader) decodeOfferResources() (*OfferResources, error) {
 	}
 	r.pos++
 	v := &OfferResources{}
+	var unknownKeys map[string]bool
 	var seen uint32
 	r.ws()
 	if r.at() != '}' {
@@ -8683,8 +8977,38 @@ func (r *reader) decodeOfferResources() (*OfferResources, error) {
 					return nil, err
 				}
 				v.Peak = &x
+			case "kv_bytes_per_token":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.KvBytesPerToken = &x
+			case "conversation_slots":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.integer(-2147483648, 2147483647)
+				if err != nil {
+					return nil, err
+				}
+				value := int32(x)
+				v.ConversationSlots = &value
 			default:
-				return nil, r.refuse("unknown_field")
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
 			}
 			r.ws()
 			if r.at() != ',' {
@@ -8708,6 +9032,119 @@ func (r *reader) decodeOfferResources() (*OfferResources, error) {
 			return nil, r.refuse("bad_value")
 		}
 	}
+	if v.KvBytesPerToken != nil {
+		if *v.KvBytesPerToken < 0 || *v.KvBytesPerToken > 1099511627776 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if v.ConversationSlots != nil {
+		if *v.ConversationSlots < 1 || *v.ConversationSlots > 256 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOfferTiming() (*OfferTiming, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OfferTiming{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "size":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Size = x
+			case "frames":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.integer(-2147483648, 2147483647)
+				if err != nil {
+					return nil, err
+				}
+				v.Frames = int32(x)
+			case "seconds":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.Seconds = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Size); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Size {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if v.Frames < 1 || v.Frames > 100000 {
+		return nil, r.refuse("bad_value")
+	}
+	if v.Seconds < 1 || v.Seconds > 86400 {
+		return nil, r.refuse("bad_value")
+	}
 	return v, nil
 }
 
@@ -8720,6 +9157,7 @@ func (r *reader) decodeOfferOption() (*OfferOption, error) {
 	}
 	r.pos++
 	v := &OfferOption{}
+	var unknownKeys map[string]bool
 	var seen uint32
 	r.ws()
 	if r.at() != '}' {
@@ -8760,7 +9198,16 @@ func (r *reader) decodeOfferOption() (*OfferOption, error) {
 				}
 				v.Values = x
 			default:
-				return nil, r.refuse("unknown_field")
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
 			}
 			r.ws()
 			if r.at() != ',' {
@@ -8812,6 +9259,7 @@ func (r *reader) decodeModelOffer() (*ModelOffer, error) {
 	}
 	r.pos++
 	v := &ModelOffer{}
+	var unknownKeys map[string]bool
 	var seen uint32
 	r.ws()
 	if r.at() != '}' {
@@ -8951,8 +9399,47 @@ func (r *reader) decodeModelOffer() (*ModelOffer, error) {
 					return nil, err
 				}
 				v.Options = x
+			case "max_context":
+				if seen&4096 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4096
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.MaxContext = &x
+			case "base_model":
+				if seen&8192 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8192
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.BaseModel = x
+			case "timings":
+				if seen&16384 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16384
+				x, err := decodeList(r, (*reader).decodeOfferTiming)
+				if err != nil {
+					return nil, err
+				}
+				v.Timings = x
 			default:
-				return nil, r.refuse("unknown_field")
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
 			}
 			r.ws()
 			if r.at() != ',' {
@@ -9061,6 +9548,22 @@ func (r *reader) decodeModelOffer() (*ModelOffer, error) {
 	if n := len(v.Options); n > 16 {
 		return nil, r.refuse("bad_value")
 	}
+	if v.MaxContext != nil {
+		if *v.MaxContext < 1 || *v.MaxContext > 1073741824 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.BaseModel); n != 0 && (n < 1 || n > 256) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.BaseModel {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Timings); n > 16 {
+		return nil, r.refuse("bad_value")
+	}
 	return v, nil
 }
 
@@ -9073,6 +9576,7 @@ func (r *reader) decodeModelOffers() (*ModelOffers, error) {
 	}
 	r.pos++
 	v := &ModelOffers{}
+	var unknownKeys map[string]bool
 	var seen uint32
 	r.ws()
 	if r.at() != '}' {
@@ -9103,7 +9607,16 @@ func (r *reader) decodeModelOffers() (*ModelOffers, error) {
 				}
 				v.Offers = x
 			default:
-				return nil, r.refuse("unknown_field")
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
 			}
 			r.ws()
 			if r.at() != ',' {
@@ -11513,6 +12026,16 @@ func (r *reader) decodeAgentHost() (*AgentHost, error) {
 					return nil, err
 				}
 				v.Programs = x
+			case "other_names":
+				if seen&128 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 128
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.OtherNames = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -11586,6 +12109,21 @@ func (r *reader) decodeAgentHost() (*AgentHost, error) {
 	for _, oaElement := range v.Programs {
 		if n := len(oaElement); n < 1 || n > 255 {
 			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.OtherNames); n > 8 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.OtherNames {
+		if n := len(oaElement); n < 1 || n > 64 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.OtherNames {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
 		}
 	}
 	return v, nil
@@ -11686,6 +12224,132 @@ func (r *reader) decodeBoxWidening() (*BoxWidening, error) {
 	return v, nil
 }
 
+func (r *reader) decodeProgramDownload() (*ProgramDownload, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ProgramDownload{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "url":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.URL = x
+			case "sha256":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.SHA256 = x
+			case "size":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.Size = x
+			case "member":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Member = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.URL); n < 9 || n > 2048 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.URL {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.SHA256); n < 64 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.SHA256 {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if v.Size < 1 || v.Size > 9223372036854775807 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Member); n != 0 && (n < 1 || n > 256) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Member {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeBoxDeclaration() (*BoxDeclaration, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -11735,6 +12399,16 @@ func (r *reader) decodeBoxDeclaration() (*BoxDeclaration, error) {
 					return nil, err
 				}
 				v.Host = x
+			case "host_download":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.decodeProgramDownload()
+				if err != nil {
+					return nil, err
+				}
+				v.HostDownload = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -11807,6 +12481,26 @@ func (r *reader) decodeAgentWake() (*AgentWake, error) {
 					return nil, err
 				}
 				v.LimitsHostTools = x
+			case "states_turn_start":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.StatesTurnStart = x
+			case "stops_turn":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.StopsTurn = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -15910,6 +16604,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encOfferResources(nil, v, 0), nil
+	case OfferTiming:
+		return encOfferTiming(nil, &v, 0), nil
+	case *OfferTiming:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOfferTiming(nil, v, 0), nil
 	case OfferOption:
 		return encOfferOption(nil, &v, 0), nil
 	case *OfferOption:
@@ -16078,6 +16779,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encBoxWidening(nil, v, 0), nil
+	case ProgramDownload:
+		return encProgramDownload(nil, &v, 0), nil
+	case *ProgramDownload:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encProgramDownload(nil, v, 0), nil
 	case BoxDeclaration:
 		return encBoxDeclaration(nil, &v, 0), nil
 	case *BoxDeclaration:
@@ -16338,6 +17046,20 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeOfferResources()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OfferTiming:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOfferTiming()
 		if err != nil {
 			return err
 		}
@@ -16674,6 +17396,20 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeBoxWidening()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ProgramDownload:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeProgramDownload()
 		if err != nil {
 			return err
 		}
@@ -17594,6 +18330,41 @@ func (c contextTransport) WriteFrame(frame []byte) error {
 	return t.WriteFrame(frame)
 }
 
+// withCallWait is t with its own time limit widened by wait, the time the
+// receiver may hold this call's reply: a transport offering WithCallWait, as
+// listen.FrameClient does, gains the wait; any other is unchanged, and the
+// caller's context deadline stays the whole budget.
+func withCallWait(t interface{}, wait time.Duration) interface{} {
+	if w, ok := t.(interface{ WithCallWait(time.Duration) any }); ok && wait > 0 {
+		return w.WithCallWait(wait)
+	}
+	return t
+}
+func (c contextTransport) WithCallWait(wait time.Duration) any {
+	return contextTransport{transport: withCallWait(c.transport, wait), ctx: c.ctx}
+}
+
+// ListRestart is a list helper's report of a gap after it gave items: the next
+// step reads the list again from its first item. Drop what this reading gave.
+type ListRestart struct{ Service, Method string }
+
+func (e *ListRestart) Error() string {
+	return e.Service + " " + e.Method + ": the list restarts after a gap"
+}
+
+// ListRefusal ends a list helper when a page answers Outcome, which is neither
+// the list's page word nor gap, or "stalled": a page whose next cursor is the
+// one just asked for, or a gap directly after a restart. Page is that page
+// record.
+type ListRefusal struct {
+	Service, Method, Outcome string
+	Page                     interface{}
+}
+
+func (e *ListRefusal) Error() string {
+	return e.Service + " " + e.Method + ": list refused: " + e.Outcome
+}
+
 type EndpointV2 interface {
 	Describe() (Description, error)
 }
@@ -18097,7 +18868,7 @@ func (c *RegistryV3Client) Observe(cursor string, waitMs int64) (result Page, er
 		return
 	}
 	var response []byte
-	response, err = exchangeTimed(c.transport, frame, v)
+	response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	if err != nil {
 		return
 	}
@@ -18207,6 +18978,134 @@ func (c *RegistryV3Client) ListOffers(cursor string) (result OffersPage, err err
 	return
 }
 
+// ListOffersPages gives every page of ListOffers whole, in order, from the first page.
+// A gap before any page starts the list again silently. A gap after pages reports
+// ListRestart, and the next step gives the list again from its first page: drop
+// what this reading gave. Another outcome ends the list with ListRefusal, and a
+// call's error ends it unchanged. A page whose next cursor is the one just asked
+// for, or a gap directly after a restart, ends it with ListRefusal "stalled".
+// The client's deadline and cancel apply; the helper adds no time and no limit.
+func (c *RegistryV3Client) ListOffersPages() func(func(OffersPage, error) bool) {
+	return func(_listYield func(OffersPage, error) bool) {
+		var _listZero OffersPage
+		_listCursor, _listHeld, _listRestarted := "", false, false
+		for {
+			_listPage, _listErr := c.ListOffers(_listCursor)
+			if _listErr != nil {
+				_listYield(_listZero, _listErr)
+				return
+			}
+			switch _listPage.Outcome.String() {
+			case "page":
+				_listRestarted = false
+			case "gap":
+				if _listRestarted {
+					_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/registry@3", Method: "ListOffers", Outcome: "stalled", Page: _listPage})
+					return
+				}
+				_listRestarted, _listCursor = true, ""
+				if _listHeld {
+					_listHeld = false
+					if !_listYield(_listZero, &ListRestart{Service: "abstraction.facade/registry@3", Method: "ListOffers"}) {
+						return
+					}
+				}
+				continue
+			default:
+				_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/registry@3", Method: "ListOffers", Outcome: _listPage.Outcome.String(), Page: _listPage})
+				return
+			}
+			_listHeld = true
+			if !_listYield(_listPage, nil) || _listPage.Next == "" {
+				return
+			}
+			if _listPage.Next == _listCursor {
+				_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/registry@3", Method: "ListOffers", Outcome: "stalled", Page: _listPage})
+				return
+			}
+			_listCursor = _listPage.Next
+		}
+	}
+}
+
+// ListOffersItems gives the items of every page of ListOffers in order, from the first page.
+// It holds one page. A gap before any item starts the list again silently.
+// A gap after items reports ListRestart, and the next step gives the list again
+// from its first item: drop what this reading gave. Another outcome ends the list
+// with ListRefusal, and a call's error ends it unchanged. A page whose next cursor
+// is the one just asked for, or a gap directly after a restart, ends it with
+// ListRefusal "stalled". The client's deadline and cancel apply; the helper adds
+// no time and no limit.
+func (c *RegistryV3Client) ListOffersItems() func(func(ProviderOffers, error) bool) {
+	return func(_listYield func(ProviderOffers, error) bool) {
+		var _listZero ProviderOffers
+		_listCursor, _listHeld, _listRestarted := "", false, false
+		for {
+			_listPage, _listErr := c.ListOffers(_listCursor)
+			if _listErr != nil {
+				_listYield(_listZero, _listErr)
+				return
+			}
+			switch _listPage.Outcome.String() {
+			case "page":
+				_listRestarted = false
+			case "gap":
+				if _listRestarted {
+					_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/registry@3", Method: "ListOffers", Outcome: "stalled", Page: _listPage})
+					return
+				}
+				_listRestarted, _listCursor = true, ""
+				if _listHeld {
+					_listHeld = false
+					if !_listYield(_listZero, &ListRestart{Service: "abstraction.facade/registry@3", Method: "ListOffers"}) {
+						return
+					}
+				}
+				continue
+			default:
+				_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/registry@3", Method: "ListOffers", Outcome: _listPage.Outcome.String(), Page: _listPage})
+				return
+			}
+			for _, _listItem := range _listPage.Providers {
+				_listHeld = true
+				if !_listYield(_listItem, nil) {
+					return
+				}
+			}
+			if _listPage.Next == "" {
+				return
+			}
+			if _listPage.Next == _listCursor {
+				_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/registry@3", Method: "ListOffers", Outcome: "stalled", Page: _listPage})
+				return
+			}
+			_listCursor = _listPage.Next
+		}
+	}
+}
+
+// ListOffersAll returns every item of one complete reading of ListOffers. A gap discards
+// what it read and starts again.
+func (c *RegistryV3Client) ListOffersAll() ([]ProviderOffers, error) {
+	_listOut, _listErr := []ProviderOffers{}, error(nil)
+	c.ListOffersItems()(func(_listItem ProviderOffers, err error) bool {
+		if _, restart := err.(*ListRestart); restart {
+			_listOut = []ProviderOffers{}
+			return true
+		}
+		if err != nil {
+			_listErr = err
+			return false
+		}
+		_listOut = append(_listOut, _listItem)
+		return true
+	})
+	if _listErr != nil {
+		return nil, _listErr
+	}
+	return _listOut, nil
+}
+
 // DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
 // ready unless its handler implements Ready() (bool, string) and reports otherwise.
 func (d *RegistryV3Dispatcher) DescribeService() (contract string, ready bool, why string) {
@@ -18235,7 +19134,7 @@ func (d *RegistryV3Dispatcher) ServiceContract() string { return "abstraction.fa
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *RegistryV3Dispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:fe0778746bb877a39b0cf54651b7bf4753735a716bf958fbba1382174c12cb2a"
+	return "sha256:81d782999f6ed607beeb44c4518e1ec84ecfbe35cb65f3c15546b06442d5908b"
 }
 func (d *RegistryV3Dispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -18756,6 +19655,11 @@ func EncodeOfferResourcesAt(v *OfferResources,depth int)[]byte{if depth<0||depth
 func EncodeOfferResources(v *OfferResources)[]byte{return append(EncodeOfferResourcesAt(v,0),"\n"...)}
 func DecodeOfferResources(in []byte)(*OfferResources,error){v,n,e:=DecodeOfferResourcesAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
+func DecodeOfferTimingAt(in []byte,depth,limit int)(*OfferTiming,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOfferTiming();return v,r.pos,e}
+func EncodeOfferTimingAt(v *OfferTiming,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOfferTiming(nil,v,depth);if _,_,e:=DecodeOfferTimingAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeOfferTiming(v *OfferTiming)[]byte{return append(EncodeOfferTimingAt(v,0),"\n"...)}
+func DecodeOfferTiming(in []byte)(*OfferTiming,error){v,n,e:=DecodeOfferTimingAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
 func DecodeOfferOptionAt(in []byte,depth,limit int)(*OfferOption,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOfferOption();return v,r.pos,e}
 func EncodeOfferOptionAt(v *OfferOption,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOfferOption(nil,v,depth);if _,_,e:=DecodeOfferOptionAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeOfferOption(v *OfferOption)[]byte{return append(EncodeOfferOptionAt(v,0),"\n"...)}
@@ -18875,6 +19779,11 @@ func DecodeBoxWideningAt(in []byte,depth,limit int)(*BoxWidening,int,error){r:=&
 func EncodeBoxWideningAt(v *BoxWidening,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxWidening(nil,v,depth);if _,_,e:=DecodeBoxWideningAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeBoxWidening(v *BoxWidening)[]byte{return append(EncodeBoxWideningAt(v,0),"\n"...)}
 func DecodeBoxWidening(in []byte)(*BoxWidening,error){v,n,e:=DecodeBoxWideningAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeProgramDownloadAt(in []byte,depth,limit int)(*ProgramDownload,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeProgramDownload();return v,r.pos,e}
+func EncodeProgramDownloadAt(v *ProgramDownload,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encProgramDownload(nil,v,depth);if _,_,e:=DecodeProgramDownloadAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeProgramDownload(v *ProgramDownload)[]byte{return append(EncodeProgramDownloadAt(v,0),"\n"...)}
+func DecodeProgramDownload(in []byte)(*ProgramDownload,error){v,n,e:=DecodeProgramDownloadAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeBoxDeclarationAt(in []byte,depth,limit int)(*BoxDeclaration,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeBoxDeclaration();return v,r.pos,e}
 func EncodeBoxDeclarationAt(v *BoxDeclaration,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxDeclaration(nil,v,depth);if _,_,e:=DecodeBoxDeclarationAt(out,depth,1000);e!=nil{panic(e)};return out}

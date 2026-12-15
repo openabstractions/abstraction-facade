@@ -3,10 +3,8 @@ package resolution
 import (
 	"context"
 	"errors"
-	"github.com/openabstractions/abstraction-identity/go/budget"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
@@ -86,7 +84,7 @@ func (m *Machine) resolverSelection(ctx context.Context) (*Client, *listen.Serve
 		return nil, nil, false, "", err
 	}
 	if m.server != nil {
-		return NewVerifiedClient(m.endpoint, 2*time.Second, *m.server), m.server, false, "the explicit endpoint " + m.endpoint, nil
+		return NewVerifiedClient(m.endpoint, 0, *m.server), m.server, false, "the explicit endpoint " + m.endpoint, nil
 	}
 	if m.unverified {
 		endpoint := m.endpoint
@@ -96,9 +94,9 @@ func (m *Machine) resolverSelection(ctx context.Context) (*Client, *listen.Serve
 			if err != nil {
 				return nil, nil, false, "the installed runtime", err
 			}
-			return NewUnverifiedClient(endpoint, 2*time.Second), nil, false, "the installed runtime at " + endpoint, nil
+			return NewUnverifiedClient(endpoint, 0), nil, false, "the installed runtime at " + endpoint, nil
 		}
-		return NewUnverifiedClient(endpoint, 2*time.Second), nil, false, "the explicit endpoint " + endpoint, nil
+		return NewUnverifiedClient(endpoint, 0), nil, false, "the explicit endpoint " + endpoint, nil
 	}
 	selectInstalled := m.selectInstalled
 	if selectInstalled == nil {
@@ -108,7 +106,7 @@ func (m *Machine) resolverSelection(ctx context.Context) (*Client, *listen.Serve
 	if err != nil {
 		return nil, nil, false, "the installed runtime", err
 	}
-	return NewVerifiedClient(selected.Endpoint, 2*time.Second, selected.Server), &selected.Server, selected.EndpointFromEnvironment, "the installed runtime at " + selected.Endpoint, nil
+	return NewVerifiedClient(selected.Endpoint, 0, selected.Server), &selected.Server, selected.EndpointFromEnvironment, "the installed runtime at " + selected.Endpoint, nil
 }
 
 // Binding is one resolved service: the transport a capability client calls
@@ -148,11 +146,6 @@ func (m *Machine) ResolveService(ctx context.Context, contract string, need Requ
 	return Binding{transport: transport, reference: reference}, nil
 }
 
-// resolveBudget is the least time a resolution has: selection, the resolver
-// call and binding. A caller deadline with more time remaining bounds it
-// instead (budget.Within), and a caller without a deadline gets this.
-const resolveBudget = 2 * time.Second
-
 // ResolveServiceOnMachine retains an exact paired-machine selection. Empty
 // bindingName uses the existing service resolution and activation behavior.
 func (m *Machine) ResolveServiceOnMachine(caller context.Context, contract string, need Requirements, bindingName string) (Binding, error) {
@@ -163,8 +156,10 @@ func (m *Machine) ResolveServiceOnMachine(caller context.Context, contract strin
 	if !found || capability == "" || profile == "" {
 		return Binding{}, errors.New("invalid resolution requirements")
 	}
-	ctx, cancel := budget.Within(caller, resolveBudget, resolveBudget)
-	defer cancel()
+	// The caller's deadline is the whole budget; without one the resolution
+	// waits as long as the runtime answers. A runtime proving a
+	// program it has not seen before may take seconds on a busy machine.
+	ctx := caller
 	resolver, server, _, lookedFor, err := m.resolverSelection(ctx)
 	if err != nil {
 		return Binding{}, Unreachable(caller, err, capability, contract, lookedFor)
@@ -198,8 +193,9 @@ func (m *Machine) resolveReference(caller context.Context, capability, contract 
 	if err := caller.Err(); err != nil {
 		return listen.FrameClient{}, wire.ServiceReference{}, err
 	}
-	ctx, cancel := budget.Within(caller, resolveBudget, resolveBudget)
-	defer cancel()
+	// The caller's deadline is the whole budget; without one the resolution
+	// waits as long as the runtime answers.
+	ctx := caller
 	resolver, server, environmentEndpoint, lookedFor, err := m.resolverSelection(ctx)
 	if err != nil {
 		return listen.FrameClient{}, wire.ServiceReference{}, Unreachable(caller, err, capability, contract, lookedFor)
@@ -238,19 +234,26 @@ func (m *Machine) DescribeEndpoint(ctx context.Context, endpoint string) (wire.D
 	if err := ctx.Err(); err != nil {
 		return wire.Description{}, err
 	}
-	transport := listen.FrameClient{Endpoint: endpoint, Timeout: 5 * time.Second, MaxFrame: 1 << 20}
+	transport := listen.FrameClient{Endpoint: endpoint, MaxFrame: 1 << 20}
 	return wire.NewEndpointClient(transport.WithContext(ctx)).Describe()
 }
 
-// RestoreBinding binds a saved reference without asking the resolver again.
-// The reference is authenticated as resolved discovery would authenticate it:
-// the Machine's installation expectation (Discover or NewVerified), or its
+// RestoreBinding binds a saved reference to contract again without asking
+// the resolver. The reference is checked as a resolved one is: it has the
+// shape of a registration and names contract and its capability. It is
+// authenticated as resolved discovery would authenticate it: the Machine's
+// installation expectation (Discover or NewVerified), or its
 // WithProviderTrust policy. A selection failure is the resolution error for
-// the reference's capability and contract.
-func (m *Machine) RestoreBinding(ctx context.Context, ref wire.ServiceReference) (Binding, error) {
+// the contract.
+func (m *Machine) RestoreBinding(ctx context.Context, contract string, ref wire.ServiceReference) (Binding, error) {
+	capability, _, _ := strings.Cut(contract, "/")
+	if !validReference(ref) || ref.Contract != contract || ref.Capability != capability {
+		return Binding{}, &Error{Status: InvalidResolution, Capability: capability, Contract: contract, LookedFor: "the saved reference to " + ref.Endpoint,
+			Err: errors.New("the saved reference names another service or is incomplete")}
+	}
 	_, server, _, lookedFor, err := m.resolverSelection(ctx)
 	if err != nil {
-		return Binding{}, Unreachable(ctx, err, ref.Capability, ref.Contract, lookedFor)
+		return Binding{}, Unreachable(ctx, err, capability, contract, lookedFor)
 	}
 	transport, err := BindLocal(ctx, ref, server, m.providerTrust)
 	if err != nil {

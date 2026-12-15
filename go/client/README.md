@@ -2,13 +2,14 @@
 
 *For Go applications.*
 
-Install: `go get github.com/openabstractions/abstraction-facade/go@v0.8.0`.
+Install: `go get github.com/openabstractions/abstraction-facade/go@v0.9.0`.
 
 Package `client` binds an application to capability services through the
 installed runtime. `Discover` authenticates the runtime from installation
 evidence; `NewVerified` takes an explicit endpoint and server expectation.
-`ResolveJobAcceptance` and `ResolveJobOperations` return a `JobsClient` for recoverable
-job acceptance, observation and result reads.
+`ResolveJobAcceptance` and `ResolveJobOperations` return the generated job
+clients; the short calls of `abstraction-job/go/abstraction/job/recipes` submit,
+reconcile, follow, cancel and copy a result over a `Binding`'s transport.
 
 ## Naming the provider that served you
 
@@ -21,12 +22,19 @@ resolver's [`ServiceReference`](https://openabstractions.github.io/reference.htm
 independent copy, and the reference grants nothing.
 
 ```go
+import (
+	"log"
+
+	"github.com/openabstractions/abstraction-facade/go/client"
+	storage "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
+)
+
 binding, err := client.Discover().ResolveService(ctx, "abstraction.storage/content-reader@1", client.Requirements{})
 if err != nil {
 	return err
 }
 log.Printf("reused from %s", binding.Reference().Provider)
-reader := storage.NewWithTransport(binding.Transport())
+reader := storage.NewContentReaderClient(binding.Transport())
 ```
 
 ## Who owns a job
@@ -70,19 +78,33 @@ shares a scope.
 1. Install the executable at one absolute path per account and reinstall to that
    path. Keep version numbers out of it, including out of symlink targets.
 2. Before `Submit`, persist the request identity (key and history epoch), the
-   complete submission and `JobsClient.Binding()`. Store them outside the
-   installation directory, where reinstall leaves them.
-3. After a restart or reinstall, restore the binding and continue with the saved
-   identity. `RestoreJobs` authenticates the saved endpoint through the machine's
-   trust, refuses a different logical owner and never resubmits.
+   complete submission, the logical owner and `Binding.Reference()`. Store them
+   outside the installation directory, where reinstall leaves them.
+3. After a restart or reinstall, bind the saved reference again and continue
+   with the saved identity. `RestoreBinding` authenticates the saved endpoint
+   through the machine's trust; the short calls refuse an answer from another
+   logical owner, and none of them resubmits.
 
 ```go
-jobs, err := client.Discover().RestoreJobs(ctx, saved.Binding)
+import (
+	"github.com/openabstractions/abstraction-facade/go/client"
+	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
+	"github.com/openabstractions/abstraction-job/go/abstraction/job/recipes"
+)
+
+// saved is what step 2 stored before Submit.
+var saved struct {
+	Reference client.ServiceReference
+	Owner     string
+	Identity  api.RequestIdentity
+}
+
+jobs, err := client.Discover().RestoreBinding(ctx, saved.Reference)
 if err != nil {
 	return err
 }
-result, err := jobs.Reconcile(ctx, saved.Identity)
-// accepted: ObserveWork and CopyResult with saved.Identity
+result, err := recipes.Reconcile(ctx, jobs.Transport(), recipes.ReconcileInput{Identity: saved.Identity, Owner: saved.Owner})
+// accepted: recipes.Follow and recipes.CopyResult with saved.Identity
 ```
 
 `saved` is the application's own persisted record. A reinstall that must change

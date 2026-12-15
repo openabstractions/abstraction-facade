@@ -231,3 +231,86 @@ func TestCountEndsACopy(t *testing.T) {
 		t.Fatalf("err %v with %d bytes kept", err, dst.Len())
 	}
 }
+
+// A Reader with StrictStrings refuses a string encoding/json would decode
+// with U+FFFD, whether it is read whole, copied inline, copied into a sink
+// past the limit or streamed from its first byte, one byte at a time too.
+// The same strings without the flag still read as encoding/json reads them,
+// and a surrogate pair split across reads decodes whole.
+func TestStrictStringsRefuseWhatWouldBeReplaced(t *testing.T) {
+	long := strings.Repeat("x", 100)
+	bad := map[string]string{
+		"lone high":         `"a\ud800b"`,
+		"lone low":          `"a\udc00b"`,
+		"high at end":       `"a\ud83d"`,
+		"high then other":   `"\ud83d\u0041"`,
+		"invalid utf-8":     "\"a\xffb\"",
+		"cut utf-8":         "\"a\xe2\x82\"",
+		"encoded surrogate": "\"\xed\xa0\x80\"",
+		"control":           "\"a\x01b\"",
+	}
+	good := []string{`"\ud83d\ude00 \u00e9 \u2028"`, "\"\xf0\x9f\x98\x80\"", `"\uFFFD"`, "\"\xef\xbf\xbd\""}
+	ways := map[string]func(d *Reader) error{
+		"String": func(d *Reader) error { _, err := d.String(); return err },
+		"Copy":   func(d *Reader) error { var b bytes.Buffer; return d.Copy(&b, 0, nil) },
+		"Large": func(d *Reader) error {
+			// The sink's replacement is the whole text: past the limit
+			// again, which is no refusal of the string.
+			var b bytes.Buffer
+			if err := d.Copy(&b, 8, largeStrings{}); !errors.Is(err, ErrTooLarge) {
+				return err
+			}
+			return nil
+		},
+		"Stream": func(d *Reader) error { var b bytes.Buffer; return d.Copy(&b, 0, allStrings{}) },
+		"Key": func(d *Reader) error {
+			return d.Object(func(string) error { return d.Skip() })
+		},
+	}
+	for name, way := range ways {
+		for what, s := range bad {
+			text := s
+			if name == "Large" {
+				text = `"` + long + s[1:]
+			}
+			if name == "Key" {
+				text = "{" + text + ":1}"
+			}
+			for _, one := range []bool{false, true} {
+				var src io.Reader = strings.NewReader(text)
+				if one {
+					src = iotest.OneByteReader(src)
+				}
+				d := New(src)
+				d.StrictStrings = true
+				var bs *BadString
+				if err := way(d); !errors.As(err, &bs) {
+					t.Errorf("%s of %s (one byte %v): %v", name, what, one, err)
+				}
+				if what == "control" || name == "Key" {
+					continue
+				}
+				// Without the flag the string reads, as encoding/json reads it.
+				if err := way(New(strings.NewReader(text))); err != nil {
+					t.Errorf("%s of %s without StrictStrings: %v", name, what, err)
+				}
+			}
+		}
+		for _, s := range good {
+			text := s
+			if name == "Key" {
+				text = "{" + text + ":1}"
+			}
+			d := New(iotest.OneByteReader(strings.NewReader(text)))
+			d.StrictStrings = true
+			if err := way(d); err != nil {
+				t.Errorf("%s of %s: %v", name, s, err)
+			}
+		}
+	}
+	d := New(iotest.OneByteReader(strings.NewReader(`"\ud83d\ude00"`)))
+	d.StrictStrings = true
+	if got, err := d.String(); err != nil || got != "\U0001F600" {
+		t.Fatalf("a pair read one byte at a time: %q %v", got, err)
+	}
+}

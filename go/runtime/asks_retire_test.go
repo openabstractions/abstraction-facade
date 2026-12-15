@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	asksapi "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
+
 	"context"
 	"os"
 	"path/filepath"
@@ -10,7 +12,7 @@ import (
 
 	asks "github.com/openabstractions/abstraction-asks/go"
 	asksservice "github.com/openabstractions/abstraction-asks/go/application"
-	askclient "github.com/openabstractions/abstraction-asks/go/client"
+
 	"github.com/openabstractions/abstraction-facade/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
@@ -35,8 +37,8 @@ func TestResolvedQuestionOperatorRetirement(t *testing.T) {
 		}
 		return ctx.Err()
 	}
-	pending := askclient.ApplicationQuestion{RequestKey: "retire-pending", Key: "download.reach", Slots: map[string]string{"host": "pending.example"}}
-	answered := askclient.ApplicationQuestion{RequestKey: "retire-answered", Key: "download.reach", Slots: map[string]string{"host": "answered.example"}}
+	pending := asksapi.ApplicationQuestion{RequestKey: "retire-pending", Key: "download.reach", Slots: map[string]string{"host": "pending.example"}}
+	answered := asksapi.ApplicationQuestion{RequestKey: "retire-answered", Key: "download.reach", Slots: map[string]string{"host": "answered.example"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var pendingID, answeredID string
@@ -53,7 +55,7 @@ func TestResolvedQuestionOperatorRetirement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, q := range []askclient.ApplicationQuestion{pending, answered} {
+		for _, q := range []asksapi.ApplicationQuestion{pending, answered} {
 			admitted, err := app.AskContext(ctx, q)
 			if err != nil || admitted.Answer == nil {
 				t.Fatalf("admission %+v %v", admitted, err)
@@ -133,7 +135,7 @@ func TestResolvedQuestionOperatorRetirement(t *testing.T) {
 			t.Fatalf("retirement replay after restart %s %+v %v", id, replay, err)
 		}
 	}
-	for _, q := range []askclient.ApplicationQuestion{pending, answered} {
+	for _, q := range []asksapi.ApplicationQuestion{pending, answered} {
 		if gone, err := app.ObserveContext(ctx, q.RequestKey, 0); err != nil || gone.Outcome.String() != "gone" {
 			t.Fatalf("retirement lost after restart %s %+v %v", q.RequestKey, gone, err)
 		}

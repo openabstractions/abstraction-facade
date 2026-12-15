@@ -23,12 +23,12 @@ func TestResolvedInventoryPagesAndDrainedClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := jobs.GetHistoryWindow(ctx)
+	w, err := jobs.WithContext(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		r, err := jobs.Submit(ctx, api.Submission{Identity: api.RequestIdentity{Key: fmt.Sprint(i), HistoryEpoch: w.HistoryEpoch}, Kind: "download", Spec: []byte(`{"source":"test"}`)})
+		r, err := jobs.WithContext(ctx).Submit(api.Submission{Identity: api.RequestIdentity{Key: fmt.Sprint(i), HistoryEpoch: w.HistoryEpoch}, Kind: "download", Spec: []byte(`{"source":"test"}`)})
 		if err != nil || r.Outcome.String() != "accepted" {
 			t.Fatalf("submit %+v %v", r, err)
 		}
@@ -41,7 +41,7 @@ func TestResolvedInventoryPagesAndDrainedClose(t *testing.T) {
 	cursor := ""
 	firstCursor := ""
 	for i := 0; i < 20; i++ {
-		p, err := inventory.ListWork(ctx, cursor, 1)
+		p, err := inventory.WithContext(ctx).ListWork(cursor, 1)
 		if err != nil || p.Outcome.String() != "page" {
 			t.Fatalf("page %+v %v", p, err)
 		}
@@ -62,16 +62,16 @@ func TestResolvedInventoryPagesAndDrainedClose(t *testing.T) {
 	if len(seen) != 3 {
 		t.Fatalf("inventory lost operations: %d", len(seen))
 	}
-	gap, err := inventory.ListWork(ctx, firstCursor, 1)
+	gap, err := inventory.WithContext(ctx).ListWork(firstCursor, 1)
 	if err != nil || gap.Outcome.String() != "gap" {
 		t.Fatalf("old cursor %+v %v", gap, err)
 	}
 	canceled, abort := context.WithCancel(ctx)
 	abort()
-	if _, err := inventory.ListWork(canceled, "", 1); err == nil {
+	if _, err := inventory.WithContext(canceled).ListWork("", 1); err == nil {
 		t.Fatal("canceled wait succeeded")
 	}
-	if _, err := inventory.ListWork(ctx, "", 1); err != nil {
+	if _, err := inventory.WithContext(ctx).ListWork("", 1); err != nil {
 		t.Fatal("binding poisoned", err)
 	}
 	stop()

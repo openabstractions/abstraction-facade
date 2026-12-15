@@ -16,11 +16,11 @@ import (
 	logwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
 	logstore "github.com/openabstractions/abstraction-logging/go/service/store"
 	model "github.com/openabstractions/abstraction-model/go"
-	modelclient "github.com/openabstractions/abstraction-model/go/client"
+	modelclient "github.com/openabstractions/abstraction-model/go/abstraction/model/api"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
 	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 	router "github.com/openabstractions/abstraction-router/go"
-	routerclient "github.com/openabstractions/abstraction-router/go/client"
+	routerclient "github.com/openabstractions/abstraction-router/go/abstraction/router"
 	routerservice "github.com/openabstractions/abstraction-router/go/service"
 )
 
@@ -98,15 +98,15 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 		ref := modelclient.Ref{Registry: "fixture", Repo: "weights"}
 		read := func() string { _, e := reader.WithContext(ctx).Read("", 16, 65536); return serviceCode(e) }
 		resolve := func() string {
-			r, e := lookup.ResolveContext(ctx, ref)
+			r, e := lookup.WithContext(ctx).Resolve(ref)
 			if e != nil {
 				return "error: " + e.Error()
 			}
 			return r.Outcome.String()
 		}
-		inventory := func() string { _, e := routes.ModelsContext(ctx, false); return serviceCode(e) }
+		inventory := func() string { _, e := routes.WithContext(ctx).Models(false); return serviceCode(e) }
 		route := func() string {
-			_, e := routes.PickContext(ctx, routerclient.PickRequest{Model: model_})
+			_, e := routes.WithContext(ctx).Pick(routerclient.PickRequest{Model: model_})
 			return serviceCode(e)
 		}
 		expect := func(stage string, got, want map[string]string) {
@@ -136,7 +136,7 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 		}
 		expect("inventory granted without route", observe(), map[string]string{"history": "ok", "model": "resolved", "inventory": "ok", "route": "forbidden"})
 		if other := func() string {
-			r, e := lookup.ResolveContext(ctx, modelclient.Ref{Registry: "other", Repo: "weights"})
+			r, e := lookup.WithContext(ctx).Resolve(modelclient.Ref{Registry: "other", Repo: "weights"})
 			if e != nil {
 				return e.Error()
 			}
@@ -149,7 +149,7 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 		}
 		expect("all granted", observe(), map[string]string{"history": "ok", "model": "resolved", "inventory": "ok", "route": "ok"})
 		// One rule covers every route; the per-host switch is inference complete.
-		if _, err := routes.PickContext(ctx, routerclient.PickRequest{Model: "other-model"}); serviceCode(err) == "forbidden" {
+		if _, err := routes.WithContext(ctx).Pick(routerclient.PickRequest{Model: "other-model"}); serviceCode(err) == "forbidden" {
 			t.Fatalf("the routes rule did not cover another model: %v", err)
 		}
 		observer, err := m.ResolveLoggingObserver(ctx, client.Requirements{})
@@ -195,7 +195,7 @@ func TestResolvedRightsEnforceHistoryModelAndRouter(t *testing.T) {
 		if err != nil {
 			t.Fatal("rights outage disabled config", err)
 		}
-		if _, err := config.ReadWithOverridesContext(ctx, configwire.RunOverrides{}); err != nil {
+		if _, err := config.WithContext(ctx).Read(configwire.RunOverrides{}); err != nil {
 			t.Fatal("config read during a rights outage", err)
 		}
 	})

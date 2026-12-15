@@ -48,6 +48,26 @@ func WatchRuntimeReady(ctx context.Context, endpoint string) (<-chan struct{}, f
 	return channel.watch(ctx)
 }
 
+// RetireRuntimeReady removes the ready channel of endpoint when the runtime
+// serving it ends, after waking its watchers so they arm again for the next
+// runtime. Its caller keeps the installed endpoint's channel, which earlier
+// releases watch; on POSIX the installed forms always stay.
+func RetireRuntimeReady(ctx context.Context, endpoint string) error {
+	if endpoint == "" {
+		return errors.New("bootstrap: readiness hint requires a runtime endpoint")
+	}
+	return retireRuntimeReady(ctx, endpoint)
+}
+
+// RemoveEndedRuntimeReady removes, at a runtime's start, the ready channels
+// whose recorded runtime is proven ended, and reports how many it removed.
+// The channels of keep stay. A channel whose runtime record cannot be read
+// stays, and only files of the exact names this package writes, directly in
+// the account's ready folder, are removed; a link is never followed.
+func RemoveEndedRuntimeReady(ctx context.Context, keep ...string) (int, error) {
+	return removeEndedRuntimeReady(ctx, keep)
+}
+
 func selectedRuntimeReadyChannel(endpoint string) (runtimeReadyChannel, error) {
 	if endpoint == "" {
 		return runtimeReadyChannel{}, errors.New("bootstrap: readiness hint requires a runtime endpoint")

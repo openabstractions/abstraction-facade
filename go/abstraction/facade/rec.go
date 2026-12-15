@@ -450,6 +450,9 @@ func NewApplicationsSessionClient(ctx context.Context, t ApplicationsSessionTran
 func ParkedServiceMethod(frame []byte) (service, method string, parked bool, err error) {
 	return canonical.ParkedServiceMethod(frame)
 }
+func ServiceReplyOutcome(frame []byte) (service, method, word string, refused bool) {
+	return canonical.ServiceReplyOutcome(frame)
+}
 
 type Applications = canonical.Applications
 type ApplicationsTransport = canonical.ApplicationsTransport

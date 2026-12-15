@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	identity "github.com/openabstractions/abstraction-identity"
+	"github.com/openabstractions/abstraction-identity/fileid"
 	"github.com/openabstractions/abstraction-identity/go/trustedpath"
 
 	"github.com/openabstractions/abstraction-facade/go-core/childproc"
@@ -34,6 +36,13 @@ type activationEnv struct {
 	machineOwned func(string) error
 }
 
+// runtimeImageVerify and runtimeImageInfo are the runtime image's
+// cached-revocation check and its log line; tests replace them.
+var (
+	runtimeImageVerify = identity.VerifyHeldFileCachedRevocation
+	runtimeImageInfo   = slog.Info
+)
+
 func systemActivationEnv() activationEnv {
 	return activationEnv{
 		elevated: func() (bool, error) { return windows.GetCurrentProcessToken().IsElevated(), nil },
@@ -41,7 +50,7 @@ func systemActivationEnv() activationEnv {
 		run:      runActivationCommand,
 		now:      time.Now,
 		verify: func(f *os.File) (identity.Code, identity.Proof, error) {
-			return identity.VerifyHeldFile(f, nil)
+			return runtimeImageVerdict(f, runtimeImageVerify, runtimeImageInfo)
 		},
 		machineOwned: func(program string) error {
 			return trustedpath.CheckExecutable(program, trustedpath.MachineOwners())
@@ -160,35 +169,6 @@ func activateWith(ctx context.Context, selection Selection, env activationEnv) e
 	return startOutcome(status, strings.Join(strings.Fields(output), " "), program)
 }
 
-// runtimeSignatureAdmits decides whether the held runtime image may start.
-// A signed image starts only when it is OA's (ownpublisher.Signed): OA's
-// release signature that Windows accepted, or a development key the
-// machine's trust list holds for OA's development publisher. An image with
-// no signature starts when unsigned admits it; an intact one under a root
-// this machine does not trust stands only through identity's developer-machine
-// rule, and untrusted names why that rule refused it. A tampered, foreign-signed
-// or unreadable image starts nowhere.
-func runtimeSignatureAdmits(code identity.Code, proof identity.Proof, err error, unsigned, untrusted func() error) error {
-	switch {
-	case err != nil:
-		return fmt.Errorf("its signature could not be read: %w", err)
-	case proof == identity.ProofUnsigned:
-		return unsigned()
-	case proof == identity.ProofInvalid && code.Status == identity.StatusUntrustedRoot:
-		if reason := untrusted(); reason != nil {
-			return fmt.Errorf("its signature has an untrusted root, and %w", reason)
-		}
-		return errors.New("its signature has an untrusted root, and its certificate is not a valid code-signing certificate")
-	case ownpublisher.Signed(identity.ImageEvidence{Code: code, Proof: proof}):
-		return nil
-	case code.DevPublisher != "":
-		return fmt.Errorf("its development key does not stand for %s", ownpublisher.DevPublisher)
-	case proof != identity.ProofBound || !code.Trusted || code.Catalog:
-		return fmt.Errorf("its signature is not trusted: %s", code.Status)
-	}
-	return fmt.Errorf("it is signed by %q, not by OpenAbstractions", code.Subject)
-}
-
 // unsignedAdmits starts an unsigned runtime only where no user can have
 // changed it: the file and every folder above it are owned and writable only
 // by SYSTEM, Administrators and TrustedInstaller, as in a machine install.
@@ -197,7 +177,7 @@ func unsignedAdmits(program string, env activationEnv) error {
 	if owned == nil {
 		return nil
 	}
-	return fmt.Errorf("it carries no signature and sits in a folder other users can change (%v); unsigned runtimes start only from an administrator-owned folder. Sign development builds with a key from openabstractions dev trust", owned)
+	return fmt.Errorf("it sits in a folder other users can change (%v); unsigned runtimes start only from an administrator-owned folder. Sign development builds with a key from openabstractions dev trust", owned)
 }
 
 // windowlessImageName is the host image `openabstractions.exe start`
@@ -208,7 +188,11 @@ const windowlessImageName = "openabstractionsw.exe"
 // by the folder its final path names.
 func admitHeld(held *os.File, final string, env activationEnv) error {
 	code, proof, err := env.verify(held)
-	return runtimeSignatureAdmits(code, proof, err, func() error { return unsignedAdmits(final, env) }, func() error { return identity.DeveloperMachine(windows.Handle(held.Fd())) })
+	return identity.RuntimeImageAdmits(code, proof, err, identity.RuntimeImageRule{
+		Own:       ownpublisher.Signed,
+		Unsigned:  func() error { return unsignedAdmits(final, env) },
+		Untrusted: func() error { return identity.DeveloperMachine(windows.Handle(held.Fd())) },
+	})
 }
 
 // holdProgram opens path for reading and lets others only read it, so the
@@ -232,24 +216,19 @@ func holdProgram(path string) (*os.File, string, error) {
 	return os.NewFile(uintptr(h), path), final, nil
 }
 
-// handleFinalPath is the drive-letter path the kernel reports for h
-// (VOLUME_NAME_DOS, flag 0).
+// handleFinalPath is the path the kernel reports for h (fileid.FinalPath):
+// after junctions, links and 8.3 aliases, with \\?\ kept only while a name
+// ends in a dot or a space, the one spelling that starts that file. A file
+// on a network share is refused.
 func handleFinalPath(h windows.Handle) (string, error) {
-	buf := make([]uint16, windows.MAX_PATH)
-	for {
-		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
-		if err != nil {
-			return "", err
-		}
-		if int(n) < len(buf) {
-			path := windows.UTF16ToString(buf[:n])
-			if strings.HasPrefix(path, `\\?\UNC\`) {
-				return "", fmt.Errorf("%s is on a network share", path)
-			}
-			return strings.TrimPrefix(path, `\\?\`), nil
-		}
-		buf = make([]uint16, n)
+	path, err := fileid.FinalPath(h)
+	if err != nil {
+		return "", err
 	}
+	if strings.HasPrefix(path, `UNC\`) {
+		return "", fmt.Errorf("%s is on a network share", path)
+	}
+	return path, nil
 }
 
 func runActivationCommand(ctx context.Context, program string, args ...string) (string, int, error) {
@@ -267,4 +246,16 @@ func runActivationCommand(ctx context.Context, program string, args ...string) (
 		return output.String(), -1, err
 	}
 	return output.String(), 0, nil
+}
+
+// runtimeImageVerdict verifies the held runtime image with revocation read
+// from the machine's cache. A known revocation answers the revoked verdict,
+// which refuses the start. With no cached answer the signature's own verdict
+// decides and info writes one line.
+func runtimeImageVerdict(f *os.File, verify func(*os.File) (identity.Code, identity.Proof, bool, error), info func(string, ...any)) (identity.Code, identity.Proof, error) {
+	code, proof, revocationUnknown, err := verify(f)
+	if err == nil && revocationUnknown {
+		info("runtime revocation not cached; its signature decides", "program", f.Name())
+	}
+	return code, proof, err
 }

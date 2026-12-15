@@ -34,6 +34,7 @@ func TestFirstUseTiersFollowTheSlice(t *testing.T) {
 		{ContentWriteAction, "input:image", asks.TierSensitive},
 		{LendAction, "server:ollama", asks.TierSensitive},
 		{"abstraction.asks/question.answer", "apps", asks.TierAdministrative},
+		{"abstraction.asks/question.answer", "app:opencode", asks.TierAdministrative},
 		{"abstraction.rights/permission.manage", "app:comfyui", asks.TierAdministrative},
 		{"abstraction.credentials/apply", "openrouter", asks.TierSensitive},
 		{"abstraction.facade/command.read", "app:comfyui", asks.TierRoutine},

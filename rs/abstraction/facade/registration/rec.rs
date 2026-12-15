@@ -857,12 +857,32 @@ pub struct OfferFile {
 }
 
 /// What a launch of an offered model needs, as launch data that grants nothing.
-/// base is the bytes a launch of the model leases, and peak its measured peak
-/// commit in bytes.
+/// base is the bytes a launch needs beyond its files and the cache term. peak
+/// is the measured need of a launch at this offer's settings; a reader that
+/// states a need takes it where present. Otherwise a launch needs the size of
+/// its files, plus kv_bytes_per_token times its context times
+/// conversation_slots, plus base. kv_bytes_per_token is the bytes of cache one
+/// token of one conversation holds, main and draft model together.
+/// conversation_slots is the most conversations one launch keeps resident, each
+/// with its full context. An absent number adds zero, and an absent
+/// conversation_slots reads as one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OfferResources {
     pub base: ::std::option::Option<i64>,
     pub peak: ::std::option::Option<i64>,
+    pub kv_bytes_per_token: ::std::option::Option<i64>,
+    pub conversation_slots: ::std::option::Option<i32>,
+}
+
+/// A measured run of an offered model that makes pictures or video, on the
+/// package's own engine: the output size, spelled as an offer's sizes spell it,
+/// the frames made and the seconds the run took. It is display data and grants
+/// nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OfferTiming {
+    pub size: ::std::string::String,
+    pub frames: i32,
+    pub seconds: i64,
 }
 
 /// One choice a person may make for an offered model: its name and the values
@@ -874,15 +894,24 @@ pub struct OfferOption {
 }
 
 /// A model offered by a declared engine. model uses the name its recipe uses
-/// when installed, title is display text, engine names its EngineFact, and
-/// modalities name its uses. license is an SPDX identifier or the terms' name.
-/// terms is the licence URL when the licence is not an SPDX identifier. Every
-/// file is required. license_url is the page of the licence text and
-/// source_page the model's publisher page, both display data. sizes are the
-/// output sizes the model makes, each WIDTHxHEIGHT as an image request spells
-/// its size. resources are what a launch of the model leases, and options the
-/// choices a person may make for it, both launch data. An offer conveys no
-/// readiness or download authority, and none of its fields grants anything.
+/// when installed, title is display text, engine is the id of one of the
+/// provider's EngineFact entries, and modalities name its uses. license is an
+/// SPDX identifier or the terms' name. terms is the name of terms the person
+/// accepts before the files are fetched. Every file is required. license_url is
+/// a display link to the page of the licence text, which nothing accepts or
+/// enforces, and source_page the model's publisher page, both display data.
+/// sizes are the output sizes the model makes, each WIDTHxHEIGHT as an image
+/// request spells its size. resources are what a launch of the model leases,
+/// and options the choices a person may make for it, both launch data.
+/// max_context is the most tokens one conversation may hold, at most the
+/// trained length; absent, the runtime's context for the use is the only one.
+/// base_model is the model of another offer in the same models.json that this
+/// offer is a variant of, such as another quantisation or a fine-tune; an
+/// unknown name is ignored with one log line, and an offer without base_model
+/// is ranked as a model of its own. timings are measured runs of a picture or
+/// video model on the package's own engine; absent, no time is stated for the
+/// model. An offer conveys no readiness or download authority, and none of its
+/// fields grants anything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModelOffer {
     pub model: ::std::string::String,
@@ -897,10 +926,17 @@ pub struct ModelOffer {
     pub sizes: ::std::vec::Vec<::std::string::String>,
     pub resources: ::std::option::Option<OfferResources>,
     pub options: ::std::vec::Vec<OfferOption>,
+    pub max_context: ::std::option::Option<i64>,
+    pub base_model: ::std::string::String,
+    pub timings: ::std::vec::Vec<OfferTiming>,
 }
 
 /// Complete model offers decoded from models.json in an admitted provider
-/// package. It does not assert readiness or download authority.
+/// package. The runtime reads this file from a package root that only an
+/// administrator can change; a provider in any other folder states its offers
+/// with DeclareOffers. Where both name the same model on the same engine, the
+/// provider's declared offer wins. It does not assert readiness or download
+/// authority.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModelOffers {
     pub offers: ::std::vec::Vec<ModelOffer>,
@@ -1171,22 +1207,32 @@ pub struct TestedVersions {
 /// package family name, found with the package matcher; program is then the
 /// executable's path inside the package and signer the package's signer.
 /// bundle_id names a macOS app bundle; program is then the executable's path
-/// inside the bundle and signer the Developer ID team in abstraction-identity's
-/// macOS signer form. A manifest sets at most one of the two; uninstall_key
-/// applies only to a host named by path (ruling 2026-12-13 agent-roster
-/// amendment 1). program is a clean relative path under the account's local
-/// application data. signer is the vendor's P-06 Authenticode key,
-/// authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-/// names the vendor's per-user uninstall entry. programs are the file names of
-/// the host's other programs, each signed by signer, such as a command-line
-/// program beside a desktop app. A program with one of these names and a valid
-/// signature of signer joins this app at its place, as the host program does. A
-/// name is a file name, with no folder. tested is the range of host versions
-/// the integration was tested on; the integration publishes the version it
-/// reads as property host_version of entity host in its connection context.
-/// Outside tested, or with that version empty or absent, the integration's
-/// features that read host internals show off_untested and the runtime calls no
-/// wake. Reading a declaration grants nothing.
+/// inside the bundle and signer its publisher subject. A manifest sets at most
+/// one of the two; uninstall_key applies only to a host named by path (ruling
+/// 2026-12-13 agent-roster amendment 1). program is a clean relative path under
+/// the account's local application data. signer is the host's signer:
+/// authenticode-dn-sha256: followed by 64 lowercase hex digits, or its
+/// publisher subject as abstraction-identity writes it,
+/// publisher:<publisher>/<product>. On macOS that is publisher:<team>/<signing
+/// identifier>. A signer this system cannot check leaves the host absent and
+/// the rest of the manifest stands. uninstall_key names the vendor's per-user
+/// uninstall entry. programs are the file names of the host's other programs,
+/// each signed by signer, such as a command-line program beside a desktop app.
+/// A program with one of these names and a valid signature of signer joins this
+/// app at its place, as the host program does. A name is a file name, with no
+/// folder. tested is the range of host versions the integration was tested on;
+/// the integration publishes the version it reads as property host_version of
+/// entity host in its connection context. Outside tested, or with that version
+/// empty or absent, the integration's features that read host internals show
+/// off_untested and the runtime calls no wake. other_names are other names
+/// people use for this app when they ask to message it, such as a product's
+/// longer name. The names count only while OpenAbstractions honours this
+/// agent_host. A name only routes a message, and the person still allows each
+/// direction. A word reaches, in this order: an honoured app's own registration
+/// title or program names; then an honoured app's other names; then the
+/// registration title of any other app. Another app's title never takes a name
+/// an honoured app lists here. Reading the list grants nothing. Reading a
+/// declaration grants nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AgentHost {
     pub program: ::std::string::String,
@@ -1196,6 +1242,7 @@ pub struct AgentHost {
     pub package_family: ::std::string::String,
     pub bundle_id: ::std::string::String,
     pub programs: ::std::vec::Vec<::std::string::String>,
+    pub other_names: ::std::vec::Vec<::std::string::String>,
 }
 
 /// An adopter box's ancestor-attributes or write-attributes widening and the
@@ -1206,15 +1253,33 @@ pub struct BoxWidening {
     pub reason: ::std::string::String,
 }
 
+/// Where OpenAbstractions fetches a declared program the person has not got
+/// yet. url is an https address. sha256 is the lowercase hex SHA-256 of the
+/// file at url and size its bytes. member is the program's clean relative path
+/// inside that file when the file is a zip or gzip tar archive; absent, the
+/// file is the program itself. The program's signer stays the authority: a
+/// placed program runs only when it carries the declared signer. Reading a
+/// declaration grants nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProgramDownload {
+    pub url: ::std::string::String,
+    pub sha256: ::std::string::String,
+    pub size: i64,
+    pub member: ::std::string::String,
+}
+
 /// An adopter's box declaration. Widening kinds are unique. A box the person
 /// chose receives no adopter widening. host is the program a box runs, read,
 /// held and verified as agent_host is; its signer may differ from agent_host's.
 /// A box without host has no program and answers unavailable with
-/// no_box_program (ruling 2026-12-04 A5-HOSTS).
+/// no_box_program (ruling 2026-12-04 A5-HOSTS). host_download is where the
+/// runtime fetches host when the person turns the box on and the program is
+/// absent or differs from the declared digest; it requires host.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BoxDeclaration {
     pub widenings: ::std::vec::Vec<BoxWidening>,
     pub host: ::std::option::Option<AgentHost>,
+    pub host_download: ::std::option::Option<ProgramDownload>,
 }
 
 /// An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
@@ -1231,10 +1296,19 @@ pub struct BoxDeclaration {
 /// version and answers unsupported with reason untested when it cannot keep the
 /// limit. Only the runtime calls the wake verb. An app without wake has no
 /// wake: messages to its closed chats wait, and the send answers
-/// receiver_closed. A declaration grants nothing.
+/// receiver_closed. states_turn_start declares that the helper reports the
+/// start of every turn of the app's chats through TurnWake and PersonTurn. It
+/// needs no release proof. The runtime then offers the app's chats the path
+/// that answers another app's action approval; a turn whose start the runtime
+/// does not hold answers nothing. Absent is false. stops_turn declares that the
+/// integration ends its chat's running turn through the program's own stop when
+/// the runtime writes an interrupt record for an urgent message. A declaration
+/// grants nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AgentWake {
     pub limits_host_tools: bool,
+    pub states_turn_start: bool,
+    pub stops_turn: bool,
 }
 
 /// The Panel manifest: a second signed document beside the application manifest
@@ -1961,6 +2035,12 @@ fn enc_offer_resources(out: &mut ::std::vec::Vec<u8>, v: &OfferResources, depth:
     if let Some(oa_value) = v.peak {
     if !(0..=9223372036854775807).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     }
+    if let Some(oa_value) = v.kv_bytes_per_token {
+    if !(0..=1099511627776).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    if let Some(oa_value) = v.conversation_slots {
+    if !(1..=256).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
     out.push(b'{');
     let mut first = true;
     if let Some(value) = &v.base {
@@ -1982,10 +2062,61 @@ fn enc_offer_resources(out: &mut ::std::vec::Vec<u8>, v: &OfferResources, depth:
         out.extend_from_slice(b": ");
         num(out, *value);
     }
+    if let Some(value) = &v.kv_bytes_per_token {
+        if !first {
+            out.push(b',');
+        }
+        first = false;
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "kv_bytes_per_token");
+        out.extend_from_slice(b": ");
+        num(out, *value);
+    }
+    if let Some(value) = &v.conversation_slots {
+        if !first {
+            out.push(b',');
+        }
+        first = false;
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "conversation_slots");
+        out.extend_from_slice(b": ");
+        num(out, i64::from(*value));
+    }
     if !first {
         out.push(b'\n');
         pad(out, depth);
     }
+    out.push(b'}');
+}
+
+fn enc_offer_timing(out: &mut ::std::vec::Vec<u8>, v: &OfferTiming, depth: i32) {
+    let n = v.size.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.size.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(1..=100000).contains(&v.frames) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(1..=86400).contains(&v.seconds) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "size");
+    out.extend_from_slice(b": ");
+    esc(out, &v.size);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "frames");
+    out.extend_from_slice(b": ");
+    num(out, i64::from(v.frames));
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "seconds");
+    out.extend_from_slice(b": ");
+    num(out, v.seconds);
+    out.push(b'\n');
+    pad(out, depth);
     out.push(b'}');
 }
 
@@ -2062,6 +2193,14 @@ fn enc_model_offer(out: &mut ::std::vec::Vec<u8>, v: &ModelOffer, depth: i32) {
     if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     }
     let n = v.options.len();
+    if n > 16 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if let Some(oa_value) = v.max_context {
+    if !(1..=1073741824).contains(&oa_value) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    let n = v.base_model.len();
+    if n != 0 && !(1..=256).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.base_model.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.timings.len();
     if n > 16 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
@@ -2146,6 +2285,30 @@ fn enc_model_offer(out: &mut ::std::vec::Vec<u8>, v: &ModelOffer, depth: i32) {
         esc(out, "options");
         out.extend_from_slice(b": ");
         enc_list(out, &v.options, depth + 1, enc_offer_option);
+    }
+    if let Some(value) = &v.max_context {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "max_context");
+        out.extend_from_slice(b": ");
+        num(out, *value);
+    }
+    if !v.base_model.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "base_model");
+        out.extend_from_slice(b": ");
+        esc(out, &v.base_model);
+    }
+    if !v.timings.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "timings");
+        out.extend_from_slice(b": ");
+        enc_list(out, &v.timings, depth + 1, enc_offer_timing);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -3053,6 +3216,15 @@ fn enc_agent_host(out: &mut ::std::vec::Vec<u8>, v: &AgentHost, depth: i32) {
     let n = oa_element.len();
     if !(1..=255).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     }
+    let n = v.other_names.len();
+    if n > 8 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    for oa_element in v.other_names.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.other_names.iter() {
+    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -3105,6 +3277,14 @@ fn enc_agent_host(out: &mut ::std::vec::Vec<u8>, v: &AgentHost, depth: i32) {
         out.extend_from_slice(b": ");
         strs(out, &v.programs, depth + 1);
     }
+    if !v.other_names.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "other_names");
+        out.extend_from_slice(b": ");
+        strs(out, &v.other_names, depth + 1);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -3134,6 +3314,48 @@ fn enc_box_widening(out: &mut ::std::vec::Vec<u8>, v: &BoxWidening, depth: i32) 
     out.push(b'}');
 }
 
+fn enc_program_download(out: &mut ::std::vec::Vec<u8>, v: &ProgramDownload, depth: i32) {
+    let n = v.url.len();
+    if !(9..=2048).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.url.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.sha256.len();
+    if !(64..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.sha256.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(1..=9223372036854775807).contains(&v.size) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.member.len();
+    if n != 0 && !(1..=256).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.member.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "url");
+    out.extend_from_slice(b": ");
+    esc(out, &v.url);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "sha256");
+    out.extend_from_slice(b": ");
+    esc(out, &v.sha256);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "size");
+    out.extend_from_slice(b": ");
+    num(out, v.size);
+    if !v.member.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "member");
+        out.extend_from_slice(b": ");
+        esc(out, &v.member);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_box_declaration(out: &mut ::std::vec::Vec<u8>, v: &BoxDeclaration, depth: i32) {
     let n = v.widenings.len();
     if n > 8 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -3151,6 +3373,14 @@ fn enc_box_declaration(out: &mut ::std::vec::Vec<u8>, v: &BoxDeclaration, depth:
         out.extend_from_slice(b": ");
         enc_agent_host(out, value, depth + 1);
     }
+    if let Some(value) = &v.host_download {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "host_download");
+        out.extend_from_slice(b": ");
+        enc_program_download(out, value, depth + 1);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -3163,6 +3393,22 @@ fn enc_agent_wake(out: &mut ::std::vec::Vec<u8>, v: &AgentWake, depth: i32) {
     esc(out, "limits_host_tools");
     out.extend_from_slice(b": ");
     out.extend_from_slice(if v.limits_host_tools { b"true" } else { b"false" });
+    if v.states_turn_start {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "states_turn_start");
+        out.extend_from_slice(b": ");
+        out.extend_from_slice(if v.states_turn_start { b"true" } else { b"false" });
+    }
+    if v.stops_turn {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "stops_turn");
+        out.extend_from_slice(b": ");
+        out.extend_from_slice(if v.stops_turn { b"true" } else { b"false" });
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -5461,6 +5707,9 @@ fn decode_offer_resources(r: &mut Reader) -> ::std::result::Result<OfferResource
     r.pos += 1;
     let mut field_base: ::std::option::Option<i64> = None;
     let mut field_peak: ::std::option::Option<i64> = None;
+    let mut field_kv_bytes_per_token: ::std::option::Option<i64> = None;
+    let mut field_conversation_slots: ::std::option::Option<i32> = None;
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -5491,8 +5740,23 @@ fn decode_offer_resources(r: &mut Reader) -> ::std::result::Result<OfferResource
                     seen |= 2;
                     field_peak = Some(r.integer(i64::MIN, i64::MAX)?);
                 }
+                "kv_bytes_per_token" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_kv_bytes_per_token = Some(r.integer(i64::MIN, i64::MAX)?);
+                }
+                "conversation_slots" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_conversation_slots = Some(r.integer(-2147483648, 2147483647)? as i32);
+                }
                 _ => {
-                    return r.refuse("unknown_field");
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
                 }
             }
             r.skip_ws();
@@ -5513,9 +5777,96 @@ fn decode_offer_resources(r: &mut Reader) -> ::std::result::Result<OfferResource
     if let Some(oa_value) = field_peak {
     if !(0..=9223372036854775807).contains(&oa_value) { return r.refuse("bad_value"); }
     }
+    if let Some(oa_value) = field_kv_bytes_per_token {
+    if !(0..=1099511627776).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    if let Some(oa_value) = field_conversation_slots {
+    if !(1..=256).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
     Ok(OfferResources {
         base: field_base,
         peak: field_peak,
+        kv_bytes_per_token: field_kv_bytes_per_token,
+        conversation_slots: field_conversation_slots,
+    })
+}
+
+fn decode_offer_timing(r: &mut Reader) -> ::std::result::Result<OfferTiming, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_size: ::std::string::String = ::std::default::Default::default();
+    let mut field_frames: i32 = ::std::default::Default::default();
+    let mut field_seconds: i64 = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "size" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_size = r.string()?;
+                }
+                "frames" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_frames = r.integer(-2147483648, 2147483647)? as i32;
+                }
+                "seconds" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_seconds = r.integer(i64::MIN, i64::MAX)?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_size.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_size.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    if !(1..=100000).contains(&field_frames) { return r.refuse("bad_value"); }
+    if !(1..=86400).contains(&field_seconds) { return r.refuse("bad_value"); }
+    Ok(OfferTiming {
+        size: field_size,
+        frames: field_frames,
+        seconds: field_seconds,
     })
 }
 
@@ -5527,6 +5878,7 @@ fn decode_offer_option(r: &mut Reader) -> ::std::result::Result<OfferOption, Ref
     r.pos += 1;
     let mut field_name: ::std::string::String = ::std::default::Default::default();
     let mut field_values: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -5558,7 +5910,8 @@ fn decode_offer_option(r: &mut Reader) -> ::std::result::Result<OfferOption, Ref
                     field_values = r.str_list()?;
                 }
                 _ => {
-                    return r.refuse("unknown_field");
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
                 }
             }
             r.skip_ws();
@@ -5612,6 +5965,10 @@ fn decode_model_offer(r: &mut Reader) -> ::std::result::Result<ModelOffer, Refus
     let mut field_sizes: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
     let mut field_resources: ::std::option::Option<OfferResources> = None;
     let mut field_options: ::std::vec::Vec<OfferOption> = ::std::default::Default::default();
+    let mut field_max_context: ::std::option::Option<i64> = None;
+    let mut field_base_model: ::std::string::String = ::std::default::Default::default();
+    let mut field_timings: ::std::vec::Vec<OfferTiming> = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -5712,8 +6069,30 @@ fn decode_model_offer(r: &mut Reader) -> ::std::result::Result<ModelOffer, Refus
                     seen |= 2048;
                     field_options = decode_list(r, decode_offer_option)?;
                 }
+                "max_context" => {
+                    if seen & 4096 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4096;
+                    field_max_context = Some(r.integer(i64::MIN, i64::MAX)?);
+                }
+                "base_model" => {
+                    if seen & 8192 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8192;
+                    field_base_model = r.string()?;
+                }
+                "timings" => {
+                    if seen & 16384 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16384;
+                    field_timings = decode_list(r, decode_offer_timing)?;
+                }
                 _ => {
-                    return r.refuse("unknown_field");
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
                 }
             }
             r.skip_ws();
@@ -5774,6 +6153,14 @@ fn decode_model_offer(r: &mut Reader) -> ::std::result::Result<ModelOffer, Refus
     }
     let n = field_options.len();
     if n > 16 { return r.refuse("bad_value"); }
+    if let Some(oa_value) = field_max_context {
+    if !(1..=1073741824).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    let n = field_base_model.len();
+    if n != 0 && !(1..=256).contains(&n) { return r.refuse("bad_value"); }
+    if field_base_model.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_timings.len();
+    if n > 16 { return r.refuse("bad_value"); }
     Ok(ModelOffer {
         model: field_model,
         title: field_title,
@@ -5787,6 +6174,9 @@ fn decode_model_offer(r: &mut Reader) -> ::std::result::Result<ModelOffer, Refus
         sizes: field_sizes,
         resources: field_resources,
         options: field_options,
+        max_context: field_max_context,
+        base_model: field_base_model,
+        timings: field_timings,
     })
 }
 
@@ -5797,6 +6187,7 @@ fn decode_model_offers(r: &mut Reader) -> ::std::result::Result<ModelOffers, Ref
     r.enter()?;
     r.pos += 1;
     let mut field_offers: ::std::vec::Vec<ModelOffer> = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -5821,7 +6212,8 @@ fn decode_model_offers(r: &mut Reader) -> ::std::result::Result<ModelOffers, Ref
                     field_offers = decode_list(r, decode_model_offer)?;
                 }
                 _ => {
-                    return r.refuse("unknown_field");
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
                 }
             }
             r.skip_ws();
@@ -7672,6 +8064,7 @@ fn decode_agent_host(r: &mut Reader) -> ::std::result::Result<AgentHost, Refusal
     let mut field_package_family: ::std::string::String = ::std::default::Default::default();
     let mut field_bundle_id: ::std::string::String = ::std::default::Default::default();
     let mut field_programs: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
+    let mut field_other_names: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -7738,6 +8131,13 @@ fn decode_agent_host(r: &mut Reader) -> ::std::result::Result<AgentHost, Refusal
                     seen |= 64;
                     field_programs = r.str_list()?;
                 }
+                "other_names" => {
+                    if seen & 128 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 128;
+                    field_other_names = r.str_list()?;
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -7779,6 +8179,15 @@ fn decode_agent_host(r: &mut Reader) -> ::std::result::Result<AgentHost, Refusal
     let n = oa_element.len();
     if !(1..=255).contains(&n) { return r.refuse("bad_value"); }
     }
+    let n = field_other_names.len();
+    if n > 8 { return r.refuse("bad_value"); }
+    for oa_element in field_other_names.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_other_names.iter() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    }
     Ok(AgentHost {
         program: field_program,
         signer: field_signer,
@@ -7787,6 +8196,7 @@ fn decode_agent_host(r: &mut Reader) -> ::std::result::Result<AgentHost, Refusal
         package_family: field_package_family,
         bundle_id: field_bundle_id,
         programs: field_programs,
+        other_names: field_other_names,
     })
 }
 
@@ -7861,6 +8271,99 @@ fn decode_box_widening(r: &mut Reader) -> ::std::result::Result<BoxWidening, Ref
     })
 }
 
+fn decode_program_download(r: &mut Reader) -> ::std::result::Result<ProgramDownload, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_url: ::std::string::String = ::std::default::Default::default();
+    let mut field_sha256: ::std::string::String = ::std::default::Default::default();
+    let mut field_size: i64 = ::std::default::Default::default();
+    let mut field_member: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "url" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_url = r.string()?;
+                }
+                "sha256" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_sha256 = r.string()?;
+                }
+                "size" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_size = r.integer(i64::MIN, i64::MAX)?;
+                }
+                "member" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_member = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_url.len();
+    if !(9..=2048).contains(&n) { return r.refuse("bad_value"); }
+    if field_url.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_sha256.len();
+    if !(64..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_sha256.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    if !(1..=9223372036854775807).contains(&field_size) { return r.refuse("bad_value"); }
+    let n = field_member.len();
+    if n != 0 && !(1..=256).contains(&n) { return r.refuse("bad_value"); }
+    if field_member.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(ProgramDownload {
+        url: field_url,
+        sha256: field_sha256,
+        size: field_size,
+        member: field_member,
+    })
+}
+
 fn decode_box_declaration(r: &mut Reader) -> ::std::result::Result<BoxDeclaration, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -7869,6 +8372,7 @@ fn decode_box_declaration(r: &mut Reader) -> ::std::result::Result<BoxDeclaratio
     r.pos += 1;
     let mut field_widenings: ::std::vec::Vec<BoxWidening> = ::std::default::Default::default();
     let mut field_host: ::std::option::Option<AgentHost> = None;
+    let mut field_host_download: ::std::option::Option<ProgramDownload> = None;
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -7900,6 +8404,13 @@ fn decode_box_declaration(r: &mut Reader) -> ::std::result::Result<BoxDeclaratio
                     seen |= 2;
                     field_host = Some(decode_agent_host(r)?);
                 }
+                "host_download" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_host_download = Some(decode_program_download(r)?);
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -7925,6 +8436,7 @@ fn decode_box_declaration(r: &mut Reader) -> ::std::result::Result<BoxDeclaratio
     Ok(BoxDeclaration {
         widenings: field_widenings,
         host: field_host,
+        host_download: field_host_download,
     })
 }
 
@@ -7935,6 +8447,8 @@ fn decode_agent_wake(r: &mut Reader) -> ::std::result::Result<AgentWake, Refusal
     r.enter()?;
     r.pos += 1;
     let mut field_limits_host_tools: bool = ::std::default::Default::default();
+    let mut field_states_turn_start: bool = ::std::default::Default::default();
+    let mut field_stops_turn: bool = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -7959,6 +8473,20 @@ fn decode_agent_wake(r: &mut Reader) -> ::std::result::Result<AgentWake, Refusal
                     seen |= 1;
                     field_limits_host_tools = r.boolean()?;
                 }
+                "states_turn_start" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_states_turn_start = r.boolean()?;
+                }
+                "stops_turn" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_stops_turn = r.boolean()?;
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -7981,6 +8509,8 @@ fn decode_agent_wake(r: &mut Reader) -> ::std::result::Result<AgentWake, Refusal
     }
     Ok(AgentWake {
         limits_host_tools: field_limits_host_tools,
+        states_turn_start: field_states_turn_start,
+        stops_turn: field_stops_turn,
     })
 }
 
@@ -10961,6 +11491,24 @@ impl JsonRecord for OfferResources {
     }
 }
 
+impl JsonRecord for OfferTiming {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_offer_timing(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+        r.skip_ws();
+        let v = decode_offer_timing(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for OfferOption {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -11393,6 +11941,24 @@ impl JsonRecord for BoxWidening {
     }
 }
 
+impl JsonRecord for ProgramDownload {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_program_download(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+        r.skip_ws();
+        let v = decode_program_download(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for BoxDeclaration {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -11763,6 +12329,22 @@ fn service_check_offer_resources(v: &OfferResources) -> ::std::result::Result<()
     if let Some(oa_value) = v.peak {
     if !(0..=9223372036854775807).contains(&oa_value) { return r.refuse("bad_value"); }
     }
+    if let Some(oa_value) = v.kv_bytes_per_token {
+    if !(0..=1099511627776).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    if let Some(oa_value) = v.conversation_slots {
+    if !(1..=256).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    Ok(())
+}
+
+fn service_check_offer_timing(v: &OfferTiming) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+    let n = v.size.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if v.size.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    if !(1..=100000).contains(&v.frames) { return r.refuse("bad_value"); }
+    if !(1..=86400).contains(&v.seconds) { return r.refuse("bad_value"); }
     Ok(())
 }
 
@@ -11828,6 +12410,14 @@ fn service_check_model_offer(v: &ModelOffer) -> ::std::result::Result<(), Refusa
     }
     let n = v.options.len();
     if n > 16 { return r.refuse("bad_value"); }
+    if let Some(oa_value) = v.max_context {
+    if !(1..=1073741824).contains(&oa_value) { return r.refuse("bad_value"); }
+    }
+    let n = v.base_model.len();
+    if n != 0 && !(1..=256).contains(&n) { return r.refuse("bad_value"); }
+    if v.base_model.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.timings.len();
+    if n > 16 { return r.refuse("bad_value"); }
     for value in &v.files {
         service_check_offer_file(value)?;
     }
@@ -11836,6 +12426,9 @@ fn service_check_model_offer(v: &ModelOffer) -> ::std::result::Result<(), Refusa
     }
     for value in &v.options {
         service_check_offer_option(value)?;
+    }
+    for value in &v.timings {
+        service_check_offer_timing(value)?;
     }
     Ok(())
 }
@@ -12294,17 +12887,65 @@ fn service_encode<T>(value: &T, check: fn(&T) -> ::std::result::Result<(), Refus
     Ok(data)
 }
 
-fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+/// How a generated list helper stops or starts again.
+#[derive(Debug)]
+pub enum ListError<E, P> {
+    /// A gap after items were given: the next step reads the list again from
+    /// its first item. Drop what this reading gave.
+    Restarted,
+    /// A page answered this outcome, which is neither the list's page word nor
+    /// gap, or "stalled": a page whose next cursor is the one just asked for,
+    /// or a gap directly after a restart. The list ends; the page is the
+    /// refusing record.
+    Refused(&'static str, Box<P>),
+    /// The call failed. The list ends.
+    Call(E),
+}
+
+/// identity's ipc_client_max_frame: no client binding sends a larger request in
+/// one frame, and a request in parts never carries timeout_ms.
+const SERVICE_CLIENT_MAX_FRAME: usize = 2097152;
+
+fn service_exchange_timed<T: FrameTransport>(transport: &T, request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+    // One encoded request is the frame that is sent; its arguments go once it is.
+    let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    drop(request);
+    // The closed, depth-zero envelope writes timeout_ms last, in place of the
+    // closing LF and }. A small request shows those bytes up to the value.
+    let probe = |timeout_ms: ::std::option::Option<i64>| {
+        let request = OAServiceFrame { version: 1, service: "a.b/c@1".into(), method: "M".into(), arguments: b"{}".to_vec(), timeout_ms };
+        service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame)
+    };
+    let plain = probe(None).map_err(CallError::Refusal)?;
+    let timed = probe(Some(0)).map_err(CallError::Refusal)?;
+    let malformed = || CallError::Refusal(Refusal { word: "malformed", offset: frame.len() });
+    let cut = plain.len().checked_sub(2).ok_or_else(malformed)?;
+    if !plain.ends_with(b"\n}") || !frame.ends_with(b"\n}") || !timed.starts_with(&plain[..cut]) || !timed.ends_with(b"\"timeout_ms\": 0\n}") {
+        return Err(malformed());
+    }
+    let (insert, tail) = (&timed[cut..timed.len() - 3], &timed[timed.len() - 2..]);
+    // A transport that reads timeout_ms gets the timed form only for a request
+    // that fits one frame.
+    if frame.len() + insert.len() + 10 > SERVICE_CLIENT_MAX_FRAME {
+        return transport.exchange_frame(&frame).map_err(CallError::Transport);
+    }
+    let mut head = ::std::vec::Vec::with_capacity(frame.len() - 2 + insert.len());
+    head.extend_from_slice(&frame[..frame.len() - 2]);
+    head.extend_from_slice(insert);
+    transport.exchange_frame_timed(&frame, &head, tail).map_err(CallError::Transport)
+}
+
+// A call whose receiver may hold the reply for wait_ms, the wait it declares:
+// a transport with a per-call time limit widens it by wait_ms.
+fn service_exchange_waiting<T: FrameTransport>(transport: &T, mut request: OAServiceFrame, wait_ms: u64) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
     let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
     request.timeout_ms = Some(0);
     let timed = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-    // The closed, depth-zero envelope writes timeout_ms last. Anchor the
-    // split after the arguments, which can contain opaque JSON.
     let prefix = timed.strip_suffix(b"\"timeout_ms\": 0\n}").ok_or_else(|| {
         CallError::Refusal(Refusal { word: "malformed", offset: timed.len() })
     })?;
     let value = prefix.len() + b"\"timeout_ms\": ".len();
-    transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
+    transport.exchange_frame_waiting(&frame, &timed[..value], &timed[value + 1..], wait_ms).map_err(CallError::Transport)
 }
 
 /// Typed successor description. The complete shape is drafted; automatic
@@ -12358,21 +12999,22 @@ impl<T: FrameTransport> EndpointV2 for EndpointV2Client<T> {
     }
 }
 
-/// Complete Facade program-directory successor DRAFT. Published registry@1/@2
-/// projections and closed records retain exact shape and behavior. Runtime
-/// store/producer/client migration remains pending implementation, review and
-/// the dated F-window gate.
+/// The program directory the runtime serves. New programs use registry@3.
+/// Published registry@1/@2 projections and closed records retain exact shape
+/// and behavior.
 pub trait RegistryV3 {
     type Error;
     /// Read the operator directory under provider.manage, with one revision and
     /// exact caller-bound continuation. Starts and repairs nothing.
     fn registrations(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<Page, Self::Error>;
-    /// Create only; an existing registration returns conflict. No constant
-    /// expected-revision argument is transmitted. Revalidate operator/native
-    /// image/publisher/manifest and entire spec before one atomic
-    /// epoch/revision commit. Source is derived from actual
-    /// installation/operator/self context. A registration grants no ungoverned
-    /// rights. Unsupported facets return unsupported before effects.
+    /// Create only; an existing registration returns conflict with reason
+    /// registration and its current revision, also for a retry with the same
+    /// body. The caller then reads that registration, or changes it through
+    /// Replace with that revision. No constant expected-revision argument is
+    /// transmitted. Revalidate operator/native image/publisher/manifest and
+    /// entire spec before one atomic epoch/revision commit. Source is derived
+    /// from actual installation/operator/self context. A registration grants no
+    /// ungoverned rights. Unsupported facets return unsupported before effects.
     fn register(&self, registration: RegistrationSpec) -> ::std::result::Result<Change, Self::Error>;
     /// Replace only at current nonempty revision. Existing owner rechecks
     /// program/install/publisher/authority and invalidates old-epoch
@@ -12401,9 +13043,13 @@ pub trait RegistryV3 {
     /// answers now; otherwise wait boundedly for a changed observation. Refusal
     /// discloses no rows.
     fn observe(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<Page, Self::Error>;
-    /// Replace the whole offer list for the current registration. The caller
-    /// must hold that provider's registration, proved as for Replace. An empty
-    /// list clears the offers. Removal of the registration removes its offers.
+    /// Replace the whole offer list for the current registration. A provider
+    /// whose package root is in a folder its person's programs can write states
+    /// its offers here; a package root that only an administrator can change is
+    /// read from its models.json, and a declared offer of the same model on the
+    /// same engine wins over that file. The caller must hold that provider's
+    /// registration, proved as for Replace. An empty list clears the offers.
+    /// Removal of the registration removes its offers.
     fn declare_offers(&self, provider: ::std::string::String, offers: ::std::vec::Vec<ModelOffer>) -> ::std::result::Result<Change, Self::Error>;
     /// Read the current kept providers' model offers for the router. An empty
     /// cursor starts a reading. Return whole provider lists within the reply
@@ -12547,7 +13193,7 @@ impl<T: FrameTransport> RegistryV3 for RegistryV3Client<T> {
         let args = OARegistryV3ObserveArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_registry_v3_observe_arguments, enc_oa_registry_v3_observe_arguments, decode_oa_registry_v3_observe_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/registry@3".into(), method: "Observe".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -12610,6 +13256,147 @@ impl<T: FrameTransport> RegistryV3 for RegistryV3Client<T> {
         }
         let result = service_decode(&reply.payload, decode_oa_registry_v3_list_offers_result).map_err(CallError::Refusal)?;
         Ok(result.value)
+    }
+}
+
+impl<T: FrameTransport> RegistryV3Client<T> {
+    /// list_offers_pages gives every page of ListOffers whole, in order, from the first page.
+    /// A gap before any page starts the list again silently. A gap after pages reports
+    /// ListRestart, and the next step gives the list again from its first page: drop
+    /// what this reading gave. Another outcome ends the list with ListRefusal, and a
+    /// call's error ends it unchanged. A page whose next cursor is the one just asked
+    /// for, or a gap directly after a restart, ends it with ListRefusal "stalled".
+    /// The client's deadline and cancel apply; the helper adds no time and no limit.
+    pub fn list_offers_pages(&self) -> impl ::std::iter::Iterator<Item = ::std::result::Result<OffersPage, ListError<CallError<T::Error>, OffersPage>>> + '_ {
+        let mut _list_cursor = ::std::string::String::new();
+        let mut _list_held = false;
+        let mut _list_last = false;
+        let mut _list_done = false;
+        let mut _list_restarted = false;
+        let mut _list_stalled: ::std::option::Option<OffersPage> = None;
+        ::std::iter::from_fn(move || loop {
+            if _list_done || _list_last {
+                _list_done = true;
+                return None;
+            }
+            if let Some(_list_page) = _list_stalled.take() {
+                _list_done = true;
+                return Some(Err(ListError::Refused("stalled", Box::new(_list_page))));
+            }
+            let _list_page = match self.list_offers(_list_cursor.clone()) {
+                Ok(_list_page) => _list_page,
+                Err(e) => {
+                    _list_done = true;
+                    return Some(Err(ListError::Call(e)));
+                }
+            };
+            match _list_page.outcome.as_str() {
+                "page" => _list_restarted = false,
+                "gap" => {
+                    if _list_restarted {
+                        _list_done = true;
+                        return Some(Err(ListError::Refused("stalled", Box::new(_list_page))));
+                    }
+                    _list_restarted = true;
+                    _list_cursor.clear();
+                    if _list_held {
+                        _list_held = false;
+                        return Some(Err(ListError::Restarted));
+                    }
+                    continue;
+                }
+                outcome => {
+                    _list_done = true;
+                    return Some(Err(ListError::Refused(outcome, Box::new(_list_page))));
+                }
+            }
+            _list_last = _list_page.next.is_empty();
+            if !_list_last && _list_page.next == _list_cursor {
+                _list_stalled = Some(_list_page.clone());
+            }
+            _list_cursor = _list_page.next.clone();
+            _list_held = true;
+            return Some(Ok(_list_page));
+        })
+    }
+
+    /// list_offers_items gives the items of every page of ListOffers in order, from the first page.
+    /// It holds one page. A gap before any item starts the list again silently.
+    /// A gap after items reports ListRestart, and the next step gives the list again
+    /// from its first item: drop what this reading gave. Another outcome ends the list
+    /// with ListRefusal, and a call's error ends it unchanged. A page whose next cursor
+    /// is the one just asked for, or a gap directly after a restart, ends it with
+    /// ListRefusal "stalled". The client's deadline and cancel apply; the helper adds
+    /// no time and no limit.
+    pub fn list_offers_items(&self) -> impl ::std::iter::Iterator<Item = ::std::result::Result<ProviderOffers, ListError<CallError<T::Error>, OffersPage>>> + '_ {
+        let mut _list_cursor = ::std::string::String::new();
+        let mut _list_held = false;
+        let mut _list_items: ::std::vec::IntoIter<ProviderOffers> = ::std::vec::Vec::new().into_iter();
+        let mut _list_last = false;
+        let mut _list_done = false;
+        let mut _list_restarted = false;
+        let mut _list_stalled: ::std::option::Option<OffersPage> = None;
+        ::std::iter::from_fn(move || loop {
+            if let Some(_list_item) = _list_items.next() {
+                _list_held = true;
+                return Some(Ok(_list_item));
+            }
+            if _list_done || _list_last {
+                _list_done = true;
+                return None;
+            }
+            if let Some(_list_page) = _list_stalled.take() {
+                _list_done = true;
+                return Some(Err(ListError::Refused("stalled", Box::new(_list_page))));
+            }
+            let _list_page = match self.list_offers(_list_cursor.clone()) {
+                Ok(_list_page) => _list_page,
+                Err(e) => {
+                    _list_done = true;
+                    return Some(Err(ListError::Call(e)));
+                }
+            };
+            match _list_page.outcome.as_str() {
+                "page" => _list_restarted = false,
+                "gap" => {
+                    if _list_restarted {
+                        _list_done = true;
+                        return Some(Err(ListError::Refused("stalled", Box::new(_list_page))));
+                    }
+                    _list_restarted = true;
+                    _list_cursor.clear();
+                    if _list_held {
+                        _list_held = false;
+                        return Some(Err(ListError::Restarted));
+                    }
+                    continue;
+                }
+                outcome => {
+                    _list_done = true;
+                    return Some(Err(ListError::Refused(outcome, Box::new(_list_page))));
+                }
+            }
+            _list_last = _list_page.next.is_empty();
+            if !_list_last && _list_page.next == _list_cursor {
+                _list_stalled = Some(_list_page.clone());
+            }
+            _list_cursor = _list_page.next.clone();
+            _list_items = _list_page.providers.into_iter();
+        })
+    }
+
+    /// list_offers_all returns every item of one complete reading of ListOffers. A gap discards
+    /// what it read and starts again.
+    pub fn list_offers_all(&self) -> ::std::result::Result<::std::vec::Vec<ProviderOffers>, ListError<CallError<T::Error>, OffersPage>> {
+        let mut _list_out = ::std::vec::Vec::new();
+        for _list_step in self.list_offers_items() {
+            match _list_step {
+                Ok(_list_item) => _list_out.push(_list_item),
+                Err(ListError::Restarted) => _list_out.clear(),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(_list_out)
     }
 }
 
@@ -13245,6 +14032,63 @@ pub fn encode_offer_resources_document(v: &OfferResources) -> ::std::result::Res
 
 pub fn decode_offer_resources_document(data: &[u8]) -> ::std::result::Result<OfferResources, Refusal> {
     let (v, n) = decode_offer_resources_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_offer_timing(v: &OfferTiming, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_offer_timing(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_offer_timing_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OfferTiming, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_offer_timing(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_offer_timing(v: &OfferTiming, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_offer_timing(v, depth)?;
+    decode_offer_timing_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_offer_timing_at(v: &OfferTiming, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_offer_timing(v, depth)?;
+    decode_offer_timing_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_offer_timing_document(v: &OfferTiming) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_offer_timing_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_offer_timing_document(data: &[u8]) -> ::std::result::Result<OfferTiming, Refusal> {
+    let (v, n) = decode_offer_timing_at(data, 0, DEPTH_LIMIT)?;
     let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
     r.skip_ws();
     if r.pos != data.len() {
@@ -14621,6 +15465,63 @@ pub fn decode_box_widening_document(data: &[u8]) -> ::std::result::Result<BoxWid
     Ok(v)
 }
 
+fn named_encode_program_download(v: &ProgramDownload, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_program_download(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_program_download_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ProgramDownload, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_program_download(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_program_download(v: &ProgramDownload, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_program_download(v, depth)?;
+    decode_program_download_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_program_download_at(v: &ProgramDownload, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_program_download(v, depth)?;
+    decode_program_download_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_program_download_document(v: &ProgramDownload) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_program_download_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_program_download_document(data: &[u8]) -> ::std::result::Result<ProgramDownload, Refusal> {
+    let (v, n) = decode_program_download_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_box_declaration(v: &BoxDeclaration, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -15642,6 +16543,18 @@ pub mod internal {
         super::encode_offer_resources_at(v, depth)
     }
 
+    pub fn decode_offer_timing_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OfferTiming, usize), super::Refusal> {
+        super::decode_offer_timing_at(data, depth, limit)
+    }
+
+    pub fn check_offer_timing(v: &super::OfferTiming, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_offer_timing(v, depth, limit)
+    }
+
+    pub fn encode_offer_timing_at(v: &super::OfferTiming, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_offer_timing_at(v, depth)
+    }
+
     pub fn decode_offer_option_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OfferOption, usize), super::Refusal> {
         super::decode_offer_option_at(data, depth, limit)
     }
@@ -15928,6 +16841,18 @@ pub mod internal {
 
     pub fn encode_box_widening_at(v: &super::BoxWidening, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_box_widening_at(v, depth)
+    }
+
+    pub fn decode_program_download_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ProgramDownload, usize), super::Refusal> {
+        super::decode_program_download_at(data, depth, limit)
+    }
+
+    pub fn check_program_download(v: &super::ProgramDownload, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_program_download(v, depth, limit)
+    }
+
+    pub fn encode_program_download_at(v: &super::ProgramDownload, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_program_download_at(v, depth)
     }
 
     pub fn decode_box_declaration_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::BoxDeclaration, usize), super::Refusal> {

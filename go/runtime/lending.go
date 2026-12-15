@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 // LendingContract is the profile a lending service publishes: placing a model
@@ -36,7 +37,7 @@ func (h *Host) addLendingCandidate(options Options) {
 	}
 	h.lending = options.Lending
 	h.lendingIndex = len(h.candidates)
-	h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+	h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 		Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: LendingContract,
 		Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.LendingEndpoint, Guarantees: []string{},
 	}})

@@ -145,6 +145,10 @@ and asks nothing (architect ruling 2026-12-12 rights-v2 §4).
   decision `panel_connect`, the program and the pin; the card holds follow
   ("A kept integration shares the card"). Any mismatch records nothing.
 
+When you remove an app in Apps, it stays out. It cannot add itself again,
+under its own name or another, until you Connect it under Removed in Apps or
+on its Catalog row. A factory reset forgets every removal.
+
 ## An OA upgrade updates a kept integration (architect, 2026-11-12)
 
 The ruling, as the coordinator relayed it: automatic integration update on an

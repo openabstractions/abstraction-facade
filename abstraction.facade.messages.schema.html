@@ -15,7 +15,7 @@
 <p>Definition: <code>abstraction.facade.messages</code></p>
 <nav aria-label="Schema sections" class="meta"><a href="#service-Messages">Messages</a> · <a href="#service-BoxChats">BoxChats</a> · <a href="#types">Types</a> · <a href="#structs">Fields</a> · <a href="#enums">Enumerations</a> · <a href="#encoding">Encoding</a> · <a href="#refusals">Refusals</a></nav>
 <h2 id="service-Messages">Service <code>Messages</code> <span class="tag">[DEF-S1]</span></h2>
-<p>PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host. Codex sender and Claude receiver use separate explicitly kept native launchers. OA derives actors from current account/program/process evidence and never impersonates the person. Durable CAS acceptance, native inbox ownership and person-only pair consent remain receiving authority. Active Wait is the first milestone; reliable idle delivery/rearm and public API freeze remain held.</p>
+<p>Messages between agent chats on this machine and on paired runtimes: a chat sends a note or a question to another app&#39;s chat, and OA delivers it, wakes the receiver and carries the reply back. The first calls are InboxOpenChat to bind the caller&#39;s chat, Prepare to pick the receiving chat, Send or SendChat to send, Wait to read what arrived, and Reply to answer a question. Use SendChat when InboxOpenChat bound a host chat, so replies reach that chat; use Send when the sending context itself receives the replies. OA derives actors from current account/program/process evidence and never impersonates the person. Durable CAS acceptance, native inbox ownership and person-only pair consent remain receiving authority.</p>
 <p>Wire identity: <code>abstraction.facade/messages@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
@@ -115,10 +115,25 @@
 <li>Argument 3: <code>string</code> <code>wake</code> (required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 4: <code>WakeBlocked</code> <code>blocked</code> (optional · omitted when absent)</li>
 </ul>
-<p>The actual retained native owner of this inbox records a person turn for its exact chat, resetting its reply-loop count. The keyed Claude host adapter submits it after an empty TurnWake for an admitted composer prompt. It grants, reads and wakes nothing. Remote callers cannot invoke it.</p>
+<p>The retained native owner of this inbox reports that the person started the chat&#39;s current turn. The runtime holds it until the next TurnWake for this inbox; an answer to another app&#39;s action approval from this chat needs it. It also resets the chat&#39;s reply-loop count. It grants and wakes nothing. Remote callers cannot invoke it.</p>
 <h3><code>PersonTurn</code></h3><p><code>request-response</code> <code>TurnWakeResult</code> · no idempotency or replay guarantee</p><ul>
 <li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>The actual retained native owner of this inbox states what its chat is doing now, from its program&#39;s own events. Senders read the newest statement in SendResult.receiver_activity and Inbox.activity until the inbox closes. It grants, acknowledges and wakes nothing. Remote callers cannot invoke it.</p>
+<h3><code>TurnActivity</code></h3><p><code>request-response</code> <code>TurnWakeResult</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>ChatActivity</code> <code>activity</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Ask OA to end the receiving chat&#39;s running turn so that it reads this message next. message_id is the id Send, SendChat or Reply returned to this inbox. The message itself is an ordinary one in every case. page means OA asked the receiving chat&#39;s program to stop its turn through its own stop; the turn keeps what it wrote. forbidden with reason urgent_not_allowed means the person has not turned on the sending app&#39;s application.message_interrupt for the receiving app. conflict means nothing is stopped and the message waits as an ordinary one, with reason not_busy (the chat states no running turn), read (the chat already read it), held (it waits for the person&#39;s permission), no_stop (the receiving app declares no stop) or paired_computer (the receiver is on a paired computer). unknown means this inbox sent no such message that OA still holds. A repeated call answers as the first and stops nothing twice.</p>
+<h3><code>InterruptTurn</code></h3><p><code>request-response</code> <code>StopResult</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 3: <code>string</code> <code>message_id</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Read the agent applications the caller can message now or may ask the person to message. The read looks at registrations, enrollments and the caller&#39;s message rights only. It opens no conversation and waits for no agent program. page answers the list; unavailable answers while the caller is not admitted or the registrations cannot be read.</p>
+<h3><code>AgentApplicationsList</code></h3><p><code>request-response</code> <code>AgentApplications</code> · readonly</p><ul>
 </ul>
 <h2 id="service-BoxChats">Service <code>BoxChats</code> <span class="tag">[DEF-S1]</span></h2>
 <p>The runtime&#39;s box chats listener, at the endpoint a box&#39;s guest data names as {oa.box_chats.endpoint}. Every call requires the person&#39;s account and the proven root process of a kept box whose app&#39;s signed declaration names box.host; the proof names that one process by its process identity, because every process in the box can reach the endpoint. The helper is the app&#39;s own enrolled image; every call it makes is decided for app:&lt;name&gt;.</p>
@@ -160,8 +175,8 @@
 <div class="wrap"><table>
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
-<tr><td>built in</td><td><code>BoxChatOutcome</code> <code>BoxChatsOutcome</code> <code>ChatMode</code> <code>ChatOrigin</code> <code>Delivery</code> <code>DeliveryObservationOutcome</code> <code>FullToolsOutcome</code> <code>InboxReach</code> <code>Kind</code> <code>Outcome</code> <code>TaskState</code> <code>UndeliveredReason</code> <code>WakeBlocked</code> <code>WakeOutcome</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
-<tr><td>declared below</td><td><code>ChatBinding</code> <code>ChatLaunch</code> <code>Header</code> <code>MessageRef</code> <code>OriginClaim</code> <code>RemoteOrigin</code> <code>SendRequest</code> <code>rights.RefusalDetail</code></td></tr>
+<tr><td>built in</td><td><code>BoxChatOutcome</code> <code>BoxChatsOutcome</code> <code>ChatActivity</code> <code>ChatMode</code> <code>ChatOrigin</code> <code>Delivery</code> <code>DeliveryObservationOutcome</code> <code>FullToolsOutcome</code> <code>InboxReach</code> <code>Kind</code> <code>Outcome</code> <code>TaskState</code> <code>UndeliveredReason</code> <code>WakeBlocked</code> <code>WakeOutcome</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
+<tr><td>declared below</td><td><code>ChatBinding</code> <code>ChatLaunch</code> <code>Header</code> <code>MessageRef</code> <code>OriginClaim</code> <code>RemoteOrigin</code> <code>SendRequest</code> <code>ServiceEvent</code> <code>rights.RefusalDetail</code></td></tr>
 <tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
 <tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AgentApplication&gt;</code> <code>list&lt;Header&gt;</code> <code>list&lt;Inbox&gt;</code> <code>list&lt;ListedChat&gt;</code> <code>list&lt;LoopPair&gt;</code> <code>list&lt;LoopStop&gt;</code> <code>list&lt;Message&gt;</code> <code>list&lt;ProgramChats&gt;</code></td></tr>
 <tr><td>opaque <span class="tag">[DEF-A3]</span></td><td><code>json</code></td></tr>
@@ -201,6 +216,15 @@
 <tbody>
 <tr><td>1</td><td><code>peer_key</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>claim</code></td><td><code>OriginClaim</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-ServiceEvent"><code>ServiceEvent</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>service</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>subject</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>state</code></td><td><code>string</code></td><td>required; length 1..32 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-MessageRef"><code>MessageRef</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
@@ -269,6 +293,7 @@
 <tr><td>12</td><td><code>chat_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>13</td><td><code>loop_replies</code></td><td><code>i64</code></td><td>optional · omitted when zero; range 0..1000; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>14</td><td><code>wake_blocked</code></td><td><code>WakeBlocked</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>15</td><td><code>receiver_activity</code></td><td><code>ChatActivity</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-PrepareRequest"><code>PrepareRequest</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
@@ -389,6 +414,7 @@
 <tr><td>10</td><td><code>hints</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..8 entries; element [] length 1..32 UTF-8 bytes; element [] pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>11</td><td><code>last_exchanged_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero</td><td>—</td></tr>
 <tr><td>12</td><td><code>wake_blocked</code></td><td><code>WakeBlocked</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>13</td><td><code>activity</code></td><td><code>ChatActivity</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-AgentApplication"><code>AgentApplication</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -397,6 +423,15 @@
 <tbody>
 <tr><td>1</td><td><code>program</code></td><td><code>string</code></td><td>required; length 1..68 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>title</code></td><td><code>string</code></td><td>required; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-AgentApplications"><code>AgentApplications</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>Outcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>agent_applications</code></td><td><code>list&lt;AgentApplication&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>reason</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-ProgramChats"><code>ProgramChats</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -489,6 +524,7 @@
 <tr><td>17</td><td><code>delivery</code></td><td><code>Delivery</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>18</td><td><code>undelivered</code></td><td><code>UndeliveredReason</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>19</td><td><code>count</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 1..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>20</td><td><code>event</code></td><td><code>ServiceEvent</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-Message"><code>Message</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -657,6 +693,16 @@
 <tr><td>5</td><td><code>wake_unsupported</code></td><td><code>wake_unsupported</code></td></tr>
 <tr><td>6</td><td><code>app_closed</code></td><td><code>app_closed</code></td></tr>
 <tr><td>7</td><td><code>hop_limit</code></td><td><code>hop_limit</code></td></tr>
+<tr><td>8</td><td><code>work_not_allowed</code></td><td><code>work_not_allowed</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-ChatActivity"><code>ChatActivity</code></h3>
+<p class="meta">a member this reader does not know is <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>idle</code></td><td><code>idle</code></td></tr>
+<tr><td>2</td><td><code>busy</code></td><td><code>busy</code></td></tr>
+<tr><td>3</td><td><code>waiting_for_person</code></td><td><code>waiting_for_person</code></td></tr>
 </tbody></table></div>
 <h3 id="enum-DeliveryObservationOutcome"><code>DeliveryObservationOutcome</code></h3>
 <p class="meta">a member this reader does not know is <code>refuse</code></p>

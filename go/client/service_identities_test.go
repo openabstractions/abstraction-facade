@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openabstractions/abstraction-facade/go/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	identity "github.com/openabstractions/abstraction-identity"
 )
 
@@ -101,11 +101,11 @@ func TestAccessorRequestsExportedServiceIdentity(t *testing.T) {
 		t.Fatalf("%d resolvers for %d contract identities", len(services), len(contracts))
 	}
 	endpoint := unusedEndpoint(t, "identity-resolver")
-	catalog, err := resolution.New(nil)
+	catalog, err := resolverhost.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := resolution.Listen(endpoint, catalog, func(*identity.Peer, ServiceReference) bool { return true })
+	host, err := resolverhost.Listen(endpoint, catalog, func(*identity.Peer, ServiceReference) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

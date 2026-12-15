@@ -4,32 +4,22 @@
 #pragma once
 #include <abstraction/asks/api/rec.h>
 #include <abstraction/asks/client.hpp>
-#include <abstraction/config/client.hpp>
-#include <abstraction/config/editor.hpp>
 #include <abstraction/config/rec.h>
 #include <abstraction/credentials/api/rec.h>
-#include <abstraction/credentials/client.hpp>
 #include <abstraction/download/operators/rec.h>
 #include <abstraction/facade/applications/rec.h>
-#include <abstraction/facade/inventory.hpp>
-#include <abstraction/facade/jobs.hpp>
 #include <abstraction/facade/messages/rec.h>
 #include <abstraction/facade/rec.h>
 #include <abstraction/facade/registration/rec.h>
 #include <abstraction/facade/resolution.hpp>
 #include <abstraction/facade/status.hpp>
 #include <abstraction/inference/api/rec.h>
-#include <abstraction/inference/client.hpp>
-#include <abstraction/inference/operator.hpp>
 #include <abstraction/job/acceptance/rec.h>
-#include <abstraction/logging/client.hpp>
 #include <abstraction/logging/rec.h>
 #include <abstraction/model/api/rec.h>
-#include <abstraction/model/client.hpp>
-#include <abstraction/resource/client.hpp>
+#include <abstraction/resource/rec.h>
 #include <abstraction/rights/api/rec.h>
 #include <abstraction/rights/client.hpp>
-#include <abstraction/router/client.hpp>
 #include <abstraction/router/rec.h>
 #include <abstraction/storage/client.hpp>
 #include <abstraction/storage/content/rec.h>
@@ -114,6 +104,7 @@ inline constexpr std::string_view kStorageChangesContract = "abstraction.storage
 inline constexpr std::string_view kStorageHoldsContract = "abstraction.storage/holds@1";
 inline constexpr std::string_view kStorageManifestsContract = "abstraction.storage/manifests@1";
 inline constexpr std::string_view kStorageInventoryContract = "abstraction.storage/inventory@1";
+inline constexpr std::string_view kStorageOperatorContract = "abstraction.storage/operator@1";
 inline constexpr std::string_view kStorageRemoverContract = "abstraction.storage/content-remover@1";
 inline constexpr std::string_view kStorageRemovalInventoryContract = "abstraction.storage/inventory-source@1";
 inline constexpr std::string_view kStorageLoanContract = "abstraction.storage/loan@1";
@@ -170,7 +161,7 @@ inline auto resolve_applications_operator(const ResolutionClient& resolver, std:
     return resolve_service<::abstraction::facade::applications::ApplicationsOperatorService>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_messages binds abstraction.facade/messages@1. PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host.
+// resolve_messages binds abstraction.facade/messages@1. Messages between agent chats on this machine and on paired runtimes: a chat sends a note or a question to another app's chat, and OA delivers it, wakes the receiver and carries the reply back.
 inline auto resolve_messages(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     return resolve_service<::abstraction::facade::messages::MessagesService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
@@ -186,7 +177,7 @@ inline auto resolve_box_chats(const ResolutionClient& resolver, std::vector<std:
     return resolve_service<::abstraction::facade::messages::BoxChatsService>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_registry_v3 binds abstraction.facade/registry@3. Complete Facade program-directory successor DRAFT.
+// resolve_registry_v3 binds abstraction.facade/registry@3. The program directory the runtime serves.
 inline auto resolve_registry_v3(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     return resolve_service<::abstraction::facade::registration::RegistryV3Service>(resolver, guarantees, scope, std::uint32_t{30000});
 }
@@ -264,26 +255,18 @@ inline auto resolve_asks_notification_operator(const ResolutionClient& resolver,
 
 // resolve_config_reader binds abstraction.config/reader@1. Per-user settings read service.
 inline auto resolve_config_reader(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.config", kConfigReaderContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return config::Client(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::config::ConfigReaderService>(resolver, guarantees, scope);
 }
 inline auto resolve_config_reader(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.config", kConfigReaderContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return config::Client(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::config::ConfigReaderService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_config_editor binds abstraction.config/editor@1. Same-account [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need)-proven user editor on the config endpoint.
 inline auto resolve_config_editor(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.config", kConfigEditorContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return config::Editor(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::config::ConfigEditorService>(resolver, guarantees, scope);
 }
 inline auto resolve_config_editor(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.config", kConfigEditorContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return config::Editor(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::config::ConfigEditorService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_config_observer binds abstraction.config/observer@1. Same-account latest-snapshot long-poll observation over a provider's explicit change notification source.
@@ -320,26 +303,18 @@ inline auto resolve_config_observer_v2(const ResolutionClient& resolver, std::ve
 
 // resolve_credentials_holder binds abstraction.credentials/holder@1. Register, rotate, revoke and inspect credentials by name in the receiving account.
 inline auto resolve_credentials_holder(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.credentials", kCredentialsHolderContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return credentials::Holder(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::credentials::api::HolderService>(resolver, guarantees, scope);
 }
 inline auto resolve_credentials_holder(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.credentials", kCredentialsHolderContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return credentials::Holder(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::credentials::api::HolderService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_credentials_applier binds abstraction.credentials/applier@1. Enforcer-only application of a named credential to one request.
 inline auto resolve_credentials_applier(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.credentials", kCredentialsApplierContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return credentials::Applier(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::credentials::api::ApplierService>(resolver, guarantees, scope);
 }
 inline auto resolve_credentials_applier(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.credentials", kCredentialsApplierContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return credentials::Applier(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::credentials::api::ApplierService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_credentials_reader binds abstraction.credentials/reader@1. Separately selected requester-facing raw value disclosure.
@@ -406,19 +381,15 @@ inline auto resolve_download_operator(const ResolutionClient& resolver, std::vec
     return resolve_service<::abstraction::download::operators::DownloadOperatorService>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_inference_chat binds abstraction.inference/chat@1. Model calls performed by the receiving runtime for the bound caller.
+// resolve_inference_chat binds abstraction.inference/chat@1. Use chat@4, which adds named models, retry-safe request keys and reasoning levels.
 inline auto resolve_inference_chat(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.inference", kInferenceChatContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return inference::Chat(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::inference::api::ChatService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
 inline auto resolve_inference_chat(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.inference", kInferenceChatContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return inference::Chat(ref.endpoint).with_deadline(deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::inference::api::ChatService>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_inference_chat_v2 binds abstraction.inference/chat@2. Typed explicit model or named service-owned model selection for a bound caller.
+// resolve_inference_chat_v2 binds abstraction.inference/chat@2. Use chat@4, which adds retry-safe request keys and reasoning levels.
 inline auto resolve_inference_chat_v2(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     return resolve_service<::abstraction::inference::api::ChatV2Service>(resolver, guarantees, scope, std::uint32_t{30000});
 }
@@ -426,7 +397,7 @@ inline auto resolve_inference_chat_v2(const ResolutionClient& resolver, std::vec
     return resolve_service<::abstraction::inference::api::ChatV2Service>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_inference_chat_v3 binds abstraction.inference/chat@3. The chat service, native or paired through the same capability API.
+// resolve_inference_chat_v3 binds abstraction.inference/chat@3. Use chat@4, which adds reasoning levels max and on and stored message lists; chat@3 serves runtimes before 0.9.1.
 inline auto resolve_inference_chat_v3(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     return resolve_service<::abstraction::inference::api::ChatV3Service>(resolver, guarantees, scope, std::uint32_t{30000});
 }
@@ -508,14 +479,10 @@ inline auto resolve_inference_video(const ResolutionClient& resolver, std::vecto
 
 // resolve_inference_operator binds abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway and its gateway keys, and read the inference audit.
 inline auto resolve_inference_operator(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.inference", kInferenceOperatorContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return inference::Operator(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::inference::api::OperatorService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
 inline auto resolve_inference_operator(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.inference", kInferenceOperatorContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return inference::Operator(ref.endpoint).with_deadline(deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::inference::api::OperatorService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_inference_selection_operator_v2 binds abstraction.inference/selection-operator@2. Manage program policies and account defaults in the bound native account, with optional logical provider pins.
@@ -528,38 +495,26 @@ inline auto resolve_inference_selection_operator_v2(const ResolutionClient& reso
 
 // resolve_job_acceptance binds abstraction.job/acceptance@1. Version 1 recoverable acceptance vocabulary, local or remote.
 inline auto resolve_job_acceptance(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.job", kJobAcceptanceContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return JobsClient(ref.endpoint,ipc::kNoCallLimit,request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::job::acceptance::RecoverableAcceptanceService>(resolver, guarantees, scope);
 }
 inline auto resolve_job_acceptance(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.job", kJobAcceptanceContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return JobsClient(ref.endpoint,deadline,request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::job::acceptance::RecoverableAcceptanceService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_job_operations binds abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service name.
 inline auto resolve_job_operations(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.job", kJobOperationsContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return JobsClient(ref.endpoint,ipc::kNoCallLimit,request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::job::acceptance::OperationControlService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
 inline auto resolve_job_operations(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.job", kJobOperationsContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return JobsClient(ref.endpoint,deadline,request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::job::acceptance::OperationControlService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_job_inventory binds abstraction.job/inventory@1. Bounded own-scope inventory on the acceptance provider endpoint.
 inline auto resolve_job_inventory(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.job", kJobInventoryContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return JobInventoryClient(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::job::acceptance::JobInventoryService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
 inline auto resolve_job_inventory(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.job", kJobInventoryContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return JobInventoryClient(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::job::acceptance::JobInventoryService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_job_operator binds abstraction.job/operator@1. Account-wide inventory and cross-scope cancellation on the acceptance provider endpoint, for the person acting through an operator program.
@@ -572,14 +527,10 @@ inline auto resolve_job_operator(const ResolutionClient& resolver, std::vector<s
 
 // resolve_logging_sink binds abstraction.logging/sink@1. A sink for structured log records across a service boundary.
 inline auto resolve_logging_sink(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.logging", kLoggingSinkContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return logging::Logger(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::logging::SinkService>(resolver, guarantees, scope);
 }
 inline auto resolve_logging_sink(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.logging", kLoggingSinkContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return logging::Logger(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::logging::SinkService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_logging_crash binds abstraction.logging/crash@1. Crash reports a process sends about itself.
@@ -592,26 +543,18 @@ inline auto resolve_logging_crash(const ResolutionClient& resolver, std::vector<
 
 // resolve_logging_reader binds abstraction.logging/reader@1. Authorized bounded access to retained logging history.
 inline auto resolve_logging_reader(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.logging", kLoggingReaderContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return logging::History(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::logging::HistoryReaderService>(resolver, guarantees, scope);
 }
 inline auto resolve_logging_reader(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.logging", kLoggingReaderContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return logging::History(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::logging::HistoryReaderService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_logging_observer binds abstraction.logging/observer@1. Authorized bounded long-poll history observation with provider-owned notifications.
 inline auto resolve_logging_observer(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.logging", kLoggingObserverContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return logging::Observer(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::logging::HistoryObserverService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
 inline auto resolve_logging_observer(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.logging", kLoggingObserverContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return logging::Observer(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::logging::HistoryObserverService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_logging_reader_v2 binds abstraction.logging/reader@2.
@@ -656,14 +599,10 @@ inline auto resolve_logging_view(const ResolutionClient& resolver, std::vector<s
 
 // resolve_model_resolver binds abstraction.model/resolver@1. Same-account identity-bound model lookup through explicitly configured registry providers.
 inline auto resolve_model_resolver(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.model", kModelResolverContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return model::Client(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::model::api::ModelResolverService>(resolver, guarantees, scope);
 }
 inline auto resolve_model_resolver(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.model", kModelResolverContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return model::Client(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::model::api::ModelResolverService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_model_manifest binds abstraction.model/manifest@1. Same-account identity-bound registry resolution to a storage manifest.
@@ -684,26 +623,18 @@ inline auto resolve_model_catalog(const ResolutionClient& resolver, std::vector<
 
 // resolve_resource_table binds abstraction.resource/table@1. Read-only: who holds how much of a scarce resource on this machine, verified by the instrument or claimed by the holder.
 inline auto resolve_resource_table(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.resource", kResourceTableContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return resource::client::TableClient(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::resource::TableService>(resolver, guarantees, scope);
 }
 inline auto resolve_resource_table(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.resource", kResourceTableContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return resource::client::TableClient(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::resource::TableService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_resource_leases binds abstraction.resource/leases@1. [Leases](https://openabstractions.github.io/reference.html#concept-resource.leases) on a scarce resource, asked back on demand.
 inline auto resolve_resource_leases(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.resource", kResourceLeasesContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return resource::client::LeasesClient(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::resource::LeasesService>(resolver, guarantees, scope, std::uint32_t{120000});
 }
 inline auto resolve_resource_leases(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.resource", kResourceLeasesContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return resource::client::LeasesClient(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::resource::LeasesService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_rights_authorization binds abstraction.rights/authorization@1. General exact-rule authorization decision point with a bounded, registrable catalogue and persistence.
@@ -744,14 +675,10 @@ inline auto resolve_rights_operator_v2(const ResolutionClient& resolver, std::ve
 
 // resolve_router binds abstraction.router/router@1. Read existing model hosts and choose where a caller may ask.
 inline auto resolve_router(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.router", kRouterContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return router::Client(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::router::RouterService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
 inline auto resolve_router(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.router", kRouterContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return router::Client(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::router::RouterService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_router_residents binds abstraction.router/residents@1. Load and free the models hosts hold, for the Panel's Models page and any caller its rights allow.
@@ -788,14 +715,10 @@ inline auto resolve_storage_writer(const ResolutionClient& resolver, std::vector
 
 // resolve_storage_changes binds abstraction.storage/content-changes@1. Bounded authorized observation of objects a content store gains or loses.
 inline auto resolve_storage_changes(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
-    const auto request = detail::typed_request("abstraction.storage", kStorageChangesContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request);
-    return storage::Changes(ref.endpoint).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::storage::content::ContentChangesService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
 inline auto resolve_storage_changes(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
-    const auto request = detail::typed_request("abstraction.storage", kStorageChangesContract, std::move(guarantees), scope);
-    const auto ref = resolver.bind_local(request, deadline);
-    return storage::Changes(ref.endpoint,deadline).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
+    return resolve_service<::abstraction::storage::content::ContentChangesService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_storage_holds binds abstraction.storage/holds@1. Declared holds of the bound program.
@@ -820,6 +743,14 @@ inline auto resolve_storage_inventory(const ResolutionClient& resolver, std::vec
 }
 inline auto resolve_storage_inventory(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
     return resolve_service<::abstraction::storage::content::InventoryService>(resolver, guarantees, scope, deadline);
+}
+
+// resolve_storage_operator binds abstraction.storage/operator@1. The person's view of everything this computer's storage inventory composes, for the operator programs installed with the runtime.
+inline auto resolve_storage_operator(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
+    return resolve_service<::abstraction::storage::content::StorageOperatorService>(resolver, guarantees, scope);
+}
+inline auto resolve_storage_operator(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
+    return resolve_service<::abstraction::storage::content::StorageOperatorService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_storage_remover binds abstraction.storage/content-remover@1.
@@ -860,6 +791,13 @@ public:
                                      const BootstrapObservation& bootstrap,
                                      ipc::Deadline deadline) const {
         return observe_runtime(resolver(), requests, bootstrap, deadline);
+    }
+    // restore_binding binds a saved reference to Service again without asking
+    // the resolver, as reference() returned it before a restart, authenticated
+    // as resolution authenticates a resolved one.
+    template<class Service>
+    auto restore_binding(const ServiceReference& saved, const std::vector<std::string>& guarantees = {}) const {
+        return restore_service<Service>(resolver(), saved, guarantees);
     }
     auto resolve_registry(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
         return facade::resolve_registry(resolver(), std::move(guarantees), scope);
@@ -1316,6 +1254,12 @@ public:
     }
     auto resolve_storage_inventory(std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) const {
         return facade::resolve_storage_inventory(resolver(), std::move(guarantees), scope, deadline);
+    }
+    auto resolve_storage_operator(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
+        return facade::resolve_storage_operator(resolver(), std::move(guarantees), scope);
+    }
+    auto resolve_storage_operator(std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) const {
+        return facade::resolve_storage_operator(resolver(), std::move(guarantees), scope, deadline);
     }
     auto resolve_storage_remover(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
         return facade::resolve_storage_remover(resolver(), std::move(guarantees), scope);

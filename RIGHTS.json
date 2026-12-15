@@ -164,6 +164,30 @@
     },
     {
       "definition": {
+        "action": "abstraction.facade/application.message_interrupt",
+        "owner_contract": "abstraction.facade/messages@1",
+        "operations": [
+          "abstraction.facade/messages@1#InterruptTurn"
+        ],
+        "resource_profile": "abstraction.rights/legacy-exact-string@1",
+        "resource_type": "string (exact app:\u003creceiving agent\u003e)",
+        "enforced_by": [
+          "abstraction.facade/messages@1"
+        ],
+        "disclosure": "End the named agent's running step with an urgent message, so that it reads the message next. What the step wrote stays.",
+        "lifecycle": "One sending app and one receiving agent, set only by the person on the receiving app's page in the Panel; never asked. It lasts until the person turns it off or either app is removed.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "abstraction.facade/application.message_interrupt",
+      "supported_selectors": [],
+      "first_use_selectors": [],
+      "collection": "One sending app and one receiving agent, set only by the person on the receiving app's page in the Panel; never asked. It lasts until the person turns it off or either app is removed.",
+      "all_effect": "",
+      "request_type": "string (exact app:\u003creceiving agent\u003e)"
+    },
+    {
+      "definition": {
         "action": "abstraction.facade/application.message_retain",
         "owner_contract": "abstraction.facade/box-chats@1",
         "operations": [

@@ -40,7 +40,7 @@ func savedSecretDefinitions(served bool) []wire.SelectorPermissionDefinition {
 		for _, op := range strings.Split(r.operation, ",") {
 			operations = append(operations, r.contract+"#"+op)
 		}
-		d := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: r.action, OwnerContract: r.contract, Operations: operations, ResourceProfile: profile, ResourceType: "abstraction.credentials.api.CredentialResource", EnforcedBy: []string{}, Disclosure: r.disclosure, Lifecycle: "One account-owned saved app secret name slot. Rotation and a recreated user-stored registration keep the target name. Runtime-managed local-key@1 records are excluded.", FirstUse: wire.PermissionFirstUseNone, Served: served}, Label: r.label, SupportedSelectors: []wire.ResourceSelectorKind{}, FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: credentials.SavedSecretCollection, RequestType: "abstraction.credentials.api.CredentialResource"}
+		d := wire.SelectorPermissionDefinition{Definition: wire.PermissionDefinition{Action: r.action, OwnerContract: r.contract, Operations: operations, ResourceProfile: profile, ResourceType: "abstraction.credentials.api.CredentialResource", EnforcedBy: []string{}, Disclosure: r.disclosure, Lifecycle: "One account-owned saved app secret name slot. Rotation keeps the target name. Deleting the secret removes the exact permits on its name, and a later registration under that name starts with none. Runtime-managed local-key@1 records are excluded.", FirstUse: wire.PermissionFirstUseNone, Served: served}, Label: r.label, SupportedSelectors: []wire.ResourceSelectorKind{}, FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: credentials.SavedSecretCollection, RequestType: "abstraction.credentials.api.CredentialResource"}
 		if served {
 			d.Definition.EnforcedBy = []string{r.contract}
 			d.SupportedSelectors = []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne, wire.ResourceSelectorKindAll}
@@ -50,6 +50,17 @@ func savedSecretDefinitions(served bool) []wire.SelectorPermissionDefinition {
 		result = append(result, d)
 	}
 	return result
+}
+
+// FullControlActions lists the actions of the saved-key Full control bundle,
+// read from the definitions the bundle is built from.
+func FullControlActions() []string {
+	defs := savedSecretDefinitions(false)
+	out := make([]string, 0, len(defs))
+	for _, d := range defs {
+		out = append(out, d.Definition.Action)
+	}
+	return out
 }
 
 // SelectorPermissionDefinitions compiles the one owner catalogue for receiving
@@ -127,8 +138,9 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 		y, f := messageResourceName(b)
 		return e == nil && f == nil && x == y
 	}, Describe: messageResourceName}
-	members := make([]wire.PermissionKey, 0, 6)
-	for _, d := range defs[:6] {
+	saved := len(savedSecretDefinitions(false))
+	members := make([]wire.PermissionKey, 0, saved)
+	for _, d := range defs[:saved] {
 		members = append(members, wire.PermissionKey{Action: d.Definition.Action, ResourceProfile: d.Definition.ResourceProfile})
 	}
 	slices.SortFunc(members, func(a, b wire.PermissionKey) int {

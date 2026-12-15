@@ -587,11 +587,12 @@ const (
 	WakeBlockedWakeUnsupported      WakeBlocked = "wake_unsupported"
 	WakeBlockedAppClosed            WakeBlocked = "app_closed"
 	WakeBlockedHopLimit             WakeBlocked = "hop_limit"
+	WakeBlockedWorkNotAllowed       WakeBlocked = "work_not_allowed"
 )
 
 // WakeBlockedValues returns every member of WakeBlocked in declaration order, in a new slice.
 func WakeBlockedValues() []WakeBlocked {
-	return []WakeBlocked{WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported, WakeBlockedAppClosed, WakeBlockedHopLimit}
+	return []WakeBlocked{WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported, WakeBlockedAppClosed, WakeBlockedHopLimit, WakeBlockedWorkNotAllowed}
 }
 
 // IsKnown reports whether v is a declared member of WakeBlocked.
@@ -600,7 +601,35 @@ func (v WakeBlocked) IsKnown() bool { return v.Known() }
 // Known reports whether v is a member of WakeBlocked.
 func (v WakeBlocked) Known() bool {
 	switch v {
-	case WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported, WakeBlockedAppClosed, WakeBlockedHopLimit:
+	case WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported, WakeBlockedAppClosed, WakeBlockedHopLimit, WakeBlockedWorkNotAllowed:
+		return true
+	}
+	return false
+}
+
+// ChatActivity is an open vocabulary: a reader keeps a word it has never heard, so
+// a value may be none of the constants below. ChatActivity(word) and string(v)
+// convert between the raw word and the vocabulary.
+type ChatActivity string
+
+const (
+	ChatActivityIdle             ChatActivity = "idle"
+	ChatActivityBusy             ChatActivity = "busy"
+	ChatActivityWaitingForPerson ChatActivity = "waiting_for_person"
+)
+
+// ChatActivityValues returns every member of ChatActivity in declaration order, in a new slice.
+func ChatActivityValues() []ChatActivity {
+	return []ChatActivity{ChatActivityIdle, ChatActivityBusy, ChatActivityWaitingForPerson}
+}
+
+// IsKnown reports whether v is a declared member of ChatActivity.
+func (v ChatActivity) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of ChatActivity.
+func (v ChatActivity) Known() bool {
+	switch v {
+	case ChatActivityIdle, ChatActivityBusy, ChatActivityWaitingForPerson:
 		return true
 	}
 	return false
@@ -2272,6 +2301,19 @@ type RemoteOrigin struct {
 	Claim   OriginClaim
 }
 
+// One service's record for one party: service names the producing service,
+// subject names the thing in that service the record is about, and state is
+// that thing's current state in the service's own words. OpenAbstractions
+// writes every field from the producing service's own record; no app or peer
+// writes one. The party acts through the producing service's own call. A
+// party's inbox holds one record per service and subject, replaced by its newer
+// state.
+type ServiceEvent struct {
+	Service string
+	Subject string
+	State   string
+}
+
 // A peer-qualified canonical locator. It supplies no permission, body access or
 // terminal authority.
 type MessageRef struct {
@@ -2279,12 +2321,13 @@ type MessageRef struct {
 	MessageID    string
 }
 
-// Local listing omits peer_key, receiver and pairing_epoch. Paired listing
-// requires one exact active peer_key and exact app:<receiver>; both runtimes
-// quietly authorize that target before pagination. Other receivers cannot
-// affect its rows or cursor. Local callers omit pairing_epoch; the source
-// supplies its frozen pairing transcript, which must match the remote leaf's
-// current epoch. Cursor binds native observer, peer, epoch and receiver.
+// Local listing omits peer_key and pairing_epoch. A local receiver app:<name>
+// keeps only that app's rows of the listing the caller gets without it. Paired
+// listing requires one exact active peer_key and exact app:<receiver>; both
+// runtimes quietly authorize that target before pagination. Other receivers
+// cannot affect its rows or cursor. Local callers omit pairing_epoch; the
+// source supplies its frozen pairing transcript, which must match the remote
+// leaf's current epoch. Cursor binds native observer, peer, epoch and receiver.
 type InboxQuery struct {
 	Cursor       string
 	PeerKey      string
@@ -2368,6 +2411,7 @@ type SendResult struct {
 	ChatTitle          string
 	LoopReplies        int64
 	WakeBlocked        *WakeBlocked
+	ReceiverActivity   *ChatActivity
 }
 
 // receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -2405,7 +2449,7 @@ type PrepareResult struct {
 // page means the receiver start this question woke is stopped: its attempt is
 // marked stopped and a running turn is cancelled. conflict means no start of
 // this question is pending or running. Stopping withdraws no permit and changes
-// no message.
+// no message. InterruptTurn's doc states what its outcomes mean.
 type StopResult struct {
 	Outcome Outcome
 	Reason  string
@@ -2430,8 +2474,10 @@ type FullToolsRequest struct {
 
 // question is the open Asks question's id, set with pending, which the agent
 // tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed means
-// the person allowed this sender's messages full use of the caller's tools in
-// this one thread until until_unix_ms. pending means the person's question is
+// a Rights rule lets this sender chat's messages use the caller's tools in
+// full: the person's Allow for the sender chat or for the sender program, which
+// lasts until the person turns it off or either app is removed. The current
+// runtime leaves until_unix_ms absent. pending means the person's question is
 // open. not_allowed means no answer allows it: never asked, Not now, expired or
 // closed. forbidden means the caller does not own the chat or the two chats
 // share no thread. The answer grants no Messages, Rights or other permission.
@@ -2544,6 +2590,7 @@ type Inbox struct {
 	Hints               []string
 	LastExchangedUnixMs int64
 	WakeBlocked         *WakeBlocked
+	Activity            *ChatActivity
 }
 
 // Registered agent application the kept local caller may ask the person to
@@ -2554,8 +2601,18 @@ type AgentApplication struct {
 	Title   string
 }
 
-// The number of other reachable chats of one registered program that a local
-// listing counts instead of listing. It names no chat, title or context.
+// The agent applications the caller can message now or may ask the person to
+// message, by program and sanitized registration title, in registration order.
+// The caller's own image is left out. Reading it grants nothing.
+type AgentApplications struct {
+	Outcome           Outcome
+	AgentApplications []AgentApplication
+	Reason            string
+}
+
+// The number of other reachable chats of one registered program, a count
+// earlier runtimes gave instead of listing them. The current runtime lists
+// every chat and returns no ProgramChats. It names no chat, title or context.
 type ProgramChats struct {
 	Program string
 	Chats   int32
@@ -2616,8 +2673,8 @@ type LoopEditResult struct {
 // identity; returned rows carry fresh observed last_seen_unix_ms. Rights outage
 // returns unavailable with no partial page. A local listing returns every chat
 // of the programs the caller may message, by program, title and context, each
-// with last_exchanged_unix_ms when it exchanged a message with the caller.
-// other_chats stays empty on a local listing.
+// with last_exchanged_unix_ms when it exchanged a message with the caller. The
+// current runtime leaves other_chats empty on every listing.
 type InboxPage struct {
 	Outcome         Outcome
 	Cursor          string
@@ -2638,7 +2695,9 @@ type InboxPage struct {
 // original acceptance; paired reference qualifies it with the owner peer.
 // Delivery is independent of a question TaskState. Sanitized untrusted
 // assistant-audience metadata. Contains no body or acknowledgment authority.
-// Local sender and receiver are registered app resources derived by OA. A
+// event occurs only on a note OpenAbstractions writes for another service; that
+// note has an empty body and its from is the app whose act it records. Local
+// sender and receiver are registered app resources derived by OA. A
 // remote_origin supplies the authenticated peer separately from unverified
 // origin labels; from is then a claimed application label. reference is the
 // receiving runtime's canonical locator. A foreign reply_reference supplies
@@ -2663,6 +2722,7 @@ type Header struct {
 	Delivery       *Delivery
 	Undelivered    *UndeliveredReason
 	Count          *int64
+	Event          *ServiceEvent
 }
 
 // Body is untrusted text. Expiry removes body and subject. Persisted opaque
@@ -2998,6 +3058,21 @@ type oaMessagesPersonTurnArguments struct {
 	SourceContext string
 }
 
+type oaMessagesTurnActivityArguments struct {
+	Instance      string
+	SourceContext string
+	Activity      ChatActivity
+}
+
+type oaMessagesInterruptTurnArguments struct {
+	Instance      string
+	SourceContext string
+	MessageID     string
+}
+
+type oaMessagesAgentApplicationsListArguments struct {
+}
+
 type oaBoxChatsOpenArguments struct {
 	ChatID string
 }
@@ -3107,6 +3182,18 @@ type oaMessagesTurnWakeResult struct {
 
 type oaMessagesPersonTurnResult struct {
 	Value TurnWakeResult
+}
+
+type oaMessagesTurnActivityResult struct {
+	Value TurnWakeResult
+}
+
+type oaMessagesInterruptTurnResult struct {
+	Value StopResult
+}
+
+type oaMessagesAgentApplicationsListResult struct {
+	Value AgentApplications
 }
 
 type oaBoxChatsOpenResult struct {
@@ -3246,6 +3333,54 @@ func encRemoteOrigin(out []byte, v *RemoteOrigin, depth int) []byte {
 	out = esc(out, "claim")
 	out = append(out, ':', ' ')
 	out = encOriginClaim(out, &v.Claim, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encServiceEvent(out []byte, v *ServiceEvent, depth int) []byte {
+	if n := len(v.Service); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Service {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Subject); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Subject {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.State); n < 1 || n > 32 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.State {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "service")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Service)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "subject")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Subject)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "state")
+	out = append(out, ':', ' ')
+	out = esc(out, v.State)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -3706,6 +3841,14 @@ func encSendResult(out []byte, v *SendResult, depth int) []byte {
 		out = esc(out, "wake_blocked")
 		out = append(out, ':', ' ')
 		out = esc(out, string(*v.WakeBlocked))
+	}
+	if v.ReceiverActivity != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "receiver_activity")
+		out = append(out, ':', ' ')
+		out = esc(out, string(*v.ReceiverActivity))
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -4411,6 +4554,14 @@ func encInbox(out []byte, v *Inbox, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = esc(out, string(*v.WakeBlocked))
 	}
+	if v.Activity != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "activity")
+		out = append(out, ':', ' ')
+		out = esc(out, string(*v.Activity))
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -4435,6 +4586,46 @@ func encAgentApplication(out []byte, v *AgentApplication, depth int) []byte {
 	out = esc(out, "title")
 	out = append(out, ':', ' ')
 	out = esc(out, v.Title)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encAgentApplications(out []byte, v *AgentApplications, depth int) []byte {
+	if n := len(v.AgentApplications); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Reason); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "agent_applications")
+	out = append(out, ':', ' ')
+	out = encList(out, v.AgentApplications, depth+1, encAgentApplication)
+	if v.Reason != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "reason")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Reason)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -4988,6 +5179,14 @@ func encHeader(out []byte, v *Header, depth int) []byte {
 		out = esc(out, "count")
 		out = append(out, ':', ' ')
 		out = num(out, *v.Count)
+	}
+	if v.Event != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "event")
+		out = append(out, ':', ' ')
+		out = encServiceEvent(out, v.Event, depth+1)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -6563,6 +6762,99 @@ func encOAMessagesPersonTurnArguments(out []byte, v *oaMessagesPersonTurnArgumen
 	return append(out, '}')
 }
 
+func encOAMessagesTurnActivityArguments(out []byte, v *oaMessagesTurnActivityArguments, depth int) []byte {
+	if n := len(v.Instance); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Instance {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.SourceContext); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.SourceContext {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "instance")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Instance)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "source_context")
+	out = append(out, ':', ' ')
+	out = esc(out, v.SourceContext)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "activity")
+	out = append(out, ':', ' ')
+	out = esc(out, string(v.Activity))
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAMessagesInterruptTurnArguments(out []byte, v *oaMessagesInterruptTurnArguments, depth int) []byte {
+	if n := len(v.Instance); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Instance {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.SourceContext); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.SourceContext {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.MessageID); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.MessageID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "instance")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Instance)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "source_context")
+	out = append(out, ':', ' ')
+	out = esc(out, v.SourceContext)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "message_id")
+	out = append(out, ':', ' ')
+	out = esc(out, v.MessageID)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAMessagesAgentApplicationsListArguments(out []byte, v *oaMessagesAgentApplicationsListArguments, depth int) []byte {
+	out = append(out, '{')
+	return append(out, '}')
+}
+
 func encOABoxChatsOpenArguments(out []byte, v *oaBoxChatsOpenArguments, depth int) []byte {
 	if n := len(v.ChatID); n < 1 || n > 128 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
@@ -6959,6 +7251,42 @@ func encOAMessagesPersonTurnResult(out []byte, v *oaMessagesPersonTurnResult, de
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
 	out = encTurnWakeResult(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAMessagesTurnActivityResult(out []byte, v *oaMessagesTurnActivityResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encTurnWakeResult(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAMessagesInterruptTurnResult(out []byte, v *oaMessagesInterruptTurnResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encStopResult(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAMessagesAgentApplicationsListResult(out []byte, v *oaMessagesAgentApplicationsListResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encAgentApplications(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -8195,6 +8523,119 @@ func (r *reader) decodeRemoteOrigin() (*RemoteOrigin, error) {
 	return v, nil
 }
 
+func (r *reader) decodeServiceEvent() (*ServiceEvent, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ServiceEvent{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "service":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Service = x
+			case "subject":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Subject = x
+			case "state":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.State = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Service); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Service {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Subject); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Subject {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.State); n < 1 || n > 32 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.State {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeMessageRef() (*MessageRef, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -8915,6 +9356,17 @@ func (r *reader) decodeSendResult() (*SendResult, error) {
 				}
 				word := WakeBlocked(x)
 				v.WakeBlocked = &word
+			case "receiver_activity":
+				if seen&16384 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16384
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word := ChatActivity(x)
+				v.ReceiverActivity = &word
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -10330,6 +10782,17 @@ func (r *reader) decodeInbox() (*Inbox, error) {
 				}
 				word := WakeBlocked(x)
 				v.WakeBlocked = &word
+			case "activity":
+				if seen&4096 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4096
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word := ChatActivity(x)
+				v.Activity = &word
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -10491,6 +10954,113 @@ func (r *reader) decodeAgentApplication() (*AgentApplication, error) {
 	}
 	if n := len(v.Title); n > 800 {
 		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeAgentApplications() (*AgentApplications, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &AgentApplications{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "agent_applications":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeAgentApplication)
+				if err != nil {
+					return nil, err
+				}
+				v.AgentApplications = x
+			case "reason":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.AgentApplications); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Reason); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Reason {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
 	}
 	return v, nil
 }
@@ -11530,6 +12100,16 @@ func (r *reader) decodeHeader() (*Header, error) {
 					return nil, err
 				}
 				v.Count = &x
+			case "event":
+				if seen&524288 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 524288
+				x, err := r.decodeServiceEvent()
+				if err != nil {
+					return nil, err
+				}
+				v.Event = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -15193,6 +15773,240 @@ func (r *reader) decodeOAMessagesPersonTurnArguments() (*oaMessagesPersonTurnArg
 	return v, nil
 }
 
+func (r *reader) decodeOAMessagesTurnActivityArguments() (*oaMessagesTurnActivityArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaMessagesTurnActivityArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "instance":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Instance = x
+			case "source_context":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.SourceContext = x
+			case "activity":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Activity = ChatActivity(x)
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Instance); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Instance {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.SourceContext); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.SourceContext {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAMessagesInterruptTurnArguments() (*oaMessagesInterruptTurnArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaMessagesInterruptTurnArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "instance":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Instance = x
+			case "source_context":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.SourceContext = x
+			case "message_id":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.MessageID = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Instance); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Instance {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.SourceContext); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.SourceContext {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.MessageID); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.MessageID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAMessagesAgentApplicationsListArguments() (*oaMessagesAgentApplicationsListArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaMessagesAgentApplicationsListArguments{}
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			_ = key
+			return nil, r.refuse("unknown_field")
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	return v, nil
+}
+
 func (r *reader) decodeOABoxChatsOpenArguments() (*oaBoxChatsOpenArguments, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -16797,6 +17611,183 @@ func (r *reader) decodeOAMessagesPersonTurnResult() (*oaMessagesPersonTurnResult
 	return v, nil
 }
 
+func (r *reader) decodeOAMessagesTurnActivityResult() (*oaMessagesTurnActivityResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaMessagesTurnActivityResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeTurnWakeResult()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAMessagesInterruptTurnResult() (*oaMessagesInterruptTurnResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaMessagesInterruptTurnResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeStopResult()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAMessagesAgentApplicationsListResult() (*oaMessagesAgentApplicationsListResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaMessagesAgentApplicationsListResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeAgentApplications()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOABoxChatsOpenResult() (*oaBoxChatsOpenResult, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -17082,6 +18073,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encRemoteOrigin(nil, v, 0), nil
+	case ServiceEvent:
+		return encServiceEvent(nil, &v, 0), nil
+	case *ServiceEvent:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encServiceEvent(nil, v, 0), nil
 	case MessageRef:
 		return encMessageRef(nil, &v, 0), nil
 	case *MessageRef:
@@ -17201,6 +18199,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encAgentApplication(nil, v, 0), nil
+	case AgentApplications:
+		return encAgentApplications(nil, &v, 0), nil
+	case *AgentApplications:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encAgentApplications(nil, v, 0), nil
 	case ProgramChats:
 		return encProgramChats(nil, &v, 0), nil
 	case *ProgramChats:
@@ -17412,6 +18417,20 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeRemoteOrigin()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *ServiceEvent:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeServiceEvent()
 		if err != nil {
 			return err
 		}
@@ -17650,6 +18669,20 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeAgentApplication()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *AgentApplications:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeAgentApplications()
 		if err != nil {
 			return err
 		}
@@ -18618,6 +19651,20 @@ func (c contextTransport) WriteFrame(frame []byte) error {
 	return t.WriteFrame(frame)
 }
 
+// withCallWait is t with its own time limit widened by wait, the time the
+// receiver may hold this call's reply: a transport offering WithCallWait, as
+// listen.FrameClient does, gains the wait; any other is unchanged, and the
+// caller's context deadline stays the whole budget.
+func withCallWait(t interface{}, wait time.Duration) interface{} {
+	if w, ok := t.(interface{ WithCallWait(time.Duration) any }); ok && wait > 0 {
+		return w.WithCallWait(wait)
+	}
+	return t
+}
+func (c contextTransport) WithCallWait(wait time.Duration) any {
+	return contextTransport{transport: withCallWait(c.transport, wait), ctx: c.ctx}
+}
+
 func (c contextTransport) ExchangeFrameParked(frame []byte, timed func(int64) ([]byte, error), parked func(*int64) ([]byte, error)) ([]byte, bool, error) {
 	if err := c.ctx.Err(); err != nil {
 		return nil, false, err
@@ -18708,6 +19755,9 @@ type Messages interface {
 	RequestFullTools(instance, sourceContext string, request FullToolsRequest) (FullToolsResult, error)
 	TurnWake(instance, sourceContext, wake string) (TurnWakeResult, error)
 	PersonTurn(instance, sourceContext string) (TurnWakeResult, error)
+	TurnActivity(instance, sourceContext string, activity ChatActivity) (TurnWakeResult, error)
+	InterruptTurn(instance, sourceContext, messageID string) (StopResult, error)
+	AgentApplicationsList() (AgentApplications, error)
 }
 type MessagesTransport interface {
 	FrameExchanger
@@ -18791,6 +19841,12 @@ func (d *MessagesDispatcher) RemoteMethodProfile(contract, method string) (strin
 	case "TurnWake":
 		return "local", true
 	case "PersonTurn":
+		return "local", true
+	case "TurnActivity":
+		return "local", true
+	case "InterruptTurn":
+		return "local", true
+	case "AgentApplicationsList":
 		return "local", true
 	}
 	return "local", false
@@ -19435,12 +20491,12 @@ func (c *MessagesClient) sendWait(args oaMessagesWaitArguments, previous *Page) 
 		var expired bool
 		args.WaitMs = 30000
 		parkedArgs := Raw(encOAMessagesWaitArguments(nil, &args, 1))
-		response, expired, parked, err = exchangeMessagesWait(c.transport, frame, v, parkedArgs)
+		response, expired, parked, err = exchangeMessagesWait(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v, parkedArgs)
 		if expired && (args.View == ViewHeaders || err == nil) {
 			return *previous, parked, err
 		}
 	} else {
-		response, err = exchangeTimed(c.transport, frame, v)
+		response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	}
 	if err != nil {
 		return
@@ -19690,6 +20746,132 @@ func (c *MessagesClient) PersonTurn(instance, sourceContext string) (result Turn
 	result = decoded.Value
 	return
 }
+func (c *MessagesClient) TurnActivity(instance, sourceContext string, activity ChatActivity) (result TurnWakeResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaMessagesTurnActivityArguments{Instance: instance, SourceContext: sourceContext, Activity: activity}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/messages@1", Method: "TurnActivity", Arguments: Raw(encOAMessagesTurnActivityArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaMessagesTurnActivityResult
+	decoded, err = r.decodeOAMessagesTurnActivityResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *MessagesClient) InterruptTurn(instance, sourceContext, messageID string) (result StopResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaMessagesInterruptTurnArguments{Instance: instance, SourceContext: sourceContext, MessageID: messageID}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/messages@1", Method: "InterruptTurn", Arguments: Raw(encOAMessagesInterruptTurnArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaMessagesInterruptTurnResult
+	decoded, err = r.decodeOAMessagesInterruptTurnResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *MessagesClient) AgentApplicationsList() (result AgentApplications, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaMessagesAgentApplicationsListArguments{}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/messages@1", Method: "AgentApplicationsList", Arguments: Raw(encOAMessagesAgentApplicationsListArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaMessagesAgentApplicationsListResult
+	decoded, err = r.decodeOAMessagesAgentApplicationsListResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
 
 // DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
 // ready unless its handler implements Ready() (bool, string) and reports otherwise.
@@ -19719,7 +20901,7 @@ func (d *MessagesDispatcher) ServiceContract() string { return "abstraction.faca
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *MessagesDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:d0368dd619a1758a44a2bffa4d0342e0f01599ad26d9b233a0270c352cdc9ade"
+	return "sha256:0828beb62df1d768411b107750f6a6d86a5750dd6e4e47443709e144507e6c22"
 }
 func (d *MessagesDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -19765,6 +20947,12 @@ func (d *MessagesDispatcher) WriteFrame(frame []byte) error {
 	case "TurnWake":
 		return DispatchError("wrong_mode")
 	case "PersonTurn":
+		return DispatchError("wrong_mode")
+	case "TurnActivity":
+		return DispatchError("wrong_mode")
+	case "InterruptTurn":
+		return DispatchError("wrong_mode")
+	case "AgentApplicationsList":
 		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
@@ -20079,6 +21267,51 @@ func (d *MessagesDispatcher) ExchangeFrameContext(ctx context.Context, frame []b
 		h, done := d.handler(ctx, v)
 		defer done()
 		payload, err := d.invokePersonTurn(h, args)
+		return serviceReply(v, payload, err)
+	case "TurnActivity":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAMessagesTurnActivityArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeTurnActivity(h, args)
+		return serviceReply(v, payload, err)
+	case "InterruptTurn":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAMessagesInterruptTurnArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeInterruptTurn(h, args)
+		return serviceReply(v, payload, err)
+	case "AgentApplicationsList":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAMessagesAgentApplicationsListArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAgentApplicationsList(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
@@ -20767,6 +22000,105 @@ func (d *MessagesDispatcher) invokePersonTurn(h Messages, args *oaMessagesPerson
 	}
 	return
 }
+func (d *MessagesDispatcher) invokeTurnActivity(h Messages, args *oaMessagesTurnActivityArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/messages@1", "TurnActivity", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result TurnWakeResult
+	result, err = h.TurnActivity(args.Instance, args.SourceContext, args.Activity)
+	if err != nil {
+		return
+	}
+	value := oaMessagesTurnActivityResult{Value: result}
+	payload = Raw(encOAMessagesTurnActivityResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOAMessagesTurnActivityResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *MessagesDispatcher) invokeInterruptTurn(h Messages, args *oaMessagesInterruptTurnArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/messages@1", "InterruptTurn", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result StopResult
+	result, err = h.InterruptTurn(args.Instance, args.SourceContext, args.MessageID)
+	if err != nil {
+		return
+	}
+	value := oaMessagesInterruptTurnResult{Value: result}
+	payload = Raw(encOAMessagesInterruptTurnResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOAMessagesInterruptTurnResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *MessagesDispatcher) invokeAgentApplicationsList(h Messages, args *oaMessagesAgentApplicationsListArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/messages@1", "AgentApplicationsList", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result AgentApplications
+	result, err = h.AgentApplicationsList()
+	if err != nil {
+		return
+	}
+	value := oaMessagesAgentApplicationsListResult{Value: result}
+	payload = Raw(encOAMessagesAgentApplicationsListResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOAMessagesAgentApplicationsListResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
 
 type BoxChats interface {
 	Open(chatID string) (BoxChatReply, error)
@@ -21292,6 +22624,11 @@ func EncodeRemoteOriginAt(v *RemoteOrigin,depth int)[]byte{if depth<0||depth>=64
 func EncodeRemoteOrigin(v *RemoteOrigin)[]byte{return append(EncodeRemoteOriginAt(v,0),"\n"...)}
 func DecodeRemoteOrigin(in []byte)(*RemoteOrigin,error){v,n,e:=DecodeRemoteOriginAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
+func DecodeServiceEventAt(in []byte,depth,limit int)(*ServiceEvent,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeServiceEvent();return v,r.pos,e}
+func EncodeServiceEventAt(v *ServiceEvent,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encServiceEvent(nil,v,depth);if _,_,e:=DecodeServiceEventAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeServiceEvent(v *ServiceEvent)[]byte{return append(EncodeServiceEventAt(v,0),"\n"...)}
+func DecodeServiceEvent(in []byte)(*ServiceEvent,error){v,n,e:=DecodeServiceEventAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
 func DecodeMessageRefAt(in []byte,depth,limit int)(*MessageRef,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeMessageRef();return v,r.pos,e}
 func EncodeMessageRefAt(v *MessageRef,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encMessageRef(nil,v,depth);if _,_,e:=DecodeMessageRefAt(out,depth,64);e!=nil{panic(e)};return out}
 func EncodeMessageRef(v *MessageRef)[]byte{return append(EncodeMessageRefAt(v,0),"\n"...)}
@@ -21376,6 +22713,11 @@ func DecodeAgentApplicationAt(in []byte,depth,limit int)(*AgentApplication,int,e
 func EncodeAgentApplicationAt(v *AgentApplication,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encAgentApplication(nil,v,depth);if _,_,e:=DecodeAgentApplicationAt(out,depth,64);e!=nil{panic(e)};return out}
 func EncodeAgentApplication(v *AgentApplication)[]byte{return append(EncodeAgentApplicationAt(v,0),"\n"...)}
 func DecodeAgentApplication(in []byte)(*AgentApplication,error){v,n,e:=DecodeAgentApplicationAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeAgentApplicationsAt(in []byte,depth,limit int)(*AgentApplications,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeAgentApplications();return v,r.pos,e}
+func EncodeAgentApplicationsAt(v *AgentApplications,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encAgentApplications(nil,v,depth);if _,_,e:=DecodeAgentApplicationsAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeAgentApplications(v *AgentApplications)[]byte{return append(EncodeAgentApplicationsAt(v,0),"\n"...)}
+func DecodeAgentApplications(in []byte)(*AgentApplications,error){v,n,e:=DecodeAgentApplicationsAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeProgramChatsAt(in []byte,depth,limit int)(*ProgramChats,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeProgramChats();return v,r.pos,e}
 func EncodeProgramChatsAt(v *ProgramChats,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encProgramChats(nil,v,depth);if _,_,e:=DecodeProgramChatsAt(out,depth,64);e!=nil{panic(e)};return out}

@@ -1,0 +1,11 @@
+[package]
+name = "abstraction-facade-appmodel-core"
+version = "0.0.0"
+edition = "2021"
+description = "OpenAbstractions application-model binding over the facade's native core (generated from appmodel.thrift's abi block)"
+license = "Apache-2.0"
+# The binding cases read private JSON helpers: lib.rs takes them in as a unit test.
+autotests = false
+
+[lib]
+path = "src/lib.rs"

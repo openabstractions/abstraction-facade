@@ -13,7 +13,6 @@ import (
 	"time"
 
 	downloadserve "github.com/openabstractions/abstraction-download/go/serve"
-	"github.com/openabstractions/abstraction-facade/go/client"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
 )
 
@@ -84,15 +83,12 @@ func TestUpgradeResumesPartialHTTPThroughTypedResult(t *testing.T) {
 	o.JobExecutor = lifecyclePausedExecutor{ready: release}
 	_, stopAgain := runJobRuntime(t, o)
 	defer stopAgain()
-	recovered, err := client.NewJobs(c.Endpoint(), client.JobsOptions{ExpectedOwner: receipt.LogicalOwner})
-	if err != nil {
-		t.Fatal(err)
-	}
+	recovered := savedJobCalls(t, ctx, c.Reference().Endpoint)
 	before := lifecycleObserve(t, ctx, recovered, id, false)
 	if before.Receipt.OperationID != receipt.OperationID || before.Receipt.LogicalOwner != receipt.LogicalOwner || before.Progress.Done < 8<<20 || before.Progress.Done > prefix {
 		t.Fatalf("replacement lost receipt or partial progress: %+v", before)
 	}
-	reconciled, err := recovered.Reconcile(ctx, id)
+	reconciled, err := recovered.acceptance(ctx).Reconcile(id)
 	if err != nil || reconciled.Receipt == nil || reconciled.Receipt.OperationID != receipt.OperationID {
 		t.Fatal(reconciled, err)
 	}
@@ -111,7 +107,7 @@ func TestUpgradeResumesPartialHTTPThroughTypedResult(t *testing.T) {
 	}
 	var got []byte
 	for {
-		part, err := recovered.ReadResult(ctx, id, int64(len(got)), 65536)
+		part, err := recovered.operations(ctx).ReadResult(id, int64(len(got)), 65536)
 		if err != nil || part.Outcome.String() != "data" || part.Chunk == nil {
 			t.Fatal(part, err)
 		}

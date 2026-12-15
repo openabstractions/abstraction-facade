@@ -112,13 +112,13 @@ func TestSubmitPrecedenceOfTheContractAndTheKindRule(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		window, err := jobs.GetHistoryWindow(ctx)
+		window, err := jobs.WithContext(ctx).GetHistoryWindow()
 		if err != nil {
 			t.Fatal(err)
 		}
 		submitKind := func(key, jobKind string) string {
 			t.Helper()
-			reply, err := jobs.Submit(ctx, api.Submission{Identity: api.RequestIdentity{Key: key, HistoryEpoch: window.HistoryEpoch},
+			reply, err := jobs.WithContext(ctx).Submit(api.Submission{Identity: api.RequestIdentity{Key: key, HistoryEpoch: window.HistoryEpoch},
 				Kind: jobKind, Spec: []byte(`{}`)})
 			if err != nil {
 				t.Fatal(err)

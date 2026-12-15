@@ -24,7 +24,7 @@
 <h3><code>Describe</code></h3><p><code>request-response</code> <code>Description</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
 </ul>
 <h2 id="service-RegistryV3">Service <code>RegistryV3</code> <span class="tag">[DEF-S1]</span></h2>
-<p>Complete Facade program-directory successor DRAFT. Published registry@1/@2 projections and closed records retain exact shape and behavior. Runtime store/producer/client migration remains pending implementation, review and the dated F-window gate.</p>
+<p>The program directory the runtime serves. New programs use registry@3. Published registry@1/@2 projections and closed records retain exact shape and behavior.</p>
 <p>Wire identity: <code>abstraction.facade/registry@3</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
@@ -34,7 +34,7 @@
 <li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>i64</code> <code>limit</code> (required; range 1..64; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
-<p>Create only; an existing registration returns conflict. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A registration grants no ungoverned rights. Unsupported facets return unsupported before effects.</p>
+<p>Create only; an existing registration returns conflict with reason registration and its current revision, also for a retry with the same body. The caller then reads that registration, or changes it through Replace with that revision. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A registration grants no ungoverned rights. Unsupported facets return unsupported before effects.</p>
 <h3><code>Register</code></h3><p><code>request-response</code> <code>Change</code> · idempotent</p><ul>
 <li>Argument 1: <code>RegistrationSpec</code> <code>registration</code> (required, including zero/false/empty)</li>
 </ul>
@@ -59,7 +59,7 @@
 <li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
-<p>Replace the whole offer list for the current registration. The caller must hold that provider&#39;s registration, proved as for Replace. An empty list clears the offers. Removal of the registration removes its offers.</p>
+<p>Replace the whole offer list for the current registration. A provider whose package root is in a folder its person&#39;s programs can write states its offers here; a package root that only an administrator can change is read from its models.json, and a declared offer of the same model on the same engine wins over that file. The caller must hold that provider&#39;s registration, proved as for Replace. An empty list clears the offers. Removal of the registration removes its offers.</p>
 <h3><code>DeclareOffers</code></h3><p><code>request-response</code> <code>Change</code> · idempotent</p><ul>
 <li>Argument 1: <code>string</code> <code>provider</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>list&lt;ModelOffer&gt;</code> <code>offers</code> (required; length ..256 entries; refusal <code>bad_value</code>, including zero/false/empty)</li>
@@ -86,9 +86,9 @@
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
 <tr><td>built in</td><td><code>Activation</code> <code>CleanupState</code> <code>DescriptionOutcome</code> <code>FacetKind</code> <code>IdentityEvidence</code> <code>Outcome</code> <code>PanelInputSource</code> <code>PanelSectionKind</code> <code>Placement</code> <code>ProducerCheckState</code> <code>SettingKind</code> <code>Source</code> <code>State</code> <code>Verification</code> <code>appmodel.CommandClass</code> <code>bool</code> <code>facade.ServiceReadiness</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
-<tr><td>declared below</td><td><code>AgentHost</code> <code>AgentWake</code> <code>BoxDeclaration</code> <code>Choosers</code> <code>FacetReference</code> <code>HostRecipe</code> <code>Manifest</code> <code>Needs</code> <code>NetworkRequirement</code> <code>OfferResources</code> <code>PanelDeclaration</code> <code>PanelPane</code> <code>Publisher</code> <code>RegistrationSpec</code> <code>RemovalReceipt</code> <code>TestedVersions</code> <code>appmodel.CommandDeclaration</code> <code>facade.DeclarationCeiling</code> <code>request.Artifact</code> <code>rights.RefusalDetail</code></td></tr>
+<tr><td>declared below</td><td><code>AgentHost</code> <code>AgentWake</code> <code>BoxDeclaration</code> <code>Choosers</code> <code>FacetReference</code> <code>HostRecipe</code> <code>Manifest</code> <code>Needs</code> <code>NetworkRequirement</code> <code>OfferResources</code> <code>PanelDeclaration</code> <code>PanelPane</code> <code>ProgramDownload</code> <code>Publisher</code> <code>RegistrationSpec</code> <code>RemovalReceipt</code> <code>TestedVersions</code> <code>appmodel.CommandDeclaration</code> <code>facade.DeclarationCeiling</code> <code>request.Artifact</code> <code>rights.RefusalDetail</code></td></tr>
 <tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
-<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;ActivationVerb&gt;</code> <code>list&lt;ApplicationFacet&gt;</code> <code>list&lt;ApplicationReading&gt;</code> <code>list&lt;BoxWidening&gt;</code> <code>list&lt;Chooser&gt;</code> <code>list&lt;Cleanup&gt;</code> <code>list&lt;EngineFact&gt;</code> <code>list&lt;ModelNeed&gt;</code> <code>list&lt;ModelOffer&gt;</code> <code>list&lt;ModelRecipe&gt;</code> <code>list&lt;OfferFile&gt;</code> <code>list&lt;OfferOption&gt;</code> <code>list&lt;PanelInput&gt;</code> <code>list&lt;PanelSection&gt;</code> <code>list&lt;ProducerCheck&gt;</code> <code>list&lt;ProviderFacet&gt;</code> <code>list&lt;ProviderOffers&gt;</code> <code>list&lt;RecipeObject&gt;</code> <code>list&lt;Registration&gt;</code> <code>list&lt;RemoteFacet&gt;</code> <code>list&lt;RemovalReceipt&gt;</code> <code>list&lt;RequestedPermission&gt;</code> <code>list&lt;RequiredExtension&gt;</code> <code>list&lt;ScopedModel&gt;</code> <code>list&lt;ServerFacet&gt;</code> <code>list&lt;ServiceState&gt;</code> <code>list&lt;SettingDeclaration&gt;</code> <code>list&lt;facade.ApplicationInstance&gt;</code> <code>list&lt;request.Request&gt;</code> <code>list&lt;request.Source&gt;</code></td></tr>
+<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;ActivationVerb&gt;</code> <code>list&lt;ApplicationFacet&gt;</code> <code>list&lt;ApplicationReading&gt;</code> <code>list&lt;BoxWidening&gt;</code> <code>list&lt;Chooser&gt;</code> <code>list&lt;Cleanup&gt;</code> <code>list&lt;EngineFact&gt;</code> <code>list&lt;ModelNeed&gt;</code> <code>list&lt;ModelOffer&gt;</code> <code>list&lt;ModelRecipe&gt;</code> <code>list&lt;OfferFile&gt;</code> <code>list&lt;OfferOption&gt;</code> <code>list&lt;OfferTiming&gt;</code> <code>list&lt;PanelInput&gt;</code> <code>list&lt;PanelSection&gt;</code> <code>list&lt;ProducerCheck&gt;</code> <code>list&lt;ProviderFacet&gt;</code> <code>list&lt;ProviderOffers&gt;</code> <code>list&lt;RecipeObject&gt;</code> <code>list&lt;Registration&gt;</code> <code>list&lt;RemoteFacet&gt;</code> <code>list&lt;RemovalReceipt&gt;</code> <code>list&lt;RequestedPermission&gt;</code> <code>list&lt;RequiredExtension&gt;</code> <code>list&lt;ScopedModel&gt;</code> <code>list&lt;ServerFacet&gt;</code> <code>list&lt;ServiceState&gt;</code> <code>list&lt;SettingDeclaration&gt;</code> <code>list&lt;facade.ApplicationInstance&gt;</code> <code>list&lt;request.Request&gt;</code> <code>list&lt;request.Source&gt;</code></td></tr>
 <tr><td>string map <span class="tag">[DEF-A10]</span></td><td><code>map&lt;string,string&gt;</code></td></tr>
 <tr><td>opaque <span class="tag">[DEF-A3]</span></td><td><code>json</code></td></tr>
 </tbody></table></div>
@@ -116,6 +116,7 @@
 <tr><td><code>InstanceName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>PanelCommandName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 3..128 UTF-8 bytes; pattern no_control</code></td></tr>
 <tr><td><code>ProgramFileName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..255 UTF-8 bytes</code></td></tr>
+<tr><td><code>OtherName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..64 UTF-8 bytes; pattern no_control</code></td></tr>
 </tbody></table></div>
 <h2 id="structs">Structs <span class="tag">[DEF-T1]</span></h2>
 <p class="meta">A field is required, or says when it is omitted <span class="tag">[DEF-A4]</span>. Each struct says on its own what it does with a field name it has never heard of <span class="tag">[DEF-A7]</span>. A wire name never moves; where a language must spell it differently the field says so <span class="tag">[DEF-A2]</span>.</p>
@@ -196,15 +197,26 @@
 <tr><td>5</td><td><code>path</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..512 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-OfferResources"><code>OfferResources</code></h3>
-<p class="meta">unknown fields <code>refuse</code></p>
+<p class="meta">unknown fields <code>grant</code></p>
 <div class="wrap"><table>
 <thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
 <tbody>
 <tr><td>1</td><td><code>base</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>peak</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>kv_bytes_per_token</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..1099511627776; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>conversation_slots</code></td><td><code>i32</code></td><td>optional · omitted when absent; range 1..256; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-OfferTiming"><code>OfferTiming</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>size</code></td><td><code>OfferWord</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>frames</code></td><td><code>i32</code></td><td>required; range 1..100000; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>seconds</code></td><td><code>i64</code></td><td>required; range 1..86400; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-OfferOption"><code>OfferOption</code></h3>
-<p class="meta">unknown fields <code>refuse</code></p>
+<p class="meta">unknown fields <code>grant</code></p>
 <div class="wrap"><table>
 <thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
 <tbody>
@@ -212,7 +224,7 @@
 <tr><td>2</td><td><code>values</code></td><td><code>list&lt;string&gt;</code></td><td>required; length 1..32 entries; element [] length 1..64 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-ModelOffer"><code>ModelOffer</code></h3>
-<p class="meta">unknown fields <code>refuse</code></p>
+<p class="meta">unknown fields <code>grant</code></p>
 <div class="wrap"><table>
 <thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
 <tbody>
@@ -228,9 +240,12 @@
 <tr><td>10</td><td><code>sizes</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..32 entries; element [] length 1..64 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>11</td><td><code>resources</code></td><td><code>OfferResources</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>12</td><td><code>options</code></td><td><code>list&lt;OfferOption&gt;</code></td><td>optional · omitted when zero; length ..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>13</td><td><code>max_context</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 1..1073741824; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>14</td><td><code>base_model</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>15</td><td><code>timings</code></td><td><code>list&lt;OfferTiming&gt;</code></td><td>optional · omitted when zero; length ..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-ModelOffers"><code>ModelOffers</code></h3>
-<p class="meta">unknown fields <code>refuse</code></p>
+<p class="meta">unknown fields <code>grant</code></p>
 <div class="wrap"><table>
 <thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
 <tbody>
@@ -439,6 +454,7 @@
 <tr><td>5</td><td><code>package_family</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>6</td><td><code>bundle_id</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..255 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>7</td><td><code>programs</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..8 entries; element [] length 1..255 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>8</td><td><code>other_names</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..8 entries; element [] length 1..64 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-BoxWidening"><code>BoxWidening</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -448,6 +464,16 @@
 <tr><td>1</td><td><code>kind</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>reason</code></td><td><code>string</code></td><td>required; length 1..512 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-ProgramDownload"><code>ProgramDownload</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>url</code></td><td><code>string</code></td><td>required; length 9..2048 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>sha256</code></td><td><code>string</code></td><td>required; length 64..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>size</code></td><td><code>i64</code></td><td>required; range 1..9223372036854775807; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>member</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
 <h3 id="struct-BoxDeclaration"><code>BoxDeclaration</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
 <div class="wrap"><table>
@@ -455,6 +481,7 @@
 <tbody>
 <tr><td>1</td><td><code>widenings</code></td><td><code>list&lt;BoxWidening&gt;</code></td><td>required; length ..8 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>host</code></td><td><code>AgentHost</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>3</td><td><code>host_download</code></td><td><code>ProgramDownload</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-AgentWake"><code>AgentWake</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -462,6 +489,8 @@
 <thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
 <tbody>
 <tr><td>1</td><td><code>limits_host_tools</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>states_turn_start</code></td><td><code>bool</code></td><td>optional · omitted when zero</td><td>—</td></tr>
+<tr><td>3</td><td><code>stops_turn</code></td><td><code>bool</code></td><td>optional · omitted when zero</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-PanelManifest"><code>PanelManifest</code></h3>
 <p class="meta">unknown fields <code>grant</code> · compact value span at most 65536 bytes; raw value span at most 1048576 bytes</p>

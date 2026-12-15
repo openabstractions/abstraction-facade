@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,13 +42,13 @@ func TestBoundConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	candidate, request := example()
-	catalog, _ := New([]Candidate{candidate})
+	catalog, _ := resolverhost.New([]resolverhost.Candidate{candidate})
 	done := make(chan error, 1)
 	observed := make(chan bool, 1)
 	go func() {
 		conn, err := l.Accept()
 		if err == nil {
-			err = HandleConnection(ctx, conn, catalog, func(peer *identity.Peer, ref wire.ServiceReference) bool {
+			err = resolverhost.HandleConnection(ctx, conn, catalog, func(peer *identity.Peer, ref wire.ServiceReference) bool {
 				_, err := peer.User.AtLeast(listen.Program.User)
 				observed <- err == nil
 				return err == nil && ref.Provider == candidate.Reference.Provider
@@ -106,7 +108,8 @@ func TestRejectMisleadingReference(t *testing.T) {
 		{Status: wire.ResolutionStatus(99)},
 	}
 	for _, field := range []string{"capability", "contract", "guarantees", "scope", "endpoint", "nul_endpoint"} {
-		ref := clone(candidate.Reference)
+		ref := candidate.Reference
+		ref.Guarantees = slices.Clone(ref.Guarantees)
 		switch field {
 		case "capability":
 			ref.Capability = "other"
@@ -128,4 +131,12 @@ func TestRejectMisleadingReference(t *testing.T) {
 			t.Fatalf("accepted misleading result %+v", result)
 		}
 	}
+}
+
+func example() (resolverhost.Candidate, wire.ResolveRequest) {
+	return resolverhost.Candidate{Reference: wire.ServiceReference{Provider: "p", Capability: "work",
+			Contract: "example.work/runner@1", Guarantees: []string{"durable"}, Scope: wire.ScopeLocal,
+			Transport: "ipc", Endpoint: "opaque"}, Ready: true},
+		wire.ResolveRequest{Capability: "work", Contracts: []string{"example.work/runner@1"},
+			Guarantees: []string{"durable"}, Scope: wire.ScopeAny}
 }

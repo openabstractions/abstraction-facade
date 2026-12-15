@@ -54,6 +54,8 @@ export declare const CrashOutcome: Readonly<{ Recorded: "recorded"; Unavailable:
 /** Crash reports a process sends about itself. */
 export declare class CrashReporterClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Report the caller's own crash. The reply confirms the service received it; the crashing process then ends as its language would. The service stamps the time and the caller's proven identity, writes one record at ERROR+4 with the crash attributes and persists the caller's records from before it (LOG-S16, LOG-S18). A repeated report writes a second record. */
   report(crash: Crash): Promise<CrashOutcome | (string & {})>;
 }
@@ -100,6 +102,8 @@ export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error";
 /** [Sink](https://openabstractions.github.io/reference.html#concept-log.sink). A sink for structured log records across a service boundary. */
 export declare class SinkClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Submit a log record. Completion confirms local transport submission only. */
   write(record: Record): Promise<void>;
 }

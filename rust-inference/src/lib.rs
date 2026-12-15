@@ -35,19 +35,19 @@ pub const INFERENCE_SELECTION_OPERATOR_V2_CONTRACT: &str = "abstraction.inferenc
 /// The abstraction.inference services a facade machine resolves: one resolve call per
 /// service, named from its wire name.
 pub trait InferenceMachine<C: abstraction_facade_service::Connector> {
-    /// Bind abstraction.inference/chat@1. Model calls performed by the receiving runtime for the bound caller.
+    /// Bind abstraction.inference/chat@1. Use chat@4, which adds named models, retry-safe request keys and reasoning levels.
     fn resolve_inference_chat(
         &self,
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::ChatClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
-    /// Bind abstraction.inference/chat@2. Typed explicit model or named service-owned model selection for a bound caller.
+    /// Bind abstraction.inference/chat@2. Use chat@4, which adds retry-safe request keys and reasoning levels.
     fn resolve_inference_chat_v2(
         &self,
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::ChatV2Client<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
-    /// Bind abstraction.inference/chat@3. The chat service, native or paired through the same capability API.
+    /// Bind abstraction.inference/chat@3. Use chat@4, which adds reasoning levels max and on and stored message lists; chat@3 serves runtimes before 0.9.1.
     fn resolve_inference_chat_v3(
         &self,
         guarantees: Vec<String>,

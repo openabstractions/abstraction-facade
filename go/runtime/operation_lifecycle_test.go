@@ -25,32 +25,32 @@ import (
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
 )
 
-func lifecycleClient(t *testing.T, ctx context.Context, endpoint string) *client.JobsClient {
+func lifecycleClient(t *testing.T, ctx context.Context, endpoint string) jobCalls {
 	t.Helper()
-	c, err := fixtureMachine(t, endpoint).ResolveJobAcceptance(ctx, client.Requirements{})
+	binding, err := fixtureMachine(t, endpoint).ResolveService(ctx, client.JobAcceptanceContract, client.Requirements{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	return jobCalls{binding}
 }
-func lifecycleSubmit(t *testing.T, ctx context.Context, c *client.JobsClient, key, url string, body []byte) (api.RequestIdentity, api.Receipt) {
+func lifecycleSubmit(t *testing.T, ctx context.Context, c jobCalls, key, url string, body []byte) (api.RequestIdentity, api.Receipt) {
 	t.Helper()
-	h, err := c.GetHistoryWindow(ctx)
+	h, err := c.acceptance(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := api.RequestIdentity{Key: key, HistoryEpoch: h.HistoryEpoch}
 	payload := request.Encode(&request.Request{Artifact: request.Artifact{Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(body)), Size: int64(len(body))}, Sources: []request.Source{{Scheme: "http", Locator: url}}})
-	result, err := c.Submit(ctx, api.Submission{Identity: id, Kind: "download", Spec: payload})
+	result, err := c.acceptance(ctx).Submit(api.Submission{Identity: id, Kind: "download", Spec: payload})
 	if err != nil || result.Receipt == nil {
 		t.Fatalf("submit: %+v %v", result, err)
 	}
 	return id, *result.Receipt
 }
-func lifecycleObserve(t *testing.T, ctx context.Context, c *client.JobsClient, id api.RequestIdentity, terminal bool) api.OperationSnapshot {
+func lifecycleObserve(t *testing.T, ctx context.Context, c jobCalls, id api.RequestIdentity, terminal bool) api.OperationSnapshot {
 	t.Helper()
 	for {
-		result, err := c.ObserveWork(ctx, id)
+		result, err := c.operations(ctx).ObserveWork(id)
 		if err != nil || result.Snapshot == nil {
 			t.Fatalf("observe: %+v %v", result, err)
 		}
@@ -99,22 +99,19 @@ func TestOperationLifecycleServiceOnlyRestartAndChunks(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	expire()
-	if _, err := c.ObserveWork(caller, id); !errors.Is(err, context.Canceled) {
+	if _, err := c.operations(caller).ObserveWork(id); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expired caller wait: %v", err)
 	}
 	observed := lifecycleObserve(t, ctx, c, id, false)
 	if observed.State.String() != "running" || observed.Receipt.OperationID != receipt.OperationID {
 		t.Fatalf("caller expiry changed work: %+v", observed)
 	}
-	read, err := c.ReadResult(ctx, id, 0, 65536)
+	read, err := c.operations(ctx).ReadResult(id, 0, 65536)
 	if err != nil || read.Outcome.String() != "not_ready" || read.Chunk != nil {
 		t.Fatalf("premature bytes: %+v %v", read, err)
 	}
 	// The application reconstructs only its persisted binding/owner/identity.
-	recovered, err := client.NewJobs(c.Endpoint(), client.JobsOptions{ExpectedOwner: receipt.LogicalOwner})
-	if err != nil {
-		t.Fatal(err)
-	}
+	recovered := savedJobCalls(t, ctx, c.Reference().Endpoint)
 	stop()
 	_, stopAgain := runJobRuntime(t, o)
 	defer stopAgain()
@@ -126,7 +123,7 @@ func TestOperationLifecycleServiceOnlyRestartAndChunks(t *testing.T) {
 	var got []byte
 	chunks := 0
 	for {
-		part, err := recovered.ReadResult(ctx, id, int64(len(got)), 65536)
+		part, err := recovered.operations(ctx).ReadResult(id, int64(len(got)), 65536)
 		if err != nil || part.Outcome.String() != "data" || part.Chunk == nil {
 			t.Fatalf("chunk: %+v %v", part, err)
 		}
@@ -146,17 +143,17 @@ func TestOperationLifecycleServiceOnlyRestartAndChunks(t *testing.T) {
 	if chunks < 2 || !bytes.Equal(got, body) {
 		t.Fatalf("result differs: chunks=%d bytes=%d", chunks, len(got))
 	}
-	eof, err := recovered.ReadResult(ctx, id, int64(len(body)), 65536)
+	eof, err := recovered.operations(ctx).ReadResult(id, int64(len(body)), 65536)
 	if err != nil || eof.Chunk == nil || !eof.Chunk.EOF || len(eof.Chunk.Data) != 0 {
 		t.Fatalf("exact EOF: %+v %v", eof, err)
 	}
-	beyond, err := recovered.ReadResult(ctx, id, int64(len(body)+1), 65536)
+	beyond, err := recovered.operations(ctx).ReadResult(id, int64(len(body)+1), 65536)
 	if err != nil || beyond.Outcome.String() != "invalid" || beyond.Chunk != nil {
 		t.Fatalf("past-end is not EOF: %+v %v", beyond, err)
 	}
 	for _, r := range [][2]int64{{-1, 1}, {0, 0}, {0, 65537}} {
-		if _, err := recovered.ReadResult(ctx, id, r[0], r[1]); err == nil {
-			t.Fatalf("invalid range accepted: %v", r)
+		if read, err := recovered.operations(ctx).ReadResult(id, r[0], r[1]); err != nil || read.Outcome.String() != "invalid" || read.Chunk != nil {
+			t.Fatalf("invalid range %v: %+v %v", r, read, err)
 		}
 	}
 }
@@ -247,7 +244,7 @@ func TestOperationLifecycleCancellationAndFailure(t *testing.T) {
 				if mode == "completion-race" {
 					unblock()
 				}
-				ack, err := c.CancelWork(ctx, id)
+				ack, err := c.acceptance(ctx).CancelWork(id)
 				if err != nil || (ack.Outcome.String() != "requested" && ack.Outcome.String() != "already_terminal") {
 					t.Fatalf("cancel: %+v %v", ack, err)
 				}
@@ -274,7 +271,7 @@ func TestOperationLifecycleCancellationAndFailure(t *testing.T) {
 			if mode == "pending" && requests.Load() != 0 {
 				t.Fatal("cancelled pending work reached HTTP provider")
 			}
-			result, err := c.ReadResult(ctx, id, 0, 65536)
+			result, err := c.operations(ctx).ReadResult(id, 0, 65536)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -303,12 +300,12 @@ func TestOperationLifecycleCallerProcess(t *testing.T) {
 	if err := json.Unmarshal([]byte(os.Getenv("OA_OPERATION_CHILD_SUBMISSION")), &submission); err != nil {
 		t.Fatal(err)
 	}
-	history, err := c.GetHistoryWindow(ctx)
+	history, err := c.acceptance(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
 	submission.Identity.HistoryEpoch = history.HistoryEpoch
-	result, err := c.Submit(ctx, submission)
+	result, err := c.acceptance(ctx).Submit(submission)
 	if err != nil || result.Receipt == nil {
 		t.Fatalf("child submit: %+v %v", result, err)
 	}
@@ -376,10 +373,7 @@ func TestOperationLifecycleContinuesAfterCallerExit(t *testing.T) {
 	if !found || receipt.Identity.Key != submission.Identity.Key || receipt.OperationID == "" {
 		t.Fatalf("missing child receipt: %s", output)
 	}
-	recovered, err := client.NewJobs(o.JobEndpoint, client.JobsOptions{ExpectedOwner: receipt.LogicalOwner})
-	if err != nil {
-		t.Fatal(err)
-	}
+	recovered := savedJobCalls(t, ctx, o.JobEndpoint)
 	select {
 	case <-entered:
 	case <-ctx.Done():
@@ -397,7 +391,7 @@ func TestOperationLifecycleContinuesAfterCallerExit(t *testing.T) {
 	}
 	var got []byte
 	for {
-		result, err := recovered.ReadResult(ctx, receipt.Identity, int64(len(got)), 65536)
+		result, err := recovered.operations(ctx).ReadResult(receipt.Identity, int64(len(got)), 65536)
 		if err != nil || result.Chunk == nil {
 			t.Fatalf("post-exit read: %+v %v", result, err)
 		}

@@ -42,20 +42,56 @@ function fakeMachine(refuse = []) {
 const ownListeners = () => process.listeners('uncaughtException').filter((listener) => listener[ownHook] === true);
 function removeOwnListeners() { for (const listener of ownListeners()) process.off('uncaughtException', listener); }
 
-test('no runtime rejects with the resolution error and installs nothing', async () => {
-  const before = process.listenerCount('uncaughtException');
+// start resolves at once with no runtime; check rejects with the resolution
+// error and close reports the record that was not delivered [LOG-S11].
+test('no runtime: start resolves at once, check rejects, close reports the record', async (t) => {
+  t.after(removeOwnListeners);
   const connector = {
     supports: () => true,
     runtimeEndpoint: () => 'resolver',
     selectRuntime: async () => { throw new Error('installed runtime selection failed'); },
     connect: () => assert.fail('no connection without a runtime'),
   };
-  await assert.rejects(start('no-runtime', {machine: new Machine(null, {connector})}), (error) => {
+  const began = performance.now();
+  const log = await start('no-runtime', {machine: new Machine(null, {connector})});
+  assert.ok(performance.now() - began < 1000);
+  log.on('failure', () => {});
+  assert.equal(ownListeners().length, 1);
+  log.info('first record');
+  await assert.rejects(log.check(), (error) => {
     assert.ok(error instanceof ResolutionError);
     assert.deepEqual([error.status, error.contract], ['runtime_unavailable', sinkContract]);
     return true;
   });
-  assert.equal(process.listenerCount('uncaughtException'), before);
+  const written = [];
+  const write = process.stderr.write;
+  process.stderr.write = (line) => { written.push(String(line)); return true; };
+  let counts;
+  try { counts = await log.close(); } finally { process.stderr.write = write; }
+  assert.deepEqual([counts.failed, counts.written, counts.queued], [1, 0, 0]);
+  assert.ok(written.some((line) => line.startsWith('abstraction.logging: 1 records not delivered: ')), written.join(''));
+});
+
+// A runtime that answers five seconds late, as one proving a program it has
+// not seen before: start resolves at once and close without a timeout delivers
+// the record [LOG-S11].
+test('a runtime that answers late receives the first record', async (t) => {
+  t.after(removeOwnListeners);
+  const machine = fakeMachine();
+  const answer = machine.resolveService;
+  machine.resolveService = async (...args) => { await new Promise((resolve) => setTimeout(resolve, 5000)); return answer(...args); };
+  const began = performance.now();
+  const log = await start('first-run', {machine});
+  const failures = [];
+  log.on('failure', (error) => failures.push(error));
+  log.info('first record');
+  assert.ok(performance.now() - began < 1000);
+  const counts = await log.close();
+  assert.ok(performance.now() - began >= 4900);
+  assert.deepEqual([counts.written, counts.failed], [1, 0]);
+  const records = machine.frames.filter((frame) => frame.service === sinkContract).map((frame) => frame.arguments.record);
+  assert.deepEqual(records.map((r) => r.msg), ['first record']);
+  assert.deepEqual(failures, []);
 });
 
 test('start returns a sink with level methods and installs the crash hook', async (t) => {
@@ -64,9 +100,10 @@ test('start returns a sink with level methods and installs the crash hook', asyn
   const log = await start('adopt-test', {machine});
   assert.ok(log instanceof ResolvedSink);
   assert.equal(log.constructor.name, 'Started');
-  assert.deepEqual(machine.resolved, [[sinkContract, 'local'], [crashContract, 'local']]);
   assert.equal(ownListeners().length, 1);
   for (const level of ['debug', 'info', 'warn', 'error']) assert.equal(log[level](`a ${level} record`, {language: 'javascript'}), true);
+  await log.check();
+  assert.deepEqual(machine.resolved.slice(0, 2), [[sinkContract, 'local'], [crashContract, 'local']]);
   const counts = await log.close(5000);
   assert.equal(counts.written, 4);
   const records = machine.frames.filter((frame) => frame.service === sinkContract).map((frame) => frame.arguments.record);
@@ -131,13 +168,16 @@ test('a large console print is cut on a character boundary and the queue moves o
   assert.equal(records[2].msg, 'after');
 });
 
-test('a runtime without the crash service keeps the sink and installs no hook', async () => {
+test('a runtime without the crash service keeps the sink and warns once it is learned', async (t) => {
+  t.after(removeOwnListeners);
   const machine = fakeMachine([crashContract]);
-  const before = process.listenerCount('uncaughtException');
   const log = await start('adopt-test', {machine});
-  assert.equal(process.listenerCount('uncaughtException'), before);
+  log.info('first record');
+  await log.check();
+  await new Promise((resolve) => setTimeout(resolve, 10));
   await log.close(5000);
-  const [warning] = machine.frames.map((frame) => frame.arguments.record);
+  const [first, warning] = machine.frames.map((frame) => frame.arguments.record);
+  assert.equal(first.msg, 'first record');
   assert.deepEqual([warning.msg, Number(warning.level)], [`${crashContract} not offered (unavailable); crashes are not reported`, 4]);
 });
 

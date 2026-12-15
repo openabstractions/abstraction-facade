@@ -184,6 +184,10 @@ type PermissionAnswered struct {
 	// NotSaved is an Allow whose permission its owner could not save. The
 	// owner released the answer: the app's next request asks afresh.
 	NotSaved bool `json:"not_saved,omitempty"`
+	// Replaced is an Allow that a later decision of the person replaced
+	// while it waited for its save: the save conflicted and the question is
+	// gone. The newer decision counts, and nothing is reported.
+	Replaced bool `json:"replaced,omitempty"`
 	// Later, set when the caller's time ended while the Allow's save ran,
 	// delivers the save's own outcome once it ends.
 	Later <-chan PermissionSaveEnd `json:"-"`
@@ -289,8 +293,14 @@ func applyPermissionAllow(ctx context.Context, questions typedpermission.Permiss
 		if edit.Outcome == rightswire.PolicyEditOutcomeConflict && attempt < ruleRevisionAttempts {
 			continue
 		}
+		released := allowReleased(ctx, questions, account, id)
+		if released && edit.Outcome == rightswire.PolicyEditOutcomeConflict {
+			slog.Info("asks: a permission Allow was replaced by a later decision", "question_id", id)
+			result.Replaced = true
+			return result, nil
+		}
 		slog.Warn("asks: a permission Allow was not saved", "question_id", id, "outcome", edit.Outcome.String(), "attempts", attempt)
-		result.NotSaved = allowReleased(ctx, questions, account, id)
+		result.NotSaved = released
 		return result, nil
 	}
 }

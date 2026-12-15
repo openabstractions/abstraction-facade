@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 	identity "github.com/openabstractions/abstraction-identity"
 )
 
@@ -26,11 +26,11 @@ func servedReference(t *testing.T, ctx context.Context, reference wire.ServiceRe
 	if runtime.GOOS == "windows" {
 		endpoint = fmt.Sprintf(`\\.\pipe\oa-reference-test-%d-%d`, os.Getpid(), time.Now().UnixNano())
 	}
-	catalog, err := resolution.New([]resolution.Candidate{{Ready: true, Reference: reference}})
+	catalog, err := resolverhost.New([]resolverhost.Candidate{{Ready: true, Reference: reference}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := resolution.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
+	host, err := resolverhost.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

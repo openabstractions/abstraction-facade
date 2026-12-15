@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -95,11 +96,11 @@ func TestExplicitEndpointNobodyListensOnIsAResolutionError(t *testing.T) {
 
 func TestRuntimeWithoutTheServiceIsTheResolversRefusal(t *testing.T) {
 	endpoint := unusedEndpoint(t, "empty-resolver")
-	catalog, err := New(nil)
+	catalog, err := resolverhost.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
+	h, err := resolverhost.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
 	if runtime.GOOS == "darwin" {
 		if h != nil {
 			h.Close()
@@ -139,7 +140,7 @@ func TestRuntimeWithoutTheServiceIsTheResolversRefusal(t *testing.T) {
 
 	// Success is unchanged: a registered local reference binds without a call.
 	ref := wire.ServiceReference{Provider: "test", Capability: "abstraction.logging", Contract: "abstraction.logging/sink@1", Scope: wire.ScopeLocal, Transport: LocalTransport, Endpoint: unusedEndpoint(t, "sink")}
-	if catalog, err = New([]Candidate{{Ready: true, Reference: ref}}); err != nil {
+	if catalog, err = resolverhost.New([]resolverhost.Candidate{{Ready: true, Reference: ref}}); err != nil {
 		t.Fatal(err)
 	}
 	if err = h.Update(catalog); err != nil {
@@ -208,12 +209,12 @@ func TestResolutionFailuresNameARemedy(t *testing.T) {
 	}
 	endpoint := unusedEndpoint(t, "remedy-resolver")
 	other := wire.ServiceReference{Provider: "test", Capability: "abstraction.logging", Contract: "abstraction.logging/sink@9", Scope: wire.ScopeLocal, Transport: LocalTransport, Endpoint: unusedEndpoint(t, "sink9")}
-	catalog, err := New([]Candidate{{Ready: true, Reference: other}})
+	catalog, err := resolverhost.New([]resolverhost.Candidate{{Ready: true, Reference: other}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	permit := true
-	h, err := Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return permit })
+	h, err := resolverhost.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return permit })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/openabstractions/abstraction-facade/go/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 )
 
 // DeclaredProviders is the runtime's provider declarations: services outside
@@ -14,7 +14,7 @@ import (
 type DeclaredProviders interface {
 	// Candidates is the current registrations and readiness, in policy order.
 	// A candidate's Activate starts an on-demand provider.
-	Candidates() []resolution.Candidate
+	Candidates() []resolverhost.Candidate
 	// Watch registers the function called after the candidates change.
 	Watch(changed func())
 	Serve(ctx context.Context) error
@@ -23,12 +23,12 @@ type DeclaredProviders interface {
 
 // catalogue is the runtime's own candidates followed by the declared ones.
 // Callers hold h.mu.
-func (h *Host) catalogue() (*resolution.Catalog, error) {
+func (h *Host) catalogue() (*resolverhost.Catalog, error) {
 	candidates := slices.Clone(h.candidates)
 	if h.providers != nil {
 		candidates = append(candidates, h.providers.Candidates()...)
 	}
-	return resolution.New(candidates)
+	return resolverhost.New(candidates)
 }
 
 // refreshProviders republishes the catalogue after declared providers change.

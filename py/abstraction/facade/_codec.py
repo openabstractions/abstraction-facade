@@ -8512,16 +8512,41 @@ def _service_request(service, method, arguments, timeout_ms=None):
     return frame
 
 
+# identity's ipc_client_max_frame: no client binding sends a larger request in
+# one frame, and a request in parts never carries timeout_ms.
+_SERVICE_CLIENT_MAX_FRAME = 2097152
+_SERVICE_TIMED = []
+
+
+def _service_timed():
+    """The bytes the encoder writes in place of a request's closing LF and }
+    when it carries timeout_ms, up to the value, and the closing bytes."""
+    if not _SERVICE_TIMED:
+        plain = _service_request("a.b/c@1", "M", b"{}")
+        timed = _service_request("a.b/c@1", "M", b"{}", timeout_ms=0)
+        # The encoder writes timeout_ms last; split its known final zero only.
+        if not (plain.endswith(b"\n}") and timed.startswith(plain[:-2]) and timed.endswith(b'"timeout_ms": 0\n}')):
+            raise Refusal("missing_field", 0)
+        _SERVICE_TIMED.extend((timed[len(plain) - 2:-3], timed[-2:]))
+    return _SERVICE_TIMED
+
+
 def _service_exchange(transport, service, method, arguments):
+    # One encoded request is the frame that is sent. A transport that reads
+    # timeout_ms gets its timed form only for a request that fits one frame.
     frame = _service_request(service, method, arguments)
     exchange = getattr(transport, "_exchange_frame_timed", None)
     if exchange is None:
         return transport.exchange_frame(frame)
-    timed = _service_request(service, method, arguments, timeout_ms=0)
-    # The encoder writes timeout_ms last. Split its known final zero only.
-    if not timed.endswith(b'"timeout_ms": 0\n}'):
+    insert, tail = _service_timed()
+    limit = getattr(transport, "max_frame", None)
+    if type(limit) is not int or not 0 < limit <= _SERVICE_CLIENT_MAX_FRAME:
+        limit = _SERVICE_CLIENT_MAX_FRAME
+    if len(frame) + len(insert) + 10 > limit:
+        return transport.exchange_frame(frame)
+    if not frame.endswith(tail):
         raise Refusal("missing_field", 0)
-    return exchange(frame, timed[:-3], timed[-2:])
+    return exchange(frame, frame[:-len(tail)] + insert, tail)
 
 
 def _service_check(kind, value, depth=0):
@@ -8566,6 +8591,16 @@ def _service_check(kind, value, depth=0):
                 _service_check(field_kind, item, depth + 1)
     if not valid:
         raise Refusal("wrong_type", 0)
+
+
+def _with_call_wait(transport, wait_ms):
+    # The transport with its own time limit widened by wait_ms, the time the
+    # receiver may hold this call's reply, when it offers with_call_wait as
+    # abstraction.ipc.FrameTransport does; any other transport is unchanged.
+    widen = getattr(transport, "with_call_wait", None)
+    if widen is None or type(wait_ms) is not int or wait_ms <= 0:
+        return transport
+    return widen(wait_ms)
 
 def service_name(frame):
     """Validate envelope/version for routing; dispatchers validate typed arguments."""
@@ -9321,7 +9356,7 @@ class RegistryClient(Registry):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_registry_observe_arguments, _args, 1)
         _service_decode(_read_oa_registry_observe_arguments, _arguments, 1)
-        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@1", "Observe", _arguments), "abstraction.facade/registry@1", "Observe")
+        _payload = _service_response(_service_exchange(_with_call_wait(self._transport, wait_ms), "abstraction.facade/registry@1", "Observe", _arguments), "abstraction.facade/registry@1", "Observe")
         _result = _service_decode(_read_oa_registry_observe_result, _payload, 1)
         return _result.value
 
@@ -9570,7 +9605,7 @@ class RegistryV2Client(RegistryV2):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_registry_v2_observe_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_observe_arguments, _arguments, 1)
-        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "Observe", _arguments), "abstraction.facade/registry@2", "Observe")
+        _payload = _service_response(_service_exchange(_with_call_wait(self._transport, wait_ms), "abstraction.facade/registry@2", "Observe", _arguments), "abstraction.facade/registry@2", "Observe")
         _result = _service_decode(_read_oa_registry_v2_observe_result, _payload, 1)
         return _result.value
 
@@ -9614,7 +9649,7 @@ class RegistryV2Client(RegistryV2):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_registry_v2_observe_pinned_arguments, _args, 1)
         _service_decode(_read_oa_registry_v2_observe_pinned_arguments, _arguments, 1)
-        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/registry@2", "ObservePinned", _arguments), "abstraction.facade/registry@2", "ObservePinned")
+        _payload = _service_response(_service_exchange(_with_call_wait(self._transport, wait_ms), "abstraction.facade/registry@2", "ObservePinned", _arguments), "abstraction.facade/registry@2", "ObservePinned")
         _result = _service_decode(_read_oa_registry_v2_observe_pinned_result, _payload, 1)
         return _result.value
 
@@ -9884,7 +9919,10 @@ class Applications:
         caller:low_integrity, the program runs at low integrity;
         caller:no_program, the program could not be named; caller:no_account,
         the account could not be named; caller:no_binding, the connection binds
-        no program."""
+        no program. A name the caller's program does not hold answers forbidden
+        with reason app:not_held: no registration names it, another program
+        holds it, or the named instance belongs to another program, account or
+        session; the three answer alike."""
         raise NotImplementedError
 
     def withdraw(self, application: str, instance: str) -> ApplicationChange:
@@ -9985,7 +10023,7 @@ class ApplicationsClient(Applications):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_applications_observe_arguments, _args, 1)
         _service_decode(_read_oa_applications_observe_arguments, _arguments, 1)
-        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@2", "Observe", _arguments), "abstraction.facade/applications@2", "Observe")
+        _payload = _service_response(_service_exchange(_with_call_wait(self._transport, wait_ms), "abstraction.facade/applications@2", "Observe", _arguments), "abstraction.facade/applications@2", "Observe")
         _result = _service_decode(_read_oa_applications_observe_result, _payload, 1)
         return _result.value
 

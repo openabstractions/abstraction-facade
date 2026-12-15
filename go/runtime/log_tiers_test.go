@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -118,9 +119,28 @@ func TestTieredLoggingAbsorbsFloodsAndKeepsOtherAppsHistory(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	write := func(level logstore.Level, message string) {
-		if err := log.WithContext(ctx).Write(logRecord(int64(level), message, map[string]string{"flood": "yes"})); err != nil {
-			t.Fatal(err)
+	// flood writes n records, message(i) at level, from several writers at
+	// once. Each record is one call, and on a loaded computer each call
+	// waits for its turn; the order within a flood is not what the test
+	// checks.
+	const writers = 8
+	flood := func(n int, level logstore.Level, message func(int) string) {
+		t.Helper()
+		var next atomic.Int64
+		var failed atomic.Pointer[error]
+		var wg sync.WaitGroup
+		for range writers {
+			wg.Go(func() {
+				for i := int(next.Add(1)) - 1; i < n && failed.Load() == nil; i = int(next.Add(1)) - 1 {
+					if err := log.WithContext(ctx).Write(logRecord(int64(level), message(i), map[string]string{"flood": "yes"})); err != nil {
+						failed.CompareAndSwap(nil, &err)
+					}
+				}
+			})
+		}
+		wg.Wait()
+		if err := failed.Load(); err != nil {
+			t.Fatal(*err)
 		}
 	}
 
@@ -128,17 +148,13 @@ func TestTieredLoggingAbsorbsFloodsAndKeepsOtherAppsHistory(t *testing.T) {
 	waitAdmitted(second, 3)
 	var sent int64
 	// 1. An INFO flood stays in memory.
-	for i := 0; i < 2000; i++ {
-		write(logstore.LevelInfo, fmt.Sprintf("progress %d of the batch", i))
-	}
+	flood(2000, logstore.LevelInfo, func(i int) string { return fmt.Sprintf("progress %d of the batch", i) })
 	sent += 2000
 	waitAdmitted(self, sent)
 	sink.Flush()
 	clock.Add(time.Minute)
 	// 2. A repeated ERROR collapses into one counted record.
-	for i := 0; i < 2000; i++ {
-		write(logstore.LevelError, fmt.Sprintf("connection %d refused", 40000+i))
-	}
+	flood(2000, logstore.LevelError, func(i int) string { return fmt.Sprintf("connection %d refused", 40000+i) })
 	sent += 2000
 	waitAdmitted(self, sent)
 	clock.Add(11 * time.Second)
@@ -151,9 +167,7 @@ func TestTieredLoggingAbsorbsFloodsAndKeepsOtherAppsHistory(t *testing.T) {
 			t.Fatalf("the daily budget never held the flood: %+v", sink.TierStats().Applications[programOf(self)])
 		}
 		held := sink.TierStats().Applications[programOf(self)].MemoryOnly
-		for i := 0; i < 100; i++ {
-			write(logstore.LevelError, "failure "+letters(chunk*100+i))
-		}
+		flood(100, logstore.LevelError, func(i int) string { return "failure " + letters(chunk*100+i) })
 		sent += 100
 		waitAdmitted(self, sent)
 		clock.Add(time.Second)

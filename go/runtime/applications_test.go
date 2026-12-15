@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 type discoveryApplications struct{}
@@ -59,7 +59,7 @@ func (*discoveryApplications) Close() error                { return nil }
 func TestApplicationsDiscoverySeparatesClosedRecordVersion(t *testing.T) {
 	h := &Host{}
 	h.addApplicationsCandidate(Options{Applications: &discoveryApplications{}, ApplicationsEndpoint: "applications-endpoint"})
-	catalog, err := resolution.New(h.candidates)
+	catalog, err := resolverhost.New(h.candidates)
 	if err != nil {
 		t.Fatal(err)
 	}

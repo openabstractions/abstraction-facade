@@ -9,8 +9,11 @@ var windowsSigner = authenticodeSubject{
 	country:      "LV",
 }
 
-// appleTeam is OA's Apple team id; empty while OA signs no macOS release.
-const appleTeam = ""
+// appleTeam is the Apple team whose Developer ID signs OA's macOS programs.
+// The source names none: the signed macOS build sets it with
+// -ldflags -X from the certificate it signs with, and an image built
+// without it counts no macOS program as OA's.
+var appleTeam string
 
 // linuxReleaseSubject is the base64 DER subject of OA's release
 // certificate, which a Linux program's detached release signature carries.

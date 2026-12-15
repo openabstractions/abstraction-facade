@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 )
 
 // CredentialsService is a separately composed credentials host, for example
@@ -64,7 +65,7 @@ func (h *Host) addCredentialCandidates(options Options) {
 		contracts = append(contracts, "abstraction.credentials/wrap@1")
 	}
 	for _, contract := range contracts {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.credentials", Contract: contract, Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.CredentialsEndpoint, Guarantees: []string{},
 		}})
 	}

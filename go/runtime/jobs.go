@@ -8,8 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 	jobapi "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
@@ -182,8 +183,8 @@ func (h *jobHost) standing(decide acceptanceprovider.StandingDecider, changes fu
 	}
 }
 
-func (h *jobHost) candidate(endpoint string) resolution.Candidate {
-	return resolution.Candidate{Ready: true, Reference: wire.ServiceReference{
+func (h *jobHost) candidate(endpoint string) resolverhost.Candidate {
+	return resolverhost.Candidate{Ready: true, Reference: wire.ServiceReference{
 		Provider: h.provider.LogicalOwner(), Capability: "abstraction.job", Contract: "abstraction.job/acceptance@1",
 		Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: endpoint,
 		Guarantees: h.provider.SupportedGuarantees(),

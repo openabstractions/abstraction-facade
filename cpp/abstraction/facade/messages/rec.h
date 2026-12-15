@@ -145,7 +145,7 @@ inline constexpr std::string_view kUndeliveredReasonLost = "lost";
 inline constexpr std::string_view kUndeliveredReasonUnconfirmed = "unconfirmed";
 inline constexpr std::string_view kUndeliveredReasonReceiverGone = "receiver_gone";
 
-inline const std::vector<std::string> kWakeBlockedNames = {"helper_unsigned", "helper_other_publisher", "helper_missing", "wake_failed", "wake_unsupported", "app_closed", "hop_limit"};
+inline const std::vector<std::string> kWakeBlockedNames = {"helper_unsigned", "helper_other_publisher", "helper_missing", "wake_failed", "wake_unsupported", "app_closed", "hop_limit", "work_not_allowed"};
 inline constexpr std::string_view kWakeBlockedHelperUnsigned = "helper_unsigned";
 inline constexpr std::string_view kWakeBlockedHelperOtherPublisher = "helper_other_publisher";
 inline constexpr std::string_view kWakeBlockedHelperMissing = "helper_missing";
@@ -153,6 +153,12 @@ inline constexpr std::string_view kWakeBlockedWakeFailed = "wake_failed";
 inline constexpr std::string_view kWakeBlockedWakeUnsupported = "wake_unsupported";
 inline constexpr std::string_view kWakeBlockedAppClosed = "app_closed";
 inline constexpr std::string_view kWakeBlockedHopLimit = "hop_limit";
+inline constexpr std::string_view kWakeBlockedWorkNotAllowed = "work_not_allowed";
+
+inline const std::vector<std::string> kChatActivityNames = {"idle", "busy", "waiting_for_person"};
+inline constexpr std::string_view kChatActivityIdle = "idle";
+inline constexpr std::string_view kChatActivityBusy = "busy";
+inline constexpr std::string_view kChatActivityWaitingForPerson = "waiting_for_person";
 
 enum class DeliveryObservationOutcome : std::int32_t {
     Observed = 1,
@@ -703,6 +709,19 @@ struct RemoteOrigin {
     OriginClaim claim;
 };
 
+// One service's record for one party: service names the producing service,
+// subject names the thing in that service the record is about, and state is
+// that thing's current state in the service's own words. OpenAbstractions
+// writes every field from the producing service's own record; no app or peer
+// writes one. The party acts through the producing service's own call. A
+// party's inbox holds one record per service and subject, replaced by its newer
+// state.
+struct ServiceEvent {
+    std::string service;
+    std::string subject;
+    std::string state;
+};
+
 // A peer-qualified canonical locator. It supplies no permission, body access or
 // terminal authority.
 struct MessageRef {
@@ -710,12 +729,13 @@ struct MessageRef {
     std::string message_id;
 };
 
-// Local listing omits peer_key, receiver and pairing_epoch. Paired listing
-// requires one exact active peer_key and exact app:<receiver>; both runtimes
-// quietly authorize that target before pagination. Other receivers cannot
-// affect its rows or cursor. Local callers omit pairing_epoch; the source
-// supplies its frozen pairing transcript, which must match the remote leaf's
-// current epoch. Cursor binds native observer, peer, epoch and receiver.
+// Local listing omits peer_key and pairing_epoch. A local receiver app:<name>
+// keeps only that app's rows of the listing the caller gets without it. Paired
+// listing requires one exact active peer_key and exact app:<receiver>; both
+// runtimes quietly authorize that target before pagination. Other receivers
+// cannot affect its rows or cursor. Local callers omit pairing_epoch; the
+// source supplies its frozen pairing transcript, which must match the remote
+// leaf's current epoch. Cursor binds native observer, peer, epoch and receiver.
 struct InboxQuery {
     std::string cursor;
     std::string peer_key;
@@ -799,6 +819,7 @@ struct SendResult {
     std::string chat_title;
     std::int64_t loop_replies = 0;
     std::optional<std::string> wake_blocked;
+    std::optional<std::string> receiver_activity;
 };
 
 // receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -846,6 +867,7 @@ struct Inbox {
     std::vector<std::string> hints;
     std::int64_t last_exchanged_unix_ms = 0;
     std::optional<std::string> wake_blocked;
+    std::optional<std::string> activity;
 };
 
 // page carries exactly one native service-prepared SendRequest for a later
@@ -865,7 +887,7 @@ struct PrepareResult {
 // page means the receiver start this question woke is stopped: its attempt is
 // marked stopped and a running turn is cancelled. conflict means no start of
 // this question is pending or running. Stopping withdraws no permit and changes
-// no message.
+// no message. InterruptTurn's doc states what its outcomes mean.
 struct StopResult {
     Outcome outcome{};
     std::string reason;
@@ -890,8 +912,10 @@ struct FullToolsRequest {
 
 // question is the open Asks question's id, set with pending, which the agent
 // tells the person (decisions/RULING-2026-11-28-s5-promotion.md). allowed means
-// the person allowed this sender's messages full use of the caller's tools in
-// this one thread until until_unix_ms. pending means the person's question is
+// a Rights rule lets this sender chat's messages use the caller's tools in
+// full: the person's Allow for the sender chat or for the sender program, which
+// lasts until the person turns it off or either app is removed. The current
+// runtime leaves until_unix_ms absent. pending means the person's question is
 // open. not_allowed means no answer allows it: never asked, Not now, expired or
 // closed. forbidden means the caller does not own the chat or the two chats
 // share no thread. The answer grants no Messages, Rights or other permission.
@@ -985,8 +1009,18 @@ struct AgentApplication {
     std::string title;
 };
 
-// The number of other reachable chats of one registered program that a local
-// listing counts instead of listing. It names no chat, title or context.
+// The agent applications the caller can message now or may ask the person to
+// message, by program and sanitized registration title, in registration order.
+// The caller's own image is left out. Reading it grants nothing.
+struct AgentApplications {
+    Outcome outcome{};
+    std::vector<AgentApplication> agent_applications;
+    std::string reason;
+};
+
+// The number of other reachable chats of one registered program, a count
+// earlier runtimes gave instead of listing them. The current runtime lists
+// every chat and returns no ProgramChats. It names no chat, title or context.
 struct ProgramChats {
     std::string program;
     std::int32_t chats = 0;
@@ -1047,8 +1081,8 @@ struct LoopEditResult {
 // identity; returned rows carry fresh observed last_seen_unix_ms. Rights outage
 // returns unavailable with no partial page. A local listing returns every chat
 // of the programs the caller may message, by program, title and context, each
-// with last_exchanged_unix_ms when it exchanged a message with the caller.
-// other_chats stays empty on a local listing.
+// with last_exchanged_unix_ms when it exchanged a message with the caller. The
+// current runtime leaves other_chats empty on every listing.
 struct InboxPage {
     Outcome outcome{};
     std::string cursor;
@@ -1069,7 +1103,9 @@ struct InboxPage {
 // original acceptance; paired reference qualifies it with the owner peer.
 // Delivery is independent of a question TaskState. Sanitized untrusted
 // assistant-audience metadata. Contains no body or acknowledgment authority.
-// Local sender and receiver are registered app resources derived by OA. A
+// event occurs only on a note OpenAbstractions writes for another service; that
+// note has an empty body and its from is the app whose act it records. Local
+// sender and receiver are registered app resources derived by OA. A
 // remote_origin supplies the authenticated peer separately from unverified
 // origin labels; from is then a claimed application label. reference is the
 // receiving runtime's canonical locator. A foreign reply_reference supplies
@@ -1094,6 +1130,7 @@ struct Header {
     std::optional<Delivery> delivery;
     std::optional<std::string> undelivered;
     std::optional<std::int64_t> count;
+    std::optional<ServiceEvent> event;
 };
 
 // Body is untrusted text. Expiry removes body and subject. Persisted opaque
@@ -1570,6 +1607,21 @@ struct OAMessagesPersonTurnArguments {
     std::string source_context;
 };
 
+struct OAMessagesTurnActivityArguments {
+    std::string instance;
+    std::string source_context;
+    std::string activity;
+};
+
+struct OAMessagesInterruptTurnArguments {
+    std::string instance;
+    std::string source_context;
+    std::string message_id;
+};
+
+struct OAMessagesAgentApplicationsListArguments {
+};
+
 struct OABoxChatsOpenArguments {
     std::string chat_id;
 };
@@ -1680,6 +1732,18 @@ struct OAMessagesPersonTurnResult {
     TurnWakeResult value;
 };
 
+struct OAMessagesTurnActivityResult {
+    TurnWakeResult value;
+};
+
+struct OAMessagesInterruptTurnResult {
+    StopResult value;
+};
+
+struct OAMessagesAgentApplicationsListResult {
+    AgentApplications value;
+};
+
 struct OABoxChatsOpenResult {
     BoxChatReply value;
 };
@@ -1698,6 +1762,7 @@ struct OABoxChatsCloseResult {
 inline void enc_observe_delivery_result(std::string&, const ObserveDeliveryResult&, int);
 inline void enc_origin_claim(std::string&, const OriginClaim&, int);
 inline void enc_remote_origin(std::string&, const RemoteOrigin&, int);
+inline void enc_service_event(std::string&, const ServiceEvent&, int);
 inline void enc_message_ref(std::string&, const MessageRef&, int);
 inline void enc_inbox_query(std::string&, const InboxQuery&, int);
 inline void enc_send_request(std::string&, const SendRequest&, int);
@@ -1715,6 +1780,7 @@ inline void enc_inbox_change(std::string&, const InboxChange&, int);
 inline void enc_chat_inbox_change(std::string&, const ChatInboxChange&, int);
 inline void enc_inbox(std::string&, const Inbox&, int);
 inline void enc_agent_application(std::string&, const AgentApplication&, int);
+inline void enc_agent_applications(std::string&, const AgentApplications&, int);
 inline void enc_program_chats(std::string&, const ProgramChats&, int);
 inline void enc_loop_stop(std::string&, const LoopStop&, int);
 inline void enc_loop_pair(std::string&, const LoopPair&, int);
@@ -1757,6 +1823,9 @@ inline void enc_oa_messages_stop_for_person_arguments(std::string&, const OAMess
 inline void enc_oa_messages_request_full_tools_arguments(std::string&, const OAMessagesRequestFullToolsArguments&, int);
 inline void enc_oa_messages_turn_wake_arguments(std::string&, const OAMessagesTurnWakeArguments&, int);
 inline void enc_oa_messages_person_turn_arguments(std::string&, const OAMessagesPersonTurnArguments&, int);
+inline void enc_oa_messages_turn_activity_arguments(std::string&, const OAMessagesTurnActivityArguments&, int);
+inline void enc_oa_messages_interrupt_turn_arguments(std::string&, const OAMessagesInterruptTurnArguments&, int);
+inline void enc_oa_messages_agent_applications_list_arguments(std::string&, const OAMessagesAgentApplicationsListArguments&, int);
 inline void enc_oa_box_chats_open_arguments(std::string&, const OABoxChatsOpenArguments&, int);
 inline void enc_oa_box_chats_retain_chats_arguments(std::string&, const OABoxChatsRetainChatsArguments&, int);
 inline void enc_oa_box_chats_call_tool_arguments(std::string&, const OABoxChatsCallToolArguments&, int);
@@ -1782,6 +1851,9 @@ inline void enc_oa_messages_stop_for_person_result(std::string&, const OAMessage
 inline void enc_oa_messages_request_full_tools_result(std::string&, const OAMessagesRequestFullToolsResult&, int);
 inline void enc_oa_messages_turn_wake_result(std::string&, const OAMessagesTurnWakeResult&, int);
 inline void enc_oa_messages_person_turn_result(std::string&, const OAMessagesPersonTurnResult&, int);
+inline void enc_oa_messages_turn_activity_result(std::string&, const OAMessagesTurnActivityResult&, int);
+inline void enc_oa_messages_interrupt_turn_result(std::string&, const OAMessagesInterruptTurnResult&, int);
+inline void enc_oa_messages_agent_applications_list_result(std::string&, const OAMessagesAgentApplicationsListResult&, int);
 inline void enc_oa_box_chats_open_result(std::string&, const OABoxChatsOpenResult&, int);
 inline void enc_oa_box_chats_retain_chats_result(std::string&, const OABoxChatsRetainChatsResult&, int);
 inline void enc_oa_box_chats_call_tool_result(std::string&, const OABoxChatsCallToolResult&, int);
@@ -1872,6 +1944,36 @@ inline void enc_remote_origin(std::string& out, const RemoteOrigin& v, int depth
     esc(out, "claim");
     out += ": ";
     enc_origin_claim(out, v.claim, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_service_event(std::string& out, const ServiceEvent& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.service.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.service.size(); ++i) { const auto c = static_cast<unsigned char>(v.service[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.service.size() && static_cast<unsigned char>(v.service[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.subject.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.subject.size(); ++i) { const auto c = static_cast<unsigned char>(v.subject[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.subject.size() && static_cast<unsigned char>(v.subject[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.state.size()); n < 1ULL || n > 32ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.state.size(); ++i) { const auto c = static_cast<unsigned char>(v.state[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.state.size() && static_cast<unsigned char>(v.state[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "service");
+    out += ": ";
+    esc(out, v.service);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "subject");
+    out += ": ";
+    esc(out, v.subject);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "state");
+    out += ": ";
+    esc(out, v.state);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -2208,6 +2310,14 @@ inline void enc_send_result(std::string& out, const SendResult& v, int depth) {
         esc(out, "wake_blocked");
         out += ": ";
         esc(out, *v.wake_blocked);
+    }
+    if (v.receiver_activity.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "receiver_activity");
+        out += ": ";
+        esc(out, *v.receiver_activity);
     }
     out += '\n';
     pad(out, depth);
@@ -2719,6 +2829,14 @@ inline void enc_inbox(std::string& out, const Inbox& v, int depth) {
         out += ": ";
         esc(out, *v.wake_blocked);
     }
+    if (v.activity.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "activity");
+        out += ": ";
+        esc(out, *v.activity);
+    }
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -2739,6 +2857,36 @@ inline void enc_agent_application(std::string& out, const AgentApplication& v, i
     esc(out, "title");
     out += ": ";
     esc(out, v.title);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_agent_applications(std::string& out, const AgentApplications& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.agent_applications.size()); n > 64ULL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.reason.size(); ++i) { const auto c = static_cast<unsigned char>(v.reason[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.reason.size() && static_cast<unsigned char>(v.reason[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "agent_applications");
+    out += ": ";
+    enc_list<AgentApplication>(out, v.agent_applications, depth + 1, enc_agent_application);
+    if (!v.reason.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "reason");
+        out += ": ";
+        esc(out, v.reason);
+    }
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3140,6 +3288,14 @@ inline void enc_header(std::string& out, const Header& v, int depth) {
         esc(out, "count");
         out += ": ";
         num(out, *v.count);
+    }
+    if (v.event.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "event");
+        out += ": ";
+        enc_service_event(out, *v.event, depth + 1);
     }
     out += '\n';
     pad(out, depth);
@@ -4268,6 +4424,71 @@ inline void enc_oa_messages_person_turn_arguments(std::string& out, const OAMess
     out += '}';
 }
 
+inline void enc_oa_messages_turn_activity_arguments(std::string& out, const OAMessagesTurnActivityArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "instance");
+    out += ": ";
+    esc(out, v.instance);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "source_context");
+    out += ": ";
+    esc(out, v.source_context);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "activity");
+    out += ": ";
+    esc(out, v.activity);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_interrupt_turn_arguments(std::string& out, const OAMessagesInterruptTurnArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.message_id.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.message_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.message_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.message_id.size() && static_cast<unsigned char>(v.message_id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "instance");
+    out += ": ";
+    esc(out, v.instance);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "source_context");
+    out += ": ";
+    esc(out, v.source_context);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "message_id");
+    out += ": ";
+    esc(out, v.message_id);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_agent_applications_list_arguments(std::string& out, const OAMessagesAgentApplicationsListArguments& v, int depth) {
+    (void)v;
+    (void)depth;
+    out += '{';
+    out += '}';
+}
+
 inline void enc_oa_box_chats_open_arguments(std::string& out, const OABoxChatsOpenArguments& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
@@ -4630,6 +4851,42 @@ inline void enc_oa_messages_person_turn_result(std::string& out, const OAMessage
     esc(out, "value");
     out += ": ";
     enc_turn_wake_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_turn_activity_result(std::string& out, const OAMessagesTurnActivityResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_turn_wake_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_interrupt_turn_result(std::string& out, const OAMessagesInterruptTurnResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_stop_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_messages_agent_applications_list_result(std::string& out, const OAMessagesAgentApplicationsListResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_agent_applications(out, v.value, depth + 1);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -5138,6 +5395,7 @@ inline void check_encoded_size(const Reader& r, std::size_t limit) {
 inline ObserveDeliveryResult decode_observe_delivery_result(Reader& r);
 inline OriginClaim decode_origin_claim(Reader& r);
 inline RemoteOrigin decode_remote_origin(Reader& r);
+inline ServiceEvent decode_service_event(Reader& r);
 inline MessageRef decode_message_ref(Reader& r);
 inline InboxQuery decode_inbox_query(Reader& r);
 inline SendRequest decode_send_request(Reader& r);
@@ -5155,6 +5413,7 @@ inline InboxChange decode_inbox_change(Reader& r);
 inline ChatInboxChange decode_chat_inbox_change(Reader& r);
 inline Inbox decode_inbox(Reader& r);
 inline AgentApplication decode_agent_application(Reader& r);
+inline AgentApplications decode_agent_applications(Reader& r);
 inline ProgramChats decode_program_chats(Reader& r);
 inline LoopStop decode_loop_stop(Reader& r);
 inline LoopPair decode_loop_pair(Reader& r);
@@ -5197,6 +5456,9 @@ inline OAMessagesStopForPersonArguments decode_oa_messages_stop_for_person_argum
 inline OAMessagesRequestFullToolsArguments decode_oa_messages_request_full_tools_arguments(Reader& r);
 inline OAMessagesTurnWakeArguments decode_oa_messages_turn_wake_arguments(Reader& r);
 inline OAMessagesPersonTurnArguments decode_oa_messages_person_turn_arguments(Reader& r);
+inline OAMessagesTurnActivityArguments decode_oa_messages_turn_activity_arguments(Reader& r);
+inline OAMessagesInterruptTurnArguments decode_oa_messages_interrupt_turn_arguments(Reader& r);
+inline OAMessagesAgentApplicationsListArguments decode_oa_messages_agent_applications_list_arguments(Reader& r);
 inline OABoxChatsOpenArguments decode_oa_box_chats_open_arguments(Reader& r);
 inline OABoxChatsRetainChatsArguments decode_oa_box_chats_retain_chats_arguments(Reader& r);
 inline OABoxChatsCallToolArguments decode_oa_box_chats_call_tool_arguments(Reader& r);
@@ -5222,6 +5484,9 @@ inline OAMessagesStopForPersonResult decode_oa_messages_stop_for_person_result(R
 inline OAMessagesRequestFullToolsResult decode_oa_messages_request_full_tools_result(Reader& r);
 inline OAMessagesTurnWakeResult decode_oa_messages_turn_wake_result(Reader& r);
 inline OAMessagesPersonTurnResult decode_oa_messages_person_turn_result(Reader& r);
+inline OAMessagesTurnActivityResult decode_oa_messages_turn_activity_result(Reader& r);
+inline OAMessagesInterruptTurnResult decode_oa_messages_interrupt_turn_result(Reader& r);
+inline OAMessagesAgentApplicationsListResult decode_oa_messages_agent_applications_list_result(Reader& r);
 inline OABoxChatsOpenResult decode_oa_box_chats_open_result(Reader& r);
 inline OABoxChatsRetainChatsResult decode_oa_box_chats_retain_chats_result(Reader& r);
 inline OABoxChatsCallToolResult decode_oa_box_chats_call_tool_result(Reader& r);
@@ -5379,6 +5644,57 @@ inline RemoteOrigin decode_remote_origin(Reader& r) {
     if ((seen & 3u) != 3u) r.refuse("missing_field");
     if (const auto n = static_cast<std::uint64_t>(v.peer_key.size()); n < 64ULL || n > 64ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.peer_key.size(); ++i) { const auto c = static_cast<unsigned char>(v.peer_key[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.peer_key.size() && static_cast<unsigned char>(v.peer_key[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline ServiceEvent decode_service_event(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    ServiceEvent v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "service") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.service = r.str();
+            } else if (key == "subject") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.subject = r.str();
+            } else if (key == "state") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.state = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.service.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.service.size(); ++i) { const auto c = static_cast<unsigned char>(v.service[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.service.size() && static_cast<unsigned char>(v.service[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.subject.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.subject.size(); ++i) { const auto c = static_cast<unsigned char>(v.subject[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.subject.size() && static_cast<unsigned char>(v.subject[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.state.size()); n < 1ULL || n > 32ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.state.size(); ++i) { const auto c = static_cast<unsigned char>(v.state[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.state.size() && static_cast<unsigned char>(v.state[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     return v;
 }
 
@@ -5709,6 +6025,10 @@ inline SendResult decode_send_result(Reader& r) {
                 if (seen & 8192u) r.refuse("duplicate_field");
                 seen |= 8192u;
                 v.wake_blocked = r.str();
+            } else if (key == "receiver_activity") {
+                if (seen & 16384u) r.refuse("duplicate_field");
+                seen |= 16384u;
+                v.receiver_activity = r.str();
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -6383,6 +6703,10 @@ inline Inbox decode_inbox(Reader& r) {
                 if (seen & 2048u) r.refuse("duplicate_field");
                 seen |= 2048u;
                 v.wake_blocked = r.str();
+            } else if (key == "activity") {
+                if (seen & 4096u) r.refuse("duplicate_field");
+                seen |= 4096u;
+                v.activity = r.str();
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -6459,6 +6783,60 @@ inline AgentApplication decode_agent_application(Reader& r) {
     if ((seen & 3u) != 3u) r.refuse("missing_field");
     if (const auto n = static_cast<std::uint64_t>(v.program.size()); n < 1ULL || n > 68ULL) r.refuse("bad_value");
     if (const auto n = static_cast<std::uint64_t>(v.title.size()); n > 800ULL) r.refuse("bad_value");
+    return v;
+}
+
+inline AgentApplications decode_agent_applications(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    AgentApplications v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "agent_applications") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.agent_applications = decode_list<AgentApplication>(r, decode_agent_application);
+            } else if (key == "reason") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.reason = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.agent_applications.size()); n > 64ULL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.reason.size(); ++i) { const auto c = static_cast<unsigned char>(v.reason[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.reason.size() && static_cast<unsigned char>(v.reason[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (wire_outcome) {
+        const auto parsed = parse_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
     return v;
 }
 
@@ -6942,6 +7320,10 @@ inline Header decode_header(Reader& r) {
                 if (seen & 262144u) r.refuse("duplicate_field");
                 seen |= 262144u;
                 v.count = r.integer(INT64_MIN, INT64_MAX);
+            } else if (key == "event") {
+                if (seen & 524288u) r.refuse("duplicate_field");
+                seen |= 524288u;
+                v.event = decode_service_event(r);
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -8750,6 +9132,132 @@ inline OAMessagesPersonTurnArguments decode_oa_messages_person_turn_arguments(Re
     return v;
 }
 
+inline OAMessagesTurnActivityArguments decode_oa_messages_turn_activity_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesTurnActivityArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "instance") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.instance = r.str();
+            } else if (key == "source_context") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.source_context = r.str();
+            } else if (key == "activity") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.activity = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline OAMessagesInterruptTurnArguments decode_oa_messages_interrupt_turn_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesInterruptTurnArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "instance") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.instance = r.str();
+            } else if (key == "source_context") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.source_context = r.str();
+            } else if (key == "message_id") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.message_id = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.instance.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.instance.size(); ++i) { const auto c = static_cast<unsigned char>(v.instance[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.instance.size() && static_cast<unsigned char>(v.instance[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.source_context.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.source_context.size(); ++i) { const auto c = static_cast<unsigned char>(v.source_context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.source_context.size() && static_cast<unsigned char>(v.source_context[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.message_id.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.message_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.message_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.message_id.size() && static_cast<unsigned char>(v.message_id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline OAMessagesAgentApplicationsListArguments decode_oa_messages_agent_applications_list_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesAgentApplicationsListArguments v;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (false) {
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    return v;
+}
+
 inline OABoxChatsOpenArguments decode_oa_box_chats_open_arguments(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -9670,6 +10178,111 @@ inline OAMessagesPersonTurnResult decode_oa_messages_person_turn_result(Reader& 
     return v;
 }
 
+inline OAMessagesTurnActivityResult decode_oa_messages_turn_activity_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesTurnActivityResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_turn_wake_result(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAMessagesInterruptTurnResult decode_oa_messages_interrupt_turn_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesInterruptTurnResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_stop_result(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAMessagesAgentApplicationsListResult decode_oa_messages_agent_applications_list_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAMessagesAgentApplicationsListResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_agent_applications(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
 inline OABoxChatsOpenResult decode_oa_box_chats_open_result(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -9866,6 +10479,21 @@ template <> inline RemoteOrigin from_json<RemoteOrigin>(std::string_view data) {
     detail::Reader r{data};
     r.skip_ws();
     RemoteOrigin v = detail::decode_remote_origin(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const ServiceEvent& v) {
+    std::string out;
+    detail::enc_service_event(out, v, 0);
+    return out;
+}
+
+template <> inline ServiceEvent from_json<ServiceEvent>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    ServiceEvent v = detail::decode_service_event(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
     return v;
@@ -10121,6 +10749,21 @@ template <> inline AgentApplication from_json<AgentApplication>(std::string_view
     detail::Reader r{data};
     r.skip_ws();
     AgentApplication v = detail::decode_agent_application(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const AgentApplications& v) {
+    std::string out;
+    detail::enc_agent_applications(out, v, 0);
+    return out;
+}
+
+template <> inline AgentApplications from_json<AgentApplications>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    AgentApplications v = detail::decode_agent_applications(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
     return v;
@@ -10508,19 +11151,34 @@ inline std::string service_name(std::string_view frame){return detail::service_p
 struct FrameExchanger{virtual ~FrameExchanger()=default;virtual std::string exchange_frame(std::string_view frame)=0;};
 struct ServiceError:std::runtime_error{std::string code,message;ServiceError(std::string c,std::string m):std::runtime_error(m.empty()?c:m),code(c),message(m){}};
 namespace detail {
+// The bytes the encoder writes in place of a request's closing LF and } when
+// it carries timeout_ms, up to the value, and the closing bytes: the
+// depth-zero envelope writes timeout_ms last.
+inline const std::pair<std::string,std::string>& service_timed(){
+ static const std::pair<std::string,std::string> parts=[]{
+  OAServiceFrame v;v.version=1;v.service="a.b/c@1";v.method="M";v.arguments="{}";
+  std::string plain,timed;enc_oa_service_frame(plain,v,0);v.timeout_ms=0;enc_oa_service_frame(timed,v,0);
+  const auto cut=plain.size()-2;
+  if(plain.size()<2||plain.compare(cut,2,"\n}")!=0||timed.compare(0,cut,plain,0,cut)!=0||timed.size()<cut+3||timed.compare(timed.size()-3,3,"0\n}")!=0)throw DispatchError("malformed");
+  return std::pair<std::string,std::string>(timed.substr(cut,timed.size()-3-cut),timed.substr(timed.size()-2));
+ }();
+ return parts;
+}
+// Rebuilds the one encoded request with the remaining milliseconds when the
+// transport writes it to a peer that reads timeout_ms.
 struct ServiceRetime {
- OAServiceFrame& request;
+ std::string_view frame;
  void operator()(std::uint32_t remaining_ms,std::string& rebuilt) const {
-  request.timeout_ms=remaining_ms;
-  rebuilt.clear();
-  enc_oa_service_frame(rebuilt,request,0);
-  service_payload(rebuilt);
+  const auto& [insert,tail]=service_timed();
+  if(frame.size()<tail.size()||frame.substr(frame.size()-tail.size())!=tail)throw DispatchError("malformed");
+  rebuilt.assign(frame.data(),frame.size()-tail.size());
+  rebuilt+=insert;rebuilt+=std::to_string(remaining_ms);rebuilt+=tail;
  }
 };
 template<class Transport,class Access=::abstraction::ipc::detail::GeneratedFrameCall>
-auto exchange_service_frame(Transport& transport,std::string_view frame,OAServiceFrame& request,int)
- -> decltype(Access::exchange(transport,frame,ServiceRetime{request})) {
- return Access::exchange(transport,frame,ServiceRetime{request});
+auto exchange_service_frame(Transport& transport,std::string_view frame,OAServiceFrame&,int)
+ -> decltype(Access::exchange(transport,frame,ServiceRetime{frame})) {
+ return Access::exchange(transport,frame,ServiceRetime{frame});
 }
 template<class Transport>
 decltype(auto) exchange_service_frame(Transport& transport,std::string_view frame,OAServiceFrame&,long) {
@@ -10625,6 +11283,16 @@ inline bool description_supports(const std::map<std::string,std::string>& argume
 	return capability != arguments.end() && capability->second == "true";
 }
 }
+
+namespace detail {
+// The transport with its own time limit widened by wait_ms, the time the
+// receiver may hold this call's reply, when it offers with_call_wait as
+// ipc::FrameTransport does; any other transport is used as it is.
+template<class Transport>
+auto with_call_wait(Transport& transport,std::int64_t wait_ms,int)->decltype(transport.with_call_wait(std::uint32_t{})){return transport.with_call_wait(wait_ms<=0?0u:wait_ms>std::int64_t(UINT32_MAX)?UINT32_MAX:std::uint32_t(wait_ms));}
+template<class Transport>
+Transport& with_call_wait(Transport& transport,std::int64_t,long){return transport;}
+}  // namespace detail
 struct Messages{virtual ~Messages()=default;
 virtual ObserveDeliveryResult observe_delivery(const MessageRef& reference,const std::string& pairing_epoch)=0;
 virtual InboxPage inboxes_for_person(const std::string& cursor)=0;
@@ -10644,6 +11312,9 @@ virtual StopResult stop_for_person(const std::string& message_id)=0;
 virtual FullToolsResult request_full_tools(const std::string& instance,const std::string& source_context,const FullToolsRequest& request)=0;
 virtual TurnWakeResult turn_wake(const std::string& instance,const std::string& source_context,const std::string& wake)=0;
 virtual TurnWakeResult person_turn(const std::string& instance,const std::string& source_context)=0;
+virtual TurnWakeResult turn_activity(const std::string& instance,const std::string& source_context,const std::string& activity)=0;
+virtual StopResult interrupt_turn(const std::string& instance,const std::string& source_context,const std::string& message_id)=0;
+virtual AgentApplications agent_applications_list()=0;
 virtual LoopPage loops_for_person_with_cursor(const std::optional<std::string>&){return loops_for_person();}
 virtual ChatInboxChange inbox_open_chat_with_predecessor(const std::string& instance,const std::string& source_context,const std::string& status,const ChatBinding& binding,const std::optional<std::string>&){return inbox_open_chat(instance,source_context,status,binding);}
 virtual TurnWakeResult turn_wake_with_blocked(const std::string& instance,const std::string& source_context,const std::string& wake,const std::optional<std::string>&){return turn_wake(instance,source_context,wake);}
@@ -10657,13 +11328,13 @@ MessagesClient with_description(const EndpointDescription& description)const{Mes
 ObserveDeliveryResult observe_delivery(const MessageRef& reference,const std::string& pairing_epoch)override{detail::OAMessagesObserveDeliveryArguments args;
 args.reference=reference;
 args.pairing_epoch=pairing_epoch;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ObserveDelivery";detail::enc_oa_messages_observe_delivery_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ObserveDelivery";detail::enc_oa_messages_observe_delivery_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_observe_delivery_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 InboxPage inboxes_for_person(const std::string& cursor)override{detail::OAMessagesInboxesForPersonArguments args;
 args.cursor=cursor;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxesForPerson";detail::enc_oa_messages_inboxes_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxesForPerson";detail::enc_oa_messages_inboxes_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inboxes_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10674,21 +11345,21 @@ if(cursor)args.cursor=*cursor;
 return send_loops_for_person(args);}
 private:
 LoopPage send_loops_for_person(const detail::OAMessagesLoopsForPersonArguments& args){
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="LoopsForPerson";detail::enc_oa_messages_loops_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="LoopsForPerson";detail::enc_oa_messages_loops_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_loops_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 public:
 LoopEditResult set_loop_replies_for_person(const LoopRepliesEdit& edit)override{detail::OAMessagesSetLoopRepliesForPersonArguments args;
 args.edit=edit;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="SetLoopRepliesForPerson";detail::enc_oa_messages_set_loop_replies_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="SetLoopRepliesForPerson";detail::enc_oa_messages_set_loop_replies_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_set_loop_replies_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 LoopEditResult continue_loop_for_person(const std::string& conversation,const std::string& stop)override{detail::OAMessagesContinueLoopForPersonArguments args;
 args.conversation=conversation;
 args.stop=stop;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ContinueLoopForPerson";detail::enc_oa_messages_continue_loop_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ContinueLoopForPerson";detail::enc_oa_messages_continue_loop_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_continue_loop_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10707,7 +11378,7 @@ if(predecessor)args.predecessor=*predecessor;
 return send_inbox_open_chat(args);}
 private:
 ChatInboxChange send_inbox_open_chat(const detail::OAMessagesInboxOpenChatArguments& args){
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxOpenChat";detail::enc_oa_messages_inbox_open_chat_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxOpenChat";detail::enc_oa_messages_inbox_open_chat_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inbox_open_chat_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10716,7 +11387,7 @@ SendResult send_chat(const std::string& instance,const std::string& source_conte
 args.instance=instance;
 args.source_context=source_context;
 args.request=request;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="SendChat";detail::enc_oa_messages_send_chat_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="SendChat";detail::enc_oa_messages_send_chat_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_send_chat_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10724,7 +11395,7 @@ PrepareResult prepare(const std::string& instance,const std::string& source_cont
 args.instance=instance;
 args.source_context=source_context;
 args.request=request;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Prepare";detail::enc_oa_messages_prepare_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Prepare";detail::enc_oa_messages_prepare_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_prepare_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10733,7 +11404,7 @@ args.instance=instance;
 args.source_context=source_context;
 args.message_id=message_id;
 args.body=body;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Reply";detail::enc_oa_messages_reply_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Reply";detail::enc_oa_messages_reply_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_reply_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10741,13 +11412,13 @@ InboxChange inbox_open(const std::string& instance,const std::string& context,co
 args.instance=instance;
 args.context=context;
 args.status=status;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxOpen";detail::enc_oa_messages_inbox_open_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxOpen";detail::enc_oa_messages_inbox_open_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inbox_open_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 InboxPage inboxes_list(const InboxQuery& query)override{detail::OAMessagesInboxesListArguments args;
 args.query=query;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxesList";detail::enc_oa_messages_inboxes_list_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InboxesList";detail::enc_oa_messages_inboxes_list_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_inboxes_list_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10755,7 +11426,7 @@ SendResult send(const std::string& instance,const std::string& source_context,co
 args.instance=instance;
 args.source_context=source_context;
 args.request=request;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Send";detail::enc_oa_messages_send_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Send";detail::enc_oa_messages_send_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_send_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10766,19 +11437,19 @@ args.view=view;
 args.after=after;
 args.revision=revision;
 args.wait_ms=wait_ms;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Wait";detail::enc_oa_messages_wait_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
-auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_wait_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="Wait";detail::enc_oa_messages_wait_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
+auto&& waiting=detail::with_call_wait(transport_,args.wait_ms,0);auto response=detail::exchange_service_frame(waiting,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_wait_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 Page read_for_person(const std::string& message_id)override{detail::OAMessagesReadForPersonArguments args;
 args.message_id=message_id;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ReadForPerson";detail::enc_oa_messages_read_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="ReadForPerson";detail::enc_oa_messages_read_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_read_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 StopResult stop_for_person(const std::string& message_id)override{detail::OAMessagesStopForPersonArguments args;
 args.message_id=message_id;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="StopForPerson";detail::enc_oa_messages_stop_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="StopForPerson";detail::enc_oa_messages_stop_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_stop_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10786,7 +11457,7 @@ FullToolsResult request_full_tools(const std::string& instance,const std::string
 args.instance=instance;
 args.source_context=source_context;
 args.request=request;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="RequestFullTools";detail::enc_oa_messages_request_full_tools_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="RequestFullTools";detail::enc_oa_messages_request_full_tools_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_request_full_tools_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10803,7 +11474,7 @@ args.blocked=blocked;
 return send_turn_wake(args);}
 private:
 TurnWakeResult send_turn_wake(const detail::OAMessagesTurnWakeArguments& args){
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="TurnWake";detail::enc_oa_messages_turn_wake_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="TurnWake";detail::enc_oa_messages_turn_wake_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_turn_wake_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -10811,8 +11482,29 @@ public:
 TurnWakeResult person_turn(const std::string& instance,const std::string& source_context)override{detail::OAMessagesPersonTurnArguments args;
 args.instance=instance;
 args.source_context=source_context;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="PersonTurn";detail::enc_oa_messages_person_turn_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="PersonTurn";detail::enc_oa_messages_person_turn_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_person_turn_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+TurnWakeResult turn_activity(const std::string& instance,const std::string& source_context,const std::string& activity)override{detail::OAMessagesTurnActivityArguments args;
+args.instance=instance;
+args.source_context=source_context;
+args.activity=activity;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="TurnActivity";detail::enc_oa_messages_turn_activity_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_turn_activity_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+StopResult interrupt_turn(const std::string& instance,const std::string& source_context,const std::string& message_id)override{detail::OAMessagesInterruptTurnArguments args;
+args.instance=instance;
+args.source_context=source_context;
+args.message_id=message_id;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="InterruptTurn";detail::enc_oa_messages_interrupt_turn_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_interrupt_turn_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+AgentApplications agent_applications_list()override{detail::OAMessagesAgentApplicationsListArguments args;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/messages@1";v.method="AgentApplicationsList";detail::enc_oa_messages_agent_applications_list_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_messages_agent_applications_list_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 };
@@ -10822,7 +11514,7 @@ struct MessagesDispatcher:FrameWriter,FrameExchanger{Messages&handler;explicit M
 template<class H,class=decltype(static_cast<Messages&>(*static_cast<H*>(nullptr)))>explicit MessagesDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/messages@1",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:d0368dd619a1758a44a2bffa4d0342e0f01599ad26d9b233a0270c352cdc9ade";}
+std::string describe_service_definition_hash()const{return "sha256:0828beb62df1d768411b107750f6a6d86a5750dd6e4e47443709e144507e6c22";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/messages@1")throw DispatchError("unknown_service");
 if(v.method=="ObserveDelivery"){
@@ -10860,6 +11552,12 @@ throw DispatchError("wrong_mode");}
 if(v.method=="TurnWake"){
 throw DispatchError("wrong_mode");}
 if(v.method=="PersonTurn"){
+throw DispatchError("wrong_mode");}
+if(v.method=="TurnActivity"){
+throw DispatchError("wrong_mode");}
+if(v.method=="InterruptTurn"){
+throw DispatchError("wrong_mode");}
+if(v.method=="AgentApplicationsList"){
 throw DispatchError("wrong_mode");}
 throw DispatchError("unknown_method");}
 std::string exchange_frame(std::string_view frame)override{return exchange_frame(frame,nullptr);}
@@ -10905,6 +11603,12 @@ if(v.method=="TurnWake"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_turn_wake_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_turn_wake(args);return detail::service_reply(v,payload);}
 if(v.method=="PersonTurn"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_person_turn_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_person_turn(args);return detail::service_reply(v,payload);}
+if(v.method=="TurnActivity"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_turn_activity_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_turn_activity(args);return detail::service_reply(v,payload);}
+if(v.method=="InterruptTurn"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_interrupt_turn_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_interrupt_turn(args);return detail::service_reply(v,payload);}
+if(v.method=="AgentApplicationsList"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_messages_agent_applications_list_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_agent_applications_list(args);return detail::service_reply(v,payload);}
 throw ServiceError("unknown_method","");}catch(const ServiceError&e){return detail::service_reply(v,"",&e);}catch(const Refusal&e){ServiceError error(e.word,"");return detail::service_reply(v,"",&error);}
 }
 private:
@@ -11106,6 +11810,40 @@ value.value=result;
 Raw payload;detail::enc_oa_messages_person_turn_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_person_turn_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
 }catch(...){throw ServiceError("invalid_result","");}
 }
+Raw invoke_turn_activity(const detail::OAMessagesTurnActivityArguments&args){
+TurnWakeResult result{};
+try{
+result=handler.turn_activity(args.instance,args.source_context,args.activity);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAMessagesTurnActivityResult value;
+value.value=result;
+Raw payload;detail::enc_oa_messages_turn_activity_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_turn_activity_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_interrupt_turn(const detail::OAMessagesInterruptTurnArguments&args){
+StopResult result{};
+try{
+result=handler.interrupt_turn(args.instance,args.source_context,args.message_id);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAMessagesInterruptTurnResult value;
+value.value=result;
+Raw payload;detail::enc_oa_messages_interrupt_turn_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_interrupt_turn_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_agent_applications_list(const detail::OAMessagesAgentApplicationsListArguments&args){
+(void)args;
+AgentApplications result{};
+try{
+result=handler.agent_applications_list();
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAMessagesAgentApplicationsListResult value;
+value.value=result;
+Raw payload;detail::enc_oa_messages_agent_applications_list_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_messages_agent_applications_list_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
 private:
 void* ready_self_=nullptr;
 bool(*ready_hook_)(void*,std::string&)=nullptr;
@@ -11120,26 +11858,26 @@ virtual BoxChatReply close(const std::string& chat_id)=0;
 template<class Transport>struct BoxChatsClient:BoxChats{Transport& transport_;explicit BoxChatsClient(Transport&t):transport_(t){}
 BoxChatReply open(const std::string& chat_id)override{detail::OABoxChatsOpenArguments args;
 args.chat_id=chat_id;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="Open";detail::enc_oa_box_chats_open_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="Open";detail::enc_oa_box_chats_open_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_box_chats_open_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 BoxChatsResult retain_chats(const std::vector<BoxChat>& chats,const bool& complete)override{detail::OABoxChatsRetainChatsArguments args;
 args.chats=chats;
 args.complete=complete;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="RetainChats";detail::enc_oa_box_chats_retain_chats_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="RetainChats";detail::enc_oa_box_chats_retain_chats_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_box_chats_retain_chats_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 BoxChatReply call_tool(const BoxChatCall& call)override{detail::OABoxChatsCallToolArguments args;
 args.call=call;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="CallTool";detail::enc_oa_box_chats_call_tool_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="CallTool";detail::enc_oa_box_chats_call_tool_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_box_chats_call_tool_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 BoxChatReply close(const std::string& chat_id)override{detail::OABoxChatsCloseArguments args;
 args.chat_id=chat_id;
-detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="Close";detail::enc_oa_box_chats_close_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="Close";detail::enc_oa_box_chats_close_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);Raw().swap(v.arguments);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_box_chats_close_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
@@ -11255,6 +11993,13 @@ inline std::string encode_remote_origin_at(const RemoteOrigin& v,int depth){deta
 }  // namespace detail
 inline std::string encode_remote_origin(const RemoteOrigin& v){return detail::encode_remote_origin_at(v,0)+"\n";}
 inline RemoteOrigin decode_remote_origin(std::string_view in){std::size_t n=0;auto v=detail::decode_remote_origin_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline ServiceEvent decode_service_event_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_service_event(r);consumed=r.pos;return v;}
+inline std::string encode_service_event_at(const ServiceEvent& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_service_event(out,v,depth);std::size_t n=0;decode_service_event_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_service_event(const ServiceEvent& v){return detail::encode_service_event_at(v,0)+"\n";}
+inline ServiceEvent decode_service_event(std::string_view in){std::size_t n=0;auto v=detail::decode_service_event_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline MessageRef decode_message_ref_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_message_ref(r);consumed=r.pos;return v;}
@@ -11374,6 +12119,13 @@ inline std::string encode_agent_application_at(const AgentApplication& v,int dep
 }  // namespace detail
 inline std::string encode_agent_application(const AgentApplication& v){return detail::encode_agent_application_at(v,0)+"\n";}
 inline AgentApplication decode_agent_application(std::string_view in){std::size_t n=0;auto v=detail::decode_agent_application_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline AgentApplications decode_agent_applications_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_agent_applications(r);consumed=r.pos;return v;}
+inline std::string encode_agent_applications_at(const AgentApplications& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_agent_applications(out,v,depth);std::size_t n=0;decode_agent_applications_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_agent_applications(const AgentApplications& v){return detail::encode_agent_applications_at(v,0)+"\n";}
+inline AgentApplications decode_agent_applications(std::string_view in){std::size_t n=0;auto v=detail::decode_agent_applications_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline ProgramChats decode_program_chats_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_program_chats(r);consumed=r.pos;return v;}

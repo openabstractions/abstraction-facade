@@ -1,0 +1,9 @@
+[package]
+name = "abstraction-facade-distribution"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Generated OpenAbstractions distribution inputs"
+
+[lib]
+path = "../rs/abstraction/facade/distribution/rec.rs"

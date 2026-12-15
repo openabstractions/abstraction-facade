@@ -33,8 +33,9 @@ explicit machine.
 - Records queue at once and reach the service from the writer's thread, with
   the facade's retry, rebind and gap record. `log::logger().flush()` waits up
   to the write timeout for the queue.
-- With no runtime, `start` returns the facade's resolution error and installs
-  nothing.
+- With no runtime, `start` still returns the `Started` handle at once.
+  `Started::check` returns the facade's resolution error, and closing reports
+  the records that were not delivered.
 - When the program already set a `log` logger, `start` still returns the
   `Started` handle and writes one WARN record, `log bridge not installed`.
 

@@ -10,6 +10,10 @@ import "log/slog"
 
 import "context"
 
+import "reflect"
+
+import "unsafe"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -3168,6 +3172,9 @@ type reader struct {
 	// before provenEnd; a nested value with a limit at least as large is
 	// no larger and is not scanned again.
 	proven, provenEnd int
+	// secret is the clear of the call this reader reads for, in a call that
+	// sends or receives a secret field.
+	secret *secretFrames
 }
 
 func (r *reader) depthLimit() int {
@@ -3224,9 +3231,15 @@ func (r *reader) str() (string, error) {
 	}
 	end := r.pos
 	if !escaped {
+		if r.secret != nil {
+			return secretString(r.secret.own(append([]byte(nil), r.buf[start:end-1]...))), nil
+		}
 		return string(r.buf[start : end-1]), nil
 	}
 	out := make([]byte, 0, end-1-start)
+	if r.secret != nil {
+		r.secret.own(out)
+	}
 	for r.pos = start; r.pos < end-1; {
 		if r.buf[r.pos] != '\\' {
 			out = append(out, r.buf[r.pos])
@@ -3238,6 +3251,9 @@ func (r *reader) str() (string, error) {
 		}
 	}
 	r.pos = end
+	if r.secret != nil {
+		return secretString(out), nil
+	}
 	return string(out), nil
 }
 
@@ -3543,6 +3559,14 @@ func (r *reader) rawValue() (Raw, error) {
 	start := r.pos
 	if err := r.skipValue(); err != nil {
 		return "", err
+	}
+	// An envelope's members sit at depth 1 and a payload decodes from depth 1,
+	// so only an envelope's arguments or payload is read in place.
+	if r.secret != nil {
+		if r.depth == 1 {
+			return secretRaw(r.buf[start:r.pos]), nil
+		}
+		return Raw(secretString(r.secret.own(append([]byte(nil), r.buf[start:r.pos]...)))), nil
 	}
 	return Raw(r.buf[start:r.pos]), nil
 }
@@ -7365,13 +7389,233 @@ func refusalRank(word string) int {
 	return -1
 }
 
+// secretWord is at least the length of every field name and enum word a
+// secret call encodes, and of every number or timestamp.
+const secretWord = 64
+
+const secretIndent = 2
+
+// secretFrames is the transport of one call that sends or receives a secret
+// field. It keeps the call's arguments, its frame, every frame a timed or
+// parked send builds and every reply, which the call's readers read in place,
+// and every buffer those readers make. clear zeroes them when the call
+// returns, after its last send; a call that answers keeps what its readers
+// made, which is the caller's own copy of the answer.
+type secretFrames struct {
+	transport interface{}
+	kept      [][]byte
+	decoded   [][]byte
+	answered  bool
+}
+
+func (t *secretFrames) keep(b []byte, err error) ([]byte, error) {
+	if b != nil {
+		t.kept = append(t.kept, b)
+	}
+	return b, err
+}
+
+// own keeps b, a buffer one of the call's readers made, for the clear of a
+// call that does not answer.
+func (t *secretFrames) own(b []byte) []byte {
+	t.decoded = append(t.decoded, b[:cap(b)])
+	return b
+}
+
+// buffer is a buffer of capacity n that the call keeps. An encoder that writes
+// at most n bytes into it leaves no other copy behind.
+func (t *secretFrames) buffer(n int) []byte {
+	b := make([]byte, 0, n)
+	t.kept = append(t.kept, b[:n])
+	return b
+}
+
+// encoded is out, which an encoder wrote starting from buf. An encoder that
+// outgrew buf left its earlier arrays to the collector, where no clear
+// reaches them; out is kept as well. secretSize keeps that from happening, and
+// the generator's test build fails any secret encoding that outgrows buf.
+func (t *secretFrames) encoded(buf, out []byte) []byte {
+	if cap(out) > 0 && unsafe.SliceData(out) != unsafe.SliceData(buf) {
+		t.kept = append(t.kept, out[:cap(out)])
+	}
+	return out
+}
+
+// secretSize is at least the encoded size of v at depth: every string byte as
+// an escape, every byte slice as base64, and every field name, enum word,
+// number or timestamp as secretWord bytes.
+func secretSize(v reflect.Value, depth int) int {
+	line := 4 + secretIndent*(depth+1)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if v.IsNil() {
+			return 4
+		}
+		return secretSize(v.Elem(), depth)
+	case reflect.String:
+		return 2 + 6*v.Len()
+	case reflect.Slice, reflect.Array:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return 2 + 4*((v.Len()+2)/3)
+		}
+		n := 3 + secretIndent*depth
+		for i := 0; i < v.Len(); i++ {
+			n += line + secretSize(v.Index(i), depth+1)
+		}
+		return n
+	case reflect.Map:
+		n := 3 + secretIndent*depth
+		for it := v.MapRange(); it.Next(); {
+			n += line + secretSize(it.Key(), depth+1) + secretSize(it.Value(), depth+1)
+		}
+		return n
+	case reflect.Struct:
+		if v.Type().PkgPath() == "time" {
+			break
+		}
+		n := 3 + secretIndent*depth
+		for i := 0; i < v.NumField(); i++ {
+			n += line + 2 + secretWord + secretSize(v.Field(i), depth+1)
+		}
+		return n
+	}
+	return 2 + secretWord
+}
+
+// secretFrameBuffer is a buffer the call keeps for v's frame when t is a
+// secret call's transport, and nil for any other.
+func secretFrameBuffer(t interface{}, v *oaServiceFrame) []byte {
+	if s := secretOf(t); s != nil {
+		return s.buffer(secretSize(reflect.ValueOf(*v), 0))
+	}
+	return nil
+}
+
+// appendBinary writes value into out as a quoted base64 string, with no copy
+// of its own.
+func appendBinary(out []byte, value []byte) []byte {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	out = append(reserve(out, 2+4*((len(value)+2)/3)), '"')
+	for i := 0; i < len(value); i += 3 {
+		n := len(value) - i
+		v := uint32(value[i]) << 16
+		if n > 1 {
+			v |= uint32(value[i+1]) << 8
+		}
+		if n > 2 {
+			v |= uint32(value[i+2])
+		}
+		out = append(out, alphabet[v>>18], alphabet[(v>>12)&63])
+		if n > 1 {
+			out = append(out, alphabet[(v>>6)&63])
+		} else {
+			out = append(out, '=')
+		}
+		if n > 2 {
+			out = append(out, alphabet[v&63])
+		} else {
+			out = append(out, '=')
+		}
+	}
+	return append(out, '"')
+}
+
+func (t *secretFrames) clear() {
+	for _, b := range t.kept {
+		clear(b)
+	}
+	if !t.answered {
+		for _, b := range t.decoded {
+			clear(b)
+		}
+	}
+}
+
+func (t *secretFrames) ExchangeFrame(frame []byte) ([]byte, error) {
+	x, ok := t.transport.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return t.keep(x.ExchangeFrame(frame))
+}
+
+func (t *secretFrames) ExchangeFrameTimed(frame []byte, timed func(int64) ([]byte, error)) ([]byte, error) {
+	x, ok := t.transport.(interface {
+		ExchangeFrameTimed([]byte, func(int64) ([]byte, error)) ([]byte, error)
+	})
+	if !ok {
+		return t.ExchangeFrame(frame)
+	}
+	return t.keep(x.ExchangeFrameTimed(frame, func(ms int64) ([]byte, error) { return t.keep(timed(ms)) }))
+}
+
+func (t *secretFrames) ExchangeFrameParked(frame []byte, timed func(int64) ([]byte, error), parked func(*int64) ([]byte, error)) ([]byte, bool, error) {
+	x, ok := t.transport.(interface {
+		ExchangeFrameParked([]byte, func(int64) ([]byte, error), func(*int64) ([]byte, error)) ([]byte, bool, error)
+	})
+	if !ok {
+		reply, err := t.ExchangeFrameTimed(frame, timed)
+		return reply, false, err
+	}
+	reply, expired, err := x.ExchangeFrameParked(frame, func(ms int64) ([]byte, error) { return t.keep(timed(ms)) }, func(ms *int64) ([]byte, error) { return t.keep(parked(ms)) })
+	t.keep(reply, nil)
+	return reply, expired, err
+}
+
+// secretOf is the secretFrames a client exchange sends through, or nil.
+func secretOf(t interface{}) *secretFrames {
+	s, _ := t.(*secretFrames)
+	return s
+}
+
+// secretRaw is b, a buffer the call keeps, as a Raw without a copy, so the
+// clear reaches every byte the frame's arguments or a reply's payload holds.
+// Zeroing the bytes behind that string is safe: nothing keeps the frame, its
+// arguments or the timed callback after the call returns.
+func secretRaw(b []byte) Raw {
+	return Raw(secretString(b))
+}
+
+// secretString is b as a string without a copy. Zeroing the bytes behind it is
+// safe only because nothing keeps such a string after a call that does not
+// answer.
+func secretString(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+func secretBytes(s string) []byte {
+	return unsafe.Slice(unsafe.StringData(s), len(s))
+}
+
+// secretPayloadBytes is a reply's payload as bytes: in place for a secret
+// call, a copy for any other.
+func secretPayloadBytes(payload Raw, secret *secretFrames) []byte {
+	if secret != nil {
+		return secretBytes(payload)
+	}
+	return []byte(payload)
+}
+
+// secretError keeps a copy of a service error's code alone: a call that
+// carries a secret passes on no text from the service.
+func secretError(err error) error {
+	if se, ok := err.(*ServiceError); ok && se != nil {
+		return &ServiceError{Code: ServiceErrorCode(append([]byte(nil), se.Code...))}
+	}
+	return err
+}
+
 // A transport consumes or copies frames before returning. WriteFrame is one-way.
 type FrameWriter interface{ WriteFrame(frame []byte) error }
 type DispatchError string
 
-func (e DispatchError) Error() string { return string(e) }
-func servicePayload(frame []byte) (*oaServiceFrame, error) {
-	r := &reader{buf: frame}
+func (e DispatchError) Error() string                      { return string(e) }
+func servicePayload(frame []byte) (*oaServiceFrame, error) { return secretPayload(frame, false, nil) }
+func secretPayload(frame []byte, allowPark bool, secret *secretFrames) (*oaServiceFrame, error) {
+	r := &reader{buf: frame, secret: secret}
 	r.ws()
 	v, err := r.decodeOAServiceFrame()
 	if err != nil {
@@ -7460,8 +7704,8 @@ func exchangeTimed(t interface{}, frame []byte, v oaServiceFrame) ([]byte, error
 				}
 			}()
 			v.TimeoutMs = &ms
-			out = encOAServiceFrame(nil, &v, 0)
-			if _, err = servicePayload(out); err != nil {
+			out = encOAServiceFrame(secretFrameBuffer(t, &v), &v, 0)
+			if _, err = secretPayload(out, false, secretOf(t)); err != nil {
 				return nil, err
 			}
 			return out, nil
@@ -7494,7 +7738,10 @@ func (e *ServiceError) Error() string {
 	return string(e.Code)
 }
 func serviceResponse(frame []byte, service, method string) (Raw, error) {
-	r := &reader{buf: frame}
+	return secretResponse(frame, service, method, nil)
+}
+func secretResponse(frame []byte, service, method string, secret *secretFrames) (Raw, error) {
+	r := &reader{buf: frame, secret: secret}
 	r.ws()
 	v, err := r.decodeOAServiceReply()
 	if err != nil {
@@ -7511,7 +7758,7 @@ func serviceResponse(frame []byte, service, method string) (Raw, error) {
 		return "", DispatchError("mismatched_response")
 	}
 	if !v.Ok {
-		r = &reader{buf: []byte(v.Payload), depth: 1}
+		r = &reader{buf: secretPayloadBytes(v.Payload, secret), depth: 1, secret: secret}
 		r.ws()
 		e, err := r.decodeOAServiceError()
 		if err != nil {
@@ -7941,6 +8188,41 @@ func (c contextTransport) WriteFrame(frame []byte) error {
 	return t.WriteFrame(frame)
 }
 
+// withCallWait is t with its own time limit widened by wait, the time the
+// receiver may hold this call's reply: a transport offering WithCallWait, as
+// listen.FrameClient does, gains the wait; any other is unchanged, and the
+// caller's context deadline stays the whole budget.
+func withCallWait(t interface{}, wait time.Duration) interface{} {
+	if w, ok := t.(interface{ WithCallWait(time.Duration) any }); ok && wait > 0 {
+		return w.WithCallWait(wait)
+	}
+	return t
+}
+func (c contextTransport) WithCallWait(wait time.Duration) any {
+	return contextTransport{transport: withCallWait(c.transport, wait), ctx: c.ctx}
+}
+
+// ListRestart is a list helper's report of a gap after it gave items: the next
+// step reads the list again from its first item. Drop what this reading gave.
+type ListRestart struct{ Service, Method string }
+
+func (e *ListRestart) Error() string {
+	return e.Service + " " + e.Method + ": the list restarts after a gap"
+}
+
+// ListRefusal ends a list helper when a page answers Outcome, which is neither
+// the list's page word nor gap, or "stalled": a page whose next cursor is the
+// one just asked for, or a gap directly after a restart. Page is that page
+// record.
+type ListRefusal struct {
+	Service, Method, Outcome string
+	Page                     interface{}
+}
+
+func (e *ListRefusal) Error() string {
+	return e.Service + " " + e.Method + ": list refused: " + e.Outcome
+}
+
 type MachineControl interface {
 	StartOffer(request MachineRequestIdentity, invitationAddress string, preparation MachinePreparation) (MachineStart, error)
 	Enter(request MachineRequestIdentity, code string, preparation MachinePreparation) (MachineStart, error)
@@ -8015,22 +8297,28 @@ func (c *MachineControlClient) StartOffer(request MachineRequestIdentity, invita
 		}
 	}()
 	args := oaMachineControlStartOfferArguments{Request: request, InvitationAddress: invitationAddress, Preparation: preparation}
-	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/machines@1", Method: "StartOffer", Arguments: Raw(encOAMachineControlStartOfferArguments(nil, &args, 1))}
-	frame := encOAServiceFrame(nil, &v, 0)
-	if _, err = servicePayload(frame); err != nil {
+	secret := &secretFrames{transport: c.transport}
+	defer secret.clear()
+	defer func() { err = secretError(err) }()
+	buf := secret.buffer(secretSize(reflect.ValueOf(args), 1))
+	arguments := secret.encoded(buf, encOAMachineControlStartOfferArguments(buf, &args, 1))
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/machines@1", Method: "StartOffer", Arguments: secretRaw(arguments)}
+	buf = secretFrameBuffer(secret, &v)
+	frame := secret.encoded(buf, encOAServiceFrame(buf, &v, 0))
+	if _, err = secretPayload(frame, false, secret); err != nil {
 		return
 	}
 	var response []byte
-	response, err = exchangeTimed(c.transport, frame, v)
+	response, err = exchangeTimed(secret, frame, v)
 	if err != nil {
 		return
 	}
 	var payload Raw
-	payload, err = serviceResponse(response, v.Service, v.Method)
+	payload, err = secretResponse(response, v.Service, v.Method, secret)
 	if err != nil {
 		return
 	}
-	r := &reader{buf: []byte(payload), depth: 1}
+	r := &reader{buf: secretBytes(payload), depth: 1, secret: secret}
 	r.ws()
 	var decoded *oaMachineControlStartOfferResult
 	decoded, err = r.decodeOAMachineControlStartOfferResult()
@@ -8044,6 +8332,7 @@ func (c *MachineControlClient) StartOffer(request MachineRequestIdentity, invita
 		return
 	}
 	result = decoded.Value
+	secret.answered = true
 	return
 }
 func (c *MachineControlClient) Enter(request MachineRequestIdentity, code string, preparation MachinePreparation) (result MachineStart, err error) {
@@ -8057,22 +8346,28 @@ func (c *MachineControlClient) Enter(request MachineRequestIdentity, code string
 		}
 	}()
 	args := oaMachineControlEnterArguments{Request: request, Code: code, Preparation: preparation}
-	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/machines@1", Method: "Enter", Arguments: Raw(encOAMachineControlEnterArguments(nil, &args, 1))}
-	frame := encOAServiceFrame(nil, &v, 0)
-	if _, err = servicePayload(frame); err != nil {
+	secret := &secretFrames{transport: c.transport}
+	defer secret.clear()
+	defer func() { err = secretError(err) }()
+	buf := secret.buffer(secretSize(reflect.ValueOf(args), 1))
+	arguments := secret.encoded(buf, encOAMachineControlEnterArguments(buf, &args, 1))
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/machines@1", Method: "Enter", Arguments: secretRaw(arguments)}
+	buf = secretFrameBuffer(secret, &v)
+	frame := secret.encoded(buf, encOAServiceFrame(buf, &v, 0))
+	if _, err = secretPayload(frame, false, secret); err != nil {
 		return
 	}
 	var response []byte
-	response, err = exchangeTimed(c.transport, frame, v)
+	response, err = exchangeTimed(secret, frame, v)
 	if err != nil {
 		return
 	}
 	var payload Raw
-	payload, err = serviceResponse(response, v.Service, v.Method)
+	payload, err = secretResponse(response, v.Service, v.Method, secret)
 	if err != nil {
 		return
 	}
-	r := &reader{buf: []byte(payload), depth: 1}
+	r := &reader{buf: secretBytes(payload), depth: 1, secret: secret}
 	r.ws()
 	var decoded *oaMachineControlEnterResult
 	decoded, err = r.decodeOAMachineControlEnterResult()
@@ -8086,6 +8381,7 @@ func (c *MachineControlClient) Enter(request MachineRequestIdentity, code string
 		return
 	}
 	result = decoded.Value
+	secret.answered = true
 	return
 }
 func (c *MachineControlClient) Observe(operationID, after string, waitMs int64) (result MachineObservation, err error) {
@@ -8105,7 +8401,7 @@ func (c *MachineControlClient) Observe(operationID, after string, waitMs int64) 
 		return
 	}
 	var response []byte
-	response, err = exchangeTimed(c.transport, frame, v)
+	response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	if err != nil {
 		return
 	}
@@ -8213,6 +8509,134 @@ func (c *MachineControlClient) List(cursor string, limit int64) (result MachineP
 	}
 	result = decoded.Value
 	return
+}
+
+// ListPages gives every page of List whole, in order, from the first page.
+// A gap before any page starts the list again silently. A gap after pages reports
+// ListRestart, and the next step gives the list again from its first page: drop
+// what this reading gave. Another outcome ends the list with ListRefusal, and a
+// call's error ends it unchanged. A page whose next cursor is the one just asked
+// for, or a gap directly after a restart, ends it with ListRefusal "stalled".
+// The client's deadline and cancel apply; the helper adds no time and no limit.
+func (c *MachineControlClient) ListPages(limit int64) func(func(MachinePage, error) bool) {
+	return func(_listYield func(MachinePage, error) bool) {
+		var _listZero MachinePage
+		_listCursor, _listHeld, _listRestarted := "", false, false
+		for {
+			_listPage, _listErr := c.List(_listCursor, limit)
+			if _listErr != nil {
+				_listYield(_listZero, _listErr)
+				return
+			}
+			switch _listPage.Outcome.String() {
+			case "page":
+				_listRestarted = false
+			case "gap":
+				if _listRestarted {
+					_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/machines@1", Method: "List", Outcome: "stalled", Page: _listPage})
+					return
+				}
+				_listRestarted, _listCursor = true, ""
+				if _listHeld {
+					_listHeld = false
+					if !_listYield(_listZero, &ListRestart{Service: "abstraction.facade/machines@1", Method: "List"}) {
+						return
+					}
+				}
+				continue
+			default:
+				_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/machines@1", Method: "List", Outcome: _listPage.Outcome.String(), Page: _listPage})
+				return
+			}
+			_listHeld = true
+			if !_listYield(_listPage, nil) || _listPage.NextCursor == "" {
+				return
+			}
+			if _listPage.NextCursor == _listCursor {
+				_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/machines@1", Method: "List", Outcome: "stalled", Page: _listPage})
+				return
+			}
+			_listCursor = _listPage.NextCursor
+		}
+	}
+}
+
+// ListItems gives the items of every page of List in order, from the first page.
+// It holds one page. A gap before any item starts the list again silently.
+// A gap after items reports ListRestart, and the next step gives the list again
+// from its first item: drop what this reading gave. Another outcome ends the list
+// with ListRefusal, and a call's error ends it unchanged. A page whose next cursor
+// is the one just asked for, or a gap directly after a restart, ends it with
+// ListRefusal "stalled". The client's deadline and cancel apply; the helper adds
+// no time and no limit.
+func (c *MachineControlClient) ListItems(limit int64) func(func(MachineRecord, error) bool) {
+	return func(_listYield func(MachineRecord, error) bool) {
+		var _listZero MachineRecord
+		_listCursor, _listHeld, _listRestarted := "", false, false
+		for {
+			_listPage, _listErr := c.List(_listCursor, limit)
+			if _listErr != nil {
+				_listYield(_listZero, _listErr)
+				return
+			}
+			switch _listPage.Outcome.String() {
+			case "page":
+				_listRestarted = false
+			case "gap":
+				if _listRestarted {
+					_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/machines@1", Method: "List", Outcome: "stalled", Page: _listPage})
+					return
+				}
+				_listRestarted, _listCursor = true, ""
+				if _listHeld {
+					_listHeld = false
+					if !_listYield(_listZero, &ListRestart{Service: "abstraction.facade/machines@1", Method: "List"}) {
+						return
+					}
+				}
+				continue
+			default:
+				_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/machines@1", Method: "List", Outcome: _listPage.Outcome.String(), Page: _listPage})
+				return
+			}
+			for _, _listItem := range _listPage.Machines {
+				_listHeld = true
+				if !_listYield(_listItem, nil) {
+					return
+				}
+			}
+			if _listPage.NextCursor == "" {
+				return
+			}
+			if _listPage.NextCursor == _listCursor {
+				_listYield(_listZero, &ListRefusal{Service: "abstraction.facade/machines@1", Method: "List", Outcome: "stalled", Page: _listPage})
+				return
+			}
+			_listCursor = _listPage.NextCursor
+		}
+	}
+}
+
+// ListAll returns every item of one complete reading of List. A gap discards
+// what it read and starts again.
+func (c *MachineControlClient) ListAll(limit int64) ([]MachineRecord, error) {
+	_listOut, _listErr := []MachineRecord{}, error(nil)
+	c.ListItems(limit)(func(_listItem MachineRecord, err error) bool {
+		if _, restart := err.(*ListRestart); restart {
+			_listOut = []MachineRecord{}
+			return true
+		}
+		if err != nil {
+			_listErr = err
+			return false
+		}
+		_listOut = append(_listOut, _listItem)
+		return true
+	})
+	if _listErr != nil {
+		return nil, _listErr
+	}
+	return _listOut, nil
 }
 func (c *MachineControlClient) Remove(expectedRevision, peerKey string) (result MachineRemoval, err error) {
 	defer func() {

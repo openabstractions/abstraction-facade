@@ -159,8 +159,8 @@ class Machine(_Resolvers):
     def resolve_service(self, contract, *, guarantees=(), scope: Scope = Scope.ANY, wait_ms=0):
         """Bind one exact versioned contract identity and return the Binding.
 
-        The capability is the contract's own prefix, as
-        abstraction.facade/resolver@1 names it. The binding carries the
+        The capability is the contract's own prefix, as the runtime's
+        resolver names it. The binding carries the
         reference naming the provider that answered; the capability accessors
         in _resolvers bind the same way and construct their typed client.
         wait_ms is the longest wait one call of the service takes; a caller's
@@ -169,14 +169,6 @@ class Machine(_Resolvers):
         if not capability or not separator or not profile or type(wait_ms) is not int or wait_ms < 0:
             raise ValueError("invalid resolution requirements")
         return self._bind(capability, contract, guarantees, scope, wait_ms)
-
-    def describe_endpoint(self, endpoint):
-        """Call abstraction.facade/endpoint@1 Describe on one local endpoint: the services it hosts and each one's readiness.
-
-        The description's program is the provider's own claim and grants nothing."""
-        if not isinstance(endpoint, str) or not endpoint or "\0" in endpoint:
-            raise ValueError("invalid endpoint")
-        return wire.EndpointClient(FrameTransport(self._library, endpoint, **self._options)).describe()
 
     def _bind(self, capability, contract, guarantees, scope, wait_ms=0):
         guarantees = list(guarantees)
@@ -226,7 +218,9 @@ class Machine(_Resolvers):
                     diagnostic = ("runtime upgrade in progress" if outcome == 3 else
                                   "runtime activation refused")
                     raise FrameError(IO_ERROR, diagnostic) from absent
-                result = resolve(dict(options, deadline=time.monotonic() + 2 if end is None else min(end, time.monotonic() + 2)))
+                # The started runtime answers within the caller's own end, or as
+                # long as it answers when the caller set none (IPC-D1).
+                result = resolve(options)
         except FrameError as error:
             # The caller's own cancellation stays a transport outcome.
             if error.status == CANCELLED:
@@ -237,6 +231,37 @@ class Machine(_Resolvers):
             if ref is not None:
                 raise refused("invalid_resolution")
             raise refused(result.status)
+        return self._bound(request, ref, server, end, wait_ms, refused)
+
+    def _restore(self, contract, saved):
+        """Bind a reference saved for contract again, checked against contract
+        and authenticated as resolution would: under this machine's server, the
+        installed runtime it selects, or its provider_trust. restore_binding calls it."""
+        if not isinstance(saved, wire.ServiceReference) or not isinstance(contract, str) or "/" not in contract:
+            raise ValueError("a contract and a saved ServiceReference are required")
+        capability = contract.split("/", 1)[0]
+        request = wire.ResolveRequest(capability=capability, contracts=[contract],
+                                      guarantees=list(saved.guarantees), scope=Scope.ANY)
+
+        def refused(status):
+            return ResolutionError(status, capability, contract, "the saved reference to " + str(saved.endpoint))
+        if self._platform is not None:
+            raise ResolutionError(RUNTIME_UNAVAILABLE, capability, contract, "the installed runtime",
+                                  platform=self._platform)
+        end = _end(self._options["timeout"], self._options["deadline"])
+        server = self._server
+        if self._endpoint is None and server is None:
+            try:
+                server = self._library.select_runtime(**dict(self._options, deadline=end))
+            except FrameError as error:
+                if error.status == CANCELLED:
+                    raise
+                raise ResolutionError(RUNTIME_UNAVAILABLE, capability, contract, "the installed runtime") from error
+        return self._bound(request, saved, server, end, 0, refused)
+
+    def _bound(self, request, ref, server, end, wait_ms, refused):
+        """The Binding of one reference the resolver answered or a caller saved."""
+        capability, guarantees, scope = request.capability, request.guarantees, request.scope
         if (ref is None or not ref.provider or not ref.endpoint or "\0" in ref.endpoint
                 or ref.capability != request.capability or ref.contract not in request.contracts
                 or ref.scope not in (Scope.LOCAL, Scope.REMOTE) or (scope != Scope.ANY and ref.scope != scope)

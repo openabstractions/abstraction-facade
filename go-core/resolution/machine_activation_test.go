@@ -218,7 +218,10 @@ func TestDefaultActivationGateRequiresAbsentInstalledEndpoint(t *testing.T) {
 	}
 }
 
-func TestActivationBudgetLivesThroughRetryAndCombinedCancel(t *testing.T) {
+// The start runs within the activation budget, and the resolution after it
+// takes the caller's own time: a caller without a deadline waits as long as
+// the started runtime answers. The activation budget ends with the start.
+func TestTheResolutionAfterAStartTakesTheCallersTime(t *testing.T) {
 	machine, selected := installedButStopped(t)
 	var activationContext context.Context
 	var served <-chan error
@@ -240,20 +243,14 @@ func TestActivationBudgetLivesThroughRetryAndCombinedCancel(t *testing.T) {
 	if err := <-served; err != nil {
 		t.Fatal(err)
 	}
-	activationEnd, ok := activationContext.Deadline()
-	if !ok {
-		t.Fatal("activation has no deadline")
+	if _, ok := activationContext.Deadline(); !ok {
+		t.Fatal("the start has no budget")
 	}
-	retryEnd, ok := retry.Deadline()
-	if !ok || retryEnd.After(activationEnd) {
-		t.Fatal("retry escaped the activation budget")
+	if !errors.Is(activationContext.Err(), context.Canceled) {
+		t.Fatal("the activation budget outlived the start")
 	}
-	if activationContext.Err() != nil || retry.Err() != nil {
-		t.Fatal("budget was cancelled before retry completion was received")
-	}
-	cancel()
-	if !errors.Is(activationContext.Err(), context.Canceled) || !errors.Is(retry.Err(), context.Canceled) {
-		t.Fatal("combined cancel did not release both contexts")
+	if _, ok := retry.Deadline(); ok || retry.Err() != nil {
+		t.Fatal("the resolution after the start took a time of its own")
 	}
 }
 
@@ -273,13 +270,10 @@ func TestActivationFailureReleasesDefaultBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 		request := wire.ResolveRequest{Capability: "abstraction.logging", Contracts: []string{"abstraction.logging/sink@1"}, Scope: wire.ScopeAny}
-		_, retry, cancel, err := machine.resolveActivating(context.Background(), context.Background(), resolver, server, explicit, request, request.Capability, request.Contracts[0], lookedFor)
+		_, _, cancel, err := machine.resolveActivating(context.Background(), context.Background(), resolver, server, explicit, request, request.Capability, request.Contracts[0], lookedFor)
 		defer cancel()
 		if err == nil || !errors.Is(activationContext.Err(), context.Canceled) {
 			t.Fatalf("%s left activation budget alive: %v", stage, err)
-		}
-		if stage == "retry" && !errors.Is(retry.Err(), context.Canceled) {
-			t.Fatal("failed retry context was not released")
 		}
 	}
 }

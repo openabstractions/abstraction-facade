@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	storageapi "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	"os"
 	"path/filepath"
 	"strings"
@@ -212,13 +213,13 @@ func TestResolvedStorageWriterIdentitySurvivesRestart(t *testing.T) {
 
 func readAll(ctx context.Context, t *testing.T, reader *storageclient.Client, digest string) []byte {
 	t.Helper()
-	opened, err := reader.Open(ctx, digest)
+	opened, err := storageapi.NewContentReaderClient(reader.Transport().WithContext(ctx)).Open(digest)
 	if err != nil || opened.Resource == nil {
 		t.Fatalf("open %+v %v", opened, err)
 	}
 	var got bytes.Buffer
 	for {
-		page, err := reader.Read(ctx, *opened.Resource, int64(got.Len()), 65536)
+		page, err := storageapi.NewContentReaderClient(reader.Transport().WithContext(ctx)).Read(opened.Resource.Handle, int64(got.Len()), 65536)
 		if err != nil || page.Chunk == nil {
 			t.Fatalf("read %+v %v", page, err)
 		}
@@ -227,7 +228,7 @@ func readAll(ctx context.Context, t *testing.T, reader *storageclient.Client, di
 			break
 		}
 	}
-	if closed, err := reader.Close(ctx, *opened.Resource); err != nil || closed.Outcome.String() != "closed" {
+	if closed, err := storageapi.NewContentReaderClient(reader.Transport().WithContext(ctx)).Close(opened.Resource.Handle); err != nil || closed.Outcome.String() != "closed" {
 		t.Fatalf("close %+v %v", closed, err)
 	}
 	return got.Bytes()
@@ -325,7 +326,7 @@ func TestResolvedStorageWriterEnforcedByRights(t *testing.T) {
 	if a, err := writer.Append(ctx, upload, 0, body[:65536]); err != nil || a.Outcome.String() != "accepted" {
 		t.Fatalf("append %+v %v", a, err)
 	}
-	if partial, err := reader.Open(ctx, digest); err != nil || partial.Outcome.String() != "not_found" {
+	if partial, err := storageapi.NewContentReaderClient(reader.Transport().WithContext(ctx)).Open(digest); err != nil || partial.Outcome.String() != "not_found" {
 		t.Fatalf("partial upload visible %+v %v", partial, err)
 	}
 	// A lost Begin/Append reply is reconciled through the same identity.
@@ -382,7 +383,7 @@ func TestResolvedStorageWriterEnforcedByRights(t *testing.T) {
 	if err := policy.Set(subject, readAction, otherDigest, true); err != nil {
 		t.Fatal(err)
 	}
-	if hidden, err := reader.Open(ctx, otherDigest); err != nil || hidden.Outcome.String() != "not_found" {
+	if hidden, err := storageapi.NewContentReaderClient(reader.Transport().WithContext(ctx)).Open(otherDigest); err != nil || hidden.Outcome.String() != "not_found" {
 		t.Fatalf("interrupted upload visible %+v %v", hidden, err)
 	}
 	if err := policy.Revoke(subject, writeAction, otherDigest); err != nil {
@@ -397,7 +398,7 @@ func TestResolvedStorageWriterEnforcedByRights(t *testing.T) {
 	if c, err := writer.Commit(ctx, *short.Upload); err != nil || c.Outcome.String() != "forbidden" {
 		t.Fatalf("revoked commit %+v %v", c, err)
 	}
-	if hidden, err := reader.Open(ctx, otherDigest); err != nil || hidden.Outcome.String() != "not_found" {
+	if hidden, err := storageapi.NewContentReaderClient(reader.Transport().WithContext(ctx)).Open(otherDigest); err != nil || hidden.Outcome.String() != "not_found" {
 		t.Fatalf("revoked commit visible %+v %v", hidden, err)
 	}
 	if a, err := writer.Abort(ctx, *short.Upload); err != nil || a.Outcome.String() != "aborted" {

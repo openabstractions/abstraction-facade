@@ -238,12 +238,120 @@ impl<C: Connector> Machine<C> {
         self.cancellation = Some(cancellation);
         self
     }
+    /// The connector and endpoint resolution reaches the resolver through,
+    /// and what it looked for: the explicit endpoint, or the installed runtime
+    /// the connector selects, whose identity authenticates every provider.
+    fn select(
+        &self,
+        capability: &str,
+        contract: &str,
+    ) -> Result<(C, String, String), Error<TransportError<C>>> {
+        let deadline = self.deadline;
+        if self.endpoint.is_none() {
+            if let Some(platform) = unsupported_platform(self.connector.platform()) {
+                return Err(Error::Resolution(ResolutionError {
+                    failure: ResolutionFailure::RuntimeUnavailable,
+                    capability: capability.into(),
+                    contract: contract.into(),
+                    looked_for: "the installed runtime".into(),
+                    cause: None,
+                    platform: Some(platform),
+                }));
+            }
+        }
+        Ok(match &self.endpoint {
+            Some(endpoint) => (
+                self.connector.clone(),
+                endpoint.clone(),
+                format!("the explicit endpoint {endpoint}"),
+            ),
+            None => {
+                // Selection first: the resolver and the provider it names are
+                // reached only through the identity the installation declares.
+                let selected = self
+                    .connector
+                    .select_installed(deadline, self.cancellation.clone())
+                    .and_then(|c| c.runtime_endpoint().map(|endpoint| (c, endpoint)));
+                match selected {
+                    Ok((connector, endpoint)) => {
+                        let looked_for = format!("the installed runtime at {endpoint}");
+                        (connector, endpoint, looked_for)
+                    }
+                    Err(e) if self.connector.is_cancellation(&e) => {
+                        return Err(Error::Transport(e))
+                    }
+                    Err(e) => {
+                        return Err(Error::Resolution(ResolutionError {
+                            failure: ResolutionFailure::RuntimeUnavailable,
+                            capability: capability.into(),
+                            contract: contract.into(),
+                            looked_for: "the installed runtime".into(),
+                            cause: Some(e),
+                            platform: None,
+                        }))
+                    }
+                }
+            }
+        })
+    }
+    /// Binds a reference saved for contract again without asking the resolver:
+    /// it is checked against contract as a resolved one and reached through the
+    /// connector resolution would select. The generated restore_binding calls it.
+    fn restore_service(
+        &self,
+        contract: &str,
+        saved: wire::ServiceReference,
+    ) -> Result<Binding<C>, Error<TransportError<C>>> {
+        let Some((capability, _)) = contract.split_once('/') else {
+            return Err(Error::InvalidRequirements);
+        };
+        let request = wire::ResolveRequest {
+            capability: capability.into(),
+            contracts: vec![contract.into()],
+            guarantees: saved.guarantees.clone(),
+            scope: wire::Scope::Any,
+        };
+        let contract = contract.to_string();
+        if request.capability.is_empty() {
+            return Err(Error::InvalidRequirements);
+        }
+        let (connector, _, _) = self.select(&request.capability, &contract)?;
+        let looked_for = format!("the saved reference to {}", saved.endpoint);
+        let refused = |failure| {
+            Error::Resolution(ResolutionError {
+                failure,
+                capability: request.capability.clone(),
+                contract: contract.clone(),
+                looked_for: looked_for.clone(),
+                cause: None,
+                platform: None,
+            })
+        };
+        let result = wire::ResolveResult { status: wire::ResolutionStatus::Resolved, reference: Some(saved) };
+        let reference = validate_binding(&request, result).map_err(&refused)?;
+        if !connector.supports(reference.scope, &reference.transport) {
+            return Err(refused(ResolutionFailure::UnsupportedTransport {
+                scope: reference.scope,
+                transport: reference.transport,
+            }));
+        }
+        let mut binding = Binding::restore(
+            connector,
+            &reference.endpoint,
+            self.deadline,
+            self.cancellation.clone(),
+            DEFAULT_MAX_FRAME,
+        )
+        .map_err(Error::Transport)?;
+        binding.reference = Some(std::sync::Arc::new(reference));
+        Ok(binding)
+    }
     /// Closed placement choices use the generated enum.
     ///
     /// ```compile_fail
     /// use abstraction_facade_service::{Connector, Machine};
     /// fn typo<C: Connector>(machine: &Machine<C>) {
-    ///     let _ = machine.resolve_service("abstraction.logging/sink@1", vec![], "locla");
+    ///     let _ = machine.resolve_service("example.cap/runner@1", vec![], "locla");
     /// }
     /// ```
     pub fn resolve_service(
@@ -272,49 +380,7 @@ impl<C: Connector> Machine<C> {
                 platform: None,
             })
         };
-        if self.endpoint.is_none() {
-            if let Some(platform) = unsupported_platform(self.connector.platform()) {
-                return Err(Error::Resolution(ResolutionError {
-                    failure: ResolutionFailure::RuntimeUnavailable,
-                    capability: request.capability.clone(),
-                    contract: contract.into(),
-                    looked_for: "the installed runtime".into(),
-                    cause: None,
-                    platform: Some(platform),
-                }));
-            }
-        }
-        let (connector, endpoint, looked_for) = match &self.endpoint {
-            Some(endpoint) => (
-                self.connector.clone(),
-                endpoint.clone(),
-                format!("the explicit endpoint {endpoint}"),
-            ),
-            None => {
-                // Selection first: the resolver and the provider it names are
-                // reached only through the identity the installation declares.
-                let selected = self
-                    .connector
-                    .select_installed(deadline, self.cancellation.clone())
-                    .and_then(|c| c.runtime_endpoint().map(|endpoint| (c, endpoint)));
-                match selected {
-                    Ok((connector, endpoint)) => {
-                        let looked_for = format!("the installed runtime at {endpoint}");
-                        (connector, endpoint, looked_for)
-                    }
-                    Err(e) if self.connector.is_cancellation(&e) => {
-                        return Err(Error::Transport(e))
-                    }
-                    Err(e) => {
-                        return Err(refused(
-                            ResolutionFailure::RuntimeUnavailable,
-                            "the installed runtime",
-                            Some(e),
-                        ))
-                    }
-                }
-            }
-        };
+        let (connector, endpoint, looked_for) = self.select(&request.capability, contract)?;
         let resolve = |end| {
             let transport = connector.connect_resolver(&endpoint, end, self.cancellation.clone(), DEFAULT_MAX_FRAME)
                 .map_err(|error| (wire::CallError::Transport(error), true))?;
@@ -362,26 +428,6 @@ impl<C: Connector> Machine<C> {
         .map_err(Error::Transport)?;
         binding.reference = Some(std::sync::Arc::new(reference));
         Ok(binding)
-    }
-    /// Calls `abstraction.facade/endpoint@1` `Describe` on one local endpoint:
-    /// the services it hosts and each one's readiness. The description's
-    /// program is the provider's own claim; the connector binds the server.
-    pub fn describe_endpoint(
-        &self,
-        endpoint: &str,
-    ) -> Result<wire::Description, Error<TransportError<C>>> {
-        use wire::Endpoint;
-        let binding = Binding::restore(
-            self.connector.clone(),
-            endpoint,
-            self.deadline,
-            self.cancellation.clone(),
-            DEFAULT_MAX_FRAME,
-        )
-        .map_err(Error::Transport)?;
-        wire::EndpointClient::new(binding)
-            .describe()
-            .map_err(Error::Call)
     }
 }
 /// Retains connection selection and reconstruction independently of capability semantics.
@@ -512,6 +558,26 @@ impl<C: Connector> FrameTransport for Binding<C> {
     ) -> Result<Vec<u8>, Self::Error> {
         self.with_transport(|transport| transport.exchange_frame_timed(frame, timed_head, timed_tail))
     }
+    fn exchange_frame_waiting(
+        &self,
+        frame: &[u8],
+        timed_head: &[u8],
+        timed_tail: &[u8],
+        wait_ms: u64,
+    ) -> Result<Vec<u8>, Self::Error> {
+        // A fresh per-call budget gains the call's own wait; a deadline or a
+        // scope keeps its time.
+        let Some(budget) = self.budget.filter(|_| !self.scoped && self.deadline.is_none() && wait_ms > 0) else {
+            return self.exchange_frame_timed(frame, timed_head, timed_tail);
+        };
+        let transport = self.connector.connect(
+            &self.endpoint,
+            Some(Instant::now() + budget.saturating_add(Duration::from_millis(wait_ms))),
+            self.cancellation.clone(),
+            self.max_frame,
+        )?;
+        transport.exchange_frame_timed(frame, timed_head, timed_tail)
+    }
 }
 impl<C: Connector> ScopedTransport for Binding<C> {
     type Scoped = Self;
@@ -520,6 +586,9 @@ impl<C: Connector> ScopedTransport for Binding<C> {
         // An undated scope still owns the transport opened for the operation.
         scope.scoped = true;
         Ok(scope)
+    }
+    fn unwaited(&self) -> Result<Self, Self::Error> {
+        self.with_waiting(None, None)
     }
 }
 fn distinct(values: &[String]) -> bool {

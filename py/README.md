@@ -153,16 +153,16 @@ waiting policy. See the config layer's [Python README](https://github.com/openab
 revision conflicts.
 
 Durable work uses `resolve_job_acceptance`, `resolve_job_operations` and the separate
-`resolve_job_inventory` binding. See the job layer's [Python README](https://github.com/openabstractions/abstraction-job/blob/main/py/README.md) for caller-retained
-recovery information, validated receipts, copy_result partial failures and
-with_waiting policy. These clients never rediscover accepted work automatically.
-`restore_jobs(machine, endpoint, owner, required_guarantees=...)` verifies retained work against the
-current installed runtime and its persisted logical owner. Explicit restoration
-uses `Jobs.restore(..., server=expectation)`. Waiting-policy copies retain trust.
+`resolve_job_inventory` binding, each returning its generated client, and the short
+calls of `abstraction.job.recipes` over a `resolve_service` binding. See the job
+layer's [Python README](https://github.com/openabstractions/abstraction-job/blob/main/py/README.md) for caller-retained
+recovery information and with_waiting policy. These clients never rediscover
+accepted work automatically. `restore_binding(reference)` binds a saved reference
+again under the machine's trust: the installed runtime, or the explicit server
+expectation it was built with. Waiting-policy copies retain trust.
 
-`Jobs.submit_set(job_set)` admits every member of a set or none, each member
-carrying the binding's required guarantees, and validates one receipt per
-member (abstraction-job JOB-Y2). `Jobs.children(parent, cursor)` lists an
-operation's direct children, and `Jobs.tree(identity)` observes an operation
+`RecoverableAcceptanceClient.submit_set(job_set)` admits every member of a set or
+none (abstraction-job JOB-Y2). `OperationControlClient.children(parent, cursor)`
+lists an operation's direct children, and `tree(identity)` observes an operation
 with its descendants and their rolled-up progress (JOB-Y6, JOB-Y7). An older
 runtime answers these with `unknown_method`.

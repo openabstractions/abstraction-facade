@@ -11,7 +11,6 @@ import (
 	askswire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	"github.com/openabstractions/abstraction-inference/go/inputprofile"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
-	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
 	storage "github.com/openabstractions/abstraction-storage/go/client"
 )
 
@@ -39,13 +38,6 @@ const uploadInputHeadBytes = int64(inputprofile.HeadBytes)
 // UploadInputReserve is the part of the caller's deadline UploadInput keeps
 // for the upload itself after waiting for the person's answer.
 const UploadInputReserve = 5 * time.Second
-
-// InputPermission is the permission@1 client UploadInput asks through;
-// *asks client.PermissionClient implements it.
-type InputPermission interface {
-	RequestContext(ctx context.Context, intent askswire.PermissionIntent) (askswire.PermissionObservation, error)
-	ObserveQuestionContext(ctx context.Context, id string, waitMS int64) (askswire.PendingQuestion, error)
-}
 
 // InputWriter is the content-writer@1 client UploadInput writes through;
 // *storage client.Writer implements it.
@@ -80,7 +72,7 @@ func (e *InputPermissionError) Error() string {
 // still pending at the deadline returns *InputPermissionError and stages no
 // byte. A forbidden Begin after an Allow reads as the writer's own
 // *storage.OutcomeError.
-func UploadInput(ctx context.Context, permission InputPermission, writer InputWriter, profile, request, digest string, content io.ReaderAt, size int64) (storage.Stored, error) {
+func UploadInput(ctx context.Context, permission *askswire.PermissionApplicationClient, writer InputWriter, profile, request, digest string, content io.ReaderAt, size int64) (storage.Stored, error) {
 	if profile != InputImageProfile && profile != InputAudioProfile {
 		return storage.Stored{}, errors.New("storage: input profile must be input:image or input:audio")
 	}
@@ -102,10 +94,10 @@ func UploadInput(ctx context.Context, permission InputPermission, writer InputWr
 	}
 	key := sha256.Sum256([]byte(profile + "\x00" + request))
 	selection := rwire.PermissionSelection{
-		Permission: rwire.PermissionKey{Action: uploadInputWriteAction, ResourceProfile: rightsclient.LegacyExactResourceProfile},
+		Permission: rwire.PermissionKey{Action: uploadInputWriteAction, ResourceProfile: rwire.LegacyExactResourceProfile},
 		Selector:   rwire.ResourceSelector{Kind: rwire.ResourceSelectorKindOne, Target: []byte(profile)},
 	}
-	out, err := permission.RequestContext(ctx, askswire.PermissionIntent{RequestKey: "upload-input-" + hex.EncodeToString(key[:20]), Selection: &selection})
+	out, err := permission.WithContext(ctx).Request(askswire.PermissionIntent{RequestKey: "upload-input-" + hex.EncodeToString(key[:20]), Selection: &selection})
 	if err != nil {
 		return storage.Stored{}, err
 	}
@@ -172,7 +164,7 @@ const inputObserveChunk = int64(1000)
 // observeInputQuestion follows one question until the runtime reports a
 // settled result or ctx ends; at the deadline it returns the last pending
 // observation and no error.
-func observeInputQuestion(ctx context.Context, permission InputPermission, id string) (askswire.PermissionObservation, error) {
+func observeInputQuestion(ctx context.Context, permission *askswire.PermissionApplicationClient, id string) (askswire.PermissionObservation, error) {
 	out := askswire.PermissionObservation{Outcome: askswire.PermissionOutcomePending}
 	for inputVerdict(out) == "waiting" {
 		wait := inputObserveChunk
@@ -182,7 +174,7 @@ func observeInputQuestion(ctx context.Context, permission InputPermission, id st
 		if ctx.Err() != nil || wait <= 0 {
 			return out, nil
 		}
-		question, err := permission.ObserveQuestionContext(ctx, id, wait)
+		question, err := permission.WithContext(ctx).ObserveQuestion(id, wait)
 		if err != nil {
 			if ctx.Err() != nil {
 				return out, nil

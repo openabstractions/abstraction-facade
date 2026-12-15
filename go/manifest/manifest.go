@@ -15,7 +15,7 @@ import (
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade/applications"
 	"github.com/openabstractions/abstraction-facade/go/abstraction/facade/appmodel"
 	inference "github.com/openabstractions/abstraction-inference/go/abstraction/inference/api"
-	"github.com/openabstractions/abstraction-rights/go"
+	rights "github.com/openabstractions/abstraction-rights/go/names"
 	router "github.com/openabstractions/abstraction-router/go/abstraction/router"
 	"github.com/openabstractions/abstraction-storage/go/digest"
 )

@@ -16715,6 +16715,20 @@ func (c contextTransport) WriteFrame(frame []byte) error {
 	return t.WriteFrame(frame)
 }
 
+// withCallWait is t with its own time limit widened by wait, the time the
+// receiver may hold this call's reply: a transport offering WithCallWait, as
+// listen.FrameClient does, gains the wait; any other is unchanged, and the
+// caller's context deadline stays the whole budget.
+func withCallWait(t interface{}, wait time.Duration) interface{} {
+	if w, ok := t.(interface{ WithCallWait(time.Duration) any }); ok && wait > 0 {
+		return w.WithCallWait(wait)
+	}
+	return t
+}
+func (c contextTransport) WithCallWait(wait time.Duration) any {
+	return contextTransport{transport: withCallWait(c.transport, wait), ctx: c.ctx}
+}
+
 func (c contextTransport) ExchangeFrameParked(frame []byte, timed func(int64) ([]byte, error), parked func(*int64) ([]byte, error)) ([]byte, bool, error) {
 	if err := c.ctx.Err(); err != nil {
 		return nil, false, err
@@ -17724,7 +17738,7 @@ func (c *RegistryClient) Observe(cursor string, waitMs int64) (result Declaratio
 		return
 	}
 	var response []byte
-	response, err = exchangeTimed(c.transport, frame, v)
+	response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	if err != nil {
 		return
 	}
@@ -18303,7 +18317,7 @@ func (c *RegistryV2Client) Observe(cursor string, waitMs int64) (result Declarat
 		return
 	}
 	var response []byte
-	response, err = exchangeTimed(c.transport, frame, v)
+	response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	if err != nil {
 		return
 	}
@@ -18471,7 +18485,7 @@ func (c *RegistryV2Client) ObservePinned(cursor string, waitMs int64) (result Pi
 		return
 	}
 	var response []byte
-	response, err = exchangeTimed(c.transport, frame, v)
+	response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	if err != nil {
 		return
 	}
@@ -19116,6 +19130,77 @@ func ParkedServiceMethod(frame []byte) (service, method string, parked bool, err
 	return v.Service, v.Method, v.Park != nil, nil
 }
 
+// ServiceReplyOutcome reads a reply envelope's service, method and outcome
+// word. The word is error.code for a failed reply, else the payload's
+// top-level outcome member. refused is true for every error code and for the
+// outcome words forbidden, unavailable, conflict and not_permitted. A frame
+// that is no reply envelope returns empty names and refused false.
+func ServiceReplyOutcome(frame []byte) (service, method, word string, refused bool) {
+	r := &reader{buf: frame}
+	r.ws()
+	v, err := r.decodeOAServiceReply()
+	if err != nil {
+		return "", "", "", false
+	}
+	if !v.Ok {
+		p := &reader{buf: []byte(v.Payload), depth: 1}
+		p.ws()
+		e, err := p.decodeOAServiceError()
+		if err != nil || e.Code == "" {
+			return v.Service, v.Method, string(ServiceErrorCodeInternal), true
+		}
+		return v.Service, v.Method, e.Code, true
+	}
+	word = serviceReplyOutcomeMember(v.Payload)
+	switch word {
+	case "forbidden", "unavailable", "conflict", "not_permitted":
+		refused = true
+	}
+	return v.Service, v.Method, word, refused
+}
+func serviceReplyOutcomeMember(payload Raw) string {
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if r.at() != '{' {
+		return ""
+	}
+	r.pos++
+	for {
+		r.ws()
+		if r.at() != '"' {
+			return ""
+		}
+		key, err := r.str()
+		if err != nil {
+			return ""
+		}
+		r.ws()
+		if r.at() != ':' {
+			return ""
+		}
+		r.pos++
+		r.ws()
+		if key == "outcome" {
+			if r.at() != '"' {
+				return ""
+			}
+			w, err := r.str()
+			if err != nil {
+				return ""
+			}
+			return w
+		}
+		if r.skipValue() != nil {
+			return ""
+		}
+		r.ws()
+		if r.at() != ',' {
+			return ""
+		}
+		r.pos++
+	}
+}
+
 type Applications interface {
 	Register(descriptor ApplicationDescriptor) (ApplicationChange, error)
 	AskConfirmation(application string) (ApplicationChange, error)
@@ -19426,12 +19511,12 @@ func (c *ApplicationsClient) sendObserve(args oaApplicationsObserveArguments, pr
 	var response []byte
 	if previous != nil {
 		var expired bool
-		response, expired, err = exchangeParkedWait(c.transport, frame, v)
+		response, expired, err = exchangeParkedWait(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 		if expired && err == nil {
 			return *previous, nil
 		}
 	} else {
-		response, err = exchangeTimed(c.transport, frame, v)
+		response, err = exchangeTimed(withCallWait(c.transport, time.Duration(args.WaitMs)*time.Millisecond), frame, v)
 	}
 	if err != nil {
 		return

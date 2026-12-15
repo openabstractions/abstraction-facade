@@ -42,17 +42,17 @@ func TestResolvedRightsEnforceConfigEditing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		initial, err := editor.ReadUserContext(ctx)
+		initial, err := editor.WithContext(ctx).ReadUser()
 		if err != nil {
 			t.Fatal("read remains same-account", err)
 		}
 		values := initial.Values
 		values.Off["rights-proof"] = "edited through rights"
-		denied, err := editor.ReplaceUserContext(ctx, initial.Revision, values)
+		denied, err := editor.WithContext(ctx).ReplaceUser(initial.Revision, values)
 		if err != nil || denied.Outcome != configwire.UserReplaceOutcomeForbidden || denied.Snapshot.Revision != "" || len(denied.Snapshot.Values.Off) != 0 {
 			t.Fatalf("ungranted edit %+v %v", denied, err)
 		}
-		if current, err := editor.ReadUserContext(ctx); err != nil || current.Revision != initial.Revision {
+		if current, err := editor.WithContext(ctx).ReadUser(); err != nil || current.Revision != initial.Revision {
 			t.Fatalf("denied edit changed settings %+v %v", current, err)
 		}
 		var subject rightsclient.Subject
@@ -64,7 +64,7 @@ func TestResolvedRightsEnforceConfigEditing(t *testing.T) {
 		if err := policy.Set(subject, ConfigEditAction, ConfigEditResource, true); err != nil {
 			t.Fatal(err)
 		}
-		applied, err := editor.ReplaceUserContext(ctx, initial.Revision, values)
+		applied, err := editor.WithContext(ctx).ReplaceUser(initial.Revision, values)
 		if err != nil || applied.Outcome != configwire.UserReplaceOutcomeApplied {
 			t.Fatalf("granted edit %+v %v", applied, err)
 		}
@@ -72,7 +72,7 @@ func TestResolvedRightsEnforceConfigEditing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if effective, err := reader.ReadWithOverridesContext(ctx, configwire.RunOverrides{}); err != nil || effective.Off["rights-proof"] != "edited through rights" {
+		if effective, err := reader.WithContext(ctx).Read(configwire.RunOverrides{}); err != nil || effective.Off["rights-proof"] != "edited through rights" {
 			t.Fatalf("reader disagrees with authorized edit %+v %v", effective, err)
 		}
 		if err := policy.Revoke(subject, ConfigEditAction, ConfigEditResource); err != nil {
@@ -80,24 +80,24 @@ func TestResolvedRightsEnforceConfigEditing(t *testing.T) {
 		}
 		restore := applied.Snapshot.Values
 		delete(restore.Off, "rights-proof")
-		if revoked, err := editor.ReplaceUserContext(ctx, applied.Snapshot.Revision, restore); err != nil || revoked.Outcome != configwire.UserReplaceOutcomeForbidden {
+		if revoked, err := editor.WithContext(ctx).ReplaceUser(applied.Snapshot.Revision, restore); err != nil || revoked.Outcome != configwire.UserReplaceOutcomeForbidden {
 			t.Fatalf("revoked edit %+v %v", revoked, err)
 		}
 		if err := policy.Set(subject, ConfigEditAction, ConfigEditResource, false); err != nil {
 			t.Fatal(err)
 		}
-		if deny, err := editor.ReplaceUserContext(ctx, applied.Snapshot.Revision, restore); err != nil || deny.Outcome != configwire.UserReplaceOutcomeForbidden {
+		if deny, err := editor.WithContext(ctx).ReplaceUser(applied.Snapshot.Revision, restore); err != nil || deny.Outcome != configwire.UserReplaceOutcomeForbidden {
 			t.Fatalf("edit under a deny rule %+v %v", deny, err)
 		}
 		if err := policy.Set(subject, ConfigEditAction, ConfigEditResource, true); err != nil {
 			t.Fatal(err)
 		}
 		f.outage(t, h)
-		outage, err := editor.ReplaceUserContext(ctx, applied.Snapshot.Revision, restore)
+		outage, err := editor.WithContext(ctx).ReplaceUser(applied.Snapshot.Revision, restore)
 		if err != nil || outage.Outcome != configwire.UserReplaceOutcomeUnavailable {
 			t.Fatalf("decision outage %+v %v", outage, err)
 		}
-		if current, err := editor.ReadUserContext(ctx); err != nil || current.Revision != applied.Snapshot.Revision {
+		if current, err := editor.WithContext(ctx).ReadUser(); err != nil || current.Revision != applied.Snapshot.Revision {
 			t.Fatalf("refused edits changed settings %+v %v", current, err)
 		}
 	})

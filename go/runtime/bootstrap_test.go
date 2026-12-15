@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
 )
 
 func TestRuntimeAndResolvingCallerShareBootstrap(t *testing.T) {

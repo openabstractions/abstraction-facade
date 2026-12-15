@@ -3,50 +3,12 @@ package resolution
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
-	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 )
-
-// PeerPolicy makes registration access decisions using receiving-side evidence.
-// The host supplies it; the wire request has no field for an asserted principal.
-type PeerPolicy func(*identity.Peer, wire.ServiceReference) bool
-
-// HandleConnection serves one bounded, identity-bound resolution exchange.
-// The hosting runtime owns activation, the listener and catalogue refresh.
-func HandleConnection(ctx context.Context, conn listen.Conn, catalog *Catalog, policy PeerPolicy) error {
-	call, err := listen.ReceiveFramed(ctx, conn, listen.Program, 1<<20)
-	if err != nil {
-		return err
-	}
-	defer call.Close()
-	// The caller echo and the endpoint description need no peer policy. The
-	// description's resolver refuses every reference and is never called.
-	if name, err := wire.ServiceName(call.Frame); err == nil && (name == CallerService || name == wire.EndpointContract || name == wire.EndpointV2Contract) {
-		reply, err := wire.ServeEndpointContext(listen.CallContext(call), call.Frame, "openabstractions", "",
-			&wire.ResolverDispatcher{Handler: catalog.ForCaller(func(wire.ServiceReference) bool { return false })},
-			&wire.CallerDispatcher{Handler: callerEcho{call}})
-		if err != nil {
-			return err
-		}
-		return call.Reply(reply)
-	}
-	peer, err := call.Peer()
-	if err != nil {
-		return err
-	}
-	resolver := catalog.ForCaller(func(ref wire.ServiceReference) bool {
-		return policy != nil && policy(peer, ref)
-	})
-	dispatch := wire.ResolverDispatcher{Handler: resolver}
-	reply, err := dispatch.ExchangeFrameContext(listen.CallContext(call), call.Frame)
-	if err != nil {
-		return err
-	}
-	return call.Reply(reply)
-}
 
 // Client resolves through the shared transport. An endpoint is supplied by the
 // runtime bootstrap; this constructor neither invents a registry nor authenticates
@@ -131,7 +93,7 @@ func ValidateResult(request wire.ResolveRequest, result wire.ResolveResult) erro
 	if ref == nil {
 		return invalidResult("resolved result lacks a service reference")
 	}
-	if _, err := New([]Candidate{{Reference: *ref}}); err != nil {
+	if !validReference(*ref) {
 		return invalidResult("invalid service reference")
 	}
 	if ref.Capability != request.Capability || !slices.Contains(request.Contracts, ref.Contract) ||
@@ -139,6 +101,34 @@ func ValidateResult(request wire.ResolveRequest, result wire.ResolveResult) erro
 		return invalidResult("service reference does not satisfy the request")
 	}
 	return nil
+}
+
+// validReference holds the shape every registration has: named provider,
+// capability, contract, transport and endpoint, local or remote scope, and
+// distinct guarantees.
+func validReference(r wire.ServiceReference) bool {
+	return r.Provider != "" && r.Capability != "" && r.Contract != "" && r.Transport != "" && r.Endpoint != "" &&
+		!strings.ContainsRune(r.Endpoint, 0) && (r.Scope == wire.ScopeLocal || r.Scope == wire.ScopeRemote) && distinct(r.Guarantees)
+}
+
+func distinct(values []string) bool {
+	seen := map[string]bool{}
+	for _, value := range values {
+		if value == "" || seen[value] {
+			return false
+		}
+		seen[value] = true
+	}
+	return true
+}
+
+func containsAll(available, required []string) bool {
+	for _, value := range required {
+		if !slices.Contains(available, value) {
+			return false
+		}
+	}
+	return true
 }
 
 func invalidResult(message string) error {

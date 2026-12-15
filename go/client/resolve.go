@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 	"time"
+	asksapiwire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	askspresenterwire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/presenter"
+	asksresponderwaitwire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/responderwait"
 	asksclient "github.com/openabstractions/abstraction-asks/go/client"
 	configwire "github.com/openabstractions/abstraction-config/go/abstraction/config"
-	configclient "github.com/openabstractions/abstraction-config/go/client"
 	credentialsapiwire "github.com/openabstractions/abstraction-credentials/go/abstraction/credentials/api"
-	credentialsclient "github.com/openabstractions/abstraction-credentials/go/client"
 	downloadoperatorswire "github.com/openabstractions/abstraction-download/go/abstraction/download/operators"
 	facadewire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	facadeapplicationswire "github.com/openabstractions/abstraction-facade/go/abstraction/facade/applications"
@@ -21,14 +21,13 @@ import (
 	"github.com/openabstractions/abstraction-identity/listen"
 	inferenceapiwire "github.com/openabstractions/abstraction-inference/go/abstraction/inference/api"
 	inferenceclient "github.com/openabstractions/abstraction-inference/go/client"
+	jobacceptancewire "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 	loggingwire "github.com/openabstractions/abstraction-logging/go/abstraction/logging"
 	modelapiwire "github.com/openabstractions/abstraction-model/go/abstraction/model/api"
-	modelclient "github.com/openabstractions/abstraction-model/go/client"
-	resourceclient "github.com/openabstractions/abstraction-resource/go/client"
+	resourcewire "github.com/openabstractions/abstraction-resource/go/abstraction/resource"
 	rightsapiwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
 	routerwire "github.com/openabstractions/abstraction-router/go/abstraction/router"
-	routerclient "github.com/openabstractions/abstraction-router/go/client"
 	storagecontentwire "github.com/openabstractions/abstraction-storage/go/abstraction/storage/content"
 	storagelendwire "github.com/openabstractions/abstraction-storage/go/abstraction/storage/lend"
 	storageloanwire "github.com/openabstractions/abstraction-storage/go/abstraction/storage/loan"
@@ -117,11 +116,21 @@ const (
 	StorageHoldsContract = "abstraction.storage/holds@1"
 	StorageManifestsContract = "abstraction.storage/manifests@1"
 	StorageInventoryContract = "abstraction.storage/inventory@1"
+	StorageOperatorContract = "abstraction.storage/operator@1"
 	StorageRemoverContract = "abstraction.storage/content-remover@1"
 	StorageRemovalInventoryContract = "abstraction.storage/inventory-source@1"
 	StorageLendContract = "abstraction.storage/lend@1"
 	StorageLoanContract = "abstraction.storage/loan@1"
 )
+
+// RestoreBinding binds a reference saved for contract again without asking
+// the resolver, as Binding.Reference returned it before a restart. A
+// reference that names another service is refused. The reference is
+// authenticated as resolution would authenticate it: the Machine's
+// installation expectation or its WithProviderTrust policy.
+func (m *Machine) RestoreBinding(ctx context.Context, contract string, saved ServiceReference) (Binding, error) {
+	return m.core().RestoreBinding(ctx, contract, saved)
+}
 
 // ResolveRegistry binds abstraction.facade/registry@1. The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS.
 func (m *Machine) ResolveRegistry(ctx context.Context, need Requirements) (*facadewire.RegistryClient, error) {
@@ -261,7 +270,7 @@ func (m *Machine) ResolveMachines(ctx context.Context, need Requirements) (*faca
 	return facademachineswire.NewMachineControlClient(transport), nil
 }
 
-// ResolveMessages binds abstraction.facade/messages@1. PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host.
+// ResolveMessages binds abstraction.facade/messages@1. Messages between agent chats on this machine and on paired runtimes: a chat sends a note or a question to another app's chat, and OA delivers it, wakes the receiver and carries the reply back.
 func (m *Machine) ResolveMessages(ctx context.Context, need Requirements) (*facademessageswire.MessagesClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.facade", MessagesContract, need)
 	if err != nil {
@@ -282,7 +291,7 @@ func (m *Machine) ResolveBoxChats(ctx context.Context, need Requirements) (*faca
 	return facademessageswire.NewBoxChatsClient(transport), nil
 }
 
-// ResolveRegistryV3 binds abstraction.facade/registry@3. Complete Facade program-directory successor DRAFT.
+// ResolveRegistryV3 binds abstraction.facade/registry@3. The program directory the runtime serves.
 func (m *Machine) ResolveRegistryV3(ctx context.Context, need Requirements) (*facaderegistrationwire.RegistryV3Client, error) {
 	transport, err := m.resolve(ctx, "abstraction.facade", RegistryV3Contract, need)
 	if err != nil {
@@ -322,21 +331,24 @@ func (m *Machine) ResolveAsksApplicationV2(ctx context.Context, need Requirement
 }
 
 // ResolveAsksResponder binds abstraction.asks/responder@1. Narrow delegated first-use answering, and answering of ordinary choices applications share with an assistant.
-func (m *Machine) ResolveAsksResponder(ctx context.Context, need Requirements) (*asksclient.Responder, error) {
+func (m *Machine) ResolveAsksResponder(ctx context.Context, need Requirements) (*asksapiwire.QuestionResponderClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.asks", AsksResponderContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return asksclient.NewResponderWithTransport(transport), nil
+	return asksapiwire.NewQuestionResponderClient(transport), nil
 }
 
 // ResolveAsksPermission binds abstraction.asks/permission@1. Native caller-bound OA permission requests under compiled served definitions and supported first-use selectors, current explicit-block checks and Book quota/replay/refusal pacing.
-func (m *Machine) ResolveAsksPermission(ctx context.Context, need Requirements) (*asksclient.PermissionClient, error) {
+func (m *Machine) ResolveAsksPermission(ctx context.Context, need Requirements) (*asksapiwire.PermissionApplicationClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.asks", AsksPermissionContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return asksclient.NewPermissionWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.asks/permission@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return asksapiwire.NewPermissionApplicationClient(transport), nil
 }
 
 // ResolveAsksPermissionOperator binds abstraction.asks/permission-operator@1. Explicitly authorized operator reading and conditional answering of immutable typed OA permission occurrences.
@@ -349,21 +361,27 @@ func (m *Machine) ResolveAsksPermissionOperator(ctx context.Context, need Requir
 }
 
 // ResolveAsksNotification binds abstraction.asks/notification@1. Caller-bound application notifications whose actions the service holds after the poster exits (ASK-N1..N7).
-func (m *Machine) ResolveAsksNotification(ctx context.Context, need Requirements) (*asksclient.NotificationClient, error) {
+func (m *Machine) ResolveAsksNotification(ctx context.Context, need Requirements) (*asksapiwire.NotificationApplicationClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.asks", AsksNotificationContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return asksclient.NewNotificationWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.asks/notification@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return asksapiwire.NewNotificationApplicationClient(transport), nil
 }
 
 // ResolveAsksNotificationOperator binds abstraction.asks/notification-operator@1. Explicitly authorized presentation, action recording, dismissal and audit of application notifications.
-func (m *Machine) ResolveAsksNotificationOperator(ctx context.Context, need Requirements) (*asksclient.NotificationOperator, error) {
+func (m *Machine) ResolveAsksNotificationOperator(ctx context.Context, need Requirements) (*asksapiwire.NotificationOperatorClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.asks", AsksNotificationOperatorContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return asksclient.NewNotificationOperatorWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.asks/notification-operator@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return asksapiwire.NewNotificationOperatorClient(transport), nil
 }
 
 // ResolveAsksPresenter binds abstraction.asks/presenter@1. Local operator presentation lease.
@@ -379,39 +397,45 @@ func (m *Machine) ResolveAsksPresenter(ctx context.Context, need Requirements) (
 }
 
 // ResolveAsksResponderWait binds abstraction.asks/responder-wait@1. Private opt-in read of exact live question waits for an enrolled responder.
-func (m *Machine) ResolveAsksResponderWait(ctx context.Context, need Requirements) (*asksclient.ResponderWait, error) {
+func (m *Machine) ResolveAsksResponderWait(ctx context.Context, need Requirements) (*asksresponderwaitwire.ResponderWaitClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.asks", AsksResponderWaitContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return asksclient.NewResponderWaitWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.asks/responder-wait@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return asksresponderwaitwire.NewResponderWaitClient(transport), nil
 }
 
 // ResolveConfigReader binds abstraction.config/reader@1. Per-user settings read service.
-func (m *Machine) ResolveConfigReader(ctx context.Context, need Requirements) (*configclient.Client, error) {
+func (m *Machine) ResolveConfigReader(ctx context.Context, need Requirements) (*configwire.ConfigReaderClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.config", ConfigReaderContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return configclient.NewWithTransport(transport), nil
+	return configwire.NewConfigReaderClient(transport), nil
 }
 
 // ResolveConfigEditor binds abstraction.config/editor@1. Same-account [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need)-proven user editor on the config endpoint.
-func (m *Machine) ResolveConfigEditor(ctx context.Context, need Requirements) (*configclient.Editor, error) {
+func (m *Machine) ResolveConfigEditor(ctx context.Context, need Requirements) (*configwire.ConfigEditorClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.config", ConfigEditorContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return configclient.NewEditorWithTransport(transport), nil
+	return configwire.NewConfigEditorClient(transport), nil
 }
 
 // ResolveConfigObserver binds abstraction.config/observer@1. Same-account latest-snapshot long-poll observation over a provider's explicit change notification source.
-func (m *Machine) ResolveConfigObserver(ctx context.Context, need Requirements) (*configclient.Observer, error) {
+func (m *Machine) ResolveConfigObserver(ctx context.Context, need Requirements) (*configwire.ConfigObserverClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.config", ConfigObserverContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return configclient.NewObserverWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.config/observer@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return configwire.NewConfigObserverClient(transport), nil
 }
 
 // ResolveConfigReaderV2 binds abstraction.config/reader@2. Typed catalogue settings and effective provenance.
@@ -445,48 +469,48 @@ func (m *Machine) ResolveConfigObserverV2(ctx context.Context, need Requirements
 }
 
 // ResolveCredentialsHolder binds abstraction.credentials/holder@1. Register, rotate, revoke and inspect credentials by name in the receiving account.
-func (m *Machine) ResolveCredentialsHolder(ctx context.Context, need Requirements) (*credentialsclient.Holder, error) {
+func (m *Machine) ResolveCredentialsHolder(ctx context.Context, need Requirements) (*credentialsapiwire.HolderClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.credentials", CredentialsHolderContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return credentialsclient.NewHolderWithTransport(transport), nil
+	return credentialsapiwire.NewHolderClient(transport), nil
 }
 
 // ResolveCredentialsApplier binds abstraction.credentials/applier@1. Enforcer-only application of a named credential to one request.
-func (m *Machine) ResolveCredentialsApplier(ctx context.Context, need Requirements) (*credentialsclient.Applier, error) {
+func (m *Machine) ResolveCredentialsApplier(ctx context.Context, need Requirements) (*credentialsapiwire.ApplierClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.credentials", CredentialsApplierContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return credentialsclient.NewApplierWithTransport(transport), nil
+	return credentialsapiwire.NewApplierClient(transport), nil
 }
 
 // ResolveCredentialsReader binds abstraction.credentials/reader@1. Separately selected requester-facing raw value disclosure.
-func (m *Machine) ResolveCredentialsReader(ctx context.Context, need Requirements) (*credentialsclient.SecretReader, error) {
+func (m *Machine) ResolveCredentialsReader(ctx context.Context, need Requirements) (*credentialsapiwire.SecretReaderClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.credentials", CredentialsReaderContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return credentialsclient.NewSecretReaderWithTransport(transport), nil
+	return credentialsapiwire.NewSecretReaderClient(transport), nil
 }
 
 // ResolveCredentialsHolderV2 binds abstraction.credentials/holder@2. Name-scoped management of saved application credentials accepted by Store.
-func (m *Machine) ResolveCredentialsHolderV2(ctx context.Context, need Requirements) (*credentialsclient.ScopedHolder, error) {
+func (m *Machine) ResolveCredentialsHolderV2(ctx context.Context, need Requirements) (*credentialsapiwire.ScopedHolderClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.credentials", CredentialsHolderV2Contract, need)
 	if err != nil {
 		return nil, err
 	}
-	return credentialsclient.NewScopedHolderWithTransport(transport), nil
+	return credentialsapiwire.NewScopedHolderClient(transport), nil
 }
 
 // ResolveCredentialsApplierV2 binds abstraction.credentials/applier@2. Explicit selector-aware service-mediated Use for the saved-app-secret collection.
-func (m *Machine) ResolveCredentialsApplierV2(ctx context.Context, need Requirements) (*credentialsclient.ScopedApplier, error) {
+func (m *Machine) ResolveCredentialsApplierV2(ctx context.Context, need Requirements) (*credentialsapiwire.ScopedApplierClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.credentials", CredentialsApplierV2Contract, need)
 	if err != nil {
 		return nil, err
 	}
-	return credentialsclient.NewScopedApplierWithTransport(transport), nil
+	return credentialsapiwire.NewScopedApplierClient(transport), nil
 }
 
 // ResolveCredentialsManager binds abstraction.credentials/manager@1. The credential manager: the next version of holder@1 and holder@2.
@@ -537,25 +561,31 @@ func (m *Machine) ResolveDownloadOperator(ctx context.Context, need Requirements
 	return downloadoperatorswire.NewDownloadOperatorClient(transport), nil
 }
 
-// ResolveInferenceChat binds abstraction.inference/chat@1. Model calls performed by the receiving runtime for the bound caller.
-func (m *Machine) ResolveInferenceChat(ctx context.Context, need Requirements) (*inferenceclient.Chat, error) {
+// ResolveInferenceChat binds abstraction.inference/chat@1. Use chat@4, which adds named models, retry-safe request keys and reasoning levels.
+func (m *Machine) ResolveInferenceChat(ctx context.Context, need Requirements) (*inferenceapiwire.ChatClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceChatContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.inference/chat@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewChatClient(transport), nil
 }
 
-// ResolveInferenceChatV2 binds abstraction.inference/chat@2. Typed explicit model or named service-owned model selection for a bound caller.
-func (m *Machine) ResolveInferenceChatV2(ctx context.Context, need Requirements) (*inferenceclient.ChatV2, error) {
+// ResolveInferenceChatV2 binds abstraction.inference/chat@2. Use chat@4, which adds retry-safe request keys and reasoning levels.
+func (m *Machine) ResolveInferenceChatV2(ctx context.Context, need Requirements) (*inferenceapiwire.ChatV2Client, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceChatV2Contract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewChatV2WithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.inference/chat@2 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewChatV2Client(transport), nil
 }
 
-// ResolveInferenceChatV3 binds abstraction.inference/chat@3. The chat service, native or paired through the same capability API.
+// ResolveInferenceChatV3 binds abstraction.inference/chat@3. Use chat@4, which adds reasoning levels max and on and stored message lists; chat@3 serves runtimes before 0.9.1.
 func (m *Machine) ResolveInferenceChatV3(ctx context.Context, need Requirements) (*inferenceclient.ChatV3, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceChatV3Contract, need)
 	if err != nil {
@@ -586,57 +616,72 @@ func (m *Machine) ResolveInferencePreload(ctx context.Context, need Requirements
 }
 
 // ResolveInferenceEmbed binds abstraction.inference/embed@1. Text embeddings computed by a host the receiving runtime picks, for the bound caller.
-func (m *Machine) ResolveInferenceEmbed(ctx context.Context, need Requirements) (*inferenceclient.Embeddings, error) {
+func (m *Machine) ResolveInferenceEmbed(ctx context.Context, need Requirements) (*inferenceapiwire.EmbedderClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceEmbedContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewEmbeddingsWithTransport(transport), nil
+	return inferenceapiwire.NewEmbedderClient(transport), nil
 }
 
 // ResolveInferenceTranscription binds abstraction.inference/transcription@1. Prerecorded speech-to-text over an authorized content digest.
-func (m *Machine) ResolveInferenceTranscription(ctx context.Context, need Requirements) (*inferenceclient.Transcriptions, error) {
+func (m *Machine) ResolveInferenceTranscription(ctx context.Context, need Requirements) (*inferenceapiwire.TranscriptionClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceTranscriptionContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewTranscriptionsWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.inference/transcription@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewTranscriptionClient(transport), nil
 }
 
 // ResolveInferenceSpeech binds abstraction.inference/speech@1. Streaming text-to-speech with bounded audio deltas and a final storage reference.
-func (m *Machine) ResolveInferenceSpeech(ctx context.Context, need Requirements) (*inferenceclient.Speech, error) {
+func (m *Machine) ResolveInferenceSpeech(ctx context.Context, need Requirements) (*inferenceapiwire.SpeechClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceSpeechContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewSpeechWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.inference/speech@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewSpeechClient(transport), nil
 }
 
 // ResolveInferenceLive binds abstraction.inference/live@1. Live audio through bounded native IPC calls.
-func (m *Machine) ResolveInferenceLive(ctx context.Context, need Requirements) (*inferenceclient.Live, error) {
+func (m *Machine) ResolveInferenceLive(ctx context.Context, need Requirements) (*inferenceapiwire.LiveClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceLiveContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewLiveWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.inference/live@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewLiveClient(transport), nil
 }
 
 // ResolveInferenceImage binds abstraction.inference/image@1. Image generation and edit with authorized digest inputs, bounded progress and typed result deliveries.
-func (m *Machine) ResolveInferenceImage(ctx context.Context, need Requirements) (*inferenceclient.Image, error) {
+func (m *Machine) ResolveInferenceImage(ctx context.Context, need Requirements) (*inferenceapiwire.ImageClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceImageContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewImageWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.inference/image@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewImageClient(transport), nil
 }
 
 // ResolveInferenceImageV2 binds abstraction.inference/image@2. Image generation and edit using the account and program scoped selection policy.
-func (m *Machine) ResolveInferenceImageV2(ctx context.Context, need Requirements) (*inferenceclient.ImageV2, error) {
+func (m *Machine) ResolveInferenceImageV2(ctx context.Context, need Requirements) (*inferenceapiwire.ImageV2Client, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceImageV2Contract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewImageV2WithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.inference/image@2 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewImageV2Client(transport), nil
 }
 
 // ResolveInferenceVideo binds abstraction.inference/video@1. Video generation by a native provider for its designated runtime.
@@ -649,57 +694,69 @@ func (m *Machine) ResolveInferenceVideo(ctx context.Context, need Requirements) 
 }
 
 // ResolveInferenceOperator binds abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway and its gateway keys, and read the inference audit.
-func (m *Machine) ResolveInferenceOperator(ctx context.Context, need Requirements) (*inferenceclient.Operator, error) {
+func (m *Machine) ResolveInferenceOperator(ctx context.Context, need Requirements) (*inferenceapiwire.OperatorClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceOperatorContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewOperatorWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.inference/operator@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return inferenceapiwire.NewOperatorClient(transport), nil
 }
 
 // ResolveInferenceSelectionOperatorV2 binds abstraction.inference/selection-operator@2. Manage program policies and account defaults in the bound native account, with optional logical provider pins.
-func (m *Machine) ResolveInferenceSelectionOperatorV2(ctx context.Context, need Requirements) (*inferenceclient.SelectionOperatorV2, error) {
+func (m *Machine) ResolveInferenceSelectionOperatorV2(ctx context.Context, need Requirements) (*inferenceapiwire.SelectionOperatorV2Client, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceSelectionOperatorV2Contract, need)
 	if err != nil {
 		return nil, err
 	}
-	return inferenceclient.NewSelectionOperatorV2WithTransport(transport), nil
+	return inferenceapiwire.NewSelectionOperatorV2Client(transport), nil
 }
 
 // ResolveJobAcceptance binds abstraction.job/acceptance@1. Version 1 recoverable acceptance vocabulary, local or remote.
-func (m *Machine) ResolveJobAcceptance(ctx context.Context, need Requirements) (*JobsClient, error) {
-	binding, err := m.ResolveService(ctx, JobAcceptanceContract, need)
+func (m *Machine) ResolveJobAcceptance(ctx context.Context, need Requirements) (*jobacceptancewire.RecoverableAcceptanceClient, error) {
+	transport, err := m.resolve(ctx, "abstraction.job", JobAcceptanceContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedJobs(binding, need)
+	return jobacceptancewire.NewRecoverableAcceptanceClient(transport), nil
 }
 
 // ResolveJobOperations binds abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service name.
-func (m *Machine) ResolveJobOperations(ctx context.Context, need Requirements) (*JobsClient, error) {
-	binding, err := m.ResolveService(ctx, JobOperationsContract, need)
+func (m *Machine) ResolveJobOperations(ctx context.Context, need Requirements) (*jobacceptancewire.OperationControlClient, error) {
+	transport, err := m.resolve(ctx, "abstraction.job", JobOperationsContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedJobs(binding, need)
+	// A caller's time limit gains the longest wait a method of abstraction.job/operations@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return jobacceptancewire.NewOperationControlClient(transport), nil
 }
 
 // ResolveJobInventory binds abstraction.job/inventory@1. Bounded own-scope inventory on the acceptance provider endpoint.
-func (m *Machine) ResolveJobInventory(ctx context.Context, need Requirements) (*InventoryClient, error) {
-	binding, err := m.ResolveService(ctx, JobInventoryContract, need)
+func (m *Machine) ResolveJobInventory(ctx context.Context, need Requirements) (*jobacceptancewire.JobInventoryClient, error) {
+	transport, err := m.resolve(ctx, "abstraction.job", JobInventoryContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedJobInventory(binding, need)
+	// A caller's time limit gains the longest wait a method of abstraction.job/inventory@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return jobacceptancewire.NewJobInventoryClient(transport), nil
 }
 
 // ResolveJobOperator binds abstraction.job/operator@1. Account-wide inventory and cross-scope cancellation on the acceptance provider endpoint, for the person acting through an operator program.
-func (m *Machine) ResolveJobOperator(ctx context.Context, need Requirements) (*JobOperatorClient, error) {
-	binding, err := m.ResolveService(ctx, JobOperatorContract, need)
+func (m *Machine) ResolveJobOperator(ctx context.Context, need Requirements) (*jobacceptancewire.JobOperatorClient, error) {
+	transport, err := m.resolve(ctx, "abstraction.job", JobOperatorContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedJobOperator(binding, need)
+	// A caller's time limit gains the longest wait a method of abstraction.job/operator@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return jobacceptancewire.NewJobOperatorClient(transport), nil
 }
 
 // ResolveLoggingSink binds abstraction.logging/sink@1. A sink for structured log records across a service boundary.
@@ -802,12 +859,12 @@ func (m *Machine) ResolveLoggingView(ctx context.Context, need Requirements) (*l
 }
 
 // ResolveModelResolver binds abstraction.model/resolver@1. Same-account identity-bound model lookup through explicitly configured registry providers.
-func (m *Machine) ResolveModelResolver(ctx context.Context, need Requirements) (*modelclient.Client, error) {
+func (m *Machine) ResolveModelResolver(ctx context.Context, need Requirements) (*modelapiwire.ModelResolverClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.model", ModelResolverContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return modelclient.NewWithTransport(transport), nil
+	return modelapiwire.NewModelResolverClient(transport), nil
 }
 
 // ResolveModelManifest binds abstraction.model/manifest@1. Same-account identity-bound registry resolution to a storage manifest.
@@ -820,30 +877,33 @@ func (m *Machine) ResolveModelManifest(ctx context.Context, need Requirements) (
 }
 
 // ResolveModelCatalog binds abstraction.model/catalog@1. The release-curated model catalogue, compiled into the runtime, and its fit rule.
-func (m *Machine) ResolveModelCatalog(ctx context.Context, need Requirements) (*modelclient.Client, error) {
+func (m *Machine) ResolveModelCatalog(ctx context.Context, need Requirements) (*modelapiwire.ModelCatalogClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.model", ModelCatalogContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return modelclient.NewWithTransport(transport), nil
+	return modelapiwire.NewModelCatalogClient(transport), nil
 }
 
 // ResolveResourceTable binds abstraction.resource/table@1. Read-only: who holds how much of a scarce resource on this machine, verified by the instrument or claimed by the holder.
-func (m *Machine) ResolveResourceTable(ctx context.Context, need Requirements) (*resourceclient.Client, error) {
+func (m *Machine) ResolveResourceTable(ctx context.Context, need Requirements) (*resourcewire.TableClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.resource", ResourceTableContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resourceclient.NewWithTransport(transport), nil
+	return resourcewire.NewTableClient(transport), nil
 }
 
 // ResolveResourceLeases binds abstraction.resource/leases@1. [Leases](https://openabstractions.github.io/reference.html#concept-resource.leases) on a scarce resource, asked back on demand.
-func (m *Machine) ResolveResourceLeases(ctx context.Context, need Requirements) (*resourceclient.Client, error) {
+func (m *Machine) ResolveResourceLeases(ctx context.Context, need Requirements) (*resourcewire.LeasesClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.resource", ResourceLeasesContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resourceclient.NewWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.resource/leases@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(120000 * time.Millisecond)
+	return resourcewire.NewLeasesClient(transport), nil
 }
 
 // ResolveRightsAuthorization binds abstraction.rights/authorization@1. General exact-rule authorization decision point with a bounded, registrable catalogue and persistence.
@@ -883,12 +943,15 @@ func (m *Machine) ResolveRightsOperatorV2(ctx context.Context, need Requirements
 }
 
 // ResolveRouter binds abstraction.router/router@1. Read existing model hosts and choose where a caller may ask.
-func (m *Machine) ResolveRouter(ctx context.Context, need Requirements) (*routerclient.Client, error) {
+func (m *Machine) ResolveRouter(ctx context.Context, need Requirements) (*routerwire.RouterClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.router", RouterContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return routerclient.NewWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.router/router@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return routerwire.NewRouterClient(transport), nil
 }
 
 // ResolveRouterResidents binds abstraction.router/residents@1. Load and free the models hosts hold, for the Panel's Models page and any caller its rights allow.
@@ -919,12 +982,15 @@ func (m *Machine) ResolveStorageWriter(ctx context.Context, need Requirements) (
 }
 
 // ResolveStorageChanges binds abstraction.storage/content-changes@1. Bounded authorized observation of objects a content store gains or loses.
-func (m *Machine) ResolveStorageChanges(ctx context.Context, need Requirements) (*storageclient.Changes, error) {
+func (m *Machine) ResolveStorageChanges(ctx context.Context, need Requirements) (*storagecontentwire.ContentChangesClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.storage", StorageChangesContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return storageclient.NewChangesWithTransport(transport), nil
+	// A caller's time limit gains the longest wait a method of abstraction.storage/content-changes@1 takes;
+	// a call without one stays without one (IPC-D1).
+	transport = transport.WithDefaults(0, listen.DefaultMaxFrame).WithWait(30000 * time.Millisecond)
+	return storagecontentwire.NewContentChangesClient(transport), nil
 }
 
 // ResolveStorageHolds binds abstraction.storage/holds@1. Declared holds of the bound program.
@@ -946,12 +1012,21 @@ func (m *Machine) ResolveStorageManifests(ctx context.Context, need Requirements
 }
 
 // ResolveStorageInventory binds abstraction.storage/inventory@1. What the machine holds and who depends on it.
-func (m *Machine) ResolveStorageInventory(ctx context.Context, need Requirements) (*storageclient.Inventory, error) {
+func (m *Machine) ResolveStorageInventory(ctx context.Context, need Requirements) (*storagecontentwire.InventoryClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.storage", StorageInventoryContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return storageclient.NewInventoryWithTransport(transport), nil
+	return storagecontentwire.NewInventoryClient(transport), nil
+}
+
+// ResolveStorageOperator binds abstraction.storage/operator@1. The person's view of everything this computer's storage inventory composes, for the operator programs installed with the runtime.
+func (m *Machine) ResolveStorageOperator(ctx context.Context, need Requirements) (*storagecontentwire.StorageOperatorClient, error) {
+	transport, err := m.resolve(ctx, "abstraction.storage", StorageOperatorContract, need)
+	if err != nil {
+		return nil, err
+	}
+	return storagecontentwire.NewStorageOperatorClient(transport), nil
 }
 
 // ResolveStorageRemover binds abstraction.storage/content-remover@1.

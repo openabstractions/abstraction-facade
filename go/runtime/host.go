@@ -19,9 +19,10 @@ import (
 	asksservice "github.com/openabstractions/abstraction-asks/go/application"
 	casapi "github.com/openabstractions/abstraction-cas/go/api"
 	configservice "github.com/openabstractions/abstraction-config/go/service"
+	"github.com/openabstractions/abstraction-facade/go-core/resolution"
+	"github.com/openabstractions/abstraction-facade/go-core/resolverhost"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	"github.com/openabstractions/abstraction-facade/go/bootstrap"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 	jobapi "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
@@ -86,6 +87,9 @@ type Options struct {
 	// ModelRegistry explicitly selects model providers. Nil leaves lookup absent.
 	ModelRegistry *model.Registry
 	ModelEndpoint string
+	// ModelCatalogue answers the model catalogue composed from the offers of
+	// the installed packages, for catalog@1 Fit.
+	ModelCatalogue func(context.Context) (modelservice.Catalogue, error)
 	// ModelRecipes supplies the owner facts and account Storage inventory for catalog@1 FitRecipes.
 	ModelRecipes modelservice.RecipeSources
 	// ModelPolicy narrows lookup per registry, for example ModelPolicyFromRights.
@@ -164,7 +168,15 @@ type Options struct {
 	// designated sources the runtime accepted, and both are required together.
 	StorageInventoryPolicy  storageservice.Policy
 	StorageInventorySources storageservice.Sources
-	StorageRemoval          *storageservice.RemovalOptions
+	// StorageOperatorPolicy adds abstraction.storage/operator@1 beside the
+	// inventory, gated by abstraction.storage/operator.read on
+	// storageservice.OperatorResource. It needs StorageInventoryPolicy.
+	StorageOperatorPolicy storageservice.Policy
+	// StorageReportPolicy admits an inventory@1 damage report that the
+	// inventory gate or content.read refuses, on its digest and target. It
+	// needs StorageInventoryPolicy.
+	StorageReportPolicy storageservice.ReportPolicy
+	StorageRemoval      *storageservice.RemovalOptions
 	// QuestionBook is a separately owned application-profile question store.
 	QuestionBook     *asks.Book
 	QuestionEndpoint string
@@ -192,6 +204,24 @@ type Options struct {
 	// QuestionChoiceResponder checks an enrolled assistant answering a
 	// shared ordinary choice. Nil keeps those methods refused.
 	QuestionChoiceResponder asksservice.AuthorizeChoiceResponder
+	// QuestionActionAsk and QuestionActionResponder serve action approvals:
+	// an app's stopped action, answered by the person or an answering chat.
+	QuestionActionAsk       asksservice.AuthorizeActionAsk
+	QuestionActionResponder asksservice.AuthorizeActionResponder
+	QuestionActionAnswered  asksservice.ActionAnswered
+	// QuestionActionAsked is told after an approval an agent may answer is
+	// recorded.
+	QuestionActionAsked func()
+	// QuestionActionUnused is told when the asking app withdraws an
+	// approval an answering chat already answered.
+	QuestionActionUnused asksservice.ActionUnused
+	// QuestionActionAnswerer names an answering chat's helper by its held
+	// name, which an answer records.
+	QuestionActionAnswerer func(context.Context, *identity.Peer, string) (string, bool)
+	// QuestionActionPrepare runs before each list or answer of action
+	// approvals, outside the Book lock; its context reaches the responder
+	// check.
+	QuestionActionPrepare func(context.Context) (context.Context, error)
 	// QuestionAnsweringRequest asks for an answerer's enrollment. Nil keeps responder@1 RequestAnswering forbidden.
 	QuestionAnsweringRequest asksservice.RequestAnswering
 	// QuestionAskPolicy decides each application Ask, for example
@@ -308,7 +338,7 @@ type Options struct {
 }
 
 type Host struct {
-	resolver            *resolution.Host
+	resolver            *resolverhost.Host
 	logging             *logservice.Host
 	config              *configservice.Host
 	configObserverIndex int
@@ -348,7 +378,7 @@ type Host struct {
 	applicationsV3Index int
 	messagesIndex       int
 	mu                  sync.Mutex
-	candidates          []resolution.Candidate
+	candidates          []resolverhost.Candidate
 	onError             func(error)
 	startupErrors       []error
 	lifecycle           sync.Mutex
@@ -357,7 +387,11 @@ type Host struct {
 	stopProviders       context.CancelFunc
 	providersDone       chan struct{}
 	closeOnce           sync.Once
-	closeErr            error
+	// life ends when Close starts; waits the host's services make for a
+	// volume or a lock end with it.
+	life     context.Context
+	endLife  context.CancelFunc
+	closeErr error
 }
 
 // JobLogicalOwner returns the identity of this host's already-open Job provider.
@@ -380,7 +414,7 @@ func (h *Host) OfferDownload(ctx context.Context, call *listen.FramedCall, key s
 
 // CollectJobTmp delegates one explicit pass to the already-open Job provider.
 // It starts no provider and schedules no maintenance; the serve runtime calls
-// it at start and after work ends, with the current tmp_max_retention.
+// it after work ends and once a day, with the current tmp_max_retention.
 func (h *Host) CollectJobTmp(ctx context.Context, now time.Time, maxRetention time.Duration) ([]acceptanceprovider.TmpRemoval, error) {
 	if h == nil || h.jobs == nil || h.jobs.provider == nil {
 		return nil, nil
@@ -558,6 +592,12 @@ func Listen(options Options) (*Host, error) {
 		options.StorageInventoryPolicy != nil && options.Storage == nil {
 		return nil, errors.New("runtime: the storage inventory requires a provider, an explicit read gate and designated sources")
 	}
+	if options.StorageOperatorPolicy != nil && options.StorageInventoryPolicy == nil {
+		return nil, errors.New("runtime: the storage operator requires the storage inventory")
+	}
+	if options.StorageReportPolicy != nil && options.StorageInventoryPolicy == nil {
+		return nil, errors.New("runtime: the damage report policy requires the storage inventory")
+	}
 	if options.ModelPolicy != nil && options.ModelRegistry == nil {
 		return nil, errors.New("runtime: model policy requires an explicit model registry")
 	}
@@ -582,7 +622,8 @@ func Listen(options Options) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Host{onError: options.OnError, modelIndex: -1, routerIndex: -1, resourceTableIndex: -1, storageIndex: -1, questionIndex: -1, rightsIndex: -1, rightsOperatorIndex: -1}
+	life, endLife := context.WithCancel(context.Background())
+	h := &Host{life: life, endLife: endLife, onError: options.OnError, modelIndex: -1, routerIndex: -1, resourceTableIndex: -1, storageIndex: -1, questionIndex: -1, rightsIndex: -1, rightsOperatorIndex: -1}
 	var startupErrors []error
 	var l *logservice.Host
 	if options.Sink == nil {
@@ -650,7 +691,7 @@ func Listen(options Options) (*Host, error) {
 		c.OnError = options.OnError
 	}
 	if jobsConfigured {
-		h.jobs, err = listenJobsAfterDrain(options.JobEndpoint, options.JobRoot, options.JobOwner, owner.Uid, options.JobPolicy, options.JobExecutor, options.ManagedJobs, acceptanceprovider.Options{SetAside: options.JobSetAside})
+		h.jobs, err = listenJobsAfterDrain(options.JobEndpoint, options.JobRoot, options.JobOwner, owner.Uid, options.JobPolicy, options.JobExecutor, options.ManagedJobs, acceptanceprovider.Options{SetAside: options.JobSetAside, Context: h.life})
 		if err == nil {
 			h.jobs.methodPolicy = options.JobMethodPolicy
 			h.jobs.standing(options.JobStanding, options.JobStandingChanges)
@@ -693,8 +734,8 @@ func Listen(options Options) (*Host, error) {
 			}
 			// catalog@1 shares the model endpoint and reads this runtime's own
 			// resource table and router, gated like router@1 Offer.
-			if options.Router != nil && options.ResourceTable != nil && options.RouterPolicy != nil {
-				sources := modelCatalogSources(options.Router, options.ResourceTable, options.ResourceLeases)
+			if options.Router != nil && options.ResourceTable != nil && options.RouterPolicy != nil && options.ModelCatalogue != nil {
+				sources := modelCatalogSources(options.Router, options.ResourceTable, options.ResourceLeases, options.ModelCatalogue)
 				sources.Recipes = options.ModelRecipes
 				if err := h.model.EnableCatalog(sources, modelCatalogPolicy(options.RouterPolicy)); err != nil {
 					return nil, errors.Join(err, h.Close())
@@ -811,6 +852,16 @@ func Listen(options Options) (*Host, error) {
 				if err := h.storage.EnableInventory(options.StorageInventoryPolicy, options.StorageInventorySources); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
+				if options.StorageOperatorPolicy != nil {
+					if err := h.storage.EnableOperator(options.StorageOperatorPolicy); err != nil {
+						return nil, errors.Join(err, h.Close())
+					}
+				}
+				if options.StorageReportPolicy != nil {
+					if err := h.storage.EnableDamageReports(options.StorageReportPolicy); err != nil {
+						return nil, errors.Join(err, h.Close())
+					}
+				}
 			}
 		}
 	}
@@ -882,6 +933,26 @@ func Listen(options Options) (*Host, error) {
 			if options.QuestionChoiceResponder != nil {
 				if err := h.questions.EnableChoiceResponder(options.QuestionChoiceResponder); err != nil {
 					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.QuestionActionAsk != nil || options.QuestionActionResponder != nil {
+				if err := h.questions.EnableActionApprovals(options.QuestionActionAsk, options.QuestionActionResponder, options.QuestionActionAnswered, options.QuestionActionAsked); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+				if options.QuestionActionAnswerer != nil {
+					if err := h.questions.SetActionAnswerer(options.QuestionActionAnswerer); err != nil {
+						return nil, errors.Join(err, h.Close())
+					}
+				}
+				if options.QuestionActionUnused != nil {
+					if err := h.questions.ReportUnusedActionAnswers(options.QuestionActionUnused); err != nil {
+						return nil, errors.Join(err, h.Close())
+					}
+				}
+				if options.QuestionActionPrepare != nil {
+					if err := h.questions.SetActionPrepare(options.QuestionActionPrepare); err != nil {
+						return nil, errors.Join(err, h.Close())
+					}
 				}
 			}
 			if options.QuestionAnsweringRequest != nil {
@@ -959,7 +1030,7 @@ func Listen(options Options) (*Host, error) {
 		{"abstraction.logging", "abstraction.logging/sink@1", options.LogEndpoint, h.logging != nil},
 		{"abstraction.config", "abstraction.config/reader@1", options.ConfigEndpoint, h.config != nil},
 	} {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: registration.ready, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: registration.ready, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: registration.capability, Contract: registration.contract,
 			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: registration.endpoint,
 			Guarantees: []string{},
@@ -1061,50 +1132,55 @@ func Listen(options Options) (*Host, error) {
 	}
 	if options.ModelRegistry != nil {
 		h.modelIndex = len(h.candidates)
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.model != nil, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.model != nil, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.model", Contract: "abstraction.model/resolver@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ModelEndpoint, Guarantees: []string{},
 		}})
 		if h.modelCatalog {
-			h.candidates = append(h.candidates, resolution.Candidate{Ready: h.model != nil, Reference: wire.ServiceReference{
+			h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.model != nil, Reference: wire.ServiceReference{
 				Provider: "openabstractions.user-runtime", Capability: "abstraction.model", Contract: "abstraction.model/catalog@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ModelEndpoint, Guarantees: []string{},
 			}})
 		}
 	}
 	if options.Router != nil {
 		h.routerIndex = len(h.candidates)
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.router != nil, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.router != nil, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.router", Contract: "abstraction.router/router@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RouterEndpoint, Guarantees: append([]string{}, options.RouterGuarantees...),
 		}})
 	}
 	if options.ResourceTable != nil {
 		h.resourceTableIndex = len(h.candidates)
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.resourceTable != nil, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.resourceTable != nil, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.resource", Contract: "abstraction.resource/table@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ResourceTableEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.ResourceLeases != nil {
 		// Leases share the table's endpoint and its readiness lifetime: they
 		// are the same service seen from the writing side.
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.resourceTable != nil, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.resourceTable != nil, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.resource", Contract: "abstraction.resource/leases@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.ResourceTableEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.Storage != nil {
 		h.storageIndex = len(h.candidates)
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.storage != nil, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.storage != nil, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: "abstraction.storage/content-reader@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.StorageEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.StorageChangesPolicy != nil {
 		// Change observation shares the storage endpoint and its readiness lifetime.
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.storage != nil && h.storage.ChangesAvailable(), Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.storage != nil && h.storage.ChangesAvailable(), Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: "abstraction.storage/content-changes@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.StorageEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.StorageInventoryPolicy != nil {
 		// The composition shares the storage endpoint and its readiness lifetime.
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.storage != nil && h.storage.InventoryAvailable(), Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.storage != nil && h.storage.InventoryAvailable(), Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: "abstraction.storage/inventory@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.StorageEndpoint, Guarantees: []string{},
+		}})
+	}
+	if options.StorageOperatorPolicy != nil {
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.storage != nil && h.storage.InventoryAvailable(), Reference: wire.ServiceReference{
+			Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: "abstraction.storage/operator@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.StorageEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.StorageRemoval != nil {
@@ -1113,7 +1189,7 @@ func Listen(options Options) (*Host, error) {
 			if contract == "abstraction.storage/inventory-source@1" {
 				guarantees = []string{storageservice.RemovalInventoryGuarantee}
 			}
-			h.candidates = append(h.candidates, resolution.Candidate{Ready: h.storage != nil, Reference: wire.ServiceReference{
+			h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.storage != nil, Reference: wire.ServiceReference{
 				Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: contract, Scope: wire.ScopeLocal,
 				Transport: resolution.LocalTransport, Endpoint: options.StorageEndpoint, Guarantees: guarantees,
 			}})
@@ -1121,61 +1197,61 @@ func Listen(options Options) (*Host, error) {
 	}
 	if options.StorageWritePolicy != nil {
 		// The writer shares the storage endpoint and its readiness lifetime.
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.storage != nil && h.storage.WriterAvailable(), Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.storage != nil && h.storage.WriterAvailable(), Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.storage", Contract: "abstraction.storage/content-writer@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.StorageEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.QuestionBook != nil {
 		h.questionIndex = len(h.candidates)
 		for _, contract := range []string{"abstraction.asks/application@1", "abstraction.asks/application@2"} {
-			h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{
+			h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{
 				Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: contract, Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{},
 			}})
 		}
 	}
 	if options.QuestionOperator != nil {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil && h.questions.OperatorAvailable(), Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.questions != nil && h.questions.OperatorAvailable(), Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/operator@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.QuestionNotificationPolicy != nil {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil && h.notifications, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/notification@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{}}})
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.questions != nil && h.notifications, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/notification@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{}}})
 		if options.QuestionOperator != nil {
-			h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil && h.notifications && h.questions.OperatorAvailable(), Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/notification-operator@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{}}})
+			h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.questions != nil && h.notifications && h.questions.OperatorAvailable(), Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/notification-operator@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{}}})
 		}
 	}
 	if options.QuestionPermissionPrepare != nil {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/permission@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{}}})
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/permission@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{}}})
 	}
 	if options.QuestionOperator != nil {
 		// Retained typed occurrences remain readable/answerable while new
 		// capability-owned admission is unavailable.
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil && h.questions.OperatorAvailable(), Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/permission-operator@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{}}})
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.questions != nil && h.questions.OperatorAvailable(), Reference: wire.ServiceReference{Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/permission-operator@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{}}})
 	}
 	if options.QuestionResponder != nil || options.QuestionChoiceResponder != nil || options.QuestionAnsweringRequest != nil {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/responder@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.QuestionResponderWait != nil {
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: h.questions != nil, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.asks", Contract: "abstraction.asks/responder-wait@1",
 			Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.QuestionEndpoint, Guarantees: []string{},
 		}})
 	}
 	// A decision point whose state cannot be read is not ready; Serve keeps
 	// following the state (watchRightsState).
-	rightsReady := h.rights != nil && options.RightsPolicy.CheckState(context.Background()) == nil
+	rightsReady := h.rights != nil && rightsStateReads(context.Background(), options.RightsPolicy)
 	if options.RightsPolicy != nil {
 		h.rightsPolicy, h.rightsStatePath = options.RightsPolicy, options.RightsStatePath
 		h.rightsIndex = len(h.candidates)
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: rightsReady, Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: rightsReady, Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.rights", Contract: "abstraction.rights/authorization@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RightsEndpoint, Guarantees: []string{},
 		}})
 	}
 	if options.RightsOperator != nil {
 		h.rightsOperatorIndex = len(h.candidates)
-		h.candidates = append(h.candidates, resolution.Candidate{Ready: rightsReady && h.rights.OperatorAvailable(), Reference: wire.ServiceReference{
+		h.candidates = append(h.candidates, resolverhost.Candidate{Ready: rightsReady && h.rights.OperatorAvailable(), Reference: wire.ServiceReference{
 			Provider: "openabstractions.user-runtime", Capability: "abstraction.rights", Contract: "abstraction.rights/operator@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: options.RightsEndpoint, Guarantees: []string{},
 		}})
 	}
@@ -1191,7 +1267,7 @@ func Listen(options Options) (*Host, error) {
 		h.Close()
 		return nil, err
 	}
-	h.resolver, err = resolution.Listen(options.Endpoint, catalog, func(peer *identity.Peer, ref wire.ServiceReference) bool {
+	h.resolver, err = resolverhost.Listen(options.Endpoint, catalog, func(peer *identity.Peer, ref wire.ServiceReference) bool {
 		if ref.Capability == "abstraction.job" && h.jobs != nil {
 			_, err := h.jobs.authorize(peer)
 			return err == nil
@@ -1258,6 +1334,7 @@ func (h *Host) Close() error {
 }
 
 func (h *Host) close() error {
+	h.endLife()
 	h.lifecycle.Lock()
 	h.closed = true
 	stopServices := h.stopServices

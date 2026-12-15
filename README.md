@@ -98,8 +98,8 @@ method binds one service, named from its wire name: `ResolveLoggingSink` binds
 `abstraction.logging/sink@1`. `Observe` scans several requests at once for
 diagnostics. The [package
 reference](https://pkg.go.dev/github.com/openabstractions/abstraction-facade/go/client)
-lists every method. `RestoreJobs` rebinds a saved `JobsBinding` after a restart
-without resolving again. `NewVerified` and `WithProviderTrust` bind an explicit
+lists every method. `RestoreBinding` binds a saved `Binding.Reference()` again
+after a restart without resolving again. `NewVerified` and `WithProviderTrust` bind an explicit
 endpoint with independent server trust. `New` and `NewUnverified` bind an
 endpoint without server trust.
 
@@ -382,7 +382,7 @@ registered agent through `abstraction.asks/permission@1 Request`, using the
 Allow applies the existing exact `application.message` rule on
 `app:<receiver>`. The first local `InboxesList` page carries
 `InboxPage.needs_permission`: the agents the caller may ask the person to
-message. [The consent contract](CONTRACT.md#native-agent-message-consent-experimental)
+message. [The consent contract](CONTRACT.md#native-agent-message-consent)
 and the compiled profile in [RIGHTS.json](RIGHTS.json) hold the rules.
 
 <!-- BEGIN GENERATED PERMISSION DEFINITIONS -->
@@ -403,6 +403,7 @@ The Applications directory and its receiving operations are experimental.
 | `abstraction.facade/application.message` | `abstraction.facade/named-agent-message@1` | `abstraction.facade/messages@1#Send` | One | served in compiled context |
 | `abstraction.facade/application.message` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.message_full_tools` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Wait` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/application.message_interrupt` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#InterruptTurn` | `none` | served in compiled context |
 | `abstraction.facade/application.message_retain` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/box-chats@1#Open`, `abstraction.facade/box-chats@1#RetainChats` | `none` | served in compiled context |
 | `abstraction.facade/application.message_start` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Observe`, `abstraction.facade/applications@3#ObserveLocalHost` | `none` | served in compiled context |

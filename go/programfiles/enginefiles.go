@@ -176,6 +176,9 @@ type MismatchError struct {
 	Tree string
 	Kind string // Extra, Missing, Changed or Special
 	Path string // slash-separated, relative to the tree's folder
+	// Digest is the lower-case hex SHA-256 the file was pinned to, for a
+	// Changed file; empty when unknown.
+	Digest string
 }
 
 func (e *MismatchError) Error() string {
@@ -257,6 +260,14 @@ type Options struct {
 	// TrustState, set by tests only, refuses a state folder before it is
 	// opened.
 	TrustState func(root string) error
+	// NetworkVolume, set by tests only, reports a placed file as lying on a
+	// network volume, as a file on a share or a NAS reads from its handle.
+	NetworkVolume func(path string) bool
+	// HashPause, set by tests only, is called with each file's path before
+	// a proof alongside its load reads it, and holds that proof until it
+	// returns. A proof whose context ended meanwhile stops without a
+	// verdict.
+	HashPause func(ctx context.Context, path string)
 }
 
 // Verifier proves engine trees and placed files for one provider process.
@@ -270,8 +281,14 @@ type Verifier struct {
 	stateRoot  string
 	states     map[string]*stateDir
 	trustState func(string) error
-	mu         sync.Mutex
-	trees      map[string]*sync.Mutex // record path -> one proof of the tree at a time
+	network    func(string) bool
+	// metaAs, set by tests only, edits a placed file's metadata as read
+	// from its handle, as a volume this machine cannot make on demand
+	// reads.
+	metaAs    func(path string, m *meta)
+	hashPause func(ctx context.Context, path string)
+	mu        sync.Mutex
+	trees     map[string]*sync.Mutex // record path -> one proof of the tree at a time
 	// installs serialises archive installs of one tree folder (INF-F6).
 	installs map[string]*sync.Mutex
 }
@@ -312,7 +329,7 @@ func NewVerifier(opts Options) *Verifier {
 		root = filepath.Clean(root)
 	}
 	return &Verifier{acl: acl, workers: workers, trust: trust, stateRoot: root, states: map[string]*stateDir{}, trustState: opts.TrustState,
-		trees: map[string]*sync.Mutex{}, installs: map[string]*sync.Mutex{}}
+		network: opts.NetworkVolume, hashPause: opts.HashPause, trees: map[string]*sync.Mutex{}, installs: map[string]*sync.Mutex{}}
 }
 
 // Hold keeps a proven tree's files and folders open with read sharing only.
@@ -322,6 +339,8 @@ type Hold struct {
 	full   bool
 	hashed int
 	paths  []string
+	// proof is the hash of placed files that runs alongside their load.
+	proof *proofAlongside
 	// folder is the folder HoldDirectory holds, the last of nodes.
 	folder *Handle
 	once   sync.Once
@@ -336,7 +355,7 @@ type Hold struct {
 func (h *Hold) Full() bool { return h != nil && h.full }
 
 // Hashed is how many files this launch read in full: every file when Full,
-// and otherwise the placed files that failed the trusted-in-place check
+// and otherwise the placed files hashed before the load and alongside it
 // (INF-F7).
 func (h *Hold) Hashed() int {
 	if h == nil {
@@ -362,6 +381,10 @@ func (h *Hold) Release() error {
 		return nil
 	}
 	h.once.Do(func() {
+		if h.proof != nil {
+			h.proof.cancel()
+			<-h.proof.done
+		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.released = true
@@ -732,7 +755,7 @@ func (v *Verifier) metas(ctx context.Context, t Tree, o *opened) ([]meta, error)
 			return &MismatchError{Tree: t.Name, Kind: Special, Path: f.Path}
 		}
 		if m.size != f.Size {
-			return &MismatchError{Tree: t.Name, Kind: Changed, Path: f.Path}
+			return &MismatchError{Tree: t.Name, Kind: Changed, Path: f.Path, Digest: f.SHA256}
 		}
 		out[i] = m
 		return nil
@@ -763,7 +786,7 @@ func (v *Verifier) hashSome(ctx context.Context, t Tree, o *opened, indices []in
 			return &UnreadableError{Tree: t.Name, Op: "reading", Path: f.Path, Err: err}
 		}
 		if n != f.Size || hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
-			return &MismatchError{Tree: t.Name, Kind: Changed, Path: f.Path}
+			return &MismatchError{Tree: t.Name, Kind: Changed, Path: f.Path, Digest: f.SHA256}
 		}
 		read.Add(1)
 		return nil
@@ -822,7 +845,19 @@ type meta struct {
 	// it could not be read. On POSIX usnOK is always true and usn is zero.
 	usn   uint64
 	usnOK bool
+	// journal is the ID of the volume's change journal; journalOK is false
+	// when it could not be read. On POSIX journalOK is always true.
+	journal   uint64
+	journalOK bool
+	// local is true when the file lies on a local volume, read from its
+	// handle.
+	local bool
 }
+
+// sealed reports whether m is a sealed binding: a change mark the writer
+// cannot set back (the USN under a read journal ID on Windows, the change
+// time on POSIX) on a local volume.
+func (m meta) sealed() bool { return m.usnOK && m.journalOK && m.local && m.id != [16]byte{} }
 
 // rootID binds the record to where the tree is: its final path and volume.
 type rootID struct {

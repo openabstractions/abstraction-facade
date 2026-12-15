@@ -25,6 +25,11 @@ async function withoutRuntimeEndpoint(body) {
   }
 }
 
+// methodsOf names a generated client's methods; its accessors, such as
+// transport, read the instance and are left out.
+const methodsOf=Client=>Object.entries(Object.getOwnPropertyDescriptors(Client.prototype))
+  .filter(([name,descriptor])=>name!=='constructor'&&typeof descriptor.value==='function').map(([name])=>name);
+
 test('typed factories and generic binding retain generated profile clients', async () => {
   const profiles=Object.values({...protocol,...machines}).filter(value=>value?.wireName&&value?.Client);
   const connector={connect(){throw new Error('surface inspection must not connect');},supports(){return true;}};
@@ -38,12 +43,12 @@ test('typed factories and generic binding retain generated profile clients', asy
     const client=await modules[name](machine),profile=profiles.find(value=>value.wireName===contract);
     assert.equal(contract,modules[name[7].toLowerCase()+name.slice(8)+'Contract'],name);
     assert(profile,`${name}: unknown generated profile`);
-    for(const method of Object.getOwnPropertyNames(profile.Client.prototype).filter(name=>name!=='constructor'))
+    for(const method of methodsOf(profile.Client))
       assert.equal(client[method],profile.Client.prototype[method],`${name}.${method}`);
   }
   for(const profile of profiles){
     const client=binding.client(profile.Client);
-    for(const method of Object.getOwnPropertyNames(profile.Client.prototype).filter(name=>name!=='constructor'))
+    for(const method of methodsOf(profile.Client))
       assert.equal(client[method],profile.Client.prototype[method],`${profile.wireName}.${method}`);
   }
 });

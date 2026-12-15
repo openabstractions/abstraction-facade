@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openabstractions/abstraction-facade/go/client"
 	job "github.com/openabstractions/abstraction-job/go"
 	api "github.com/openabstractions/abstraction-job/go/abstraction/job/acceptance"
 	"github.com/openabstractions/abstraction-job/go/acceptanceprovider"
@@ -177,12 +176,12 @@ func TestUpgradeDrainWaitsForAdmittedCalls(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c := lifecycleClient(t, ctx, a.Endpoint)
-	window, err := c.GetHistoryWindow(ctx)
+	window, err := c.acceptance(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
 	spec, _ := json.Marshal(drainStep{Step: "polite"})
-	go c.Submit(ctx, api.Submission{Identity: api.RequestIdentity{Key: "drain-admitted", HistoryEpoch: window.HistoryEpoch}, Kind: drainFixtureKind, Spec: spec})
+	go c.acceptance(ctx).Submit(api.Submission{Identity: api.RequestIdentity{Key: "drain-admitted", HistoryEpoch: window.HistoryEpoch}, Kind: drainFixtureKind, Spec: spec})
 	select {
 	case <-blocker.entered:
 	case <-time.After(10 * time.Second):
@@ -242,14 +241,14 @@ func TestARuntimeStartGivesUpOnALiveHost(t *testing.T) {
 	}
 }
 
-func drainSubmit(t *testing.T, ctx context.Context, c *client.JobsClient, key, step string) api.Receipt {
+func drainSubmit(t *testing.T, ctx context.Context, c jobCalls, key, step string) api.Receipt {
 	t.Helper()
-	window, err := c.GetHistoryWindow(ctx)
+	window, err := c.acceptance(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}
 	spec, _ := json.Marshal(drainStep{Step: step})
-	result, err := c.Submit(ctx, api.Submission{Identity: api.RequestIdentity{Key: key, HistoryEpoch: window.HistoryEpoch}, Kind: drainFixtureKind, Spec: spec})
+	result, err := c.acceptance(ctx).Submit(api.Submission{Identity: api.RequestIdentity{Key: key, HistoryEpoch: window.HistoryEpoch}, Kind: drainFixtureKind, Spec: spec})
 	if err != nil || result.Receipt == nil {
 		t.Fatalf("submit %s: %+v %v", key, result, err)
 	}
@@ -355,7 +354,7 @@ func TestUpgradeDrainHandsLeasesOverByEpoch(t *testing.T) {
 	}
 	finish()
 	r := lifecycleClient(t, ctx, b.Endpoint)
-	window, err := r.GetHistoryWindow(ctx)
+	window, err := r.acceptance(ctx).GetHistoryWindow()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,8 @@
 // abstraction.facade.machines: generated contract types, vocabularies and service clients.
 export {
   DispatchError,
+  ListRefusal,
+  ListRestart,
   MachineCancelOutcome,
   MachineControlClient,
   MachineControlService,

@@ -76,10 +76,11 @@ var JobRightsActions = map[string]string{
 	"abstraction.job/operator@1#ResumeOperation": JobCancelAction,
 	// The person's download operator, served on the job endpoint, has
 	// actions of its own [DL-O1].
-	"abstraction.download/operator@1#ListDownloads":  DownloadOperatorReadAction,
-	"abstraction.download/operator@1#RaiseOperation": DownloadScheduleRaiseAction,
-	"abstraction.download/operator@1#RestartOperation": DownloadRestartAction,
-	"abstraction.download/operator@1#DeletePartial": DownloadPartialDeleteAction,
+	"abstraction.download/operator@1#ListDownloads":       DownloadOperatorReadAction,
+	"abstraction.download/operator@1#ReadDownloadDetails": DownloadOperatorReadAction,
+	"abstraction.download/operator@1#RaiseOperation":      DownloadScheduleRaiseAction,
+	"abstraction.download/operator@1#RestartOperation":    DownloadRestartAction,
+	"abstraction.download/operator@1#DeletePartial":       DownloadPartialDeleteAction,
 }
 
 // JobPolicyFromRights decides before each mapped job method on JobResource.

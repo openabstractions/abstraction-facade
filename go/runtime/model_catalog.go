@@ -15,22 +15,25 @@ import (
 )
 
 // modelCatalogSources binds catalog@1 Fit to this runtime's own resource
-// table and router (research/first-run/DECISION.md §4). Fit owns the rule;
-// these two reads only report the machine and what runtimes serve.
-func modelCatalogSources(r *router.Router, table *resourceservice.Table, leases *resourceservice.Book) modelservice.CatalogSources {
+// table and router (research/first-run/DECISION.md §4), over the catalogue
+// catalogue answers. Fit owns the rule; the pool and served reads only report
+// the machine and what runtimes serve.
+func modelCatalogSources(r *router.Router, table *resourceservice.Table, leases *resourceservice.Book, catalogue func(context.Context) (modelservice.Catalogue, error)) modelservice.CatalogSources {
 	return modelservice.CatalogSources{
-		Pool: func(ctx context.Context) (int64, error) { return catalogPool(ctx, table, leases) },
+		Catalogue: catalogue,
+		Pool:      func(ctx context.Context) (int64, error) { return catalogPool(ctx, table, leases) },
+		Measured:  func(context.Context) bool { return table.Measured(instrument.Card0) },
 		Served: func(ctx context.Context, profile string) ([]modelservice.ServedFamily, error) {
 			return catalogServed(ctx, r, profile)
 		},
 	}
 }
 
-// ModelCatalogSources is catalog@1 Fit's two reads bound to a runtime's own
+// ModelCatalogSources is catalog@1 Fit's reads bound to a runtime's own
 // router and resource table, for a runtime-side reader of the same Fit, such
 // as applications@3 RequestSetup's already-set-up and cannot-run answers.
-func ModelCatalogSources(r *router.Router, table *resourceservice.Table, leases *resourceservice.Book) modelservice.CatalogSources {
-	return modelCatalogSources(r, table, leases)
+func ModelCatalogSources(r *router.Router, table *resourceservice.Table, leases *resourceservice.Book, catalogue func(context.Context) (modelservice.Catalogue, error)) modelservice.CatalogSources {
+	return modelCatalogSources(r, table, leases, catalogue)
 }
 
 // catalogPool is what the fit rule compares against: card:0's pool by the

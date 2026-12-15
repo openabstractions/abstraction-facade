@@ -24,10 +24,10 @@ import (
 	"time"
 
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/internal/personfolders"
 	facaderuntime "github.com/openabstractions/abstraction-facade/go/runtime"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
+	"github.com/openabstractions/abstraction-identity/testisolation/personfolders"
 	inference "github.com/openabstractions/abstraction-inference/go"
 	jobwire "github.com/openabstractions/abstraction-inference/go/abstraction/inference/job"
 	inferenceservice "github.com/openabstractions/abstraction-inference/go/service"
@@ -73,8 +73,6 @@ type Config struct {
 	// LocalHTTP supplies the fixture's checked transport for a selected local
 	// model server. A test can bind it to the exact server it started.
 	LocalHTTP func(context.Context, *router.Host) (*http.Client, error)
-	// ChatV3 publishes the local chat@3 registry entry when set.
-	ChatV3 bool
 	// CompletePolicy is an optional additional host permission for callers.
 	CompletePolicy func(inference.Subject, string) bool
 	// Storage supplies a private content store.
@@ -186,13 +184,13 @@ func Open(cfg Config) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	localHost, err := inferenceservice.ListenForPlacement(cfg.InferenceEndpoint, p, inference.ExecutionLocal)
+	localHost, err := inferenceservice.ListenForPlacement(cfg.InferenceEndpoint, p, inference.ExecutionThisComputer)
 	if err != nil {
 		p.Close()
 		return nil, err
 	}
 	remoteEndpoint := cfg.InferenceEndpoint + "-remote"
-	remoteHost, err := inferenceservice.ListenForPlacement(remoteEndpoint, p, inference.ExecutionRemote)
+	remoteHost, err := inferenceservice.ListenForPlacement(remoteEndpoint, p, inference.ExecutionHosted)
 	if err != nil {
 		localHost.Close()
 		p.Close()
@@ -209,11 +207,10 @@ func Open(cfg Config) (*Runtime, error) {
 		path, err := peer.Path.AtLeast(listen.Program.Path)
 		return err == nil && allowed[Program(path)]
 	}
-	var servedInference facaderuntime.InferenceService = inferenceHost
-	if cfg.ChatV3 {
-		localHost.ApplicationChatV3 = true
-		servedInference = chat3Placements{placements: inferenceHost, provider: p}
-	}
+	// The shipped runtime serves chat@3 and chat@4 beside chat@1 and chat@2
+	// on both endpoints, and so does this one.
+	localHost.ApplicationChatV3, remoteHost.ApplicationChatV3 = true, true
+	var servedInference facaderuntime.InferenceService = chat3Placements{placements: inferenceHost, provider: p}
 	options := facaderuntime.Options{
 		Endpoint: cfg.RuntimeEndpoint, LogEndpoint: cfg.LogEndpoint, ConfigEndpoint: cfg.ConfigEndpoint,
 		ConfigWithoutMachine: true, Sink: discardSink{},

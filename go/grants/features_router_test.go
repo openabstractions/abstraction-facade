@@ -16,7 +16,7 @@ import (
 	identity "github.com/openabstractions/abstraction-identity"
 	router "github.com/openabstractions/abstraction-router/go"
 	wire "github.com/openabstractions/abstraction-router/go/abstraction/router"
-	"github.com/openabstractions/abstraction-router/go/client"
+	client "github.com/openabstractions/abstraction-router/go/abstraction/router"
 	routerservice "github.com/openabstractions/abstraction-router/go/service"
 )
 
@@ -58,7 +58,7 @@ func TestChatFeatureReadsTheRouterOffer(t *testing.T) {
 	go func() { done <- h.Serve(ctx) }()
 	defer func() { cancel(); <-done }()
 
-	c := client.NewWithTransport(listen.FrameClient{Endpoint: endpoint})
+	c := client.NewRouterClient(listen.FrameClient{Endpoint: endpoint})
 	offered, err := c.Offer(client.OfferRequest{Placement: client.PlacementHosted, Reserve: 4096, Fresh: true})
 	if err != nil || offered.Outcome != wire.OfferOutcomeOffered || len(offered.Offers) != 1 {
 		t.Fatalf("chat feature Offer = %+v, %v", offered, err)

@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	asksapi "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
+	askswait "github.com/openabstractions/abstraction-asks/go/abstraction/asks/responderwait"
+
 	"context"
 	"errors"
 	"os"
@@ -11,7 +14,6 @@ import (
 
 	asks "github.com/openabstractions/abstraction-asks/go"
 	asksservice "github.com/openabstractions/abstraction-asks/go/application"
-	askclient "github.com/openabstractions/abstraction-asks/go/client"
 	cas "github.com/openabstractions/abstraction-cas/go"
 	"github.com/openabstractions/abstraction-facade/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
@@ -82,12 +84,12 @@ func TestExistingRightsPolicyPreparesResponderBeforeBook(t *testing.T) {
 	}
 	_, release := book.ObserveQuestionWait(record.ID)
 	defer release()
-	page, err := askclient.NewResponderWaitWithTransport(binding.Transport()).ListWaitingContext(t.Context(), "", 64)
+	page, err := askswait.NewResponderWaitClient(binding.Transport().WithContext(t.Context())).ListWaiting("", 64)
 	if err != nil || page.Outcome.String() != "page" || len(page.IDs) != 1 || page.IDs[0] != record.ID || refreshes.Load() != 1 || admissions.Load() != 0 {
 		t.Fatal(page, err, refreshes.Load(), admissions.Load())
 	}
 	refreshes.Store(0)
-	got, err := askclient.NewResponderWithTransport(listen.FrameClient{Endpoint: o.QuestionEndpoint, Server: fixtureServer(o.QuestionEndpoint)}).AnswerContext(t.Context(), record.ID, "allow")
+	got, err := asksapi.NewQuestionResponderClient(listen.FrameClient{Endpoint: o.QuestionEndpoint, Server: fixtureServer(o.QuestionEndpoint)}.WithContext(t.Context())).Answer(record.ID, "allow")
 	if err != nil || got.Outcome.String() != "answered" || refreshes.Load() != 1 || admissions.Load() != 1 {
 		t.Fatal(got, err, refreshes.Load(), admissions.Load())
 	}
@@ -112,7 +114,7 @@ func TestResolvedQuestionOperatorAuthorityAndRestart(t *testing.T) {
 		}
 		return ctx.Err()
 	}
-	question := askclient.ApplicationQuestion{RequestKey: "operator-question", Key: "download.reach", Slots: map[string]string{"host": "example.com"}}
+	question := asksapi.ApplicationQuestion{RequestKey: "operator-question", Key: "download.reach", Slots: map[string]string{"host": "example.com"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var id, cursor string

@@ -44,7 +44,7 @@ func TestAccountInventoryObserveIsDecidedAndOutlastsTheCallBudget(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if refused, err := operator.ObserveAccountInventory(ctx, "", 0); err != nil || refused.Outcome != api.InventoryObservationOutcomeForbidden || refused.Next != "" {
+		if refused, err := operator.WithContext(ctx).ObserveAccountInventory("", 0); err != nil || refused.Outcome != api.InventoryObservationOutcomeForbidden || refused.Next != "" {
 			t.Fatalf("observe with no rule %+v %v", refused, err)
 		}
 		var subject rightsclient.Subject
@@ -56,7 +56,7 @@ func TestAccountInventoryObserveIsDecidedAndOutlastsTheCallBudget(t *testing.T) 
 		if err := f.policy.Set(subject, JobInventoryAction, JobResource, true); err != nil {
 			t.Fatal(err)
 		}
-		first, err := operator.ObserveAccountInventory(ctx, "", 0)
+		first, err := operator.WithContext(ctx).ObserveAccountInventory("", 0)
 		if err != nil || first.Outcome != api.InventoryObservationOutcomeChanged || first.Next == "" {
 			t.Fatalf("first observe %+v %v", first, err)
 		}
@@ -64,7 +64,7 @@ func TestAccountInventoryObserveIsDecidedAndOutlastsTheCallBudget(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		window, err := jobs.GetHistoryWindow(ctx)
+		window, err := jobs.WithContext(ctx).GetHistoryWindow()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func TestAccountInventoryObserveIsDecidedAndOutlastsTheCallBudget(t *testing.T) 
 		errs := make(chan error, 1)
 		start := time.Now()
 		go func() {
-			o, err := operator.ObserveAccountInventory(ctx, first.Next, 20000)
+			o, err := operator.WithContext(ctx).ObserveAccountInventory(first.Next, 20000)
 			if err != nil {
 				errs <- err
 				return
@@ -80,7 +80,7 @@ func TestAccountInventoryObserveIsDecidedAndOutlastsTheCallBudget(t *testing.T) 
 			answered <- o
 		}()
 		time.Sleep(6 * time.Second)
-		if accepted, err := jobs.Submit(ctx, api.Submission{Identity: api.RequestIdentity{Key: "observed", HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: []byte(`{}`)}); err != nil || accepted.Receipt == nil {
+		if accepted, err := jobs.WithContext(ctx).Submit(api.Submission{Identity: api.RequestIdentity{Key: "observed", HistoryEpoch: window.HistoryEpoch}, Kind: "download", Spec: []byte(`{}`)}); err != nil || accepted.Receipt == nil {
 			t.Fatalf("submit %+v %v", accepted, err)
 		}
 		select {

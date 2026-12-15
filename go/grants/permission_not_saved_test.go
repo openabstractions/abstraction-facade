@@ -2,11 +2,13 @@ package grants
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 
 	asks "github.com/openabstractions/abstraction-asks/go"
 	askclient "github.com/openabstractions/abstraction-asks/go/client"
+	rightsservice "github.com/openabstractions/abstraction-rights/go"
 	rights "github.com/openabstractions/abstraction-rights/go/client"
 )
 
@@ -52,6 +54,27 @@ func TestRetryFirstUseRuleReadsAReleasedAllowAsNotSaved(t *testing.T) {
 		}
 		if result.NotSaved != release {
 			t.Fatalf("released=%v NotSaved=%v", release, result.NotSaved)
+		}
+	}
+}
+
+// An Allow refused while its host has no current binding names the cause
+// in a fixed sentence, without the host's name.
+func TestPermissionErrorClassNamesAnUnavailableHostBinding(t *testing.T) {
+	for _, cause := range []error{rightsservice.ErrHostDecisionsNotAdopted, rightsservice.ErrHostViewNotReady,
+		rightsservice.ErrHostNotServing, rightsservice.ErrHostBindingChanged, rightsservice.ErrHostBindingUnavailable} {
+		err := fmt.Errorf("%w (modelhost)", cause)
+		if got := PermissionErrorClass(err); got != cause.Error() {
+			t.Fatalf("class %q, want %q", got, cause.Error())
+		}
+	}
+}
+
+// An Allow that waits for its program's image names that cause.
+func TestPermissionErrorClassNamesAnUnreadImage(t *testing.T) {
+	for _, cause := range []error{rightsservice.ErrAskerPathUnread, rightsservice.ErrAskerImageMissing, rightsservice.ErrAllowPinUnsaved} {
+		if got := PermissionErrorClass(fmt.Errorf("save: %w", cause)); got != cause.Error() {
+			t.Fatalf("class %q, want %q", got, cause.Error())
 		}
 	}
 }

@@ -29,6 +29,20 @@ export interface JsonRecords {
   MachineRemoval: MachineRemoval;
 }
 
+export declare class ListRefusal extends Error {
+  constructor(service: string, method: string, outcome: string, page: unknown);
+  service: string;
+  method: string;
+  outcome: string;
+  page: unknown;
+}
+
+export declare class ListRestart extends Error {
+  constructor(service: string, method: string);
+  service: string;
+  method: string;
+}
+
 // Read-only final directional preview bound by the pairing transcript. Changes
 // require a fresh attempt and fresh native consent. Transport keys and proposal
 // data establish no pin or Rights effect.
@@ -54,6 +68,8 @@ export interface MachineCancellation {
 /** Native operator-only machine control on the normal local Facade registry endpoint. Every method requires live local Program proof and operator Recheck. This service is never served through normal remote dispatch or the pairing-only transport. Native questions exclusively own Yes; no confirmation boolean is exposed. */
 export declare class MachineControlClient {
   constructor(transport: FrameTransport);
+  /** The frame transport the client calls through, the one its constructor received. */
+  readonly transport: FrameTransport;
   /** Reserve one operation before effects; create one numeric invitation listener and return its code. The first accepted connection consumes the offer, including failed handshake. */
   startOffer(request: MachineRequestIdentity, invitationAddress: string, preparation: MachinePreparation): Promise<MachineStart>;
   /** Reserve and dial exactly one code. CLI supplies code through stdin/terminal, never argv. No retry or inferred normal-service address. */
@@ -64,6 +80,9 @@ export declare class MachineControlClient {
   cancel(operationId: string): Promise<MachineCancellation>;
   /** List the operator-visible current pair book through L1. Returns the epoch/expiry admission inputs for a new operation. */
   list(cursor: string, limit: bigint): Promise<MachinePage>;
+  listPages(limit: bigint): AsyncIterableIterator<MachinePage>;
+  listItems(limit: bigint): AsyncIterableIterator<MachineRecord>;
+  listAll(limit: bigint): Promise<MachineRecord[]>;
   /** Conditional local removal. Disable first, clean exact subject through Rights, then remove. Recheck native operator before each effect. */
   remove(expectedRevision: string, peerKey: string): Promise<MachineRemoval>;
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"path/filepath"
 	"strings"
 
@@ -27,21 +26,26 @@ type Placed struct {
 	// file is proved by its metadata record after its first full hash, and
 	// any other is hashed in full at every launch. Zero trusts no owner.
 	Owners trustedpath.Owners
+	// Alongside lets an unsealed file that no record line proves be hashed
+	// alongside its load instead of before it. Only a caller that holds
+	// the end of every answer that read the file until Hold.Proved answers
+	// nil sets it, for a model file. Unset, such a file is hashed in full
+	// before LaunchPlaced returns, as any file that runs as code is.
+	Alongside bool
 }
 
 // LaunchPlaced proves placed files where they lie and holds each open with
 // read sharing only until the Hold is released, as Launch does for a tree:
 // by its full SHA-256 at its first proof and after any change, and
-// otherwise by its volume, file ID, size, last-write and change time and
-// NTFS USN against record, which a later provider process trusts too when
-// the record passes the trusted-in-place check (record.go, Decision 2). A
-// file whose USN cannot be read is hashed in full. A file a background
-// re-hash marked broken is refused until it is replaced (RecheckPlaced).
-// The metadata shortcut applies to a file only when it
+// otherwise by the record of its last full hash (record.go, Decision 2).
+// The proof is chosen from the held handle (placed_proof.go): a sealed
+// binding, a change mark no writer can set back on a local volume, is
+// proved by its record line wherever the file lies; an unsealed file that
 // passes the trusted-in-place check for its Owners (trustedpath.CheckFile,
-// identity ID-D2): no principal beyond them can change or remove the file
-// or rename what holds it. A file that fails the check is hashed in full at
-// every launch. Every folder on each file's path is opened first, from
+// identity ID-D2) is proved by its metadata record line; an unsealed file
+// in a folder others can write is hashed alongside its load, and
+// Hold.Proved answers that hash. A file a background re-hash marked broken
+// is refused until it is replaced (RecheckPlaced). Every folder on each file's path is opened first, from
 // the volume's root down, refused when it is a reparse point (a junction,
 // symbolic link or mount point) and held so that it cannot be renamed,
 // deleted or replaced while the Hold lasts. Hold.Paths gives each file's
@@ -85,57 +89,81 @@ func (v *Verifier) LaunchPlaced(ctx context.Context, name string, files []Placed
 			}
 			return fail(&UnreadableError{Tree: name, Op: "identifying", Path: f.Path, Err: err})
 		}
+		if v.network != nil && v.network(files[i].Path) {
+			m.local = false
+		}
+		if v.metaAs != nil {
+			v.metaAs(files[i].Path, &m)
+		}
 		if m.size != f.Size {
-			return fail(&MismatchError{Tree: name, Kind: Changed, Path: f.Path})
+			return fail(&MismatchError{Tree: name, Kind: Changed, Path: f.Path, Digest: f.SHA256})
 		}
 		metas[i] = m
 	}
 	// The check reads the path while every folder on it is held.
-	var untrusted []int
+	trusted := make([]bool, len(files))
 	for i, f := range files {
 		if f.Owners.Account || len(f.Owners.SIDs) > 0 {
-			if v.trust(filepath.Clean(f.Path), f.Owners) == nil {
-				continue
-			}
+			trusted[i] = v.trust(filepath.Clean(f.Path), f.Owners) == nil
 		}
-		untrusted = append(untrusted, i)
 	}
 	pin := t.Manifest.Pin()
 	id := rootID{final: placedRoot}
-	if path, broken := v.brokenFile(t, pin, id, metas); broken {
+	if path, broken := v.placedBroken(t, pin, id, metas); broken {
 		// A background re-hash found this file's bytes changed under
 		// unchanged metadata; it stays refused until it is replaced.
-		return fail(&MismatchError{Tree: name, Kind: Changed, Path: path})
+		digest := ""
+		for _, f := range t.Manifest.Files {
+			if f.Path == path {
+				digest = f.SHA256
+			}
+		}
+		return fail(&MismatchError{Tree: name, Kind: Changed, Path: path, Digest: digest})
 	}
-	full := !v.recordMatches(t, pin, id, metas)
-	hashed := len(files)
-	if full {
-		if err := v.hashAll(ctx, t, o); err != nil {
+	recorded := v.placedRecord(t, pin, id)
+	var before, along []int
+	for i, f := range t.Manifest.Files {
+		switch {
+		case recorded != nil && lineProves(recorded[i], f.Path, metas[i], f.SHA256, trusted[i]):
+		case files[i].Alongside && !metas[i].sealed() && (!trusted[i] || !metas[i].usnOK || metas[i].id == [16]byte{}):
+			// An unsealed file no record line can prove, in a folder
+			// others can write, on a volume without a change journal or
+			// on one that gives it no stable ID, is hashed alongside its
+			// load.
+			along = append(along, i)
+		default:
+			before = append(before, i)
+		}
+	}
+	if len(before) > 0 {
+		if _, err := v.hashSome(ctx, t, o, before); err != nil {
 			return fail(err)
 		}
-		// The full hash proved the files; a record that cannot be written
-		// only means the next process hashes them again.
-		if err := v.remember(ctx, t, pin, id, metas); err != nil {
-			log.Printf("programfiles: %s proved; its check record was not written: %v", name, err)
+		lines := make([]string, len(files))
+		for i, f := range t.Manifest.Files {
+			lines[i] = placedLine(f.Path, metas[i], f.SHA256)
 		}
-	} else {
-		read, err := v.hashSome(ctx, t, o, untrusted)
-		if err != nil {
-			return fail(err)
+		for _, i := range along {
+			lines[i] = unprovedLine(t.Manifest.Files[i].Path, metas[i], t.Manifest.Files[i].SHA256)
 		}
-		hashed = read
+		v.writePlaced(ctx, t, pin, id, lines)
 	}
-	return &Hold{nodes: o.nodes, full: full || hashed == len(files), hashed: hashed, paths: finals}, nil
+	hold := &Hold{nodes: o.nodes, hashed: len(before) + len(along), paths: finals}
+	hold.full = hold.hashed == len(files)
+	if len(along) > 0 {
+		hold.proof = v.startAlongside(ctx, t, o, along, pin, id, metas)
+	}
+	return hold, nil
 }
 
-// CheckPlaced proves placed files as LaunchPlaced does and releases them at
-// once.
+// CheckPlaced proves placed files as LaunchPlaced does, waits for a proof
+// that runs alongside, and releases them.
 func (v *Verifier) CheckPlaced(ctx context.Context, name string, files []Placed, record string) error {
 	h, err := v.LaunchPlaced(ctx, name, files, record)
 	if err != nil {
 		return err
 	}
-	return h.Release()
+	return errors.Join(h.Proved(ctx), h.Release())
 }
 
 // CheckPlainPath refuses an absolute file path that a reparse point along

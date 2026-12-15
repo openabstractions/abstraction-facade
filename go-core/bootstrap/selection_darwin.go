@@ -69,7 +69,7 @@ func selectDarwinInstalledAt(ctx context.Context, home string, uid int) (Selecti
 		return Selection{}, err
 	}
 	return Selection{Endpoint: endpoint, Server: listen.ServerExpectation{
-		Principal: identity.User{Kind: "posix", UID: uid, GID: -1}, Program: program,
+		Principal: identity.User{Kind: "posix", UID: uid, GID: -1}, Program: program, RuntimeSigned: true,
 	}}, nil
 }
 

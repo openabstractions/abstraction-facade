@@ -635,8 +635,9 @@ pub mod connection_state {
     pub const TURNED_OFF: &str = "turned_off";
     pub const NOT_TURNED_ON: &str = "not_turned_on";
     pub const APP_MISSING: &str = "app_missing";
+    pub const WAITING_FOR_YOU: &str = "waiting_for_you";
     /// Every name this definition declares, in declaration order.
-    pub const ALL: [&str; 8] = [CONNECTED, NEEDS_RESTART, CONNECTING, COULDNT_CHECK, FAILED, TURNED_OFF, NOT_TURNED_ON, APP_MISSING];
+    pub const ALL: [&str; 9] = [CONNECTED, NEEDS_RESTART, CONNECTING, COULDNT_CHECK, FAILED, TURNED_OFF, NOT_TURNED_ON, APP_MISSING, WAITING_FOR_YOU];
 }
 
 /// Names of the open vocabulary ConnectedBy. A reader keeps a name it has never heard
@@ -1020,6 +1021,52 @@ pub struct Query {
     pub wait_ms: i32,
 }
 
+/// Register, Update and Remove answer an outcome, the registration's revision
+/// and a reason. An empty reason comes with applied, and with a refusal whose
+/// authority check answered it. One of these words. asks: The question service
+/// is not running; register again once OpenAbstractions has started fully.
+/// capacity: The account holds the most registrations it keeps; the person
+/// removes an app before this one registers. changed: The program's image,
+/// manifest or name changed while the person was asked; register again from the
+/// current copy. declaration: The new manifest drops a declaration that limited
+/// who may call a command; the person keeps this revision in the Panel.
+/// identity: The program's signer, image or title differs from the copy the
+/// person kept; the person connects the new copy in the Panel. image_unread:
+/// The program's image could not be read before the call ended; register again
+/// with more time. installer_expectation_expired: The installer's expected
+/// revision is past its time; run the installer again. manifest: The embedded
+/// manifest does not decode or breaks its rules; fix it with openabstractions
+/// app check. manifest:request:looser: The manifest asks for wider requests
+/// than its earlier revision; ask for the same or narrower requests.
+/// manifest_owner: The registration store is not open yet; register again once
+/// OpenAbstractions has started fully. message_binding: The app's message inbox
+/// could not be bound; register again. name: Another app holds the name, or the
+/// person blocked it for this app; pick another name. name_pending: The person
+/// is asked whether to connect this app; register again after the person allows
+/// it. name_unread: The installed integration's name is not read yet; register
+/// again shortly. panel: The embedded Panel manifest does not decode or names
+/// another app; fix the Panel manifest. persistence: The registration could not
+/// be saved; register again. program: Another copy of the program holds this
+/// registration; register from that copy or let the person move it.
+/// protected_name: The name belongs to an OpenAbstractions integration and the
+/// program is not its trusted image; pick another name. removed: The person
+/// removed this app; it registers again after the person connects it in the
+/// Panel. removing: The registration is being removed; register again after the
+/// removal finishes. revision: The expected revision is stale; read the
+/// registration again and send its current revision. revision_or_persistence:
+/// The registration changed or could not be saved; read it again and repeat the
+/// call. script_host: The program is a shared script host such as an
+/// interpreter; register the app's own program. shared_gateway: The program is
+/// OpenAbstractions' shared gateway, which registers as no app; register the
+/// app's own program. signed_source: The program image has no trusted signature
+/// or changed after it was read; sign the program and register from its
+/// installed copy. source: The caller may not register or change this app; the
+/// app registers itself, or an operator program does it. state: The requested
+/// state is not one the call accepts or the entry's state does not allow the
+/// change; read the registration and send a valid state. unconfirmed: Another
+/// registration of the same program waits for the person's answer; register
+/// again after the person answers. unsigned_source: An operator program may not
+/// register an unsigned program; the unsigned program registers itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub outcome: Outcome,
@@ -1054,13 +1101,16 @@ pub struct OwnRegistrationKeep {
 }
 
 /// A caller's own registration. Keep is present only for the exact committed
-/// Keep revision. A legacy record may have no recoverable receipt.
+/// Keep revision. A legacy record may have no recoverable receipt. providers
+/// are the caller's own provider facets as recorded, with the models and
+/// recipes the person hosts with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnRegistration {
     pub name: ::std::string::String,
     pub revision: ::std::string::String,
     pub state: OwnRegistrationState,
     pub keep: ::std::option::Option<OwnRegistrationKeep>,
+    pub providers: ::std::vec::Vec<OAImported2>,
 }
 
 /// Complete bounded snapshot of registrations belonging to the native caller's
@@ -1123,7 +1173,7 @@ pub struct OpenResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DescribeResult {
     pub outcome: Outcome,
-    pub answer: ::std::option::Option<OAImported2>,
+    pub answer: ::std::option::Option<OAImported3>,
     pub reason: ::std::string::String,
 }
 
@@ -1136,7 +1186,7 @@ pub struct DescribeResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandsResult {
     pub outcome: Outcome,
-    pub answer: ::std::option::Option<OAImported3>,
+    pub answer: ::std::option::Option<OAImported4>,
     pub reason: ::std::string::String,
 }
 
@@ -1149,7 +1199,7 @@ pub struct CommandsResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallResult {
     pub outcome: Outcome,
-    pub answer: ::std::option::Option<OAImported4>,
+    pub answer: ::std::option::Option<OAImported5>,
     pub reason: ::std::string::String,
 }
 
@@ -1163,7 +1213,7 @@ pub struct CallResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallWithDetailResult {
     pub outcome: Outcome,
-    pub answer: ::std::option::Option<OAImported4>,
+    pub answer: ::std::option::Option<OAImported5>,
     pub reason: ::std::string::String,
     pub detail: ::std::string::String,
 }
@@ -1175,8 +1225,8 @@ pub struct CallWithDetailResult {
 /// refuse. No launch, enrollment answer or permission is created.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ActivationConfiguration {
-    pub expected: OAImported5,
-    pub activation: ::std::option::Option<OAImported6>,
+    pub expected: OAImported6,
+    pub activation: ::std::option::Option<OAImported7>,
 }
 
 /// A kept app's loopback HTTP listener and profiles. job is a handle value in
@@ -1184,9 +1234,11 @@ pub struct ActivationConfiguration {
 /// alone. Owner, generation and epoch come from the native binding and its kept
 /// registration. wire names the protocol the listener speaks. Empty means the
 /// protocol of the server kind named after the calling app. models_wire names
-/// the protocol its model list and loaded models are read through, one of
-/// abstraction.router models_wires; empty means that kind's, or the wire's own
-/// model list. job is a Windows job handle; elsewhere omit it.
+/// the protocol its model list and loaded models are read through: one of
+/// abstraction.router models_wires, or empty for that kind's, or the wire's own
+/// model list. The runtime reads a value outside models_wires as empty; a
+/// server read another way is reached through its package's provider. job is a
+/// Windows job handle; elsewhere omit it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LocalHostDeclaration {
     pub base: ::std::string::String,
@@ -1231,34 +1283,22 @@ pub struct LocalHostObservation {
     pub reason: ::std::string::String,
 }
 
-/// The start profile an earlier release stored for the integration's app. name
-/// is the profile's name in the stored start recipe. chat_settings_wake says
-/// that release ran the app's woken turns with the chat's own settings; a start
-/// permit carried from such a recipe keeps that wake.
-/// receives_before_chat_named says that release's helper received messages
-/// through an open inbox before its chat was named; without it, such an inbox
-/// counts as a receiver only while it watches the addressed context. It grants
-/// no right on its own.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FormerStartProfile {
-    pub name: ::std::string::String,
-    pub chat_settings_wake: bool,
-    pub receives_before_chat_named: bool,
-}
-
 /// One integration OpenAbstractions knows (ruling 2026-12-13 agent-roster 4).
 /// name is the app name its declaration registers. title names the agent to the
-/// person. signer is the helper image's signer: openabstractions-release for
-/// the current OA release signer, or authenticode-dn-sha256: followed by 64
-/// lowercase hex digits. self_registers lets the entry's own helper image,
-/// carrying signer, register the name; otherwise only the operator path with
-/// the person's Keep registers it. helper_images maps an operating system
-/// (windows, darwin, linux) to the helper image's file name. download is the
-/// publisher's page. core_min and core_below bound the runtime versions the
-/// integration supports. labels are further words a person may use for the
-/// agent; they translate a receiver label only. former_start_profile names the
-/// start profile an earlier release stored for the app, which carries that
-/// release's start permits. An entry protects its name and grants no right,
+/// person. signer is read by no runtime: the runtime proves a helper image by
+/// its own release signer. self_registers lets the entry's own helper image,
+/// carrying the release signature, register the name; otherwise only the
+/// operator path with the person's Keep registers it. application is the app
+/// name the entry's package registers; only an image that package placed holds
+/// it, and its helper image file is that name, with .exe on Windows. An entry
+/// without application names no agent helper. download is the publisher's page.
+/// core_min and core_below bound the runtime versions the integration supports.
+/// labels is read by no runtime: a person's other words for an agent come from
+/// its application manifest. replaces lists the UpgradeCodes of earlier Windows
+/// packages the integration's package takes over; when that package is
+/// installed for the machine, each account's runtime removes a per-user product
+/// of a listed UpgradeCode in the account's own context as an upgrade, after
+/// the app connected. An entry protects its name and grants no right,
 /// enrollment or Keep.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Integration {
@@ -1266,12 +1306,12 @@ pub struct Integration {
     pub title: ::std::string::String,
     pub signer: ::std::string::String,
     pub self_registers: bool,
-    pub helper_images: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
     pub download: ::std::string::String,
     pub core_min: ::std::string::String,
     pub core_below: ::std::string::String,
     pub labels: ::std::vec::Vec<::std::string::String>,
-    pub former_start_profile: ::std::option::Option<FormerStartProfile>,
+    pub application: ::std::string::String,
+    pub replaces: ::std::vec::Vec<::std::string::String>,
 }
 
 /// The signed integration catalogue integrations.json, shipped from
@@ -1293,7 +1333,7 @@ pub struct Integrations {
 pub struct ModelOfferDownloadPlan {
     pub outcome: Outcome,
     pub reason: ::std::string::String,
-    pub offer: ::std::option::Option<OAImported7>,
+    pub offer: ::std::option::Option<OAImported8>,
     pub total_size: ::std::option::Option<i64>,
     pub token: ::std::string::String,
 }
@@ -1312,16 +1352,20 @@ pub struct ModelOfferRow {
 
 /// One app of this account on the Apps page. title is the app's name from its
 /// manifest. revision is the registration revision Connect and RemoveForPerson
-/// take, empty for app_missing. reason is the failing call's one sentence, for
-/// failed and couldnt_check. running says whether the app runs now. chats
-/// counts the open chats attached to the helper; it is absent when none is
-/// attached or the count is not known. connected_at is the last successful
-/// connection as an RFC 3339 time. publisher is the verified publisher, empty
-/// for an unknown one. installed_at is when the current install first appeared,
-/// as an RFC 3339 time. connected_by says what made the connection.
-/// integration_version is the installed integration's version from its
-/// manifest, and app_version the version the app reports, empty when unread.
-/// Every field is display data and carries no authority.
+/// take, or the revision of a registration that waits for the person's answer,
+/// empty for app_missing. reason is the failing call's one sentence, for failed
+/// and couldnt_check. running says whether the app runs now. chats counts the
+/// open chats attached to the helper; it is absent when none is attached or the
+/// count is not known. connected_at is the last successful connection as an RFC
+/// 3339 time. publisher is the verified publisher, empty for an unknown one.
+/// installed_at is when the current install first appeared, as an RFC 3339
+/// time. connected_by says what made the connection. integration_version is the
+/// installed integration's version from its manifest, and app_version the
+/// version the app reports, empty when unread. host is the registered name of
+/// the app this app's helper serves: its declared agent host, when the runtime
+/// holds that host's image at the declared place under the declared signer and
+/// the host's registration names the same program. The Panel shows the two apps
+/// as one. Every field is display data and carries no authority.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ApplicationConnection {
     pub application: ::std::string::String,
@@ -1337,6 +1381,7 @@ pub struct ApplicationConnection {
     pub connected_by: ::std::option::Option<::std::string::String>,
     pub integration_version: ::std::string::String,
     pub app_version: ::std::string::String,
+    pub host: ::std::string::String,
 }
 
 /// Every app of this account, ordered by name, in pages of at most 64. next is
@@ -1443,7 +1488,7 @@ struct OAApplicationsSetActivationArguments {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsReconcileActivationArguments {
-    expected: OAImported5,
+    expected: OAImported6,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1479,7 +1524,7 @@ struct OAApplicationsRemoveArguments {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsAnnounceArguments {
     key: ::std::string::String,
-    presence: OAImported9,
+    presence: OAImported10,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1514,7 +1559,7 @@ struct OAApplicationsActivateArguments {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsDescribeArguments {
-    query: OAImported10,
+    query: OAImported11,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1525,24 +1570,24 @@ struct OAApplicationsOpenArguments {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsDescribeOpenArguments {
-    query: OAImported11,
+    query: OAImported12,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsCommandsArguments {
-    query: OAImported12,
+    query: OAImported13,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsCallArguments {
     key: ::std::string::String,
-    call: OAImported13,
+    call: OAImported14,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAApplicationsCallWithDetailArguments {
     key: ::std::string::String,
-    call: OAImported13,
+    call: OAImported14,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1697,17 +1742,17 @@ struct OAApplicationsCommitAgentUpdateResult {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsSetActivationResult {
-    value: OAImported8,
+    value: OAImported9,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsReconcileActivationResult {
-    value: OAImported8,
+    value: OAImported9,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsConfirmReceiverStartResult {
-    value: OAImported8,
+    value: OAImported9,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1727,7 +1772,7 @@ struct OAApplicationsRegisterResult {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsAskConfirmationResult {
-    value: OAImported8,
+    value: OAImported9,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1737,17 +1782,17 @@ struct OAApplicationsRemoveResult {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsAnnounceResult {
-    value: OAImported8,
+    value: OAImported9,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsWithdrawResult {
-    value: OAImported8,
+    value: OAImported9,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsHoldResult {
-    value: OAImported8,
+    value: OAImported9,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1837,12 +1882,12 @@ struct OAApplicationsOperatorReadModelOfferResult {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsOperatorReserveOfferDownloadResult {
-    value: OAImported14,
+    value: OAImported15,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAApplicationsOperatorExpectConnectResult {
-    value: OAImported8,
+    value: OAImported9,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2983,30 +3028,36 @@ fn enc_own_registration_keep(out: &mut ::std::vec::Vec<u8>, v: &OwnRegistrationK
 }
 
 fn enc_own_registration(out: &mut ::std::vec::Vec<u8>, v: &OwnRegistration, depth: i32) {
+    let mut encoded_counter = CompactEncodedCounter::new(out.len());
     let n = v.name.len();
     if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     if v.name.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     let n = v.revision.len();
     if !(1..=256).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     if v.revision.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.providers.len();
+    if n > 16 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
     esc(out, "name");
     out.extend_from_slice(b": ");
     esc(out, &v.name);
+    encoded_counter.check(out, 1048576);
     out.push(b',');
     out.push(b'\n');
     pad(out, depth + 1);
     esc(out, "revision");
     out.extend_from_slice(b": ");
     esc(out, &v.revision);
+    encoded_counter.check(out, 1048576);
     out.push(b',');
     out.push(b'\n');
     pad(out, depth + 1);
     esc(out, "state");
     out.extend_from_slice(b": ");
     esc(out, v.state.as_str());
+    encoded_counter.check(out, 1048576);
     if let Some(value) = &v.keep {
         out.push(b',');
         out.push(b'\n');
@@ -3015,12 +3066,24 @@ fn enc_own_registration(out: &mut ::std::vec::Vec<u8>, v: &OwnRegistration, dept
         out.extend_from_slice(b": ");
         enc_own_registration_keep(out, value, depth + 1);
     }
+    encoded_counter.check(out, 1048576);
+    if !v.providers.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "providers");
+        out.extend_from_slice(b": ");
+        enc_list(out, &v.providers, depth + 1, enc_oa_imported2);
+    }
+    encoded_counter.check(out, 1048576);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
+    encoded_counter.check(out, 1048576);
 }
 
 fn enc_own_registration_page(out: &mut ::std::vec::Vec<u8>, v: &OwnRegistrationPage, depth: i32) {
+    let mut encoded_counter = CompactEncodedCounter::new(out.len());
     let n = v.cursor.len();
     if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     if v.cursor.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -3034,27 +3097,32 @@ fn enc_own_registration_page(out: &mut ::std::vec::Vec<u8>, v: &OwnRegistrationP
     esc(out, "outcome");
     out.extend_from_slice(b": ");
     esc(out, v.outcome.as_str());
+    encoded_counter.check(out, 1048576);
     out.push(b',');
     out.push(b'\n');
     pad(out, depth + 1);
     esc(out, "cursor");
     out.extend_from_slice(b": ");
     esc(out, &v.cursor);
+    encoded_counter.check(out, 1048576);
     out.push(b',');
     out.push(b'\n');
     pad(out, depth + 1);
     esc(out, "registrations");
     out.extend_from_slice(b": ");
     enc_list(out, &v.registrations, depth + 1, enc_own_registration);
+    encoded_counter.check(out, 1048576);
     out.push(b',');
     out.push(b'\n');
     pad(out, depth + 1);
     esc(out, "reason");
     out.extend_from_slice(b": ");
     esc(out, &v.reason);
+    encoded_counter.check(out, 1048576);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
+    encoded_counter.check(out, 1048576);
 }
 
 fn enc_activation_result(out: &mut ::std::vec::Vec<u8>, v: &ActivationResult, depth: i32) {
@@ -3174,7 +3242,7 @@ fn enc_describe_result(out: &mut ::std::vec::Vec<u8>, v: &DescribeResult, depth:
         pad(out, depth + 1);
         esc(out, "answer");
         out.extend_from_slice(b": ");
-        enc_oa_imported2(out, value, depth + 1);
+        enc_oa_imported3(out, value, depth + 1);
     }
     out.push(b',');
     out.push(b'\n');
@@ -3202,7 +3270,7 @@ fn enc_commands_result(out: &mut ::std::vec::Vec<u8>, v: &CommandsResult, depth:
         pad(out, depth + 1);
         esc(out, "answer");
         out.extend_from_slice(b": ");
-        enc_oa_imported3(out, value, depth + 1);
+        enc_oa_imported4(out, value, depth + 1);
     }
     out.push(b',');
     out.push(b'\n');
@@ -3230,7 +3298,7 @@ fn enc_call_result(out: &mut ::std::vec::Vec<u8>, v: &CallResult, depth: i32) {
         pad(out, depth + 1);
         esc(out, "answer");
         out.extend_from_slice(b": ");
-        enc_oa_imported4(out, value, depth + 1);
+        enc_oa_imported5(out, value, depth + 1);
     }
     out.push(b',');
     out.push(b'\n');
@@ -3261,7 +3329,7 @@ fn enc_call_with_detail_result(out: &mut ::std::vec::Vec<u8>, v: &CallWithDetail
         pad(out, depth + 1);
         esc(out, "answer");
         out.extend_from_slice(b": ");
-        enc_oa_imported4(out, value, depth + 1);
+        enc_oa_imported5(out, value, depth + 1);
     }
     out.push(b',');
     out.push(b'\n');
@@ -3288,14 +3356,14 @@ fn enc_activation_configuration(out: &mut ::std::vec::Vec<u8>, v: &ActivationCon
     pad(out, depth + 1);
     esc(out, "expected");
     out.extend_from_slice(b": ");
-    enc_oa_imported5(out, &v.expected, depth + 1);
+    enc_oa_imported6(out, &v.expected, depth + 1);
     if let Some(value) = &v.activation {
         out.push(b',');
         out.push(b'\n');
         pad(out, depth + 1);
         esc(out, "activation");
         out.extend_from_slice(b": ");
-        enc_oa_imported6(out, value, depth + 1);
+        enc_oa_imported7(out, value, depth + 1);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -3472,37 +3540,6 @@ fn enc_local_host_observation(out: &mut ::std::vec::Vec<u8>, v: &LocalHostObserv
     out.push(b'}');
 }
 
-fn enc_former_start_profile(out: &mut ::std::vec::Vec<u8>, v: &FormerStartProfile, depth: i32) {
-    let n = v.name.len();
-    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
-    if v.name.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
-    out.push(b'{');
-    out.push(b'\n');
-    pad(out, depth + 1);
-    esc(out, "name");
-    out.extend_from_slice(b": ");
-    esc(out, &v.name);
-    if v.chat_settings_wake {
-        out.push(b',');
-        out.push(b'\n');
-        pad(out, depth + 1);
-        esc(out, "chat_settings_wake");
-        out.extend_from_slice(b": ");
-        out.extend_from_slice(if v.chat_settings_wake { b"true" } else { b"false" });
-    }
-    if v.receives_before_chat_named {
-        out.push(b',');
-        out.push(b'\n');
-        pad(out, depth + 1);
-        esc(out, "receives_before_chat_named");
-        out.extend_from_slice(b": ");
-        out.extend_from_slice(if v.receives_before_chat_named { b"true" } else { b"false" });
-    }
-    out.push(b'\n');
-    pad(out, depth);
-    out.push(b'}');
-}
-
 fn enc_integration(out: &mut ::std::vec::Vec<u8>, v: &Integration, depth: i32) {
     let n = v.name.len();
     if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -3511,24 +3548,8 @@ fn enc_integration(out: &mut ::std::vec::Vec<u8>, v: &Integration, depth: i32) {
     if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     if v.title.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     let n = v.signer.len();
-    if !(1..=256).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     if v.signer.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
-    let n = v.helper_images.len();
-    if !(1..=8).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
-    for oa_element in v.helper_images.keys() {
-    let n = oa_element.len();
-    if !(1..=16).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
-    }
-    for oa_element in v.helper_images.keys() {
-    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
-    }
-    for oa_element in v.helper_images.values() {
-    let n = oa_element.len();
-    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
-    }
-    for oa_element in v.helper_images.values() {
-    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
-    }
     let n = v.download.len();
     if n > 512 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     if v.download.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -3547,6 +3568,18 @@ fn enc_integration(out: &mut ::std::vec::Vec<u8>, v: &Integration, depth: i32) {
     for oa_element in v.labels.iter() {
     if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     }
+    let n = v.application.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.application.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.replaces.len();
+    if n > 8 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    for oa_element in v.replaces.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.replaces.iter() {
+    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -3559,12 +3592,14 @@ fn enc_integration(out: &mut ::std::vec::Vec<u8>, v: &Integration, depth: i32) {
     esc(out, "title");
     out.extend_from_slice(b": ");
     esc(out, &v.title);
-    out.push(b',');
-    out.push(b'\n');
-    pad(out, depth + 1);
-    esc(out, "signer");
-    out.extend_from_slice(b": ");
-    esc(out, &v.signer);
+    if !v.signer.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "signer");
+        out.extend_from_slice(b": ");
+        esc(out, &v.signer);
+    }
     if v.self_registers {
         out.push(b',');
         out.push(b'\n');
@@ -3573,12 +3608,6 @@ fn enc_integration(out: &mut ::std::vec::Vec<u8>, v: &Integration, depth: i32) {
         out.extend_from_slice(b": ");
         out.extend_from_slice(if v.self_registers { b"true" } else { b"false" });
     }
-    out.push(b',');
-    out.push(b'\n');
-    pad(out, depth + 1);
-    esc(out, "helper_images");
-    out.extend_from_slice(b": ");
-    strmap(out, &v.helper_images, depth + 1);
     if !v.download.is_empty() {
         out.push(b',');
         out.push(b'\n');
@@ -3611,13 +3640,21 @@ fn enc_integration(out: &mut ::std::vec::Vec<u8>, v: &Integration, depth: i32) {
         out.extend_from_slice(b": ");
         strs(out, &v.labels, depth + 1);
     }
-    if let Some(value) = &v.former_start_profile {
+    if !v.application.is_empty() {
         out.push(b',');
         out.push(b'\n');
         pad(out, depth + 1);
-        esc(out, "former_start_profile");
+        esc(out, "application");
         out.extend_from_slice(b": ");
-        enc_former_start_profile(out, value, depth + 1);
+        esc(out, &v.application);
+    }
+    if !v.replaces.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "replaces");
+        out.extend_from_slice(b": ");
+        strs(out, &v.replaces, depth + 1);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -3666,7 +3703,7 @@ fn enc_model_offer_download_plan(out: &mut ::std::vec::Vec<u8>, v: &ModelOfferDo
         pad(out, depth + 1);
         esc(out, "offer");
         out.extend_from_slice(b": ");
-        enc_oa_imported7(out, value, depth + 1);
+        enc_oa_imported8(out, value, depth + 1);
     }
     if let Some(value) = &v.total_size {
         out.push(b',');
@@ -3767,6 +3804,9 @@ fn enc_application_connection(out: &mut ::std::vec::Vec<u8>, v: &ApplicationConn
     let n = v.app_version.len();
     if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     if v.app_version.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.host.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.host.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -3862,6 +3902,14 @@ fn enc_application_connection(out: &mut ::std::vec::Vec<u8>, v: &ApplicationConn
         esc(out, "app_version");
         out.extend_from_slice(b": ");
         esc(out, &v.app_version);
+    }
+    if !v.host.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "host");
+        out.extend_from_slice(b": ");
+        esc(out, &v.host);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -4175,7 +4223,7 @@ fn enc_oa_applications_reconcile_activation_arguments(out: &mut ::std::vec::Vec<
     pad(out, depth + 1);
     esc(out, "expected");
     out.extend_from_slice(b": ");
-    enc_oa_imported5(out, &v.expected, depth + 1);
+    enc_oa_imported6(out, &v.expected, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -4277,7 +4325,7 @@ fn enc_oa_applications_announce_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAA
     pad(out, depth + 1);
     esc(out, "presence");
     out.extend_from_slice(b": ");
-    enc_oa_imported9(out, &v.presence, depth + 1);
+    enc_oa_imported10(out, &v.presence, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -4398,7 +4446,7 @@ fn enc_oa_applications_describe_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAA
     pad(out, depth + 1);
     esc(out, "query");
     out.extend_from_slice(b": ");
-    enc_oa_imported10(out, &v.query, depth + 1);
+    enc_oa_imported11(out, &v.query, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -4431,7 +4479,7 @@ fn enc_oa_applications_describe_open_arguments(out: &mut ::std::vec::Vec<u8>, v:
     pad(out, depth + 1);
     esc(out, "query");
     out.extend_from_slice(b": ");
-    enc_oa_imported11(out, &v.query, depth + 1);
+    enc_oa_imported12(out, &v.query, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -4443,7 +4491,7 @@ fn enc_oa_applications_commands_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAA
     pad(out, depth + 1);
     esc(out, "query");
     out.extend_from_slice(b": ");
-    enc_oa_imported12(out, &v.query, depth + 1);
+    enc_oa_imported13(out, &v.query, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -4464,7 +4512,7 @@ fn enc_oa_applications_call_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAAppli
     pad(out, depth + 1);
     esc(out, "call");
     out.extend_from_slice(b": ");
-    enc_oa_imported13(out, &v.call, depth + 1);
+    enc_oa_imported14(out, &v.call, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -4485,7 +4533,7 @@ fn enc_oa_applications_call_with_detail_arguments(out: &mut ::std::vec::Vec<u8>,
     pad(out, depth + 1);
     esc(out, "call");
     out.extend_from_slice(b": ");
-    enc_oa_imported13(out, &v.call, depth + 1);
+    enc_oa_imported14(out, &v.call, depth + 1);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -8080,12 +8128,14 @@ fn decode_own_registration(r: &mut Reader) -> ::std::result::Result<OwnRegistrat
     if r.at() != b'{' {
         return r.refuse("wrong_type");
     }
+    check_encoded_size(r, 1048576)?;
     r.enter()?;
     r.pos += 1;
     let mut field_name: ::std::string::String = ::std::default::Default::default();
     let mut field_revision: ::std::string::String = ::std::default::Default::default();
     let mut field_state: ::std::option::Option<::std::string::String> = None;
     let mut field_keep: ::std::option::Option<OwnRegistrationKeep> = None;
+    let mut field_providers: ::std::vec::Vec<OAImported2> = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -8131,6 +8181,13 @@ fn decode_own_registration(r: &mut Reader) -> ::std::result::Result<OwnRegistrat
                     seen |= 8;
                     field_keep = Some(decode_own_registration_keep(r)?);
                 }
+                "providers" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_providers = decode_list(r, decode_oa_imported2)?;
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -8157,6 +8214,8 @@ fn decode_own_registration(r: &mut Reader) -> ::std::result::Result<OwnRegistrat
     let n = field_revision.len();
     if !(1..=256).contains(&n) { return r.refuse("bad_value"); }
     if field_revision.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_providers.len();
+    if n > 16 { return r.refuse("bad_value"); }
     let Some(field_state) = field_state.as_deref().and_then(OwnRegistrationState::from_wire) else {
         return r.refuse("bad_enum");
     };
@@ -8165,6 +8224,7 @@ fn decode_own_registration(r: &mut Reader) -> ::std::result::Result<OwnRegistrat
         revision: field_revision,
         state: field_state,
         keep: field_keep,
+        providers: field_providers,
     })
 }
 
@@ -8172,6 +8232,7 @@ fn decode_own_registration_page(r: &mut Reader) -> ::std::result::Result<OwnRegi
     if r.at() != b'{' {
         return r.refuse("wrong_type");
     }
+    check_encoded_size(r, 1048576)?;
     r.enter()?;
     r.pos += 1;
     let mut field_outcome: ::std::option::Option<::std::string::String> = None;
@@ -8517,83 +8578,6 @@ fn decode_describe_result(r: &mut Reader) -> ::std::result::Result<DescribeResul
     r.enter()?;
     r.pos += 1;
     let mut field_outcome: ::std::option::Option<::std::string::String> = None;
-    let mut field_answer: ::std::option::Option<OAImported2> = None;
-    let mut field_reason: ::std::string::String = ::std::default::Default::default();
-    let mut seen: u32 = 0;
-    r.skip_ws();
-    if r.at() != b'}' {
-        loop {
-            r.skip_ws();
-            if r.at() != b'"' {
-                return r.refuse("malformed");
-            }
-            let key = r.string()?;
-            r.skip_ws();
-            if r.at() != b':' {
-                return r.refuse("malformed");
-            }
-            r.pos += 1;
-            r.skip_ws();
-            match key.as_str() {
-                "outcome" => {
-                    if seen & 1 != 0 {
-                        return r.refuse("duplicate_field");
-                    }
-                    seen |= 1;
-                    field_outcome = Some(r.string()?);
-                }
-                "answer" => {
-                    if seen & 2 != 0 {
-                        return r.refuse("duplicate_field");
-                    }
-                    seen |= 2;
-                    field_answer = Some(decode_oa_imported2(r)?);
-                }
-                "reason" => {
-                    if seen & 4 != 0 {
-                        return r.refuse("duplicate_field");
-                    }
-                    seen |= 4;
-                    field_reason = r.string()?;
-                }
-                _ => {
-                    return r.refuse("unknown_field");
-                }
-            }
-            r.skip_ws();
-            if r.at() != b',' {
-                break;
-            }
-            r.pos += 1;
-        }
-    }
-    if r.at() != b'}' {
-        return r.refuse("malformed");
-    }
-    r.pos += 1;
-    r.depth -= 1;
-    if seen & 5 != 5 {
-        return r.refuse("missing_field");
-    }
-    let n = field_reason.len();
-    if n > 4096 { return r.refuse("bad_value"); }
-    let Some(field_outcome) = field_outcome.as_deref().and_then(Outcome::from_wire) else {
-        return r.refuse("bad_enum");
-    };
-    Ok(DescribeResult {
-        outcome: field_outcome,
-        answer: field_answer,
-        reason: field_reason,
-    })
-}
-
-fn decode_commands_result(r: &mut Reader) -> ::std::result::Result<CommandsResult, Refusal> {
-    if r.at() != b'{' {
-        return r.refuse("wrong_type");
-    }
-    r.enter()?;
-    r.pos += 1;
-    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
     let mut field_answer: ::std::option::Option<OAImported3> = None;
     let mut field_reason: ::std::string::String = ::std::default::Default::default();
     let mut seen: u32 = 0;
@@ -8657,14 +8641,14 @@ fn decode_commands_result(r: &mut Reader) -> ::std::result::Result<CommandsResul
     let Some(field_outcome) = field_outcome.as_deref().and_then(Outcome::from_wire) else {
         return r.refuse("bad_enum");
     };
-    Ok(CommandsResult {
+    Ok(DescribeResult {
         outcome: field_outcome,
         answer: field_answer,
         reason: field_reason,
     })
 }
 
-fn decode_call_result(r: &mut Reader) -> ::std::result::Result<CallResult, Refusal> {
+fn decode_commands_result(r: &mut Reader) -> ::std::result::Result<CommandsResult, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
     }
@@ -8734,6 +8718,83 @@ fn decode_call_result(r: &mut Reader) -> ::std::result::Result<CallResult, Refus
     let Some(field_outcome) = field_outcome.as_deref().and_then(Outcome::from_wire) else {
         return r.refuse("bad_enum");
     };
+    Ok(CommandsResult {
+        outcome: field_outcome,
+        answer: field_answer,
+        reason: field_reason,
+    })
+}
+
+fn decode_call_result(r: &mut Reader) -> ::std::result::Result<CallResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_answer: ::std::option::Option<OAImported5> = None;
+    let mut field_reason: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "answer" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_answer = Some(decode_oa_imported5(r)?);
+                }
+                "reason" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_reason = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 5 != 5 {
+        return r.refuse("missing_field");
+    }
+    let n = field_reason.len();
+    if n > 4096 { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(Outcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
     Ok(CallResult {
         outcome: field_outcome,
         answer: field_answer,
@@ -8748,7 +8809,7 @@ fn decode_call_with_detail_result(r: &mut Reader) -> ::std::result::Result<CallW
     r.enter()?;
     r.pos += 1;
     let mut field_outcome: ::std::option::Option<::std::string::String> = None;
-    let mut field_answer: ::std::option::Option<OAImported4> = None;
+    let mut field_answer: ::std::option::Option<OAImported5> = None;
     let mut field_reason: ::std::string::String = ::std::default::Default::default();
     let mut field_detail: ::std::string::String = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
@@ -8780,7 +8841,7 @@ fn decode_call_with_detail_result(r: &mut Reader) -> ::std::result::Result<CallW
                         return r.refuse("duplicate_field");
                     }
                     seen |= 2;
-                    field_answer = Some(decode_oa_imported4(r)?);
+                    field_answer = Some(decode_oa_imported5(r)?);
                 }
                 "reason" => {
                     if seen & 4 != 0 {
@@ -8838,8 +8899,8 @@ fn decode_activation_configuration(r: &mut Reader) -> ::std::result::Result<Acti
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_expected: OAImported5 = ::std::default::Default::default();
-    let mut field_activation: ::std::option::Option<OAImported6> = None;
+    let mut field_expected: OAImported6 = ::std::default::Default::default();
+    let mut field_activation: ::std::option::Option<OAImported7> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -8861,14 +8922,14 @@ fn decode_activation_configuration(r: &mut Reader) -> ::std::result::Result<Acti
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_expected = decode_oa_imported5(r)?;
+                    field_expected = decode_oa_imported6(r)?;
                 }
                 "activation" => {
                     if seen & 2 != 0 {
                         return r.refuse("duplicate_field");
                     }
                     seen |= 2;
-                    field_activation = Some(decode_oa_imported6(r)?);
+                    field_activation = Some(decode_oa_imported7(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -9266,83 +9327,6 @@ fn decode_local_host_observation(r: &mut Reader) -> ::std::result::Result<LocalH
     })
 }
 
-fn decode_former_start_profile(r: &mut Reader) -> ::std::result::Result<FormerStartProfile, Refusal> {
-    if r.at() != b'{' {
-        return r.refuse("wrong_type");
-    }
-    r.enter()?;
-    r.pos += 1;
-    let mut field_name: ::std::string::String = ::std::default::Default::default();
-    let mut field_chat_settings_wake: bool = ::std::default::Default::default();
-    let mut field_receives_before_chat_named: bool = ::std::default::Default::default();
-    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
-    let mut seen: u32 = 0;
-    r.skip_ws();
-    if r.at() != b'}' {
-        loop {
-            r.skip_ws();
-            if r.at() != b'"' {
-                return r.refuse("malformed");
-            }
-            let key = r.string()?;
-            r.skip_ws();
-            if r.at() != b':' {
-                return r.refuse("malformed");
-            }
-            r.pos += 1;
-            r.skip_ws();
-            match key.as_str() {
-                "name" => {
-                    if seen & 1 != 0 {
-                        return r.refuse("duplicate_field");
-                    }
-                    seen |= 1;
-                    field_name = r.string()?;
-                }
-                "chat_settings_wake" => {
-                    if seen & 2 != 0 {
-                        return r.refuse("duplicate_field");
-                    }
-                    seen |= 2;
-                    field_chat_settings_wake = r.boolean()?;
-                }
-                "receives_before_chat_named" => {
-                    if seen & 4 != 0 {
-                        return r.refuse("duplicate_field");
-                    }
-                    seen |= 4;
-                    field_receives_before_chat_named = r.boolean()?;
-                }
-                _ => {
-                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
-                    r.skip_value()?;
-                }
-            }
-            r.skip_ws();
-            if r.at() != b',' {
-                break;
-            }
-            r.pos += 1;
-        }
-    }
-    if r.at() != b'}' {
-        return r.refuse("malformed");
-    }
-    r.pos += 1;
-    r.depth -= 1;
-    if seen & 1 != 1 {
-        return r.refuse("missing_field");
-    }
-    let n = field_name.len();
-    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
-    if field_name.chars().any(char::is_control) { return r.refuse("bad_value"); }
-    Ok(FormerStartProfile {
-        name: field_name,
-        chat_settings_wake: field_chat_settings_wake,
-        receives_before_chat_named: field_receives_before_chat_named,
-    })
-}
-
 fn decode_integration(r: &mut Reader) -> ::std::result::Result<Integration, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -9353,12 +9337,12 @@ fn decode_integration(r: &mut Reader) -> ::std::result::Result<Integration, Refu
     let mut field_title: ::std::string::String = ::std::default::Default::default();
     let mut field_signer: ::std::string::String = ::std::default::Default::default();
     let mut field_self_registers: bool = ::std::default::Default::default();
-    let mut field_helper_images: ::std::collections::BTreeMap<::std::string::String, ::std::string::String> = ::std::default::Default::default();
     let mut field_download: ::std::string::String = ::std::default::Default::default();
     let mut field_core_min: ::std::string::String = ::std::default::Default::default();
     let mut field_core_below: ::std::string::String = ::std::default::Default::default();
     let mut field_labels: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
-    let mut field_former_start_profile: ::std::option::Option<FormerStartProfile> = None;
+    let mut field_application: ::std::string::String = ::std::default::Default::default();
+    let mut field_replaces: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -9404,47 +9388,47 @@ fn decode_integration(r: &mut Reader) -> ::std::result::Result<Integration, Refu
                     seen |= 8;
                     field_self_registers = r.boolean()?;
                 }
-                "helper_images" => {
+                "download" => {
                     if seen & 16 != 0 {
                         return r.refuse("duplicate_field");
                     }
                     seen |= 16;
-                    field_helper_images = str_map(r)?;
+                    field_download = r.string()?;
                 }
-                "download" => {
+                "core_min" => {
                     if seen & 32 != 0 {
                         return r.refuse("duplicate_field");
                     }
                     seen |= 32;
-                    field_download = r.string()?;
+                    field_core_min = r.string()?;
                 }
-                "core_min" => {
+                "core_below" => {
                     if seen & 64 != 0 {
                         return r.refuse("duplicate_field");
                     }
                     seen |= 64;
-                    field_core_min = r.string()?;
+                    field_core_below = r.string()?;
                 }
-                "core_below" => {
+                "labels" => {
                     if seen & 128 != 0 {
                         return r.refuse("duplicate_field");
                     }
                     seen |= 128;
-                    field_core_below = r.string()?;
+                    field_labels = r.str_list()?;
                 }
-                "labels" => {
+                "application" => {
                     if seen & 256 != 0 {
                         return r.refuse("duplicate_field");
                     }
                     seen |= 256;
-                    field_labels = r.str_list()?;
+                    field_application = r.string()?;
                 }
-                "former_start_profile" => {
+                "replaces" => {
                     if seen & 512 != 0 {
                         return r.refuse("duplicate_field");
                     }
                     seen |= 512;
-                    field_former_start_profile = Some(decode_former_start_profile(r)?);
+                    field_replaces = r.str_list()?;
                 }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
@@ -9463,7 +9447,7 @@ fn decode_integration(r: &mut Reader) -> ::std::result::Result<Integration, Refu
     }
     r.pos += 1;
     r.depth -= 1;
-    if seen & 23 != 23 {
+    if seen & 3 != 3 {
         return r.refuse("missing_field");
     }
     let n = field_name.len();
@@ -9473,24 +9457,8 @@ fn decode_integration(r: &mut Reader) -> ::std::result::Result<Integration, Refu
     if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
     if field_title.chars().any(char::is_control) { return r.refuse("bad_value"); }
     let n = field_signer.len();
-    if !(1..=256).contains(&n) { return r.refuse("bad_value"); }
+    if n > 256 { return r.refuse("bad_value"); }
     if field_signer.chars().any(char::is_control) { return r.refuse("bad_value"); }
-    let n = field_helper_images.len();
-    if !(1..=8).contains(&n) { return r.refuse("bad_value"); }
-    for oa_element in field_helper_images.keys() {
-    let n = oa_element.len();
-    if !(1..=16).contains(&n) { return r.refuse("bad_value"); }
-    }
-    for oa_element in field_helper_images.keys() {
-    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
-    }
-    for oa_element in field_helper_images.values() {
-    let n = oa_element.len();
-    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
-    }
-    for oa_element in field_helper_images.values() {
-    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
-    }
     let n = field_download.len();
     if n > 512 { return r.refuse("bad_value"); }
     if field_download.chars().any(char::is_control) { return r.refuse("bad_value"); }
@@ -9509,17 +9477,29 @@ fn decode_integration(r: &mut Reader) -> ::std::result::Result<Integration, Refu
     for oa_element in field_labels.iter() {
     if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
     }
+    let n = field_application.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if field_application.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_replaces.len();
+    if n > 8 { return r.refuse("bad_value"); }
+    for oa_element in field_replaces.iter() {
+    let n = oa_element.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_replaces.iter() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    }
     Ok(Integration {
         name: field_name,
         title: field_title,
         signer: field_signer,
         self_registers: field_self_registers,
-        helper_images: field_helper_images,
         download: field_download,
         core_min: field_core_min,
         core_below: field_core_below,
         labels: field_labels,
-        former_start_profile: field_former_start_profile,
+        application: field_application,
+        replaces: field_replaces,
     })
 }
 
@@ -9589,7 +9569,7 @@ fn decode_model_offer_download_plan(r: &mut Reader) -> ::std::result::Result<Mod
     r.pos += 1;
     let mut field_outcome: ::std::option::Option<::std::string::String> = None;
     let mut field_reason: ::std::string::String = ::std::default::Default::default();
-    let mut field_offer: ::std::option::Option<OAImported7> = None;
+    let mut field_offer: ::std::option::Option<OAImported8> = None;
     let mut field_total_size: ::std::option::Option<i64> = None;
     let mut field_token: ::std::string::String = ::std::default::Default::default();
     let mut seen: u32 = 0;
@@ -9627,7 +9607,7 @@ fn decode_model_offer_download_plan(r: &mut Reader) -> ::std::result::Result<Mod
                         return r.refuse("duplicate_field");
                     }
                     seen |= 4;
-                    field_offer = Some(decode_oa_imported7(r)?);
+                    field_offer = Some(decode_oa_imported8(r)?);
                 }
                 "total_size" => {
                     if seen & 8 != 0 {
@@ -9805,6 +9785,7 @@ fn decode_application_connection(r: &mut Reader) -> ::std::result::Result<Applic
     let mut field_connected_by: ::std::option::Option<::std::string::String> = None;
     let mut field_integration_version: ::std::string::String = ::std::default::Default::default();
     let mut field_app_version: ::std::string::String = ::std::default::Default::default();
+    let mut field_host: ::std::string::String = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -9913,6 +9894,13 @@ fn decode_application_connection(r: &mut Reader) -> ::std::result::Result<Applic
                     seen |= 4096;
                     field_app_version = r.string()?;
                 }
+                "host" => {
+                    if seen & 8192 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8192;
+                    field_host = r.string()?;
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -9961,6 +9949,9 @@ fn decode_application_connection(r: &mut Reader) -> ::std::result::Result<Applic
     let n = field_app_version.len();
     if n > 64 { return r.refuse("bad_value"); }
     if field_app_version.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_host.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if field_host.chars().any(char::is_control) { return r.refuse("bad_value"); }
     Ok(ApplicationConnection {
         application: field_application,
         title: field_title,
@@ -9975,6 +9966,7 @@ fn decode_application_connection(r: &mut Reader) -> ::std::result::Result<Applic
         connected_by: field_connected_by,
         integration_version: field_integration_version,
         app_version: field_app_version,
+        host: field_host,
     })
 }
 
@@ -10773,7 +10765,7 @@ fn decode_oa_applications_reconcile_activation_arguments(r: &mut Reader) -> ::st
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_expected: OAImported5 = ::std::default::Default::default();
+    let mut field_expected: OAImported6 = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -10795,7 +10787,7 @@ fn decode_oa_applications_reconcile_activation_arguments(r: &mut Reader) -> ::st
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_expected = decode_oa_imported5(r)?;
+                    field_expected = decode_oa_imported6(r)?;
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -11161,7 +11153,7 @@ fn decode_oa_applications_announce_arguments(r: &mut Reader) -> ::std::result::R
     r.enter()?;
     r.pos += 1;
     let mut field_key: ::std::string::String = ::std::default::Default::default();
-    let mut field_presence: OAImported9 = ::std::default::Default::default();
+    let mut field_presence: OAImported10 = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -11190,7 +11182,7 @@ fn decode_oa_applications_announce_arguments(r: &mut Reader) -> ::std::result::R
                         return r.refuse("duplicate_field");
                     }
                     seen |= 2;
-                    field_presence = decode_oa_imported9(r)?;
+                    field_presence = decode_oa_imported10(r)?;
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -11560,7 +11552,7 @@ fn decode_oa_applications_describe_arguments(r: &mut Reader) -> ::std::result::R
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_query: OAImported10 = ::std::default::Default::default();
+    let mut field_query: OAImported11 = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -11582,7 +11574,7 @@ fn decode_oa_applications_describe_arguments(r: &mut Reader) -> ::std::result::R
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_query = decode_oa_imported10(r)?;
+                    field_query = decode_oa_imported11(r)?;
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -11680,60 +11672,6 @@ fn decode_oa_applications_describe_open_arguments(r: &mut Reader) -> ::std::resu
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_query: OAImported11 = ::std::default::Default::default();
-    let mut seen: u32 = 0;
-    r.skip_ws();
-    if r.at() != b'}' {
-        loop {
-            r.skip_ws();
-            if r.at() != b'"' {
-                return r.refuse("malformed");
-            }
-            let key = r.string()?;
-            r.skip_ws();
-            if r.at() != b':' {
-                return r.refuse("malformed");
-            }
-            r.pos += 1;
-            r.skip_ws();
-            match key.as_str() {
-                "query" => {
-                    if seen & 1 != 0 {
-                        return r.refuse("duplicate_field");
-                    }
-                    seen |= 1;
-                    field_query = decode_oa_imported11(r)?;
-                }
-                _ => {
-                    return r.refuse("unknown_field");
-                }
-            }
-            r.skip_ws();
-            if r.at() != b',' {
-                break;
-            }
-            r.pos += 1;
-        }
-    }
-    if r.at() != b'}' {
-        return r.refuse("malformed");
-    }
-    r.pos += 1;
-    r.depth -= 1;
-    if seen & 1 != 1 {
-        return r.refuse("missing_field");
-    }
-    Ok(OAApplicationsDescribeOpenArguments {
-        query: field_query,
-    })
-}
-
-fn decode_oa_applications_commands_arguments(r: &mut Reader) -> ::std::result::Result<OAApplicationsCommandsArguments, Refusal> {
-    if r.at() != b'{' {
-        return r.refuse("wrong_type");
-    }
-    r.enter()?;
-    r.pos += 1;
     let mut field_query: OAImported12 = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -11777,6 +11715,60 @@ fn decode_oa_applications_commands_arguments(r: &mut Reader) -> ::std::result::R
     if seen & 1 != 1 {
         return r.refuse("missing_field");
     }
+    Ok(OAApplicationsDescribeOpenArguments {
+        query: field_query,
+    })
+}
+
+fn decode_oa_applications_commands_arguments(r: &mut Reader) -> ::std::result::Result<OAApplicationsCommandsArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_query: OAImported13 = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "query" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_query = decode_oa_imported13(r)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
     Ok(OAApplicationsCommandsArguments {
         query: field_query,
     })
@@ -11789,7 +11781,7 @@ fn decode_oa_applications_call_arguments(r: &mut Reader) -> ::std::result::Resul
     r.enter()?;
     r.pos += 1;
     let mut field_key: ::std::string::String = ::std::default::Default::default();
-    let mut field_call: OAImported13 = ::std::default::Default::default();
+    let mut field_call: OAImported14 = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -11818,7 +11810,7 @@ fn decode_oa_applications_call_arguments(r: &mut Reader) -> ::std::result::Resul
                         return r.refuse("duplicate_field");
                     }
                     seen |= 2;
-                    field_call = decode_oa_imported13(r)?;
+                    field_call = decode_oa_imported14(r)?;
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -11855,7 +11847,7 @@ fn decode_oa_applications_call_with_detail_arguments(r: &mut Reader) -> ::std::r
     r.enter()?;
     r.pos += 1;
     let mut field_key: ::std::string::String = ::std::default::Default::default();
-    let mut field_call: OAImported13 = ::std::default::Default::default();
+    let mut field_call: OAImported14 = ::std::default::Default::default();
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -11884,7 +11876,7 @@ fn decode_oa_applications_call_with_detail_arguments(r: &mut Reader) -> ::std::r
                         return r.refuse("duplicate_field");
                     }
                     seen |= 2;
-                    field_call = decode_oa_imported13(r)?;
+                    field_call = decode_oa_imported14(r)?;
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -13563,7 +13555,7 @@ fn decode_oa_applications_set_activation_result(r: &mut Reader) -> ::std::result
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported8> = None;
+    let mut field_value: ::std::option::Option<OAImported9> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -13585,7 +13577,7 @@ fn decode_oa_applications_set_activation_result(r: &mut Reader) -> ::std::result
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported8(r)?);
+                    field_value = Some(decode_oa_imported9(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -13620,7 +13612,7 @@ fn decode_oa_applications_reconcile_activation_result(r: &mut Reader) -> ::std::
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported8> = None;
+    let mut field_value: ::std::option::Option<OAImported9> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -13642,7 +13634,7 @@ fn decode_oa_applications_reconcile_activation_result(r: &mut Reader) -> ::std::
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported8(r)?);
+                    field_value = Some(decode_oa_imported9(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -13677,7 +13669,7 @@ fn decode_oa_applications_confirm_receiver_start_result(r: &mut Reader) -> ::std
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported8> = None;
+    let mut field_value: ::std::option::Option<OAImported9> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -13699,7 +13691,7 @@ fn decode_oa_applications_confirm_receiver_start_result(r: &mut Reader) -> ::std
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported8(r)?);
+                    field_value = Some(decode_oa_imported9(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -13905,7 +13897,7 @@ fn decode_oa_applications_ask_confirmation_result(r: &mut Reader) -> ::std::resu
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported8> = None;
+    let mut field_value: ::std::option::Option<OAImported9> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -13927,7 +13919,7 @@ fn decode_oa_applications_ask_confirmation_result(r: &mut Reader) -> ::std::resu
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported8(r)?);
+                    field_value = Some(decode_oa_imported9(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -14019,7 +14011,7 @@ fn decode_oa_applications_announce_result(r: &mut Reader) -> ::std::result::Resu
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported8> = None;
+    let mut field_value: ::std::option::Option<OAImported9> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -14041,7 +14033,7 @@ fn decode_oa_applications_announce_result(r: &mut Reader) -> ::std::result::Resu
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported8(r)?);
+                    field_value = Some(decode_oa_imported9(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -14076,7 +14068,7 @@ fn decode_oa_applications_withdraw_result(r: &mut Reader) -> ::std::result::Resu
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported8> = None;
+    let mut field_value: ::std::option::Option<OAImported9> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -14098,7 +14090,7 @@ fn decode_oa_applications_withdraw_result(r: &mut Reader) -> ::std::result::Resu
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported8(r)?);
+                    field_value = Some(decode_oa_imported9(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -14133,7 +14125,7 @@ fn decode_oa_applications_hold_result(r: &mut Reader) -> ::std::result::Result<O
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported8> = None;
+    let mut field_value: ::std::option::Option<OAImported9> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -14155,7 +14147,7 @@ fn decode_oa_applications_hold_result(r: &mut Reader) -> ::std::result::Result<O
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported8(r)?);
+                    field_value = Some(decode_oa_imported9(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -15159,7 +15151,7 @@ fn decode_oa_applications_operator_reserve_offer_download_result(r: &mut Reader)
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported14> = None;
+    let mut field_value: ::std::option::Option<OAImported15> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -15181,7 +15173,7 @@ fn decode_oa_applications_operator_reserve_offer_download_result(r: &mut Reader)
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported14(r)?);
+                    field_value = Some(decode_oa_imported15(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -15216,7 +15208,7 @@ fn decode_oa_applications_operator_expect_connect_result(r: &mut Reader) -> ::st
     }
     r.enter()?;
     r.pos += 1;
-    let mut field_value: ::std::option::Option<OAImported8> = None;
+    let mut field_value: ::std::option::Option<OAImported9> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -15238,7 +15230,7 @@ fn decode_oa_applications_operator_expect_connect_result(r: &mut Reader) -> ::st
                         return r.refuse("duplicate_field");
                     }
                     seen |= 1;
-                    field_value = Some(decode_oa_imported8(r)?);
+                    field_value = Some(decode_oa_imported9(r)?);
                 }
                 _ => {
                     return r.refuse("unknown_field");
@@ -16683,24 +16675,6 @@ impl JsonRecord for LocalHostObservation {
     }
 }
 
-impl JsonRecord for FormerStartProfile {
-    fn to_json(&self) -> ::std::vec::Vec<u8> {
-        let mut out = ::std::vec::Vec::new();
-        enc_former_start_profile(&mut out, self, 0);
-        out
-    }
-    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
-        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
-        r.skip_ws();
-        let v = decode_former_start_profile(&mut r)?;
-        r.skip_ws();
-        if r.pos < r.buf.len() {
-            return r.refuse("trailing_bytes");
-        }
-        Ok(v)
-    }
-}
-
 impl JsonRecord for Integration {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -17046,9 +17020,9 @@ fn service_check_open_request(v: &OpenRequest) -> ::std::result::Result<(), Refu
 }
 
 fn service_check_activation_configuration(v: &ActivationConfiguration) -> ::std::result::Result<(), Refusal> {
-    service_check_oa_imported5(&v.expected)?;
+    service_check_oa_imported6(&v.expected)?;
     if let Some(value) = &v.activation {
-        service_check_oa_imported6(value)?;
+        service_check_oa_imported7(value)?;
     }
     Ok(())
 }
@@ -17103,7 +17077,7 @@ fn service_check_oa_applications_set_activation_arguments(v: &OAApplicationsSetA
 }
 
 fn service_check_oa_applications_reconcile_activation_arguments(v: &OAApplicationsReconcileActivationArguments) -> ::std::result::Result<(), Refusal> {
-    service_check_oa_imported5(&v.expected)?;
+    service_check_oa_imported6(&v.expected)?;
     Ok(())
 }
 
@@ -17151,7 +17125,7 @@ fn service_check_oa_applications_announce_arguments(v: &OAApplicationsAnnounceAr
     let n = v.key.len();
     if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
     if v.key.chars().any(char::is_control) { return r.refuse("bad_value"); }
-    service_check_oa_imported9(&v.presence)?;
+    service_check_oa_imported10(&v.presence)?;
     Ok(())
 }
 
@@ -17201,7 +17175,7 @@ fn service_check_oa_applications_activate_arguments(v: &OAApplicationsActivateAr
 }
 
 fn service_check_oa_applications_describe_arguments(v: &OAApplicationsDescribeArguments) -> ::std::result::Result<(), Refusal> {
-    service_check_oa_imported10(&v.query)?;
+    service_check_oa_imported11(&v.query)?;
     Ok(())
 }
 
@@ -17215,12 +17189,12 @@ fn service_check_oa_applications_open_arguments(v: &OAApplicationsOpenArguments)
 }
 
 fn service_check_oa_applications_describe_open_arguments(v: &OAApplicationsDescribeOpenArguments) -> ::std::result::Result<(), Refusal> {
-    service_check_oa_imported11(&v.query)?;
+    service_check_oa_imported12(&v.query)?;
     Ok(())
 }
 
 fn service_check_oa_applications_commands_arguments(v: &OAApplicationsCommandsArguments) -> ::std::result::Result<(), Refusal> {
-    service_check_oa_imported12(&v.query)?;
+    service_check_oa_imported13(&v.query)?;
     Ok(())
 }
 
@@ -17229,7 +17203,7 @@ fn service_check_oa_applications_call_arguments(v: &OAApplicationsCallArguments)
     let n = v.key.len();
     if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
     if v.key.chars().any(char::is_control) { return r.refuse("bad_value"); }
-    service_check_oa_imported13(&v.call)?;
+    service_check_oa_imported14(&v.call)?;
     Ok(())
 }
 
@@ -17238,7 +17212,7 @@ fn service_check_oa_applications_call_with_detail_arguments(v: &OAApplicationsCa
     let n = v.key.len();
     if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
     if v.key.chars().any(char::is_control) { return r.refuse("bad_value"); }
-    service_check_oa_imported13(&v.call)?;
+    service_check_oa_imported14(&v.call)?;
     Ok(())
 }
 
@@ -17448,17 +17422,50 @@ fn service_encode<T>(value: &T, check: fn(&T) -> ::std::result::Result<(), Refus
     Ok(data)
 }
 
-fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+/// identity's ipc_client_max_frame: no client binding sends a larger request in
+/// one frame, and a request in parts never carries timeout_ms.
+const SERVICE_CLIENT_MAX_FRAME: usize = 2097152;
+
+fn service_exchange_timed<T: FrameTransport>(transport: &T, request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+    // One encoded request is the frame that is sent; its arguments go once it is.
+    let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    drop(request);
+    // The closed, depth-zero envelope writes timeout_ms last, in place of the
+    // closing LF and }. A small request shows those bytes up to the value.
+    let probe = |timeout_ms: ::std::option::Option<i64>| {
+        let request = OAServiceFrame { version: 1, service: "a.b/c@1".into(), method: "M".into(), arguments: b"{}".to_vec(), timeout_ms };
+        service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame)
+    };
+    let plain = probe(None).map_err(CallError::Refusal)?;
+    let timed = probe(Some(0)).map_err(CallError::Refusal)?;
+    let malformed = || CallError::Refusal(Refusal { word: "malformed", offset: frame.len() });
+    let cut = plain.len().checked_sub(2).ok_or_else(malformed)?;
+    if !plain.ends_with(b"\n}") || !frame.ends_with(b"\n}") || !timed.starts_with(&plain[..cut]) || !timed.ends_with(b"\"timeout_ms\": 0\n}") {
+        return Err(malformed());
+    }
+    let (insert, tail) = (&timed[cut..timed.len() - 3], &timed[timed.len() - 2..]);
+    // A transport that reads timeout_ms gets the timed form only for a request
+    // that fits one frame.
+    if frame.len() + insert.len() + 10 > SERVICE_CLIENT_MAX_FRAME {
+        return transport.exchange_frame(&frame).map_err(CallError::Transport);
+    }
+    let mut head = ::std::vec::Vec::with_capacity(frame.len() - 2 + insert.len());
+    head.extend_from_slice(&frame[..frame.len() - 2]);
+    head.extend_from_slice(insert);
+    transport.exchange_frame_timed(&frame, &head, tail).map_err(CallError::Transport)
+}
+
+// A call whose receiver may hold the reply for wait_ms, the wait it declares:
+// a transport with a per-call time limit widens it by wait_ms.
+fn service_exchange_waiting<T: FrameTransport>(transport: &T, mut request: OAServiceFrame, wait_ms: u64) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
     let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
     request.timeout_ms = Some(0);
     let timed = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-    // The closed, depth-zero envelope writes timeout_ms last. Anchor the
-    // split after the arguments, which can contain opaque JSON.
     let prefix = timed.strip_suffix(b"\"timeout_ms\": 0\n}").ok_or_else(|| {
         CallError::Refusal(Refusal { word: "malformed", offset: timed.len() })
     })?;
     let value = prefix.len() + b"\"timeout_ms\": ".len();
-    transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
+    transport.exchange_frame_waiting(&frame, &timed[..value], &timed[value + 1..], wait_ms).map_err(CallError::Transport)
 }
 
 /// Signed owned native application mediation. Entire native request and reply
@@ -17497,17 +17504,18 @@ pub trait Applications {
     /// occurrence the person answered Update, or whose retained Keep authorizes
     /// maintenance. Rechecks source, published images and unchanged
     /// registrations before atomic enrollment. Exact helper publication reaches
-    /// committed; ready additionally requires existing native companion
-    /// readback and retains ready_unix_ms. Repeated Commit calls alone supply
-    /// no readback proof. Completion notification follows only ready evidence,
-    /// with Undo while prior bytes are retained. Undo creates a separate child
-    /// intent; the original terminal commit is never reopened. Changed or
-    /// uncertain input refuses; caller supplies no synthetic answer or proof.
-    /// When the installed source has changed since prepare, Commit finishes
-    /// each member whose registered program already holds exactly its staged
-    /// image, under the same answer, and releases every other member with its
-    /// enrollment and image pin unchanged; nothing more is placed from that
-    /// intent, and Undo offers only the finished members.
+    /// committed. A Commit on a committed intent reaches ready once every
+    /// member is enrolled, the registrations are current and each member's
+    /// image pin names its staged image, and it retains ready_unix_ms.
+    /// Completion notification follows only ready, with Undo while prior bytes
+    /// are retained. Undo creates a separate child intent; the original
+    /// terminal commit is never reopened. Changed or uncertain input refuses;
+    /// caller supplies no synthetic answer or proof. When the installed source
+    /// has changed since prepare, Commit finishes each member whose registered
+    /// program already holds exactly its staged image, under the same answer,
+    /// and releases every other member with its enrollment and image pin
+    /// unchanged; nothing more is placed from that intent, and Undo offers only
+    /// the finished members.
     fn commit_agent_update(&self, intent: ::std::string::String) -> ::std::result::Result<AgentUpdateResult, Self::Error>;
     /// Compare the expected complete legacy descriptor and replace only
     /// activation. An already matching requested result reconciles without
@@ -17516,7 +17524,7 @@ pub trait Applications {
     /// or uncertain identity refuses. Partial-write recovery admits only the
     /// same conditional request and remains closed until completed.
     /// applications@2 Register remains create-only.
-    fn set_activation(&self, request: ActivationConfiguration) -> ::std::result::Result<OAImported8, Self::Error>;
+    fn set_activation(&self, request: ActivationConfiguration) -> ::std::result::Result<OAImported9, Self::Error>;
     /// Resume only the existing durable activation Before/After transition for
     /// the exact currently observed full legacy descriptor under current native
     /// operator/manage authority, unchanged kept image and original person
@@ -17528,7 +17536,7 @@ pub trait Applications {
     /// promise identical results. Missing applications retain unknown and stale
     /// expected descriptors conflict. No launch, grant, registration or new
     /// approval occurs. applications@2 is unchanged.
-    fn reconcile_activation(&self, expected: OAImported5) -> ::std::result::Result<OAImported8, Self::Error>;
+    fn reconcile_activation(&self, expected: OAImported6) -> ::std::result::Result<OAImported9, Self::Error>;
     /// Confirm only this actual native calling occurrence of a current
     /// runtime-admitted owned receiver child for the exact lowercase SHA256
     /// recipe digest. The handler additionally requires exactly64 lowercase
@@ -17542,7 +17550,7 @@ pub trait Applications {
     /// The helper still requires the runtime-owned framed initialization and
     /// one start dispatch before vendor preflight. Unsupported ownership and
     /// older runtimes fail closed.
-    fn confirm_receiver_start(&self, recipe_digest: ::std::string::String) -> ::std::result::Result<OAImported8, Self::Error>;
+    fn confirm_receiver_start(&self, recipe_digest: ::std::string::String) -> ::std::result::Result<OAImported9, Self::Error>;
     /// Read current enrollment as the native caller. The application's own
     /// enrolled program and existing application.manage operator authority
     /// retain the program path. Another application requires application.read
@@ -17567,7 +17575,7 @@ pub trait Applications {
     /// this call creates no new approval authority. Deprecated in 0.9.1: it
     /// answers applied for a registered name and unknown otherwise, raises
     /// nothing, and leaves with the service's next version.
-    fn ask_confirmation(&self, application: ::std::string::String) -> ::std::result::Result<OAImported8, Self::Error>;
+    fn ask_confirmation(&self, application: ::std::string::String) -> ::std::result::Result<OAImported9, Self::Error>;
     /// Conditional removal fences future mediation and legacy conflicts.
     /// Requires existing application.manage authority. Does not terminate
     /// applications, cascade provider removal or cancel accepted work.
@@ -17576,11 +17584,15 @@ pub trait Applications {
     /// program/account/kernel-session/epoch semantics. Key replays the original
     /// result and expiry; a fresh heartbeat uses a fresh key. Claims never
     /// authenticate private stdio. Persist native-subject/method/canonical-body
-    /// binding before dispatch; recheck authority before protected replay.
-    fn announce(&self, key: ::std::string::String, presence: OAImported9) -> ::std::result::Result<OAImported8, Self::Error>;
+    /// binding before dispatch; recheck authority before protected replay. A
+    /// name the caller's program does not hold answers forbidden with reason
+    /// app:not_held: no registration names it, another program holds it, or the
+    /// named instance belongs to another program, account or session; the three
+    /// answer alike.
+    fn announce(&self, key: ::std::string::String, presence: OAImported10) -> ::std::result::Result<OAImported9, Self::Error>;
     /// Withdraw only bound program/session's current instance under existing
     /// announce authority. No process termination or descriptor removal.
-    fn withdraw(&self, application: ::std::string::String, instance: ::std::string::String) -> ::std::result::Result<OAImported8, Self::Error>;
+    fn withdraw(&self, application: ::std::string::String, instance: ::std::string::String) -> ::std::result::Result<OAImported9, Self::Error>;
     /// Hold the caller's own current instance while this call waits, under the
     /// existing application.announce authority and the bound native program,
     /// account, kernel session and epoch that renewal requires. While the call
@@ -17612,7 +17624,7 @@ pub trait Applications {
     /// caller:no_program, the program could not be named; caller:no_account,
     /// the account could not be named; caller:no_binding, the connection binds
     /// no program.
-    fn hold(&self, application: ::std::string::String, instance: ::std::string::String, wait_ms: i64) -> ::std::result::Result<OAImported8, Self::Error>;
+    fn hold(&self, application: ::std::string::String, instance: ::std::string::String, wait_ms: i64) -> ::std::result::Result<OAImported9, Self::Error>;
     /// Read/wait through the existing caller-filtered directory and
     /// permission/lease recheck owner with epoch cursors.
     fn observe(&self, query: Query) -> ::std::result::Result<Page, Self::Error>;
@@ -17632,7 +17644,7 @@ pub trait Applications {
     fn activate(&self, key: ::std::string::String, request: ActivateRequest) -> ::std::result::Result<ActivationResult, Self::Error>;
     /// Lists the apps and running instances the caller may use, filtered by the
     /// caller's permissions.
-    fn describe(&self, query: OAImported10) -> ::std::result::Result<DescribeResult, Self::Error>;
+    fn describe(&self, query: OAImported11) -> ::std::result::Result<DescribeResult, Self::Error>;
     /// Take Open instead of Activate when the caller waits for the person's
     /// answer. Activate with the caller's own wait for the person's answer,
     /// returning an open question that outlives the wait with its open handle
@@ -17646,10 +17658,10 @@ pub trait Applications {
     /// reason open_handle for a handle of another caller, an unknown or
     /// forgotten one, or one of another application than query.application. It
     /// reads no application and raises no question.
-    fn describe_open(&self, query: OAImported11) -> ::std::result::Result<DescribeResult, Self::Error>;
+    fn describe_open(&self, query: OAImported12) -> ::std::result::Result<DescribeResult, Self::Error>;
     /// Existing kept-manifest/native-owner admission before app_describe; no
     /// authority from claimed metadata.
-    fn commands(&self, query: OAImported12) -> ::std::result::Result<CommandsResult, Self::Error>;
+    fn commands(&self, query: OAImported13) -> ::std::result::Result<CommandsResult, Self::Error>;
     /// Runs one command of an app; take CallWithDetail instead when the caller
     /// shows the app's own reason for a failure. Persist outer key/canonical
     /// body before dispatch under native subject and method, bound to inner
@@ -17659,7 +17671,7 @@ pub trait Applications {
     /// never dispatches anew. Existing FAC-M19/25/29/32 tool-specific decode,
     /// subject/effect checks and full live ContextRef. Exactly expected answer
     /// member; no request/audit member accepted.
-    fn call(&self, key: ::std::string::String, call: OAImported13) -> ::std::result::Result<CallResult, Self::Error>;
+    fn call(&self, key: ::std::string::String, call: OAImported14) -> ::std::result::Result<CallResult, Self::Error>;
     /// Take CallWithDetail instead of Call when the caller shows the app's own
     /// reason for a failure. Call, answered with the application's detail
     /// beside an app: reason (architect ruling 2026-11-27). Receipt, key,
@@ -17667,7 +17679,7 @@ pub trait Applications {
     /// one call whichever of the two methods sends or repeats it. A client that
     /// reads unknown_method from an earlier runtime calls Call once and shows
     /// the reason alone.
-    fn call_with_detail(&self, key: ::std::string::String, call: OAImported13) -> ::std::result::Result<CallWithDetailResult, Self::Error>;
+    fn call_with_detail(&self, key: ::std::string::String, call: OAImported14) -> ::std::result::Result<CallWithDetailResult, Self::Error>;
     /// Existing application.manage operator authority reads this account's
     /// sign-in start as the reconciler applied it. Reads only; registration
     /// confirmation remains the one way to turn it on.
@@ -17825,7 +17837,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn set_activation(&self, request: ActivationConfiguration) -> ::std::result::Result<OAImported8, Self::Error> {
+    fn set_activation(&self, request: ActivationConfiguration) -> ::std::result::Result<OAImported9, Self::Error> {
         let args = OAApplicationsSetActivationArguments { request };
         let arguments = service_encode(&args, service_check_oa_applications_set_activation_arguments, enc_oa_applications_set_activation_arguments, decode_oa_applications_set_activation_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "SetActivation".into(), arguments, timeout_ms: None };
@@ -17848,7 +17860,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn reconcile_activation(&self, expected: OAImported5) -> ::std::result::Result<OAImported8, Self::Error> {
+    fn reconcile_activation(&self, expected: OAImported6) -> ::std::result::Result<OAImported9, Self::Error> {
         let args = OAApplicationsReconcileActivationArguments { expected };
         let arguments = service_encode(&args, service_check_oa_applications_reconcile_activation_arguments, enc_oa_applications_reconcile_activation_arguments, decode_oa_applications_reconcile_activation_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "ReconcileActivation".into(), arguments, timeout_ms: None };
@@ -17871,7 +17883,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn confirm_receiver_start(&self, recipe_digest: ::std::string::String) -> ::std::result::Result<OAImported8, Self::Error> {
+    fn confirm_receiver_start(&self, recipe_digest: ::std::string::String) -> ::std::result::Result<OAImported9, Self::Error> {
         let args = OAApplicationsConfirmReceiverStartArguments { recipe_digest };
         let arguments = service_encode(&args, service_check_oa_applications_confirm_receiver_start_arguments, enc_oa_applications_confirm_receiver_start_arguments, decode_oa_applications_confirm_receiver_start_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "ConfirmReceiverStart".into(), arguments, timeout_ms: None };
@@ -17963,7 +17975,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn ask_confirmation(&self, application: ::std::string::String) -> ::std::result::Result<OAImported8, Self::Error> {
+    fn ask_confirmation(&self, application: ::std::string::String) -> ::std::result::Result<OAImported9, Self::Error> {
         let args = OAApplicationsAskConfirmationArguments { application };
         let arguments = service_encode(&args, service_check_oa_applications_ask_confirmation_arguments, enc_oa_applications_ask_confirmation_arguments, decode_oa_applications_ask_confirmation_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "AskConfirmation".into(), arguments, timeout_ms: None };
@@ -18009,7 +18021,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn announce(&self, key: ::std::string::String, presence: OAImported9) -> ::std::result::Result<OAImported8, Self::Error> {
+    fn announce(&self, key: ::std::string::String, presence: OAImported10) -> ::std::result::Result<OAImported9, Self::Error> {
         let args = OAApplicationsAnnounceArguments { key, presence };
         let arguments = service_encode(&args, service_check_oa_applications_announce_arguments, enc_oa_applications_announce_arguments, decode_oa_applications_announce_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Announce".into(), arguments, timeout_ms: None };
@@ -18032,7 +18044,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn withdraw(&self, application: ::std::string::String, instance: ::std::string::String) -> ::std::result::Result<OAImported8, Self::Error> {
+    fn withdraw(&self, application: ::std::string::String, instance: ::std::string::String) -> ::std::result::Result<OAImported9, Self::Error> {
         let args = OAApplicationsWithdrawArguments { application, instance };
         let arguments = service_encode(&args, service_check_oa_applications_withdraw_arguments, enc_oa_applications_withdraw_arguments, decode_oa_applications_withdraw_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Withdraw".into(), arguments, timeout_ms: None };
@@ -18055,11 +18067,11 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn hold(&self, application: ::std::string::String, instance: ::std::string::String, wait_ms: i64) -> ::std::result::Result<OAImported8, Self::Error> {
+    fn hold(&self, application: ::std::string::String, instance: ::std::string::String, wait_ms: i64) -> ::std::result::Result<OAImported9, Self::Error> {
         let args = OAApplicationsHoldArguments { application, instance, wait_ms };
         let arguments = service_encode(&args, service_check_oa_applications_hold_arguments, enc_oa_applications_hold_arguments, decode_oa_applications_hold_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Hold".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -18105,7 +18117,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         let args = OAApplicationsObserveOwnArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_applications_observe_own_arguments, enc_oa_applications_observe_own_arguments, decode_oa_applications_observe_own_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "ObserveOwn".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -18147,7 +18159,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn describe(&self, query: OAImported10) -> ::std::result::Result<DescribeResult, Self::Error> {
+    fn describe(&self, query: OAImported11) -> ::std::result::Result<DescribeResult, Self::Error> {
         let args = OAApplicationsDescribeArguments { query };
         let arguments = service_encode(&args, service_check_oa_applications_describe_arguments, enc_oa_applications_describe_arguments, decode_oa_applications_describe_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Describe".into(), arguments, timeout_ms: None };
@@ -18193,7 +18205,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn describe_open(&self, query: OAImported11) -> ::std::result::Result<DescribeResult, Self::Error> {
+    fn describe_open(&self, query: OAImported12) -> ::std::result::Result<DescribeResult, Self::Error> {
         let args = OAApplicationsDescribeOpenArguments { query };
         let arguments = service_encode(&args, service_check_oa_applications_describe_open_arguments, enc_oa_applications_describe_open_arguments, decode_oa_applications_describe_open_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "DescribeOpen".into(), arguments, timeout_ms: None };
@@ -18216,7 +18228,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn commands(&self, query: OAImported12) -> ::std::result::Result<CommandsResult, Self::Error> {
+    fn commands(&self, query: OAImported13) -> ::std::result::Result<CommandsResult, Self::Error> {
         let args = OAApplicationsCommandsArguments { query };
         let arguments = service_encode(&args, service_check_oa_applications_commands_arguments, enc_oa_applications_commands_arguments, decode_oa_applications_commands_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Commands".into(), arguments, timeout_ms: None };
@@ -18239,7 +18251,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn call(&self, key: ::std::string::String, call: OAImported13) -> ::std::result::Result<CallResult, Self::Error> {
+    fn call(&self, key: ::std::string::String, call: OAImported14) -> ::std::result::Result<CallResult, Self::Error> {
         let args = OAApplicationsCallArguments { key, call };
         let arguments = service_encode(&args, service_check_oa_applications_call_arguments, enc_oa_applications_call_arguments, decode_oa_applications_call_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "Call".into(), arguments, timeout_ms: None };
@@ -18262,7 +18274,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         Ok(result.value)
     }
 
-    fn call_with_detail(&self, key: ::std::string::String, call: OAImported13) -> ::std::result::Result<CallWithDetailResult, Self::Error> {
+    fn call_with_detail(&self, key: ::std::string::String, call: OAImported14) -> ::std::result::Result<CallWithDetailResult, Self::Error> {
         let args = OAApplicationsCallWithDetailArguments { key, call };
         let arguments = service_encode(&args, service_check_oa_applications_call_with_detail_arguments, enc_oa_applications_call_with_detail_arguments, decode_oa_applications_call_with_detail_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "CallWithDetail".into(), arguments, timeout_ms: None };
@@ -18404,7 +18416,7 @@ impl<T: FrameTransport> Applications for ApplicationsClient<T> {
         let args = OAApplicationsObserveLocalHostArguments { application, cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_applications_observe_local_host_arguments, enc_oa_applications_observe_local_host_arguments, decode_oa_applications_observe_local_host_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.facade/applications@3".into(), method: "ObserveLocalHost".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -18469,14 +18481,14 @@ pub trait ApplicationsOperator {
     /// accepted work is invalid with offer_changed. The Panel forms one key per
     /// click with this definition's generated key function. An older runtime
     /// returns unknown_method.
-    fn reserve_offer_download(&self, plan: ::std::string::String, key: ::std::string::String) -> ::std::result::Result<OAImported14, Self::Error>;
+    fn reserve_offer_download(&self, plan: ::std::string::String, key: ::std::string::String) -> ::std::result::Result<OAImported15, Self::Error>;
     /// The Panel records Setup's image pin for one app. An equal app,
     /// normalized path and pin preserve the current unused expectation and its
     /// expiry while it is live. A different path or pin replaces it. A call
     /// after consumption or expiry records a new expectation. The registration
     /// or Replace consumes the pin. This call grants no requested permissions.
     /// An older runtime returns unknown_method.
-    fn expect_connect(&self, expectation: ConnectExpectation) -> ::std::result::Result<OAImported8, Self::Error>;
+    fn expect_connect(&self, expectation: ConnectExpectation) -> ::std::result::Result<OAImported9, Self::Error>;
     /// The bound Panel alone records the person's Connect for a current
     /// registration (FAC-C3). The runtime verifies the native registration
     /// image and writes eligible requested permissions in one conditional edit.
@@ -18517,10 +18529,11 @@ pub trait ApplicationsOperator {
     /// integration is uninstalled. An older runtime returns unknown_method.
     fn observe_connections(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<ApplicationConnectionPage, Self::Error>;
     /// The bound Panel alone reads every request a pending or answered
-    /// application.self_registered question of this account lists, for the
-    /// window's Details, in pages until the cursor is empty. An empty cursor
-    /// starts a reading. The runtime reads the list by the digest the question
-    /// recorded and checks its bytes. An older runtime returns unknown_method.
+    /// application.connect question, or a retained application.self_registered
+    /// one, of this account lists, for the window's Details, in pages until the
+    /// cursor is empty. An empty cursor starts a reading. The runtime reads the
+    /// list by the digest the question recorded and checks its bytes. An older
+    /// runtime returns unknown_method.
     fn read_question_grants(&self, question_id: ::std::string::String, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<QuestionGrants, Self::Error>;
     /// Read one app's box state (box-by-declaration ruling 2026-11-23). The
     /// person's choice wins; without one, the declaration of the adopter OA
@@ -18618,7 +18631,7 @@ impl<T: FrameTransport> ApplicationsOperator for ApplicationsOperatorClient<T> {
         Ok(result.value)
     }
 
-    fn reserve_offer_download(&self, plan: ::std::string::String, key: ::std::string::String) -> ::std::result::Result<OAImported14, Self::Error> {
+    fn reserve_offer_download(&self, plan: ::std::string::String, key: ::std::string::String) -> ::std::result::Result<OAImported15, Self::Error> {
         let args = OAApplicationsOperatorReserveOfferDownloadArguments { plan, key };
         let arguments = service_encode(&args, service_check_oa_applications_operator_reserve_offer_download_arguments, enc_oa_applications_operator_reserve_offer_download_arguments, decode_oa_applications_operator_reserve_offer_download_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.applications/operator@1".into(), method: "ReserveOfferDownload".into(), arguments, timeout_ms: None };
@@ -18641,7 +18654,7 @@ impl<T: FrameTransport> ApplicationsOperator for ApplicationsOperatorClient<T> {
         Ok(result.value)
     }
 
-    fn expect_connect(&self, expectation: ConnectExpectation) -> ::std::result::Result<OAImported8, Self::Error> {
+    fn expect_connect(&self, expectation: ConnectExpectation) -> ::std::result::Result<OAImported9, Self::Error> {
         let args = OAApplicationsOperatorExpectConnectArguments { expectation };
         let arguments = service_encode(&args, service_check_oa_applications_operator_expect_connect_arguments, enc_oa_applications_operator_expect_connect_arguments, decode_oa_applications_operator_expect_connect_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.applications/operator@1".into(), method: "ExpectConnect".into(), arguments, timeout_ms: None };
@@ -18737,7 +18750,7 @@ impl<T: FrameTransport> ApplicationsOperator for ApplicationsOperatorClient<T> {
         let args = OAApplicationsOperatorObserveConnectionsArguments { cursor, wait_ms };
         let arguments = service_encode(&args, service_check_oa_applications_operator_observe_connections_arguments, enc_oa_applications_operator_observe_connections_arguments, decode_oa_applications_operator_observe_connections_arguments).map_err(CallError::Refusal)?;
         let request = OAServiceFrame { version: 1, service: "abstraction.applications/operator@1".into(), method: "ObserveConnections".into(), arguments, timeout_ms: None };
-        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_exchange_waiting(&self.transport, request, u64::try_from(args.wait_ms).unwrap_or(0))?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -18968,289 +18981,17 @@ fn decode_oa_imported1(r: &mut Reader) -> ::std::result::Result<OAImported1, Ref
     }
 }
 
-type OAImported10 = abstraction_facade_appmodel::ApplicationsQuery;
+type OAImported10 = abstraction_facade_service::wire::ApplicationPresence;
 
 // The included crate encodes and checks its own record; its refusal keeps its word.
 fn enc_oa_imported10(out: &mut ::std::vec::Vec<u8>, v: &OAImported10, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_applications_query_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported10(r: &mut Reader) -> ::std::result::Result<OAImported10, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_applications_query_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-fn check_imported_oa_imported10(v: &OAImported10) -> ::std::result::Result<(), Refusal> {
-    abstraction_facade_appmodel::internal::check_applications_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
-}
-
-fn service_check_oa_imported10(v: &OAImported10) -> ::std::result::Result<(), Refusal> {
-    check_imported_oa_imported10(v)
-}
-
-type OAImported11 = abstraction_facade_appmodel::OpenHandleQuery;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported11(out: &mut ::std::vec::Vec<u8>, v: &OAImported11, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_open_handle_query_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported11(r: &mut Reader) -> ::std::result::Result<OAImported11, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_open_handle_query_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-fn check_imported_oa_imported11(v: &OAImported11) -> ::std::result::Result<(), Refusal> {
-    abstraction_facade_appmodel::internal::check_open_handle_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
-}
-
-fn service_check_oa_imported11(v: &OAImported11) -> ::std::result::Result<(), Refusal> {
-    check_imported_oa_imported11(v)
-}
-
-type OAImported12 = abstraction_facade_appmodel::CommandsQuery;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported12(out: &mut ::std::vec::Vec<u8>, v: &OAImported12, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_commands_query_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported12(r: &mut Reader) -> ::std::result::Result<OAImported12, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_commands_query_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-fn check_imported_oa_imported12(v: &OAImported12) -> ::std::result::Result<(), Refusal> {
-    abstraction_facade_appmodel::internal::check_commands_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
-}
-
-fn service_check_oa_imported12(v: &OAImported12) -> ::std::result::Result<(), Refusal> {
-    check_imported_oa_imported12(v)
-}
-
-type OAImported13 = abstraction_facade_appmodel::GatewayCall;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported13(out: &mut ::std::vec::Vec<u8>, v: &OAImported13, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_gateway_call_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported13(r: &mut Reader) -> ::std::result::Result<OAImported13, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_gateway_call_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-fn check_imported_oa_imported13(v: &OAImported13) -> ::std::result::Result<(), Refusal> {
-    abstraction_facade_appmodel::internal::check_gateway_call(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
-}
-
-fn service_check_oa_imported13(v: &OAImported13) -> ::std::result::Result<(), Refusal> {
-    check_imported_oa_imported13(v)
-}
-
-type OAImported14 = abstraction_job_api::SetAcceptance;
-
-fn decode_oa_imported14(r: &mut Reader) -> ::std::result::Result<OAImported14, Refusal> {
-    match abstraction_job_api::internal::decode_set_acceptance_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-type OAImported2 = abstraction_facade_appmodel::ApplicationListing;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported2(out: &mut ::std::vec::Vec<u8>, v: &OAImported2, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_application_listing_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported2(r: &mut Reader) -> ::std::result::Result<OAImported2, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_application_listing_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-type OAImported3 = abstraction_facade_appmodel::CommandListing;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported3(out: &mut ::std::vec::Vec<u8>, v: &OAImported3, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_command_listing_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported3(r: &mut Reader) -> ::std::result::Result<OAImported3, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_command_listing_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-type OAImported4 = abstraction_facade_appmodel::Envelope;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported4(out: &mut ::std::vec::Vec<u8>, v: &OAImported4, depth: i32) {
-    match abstraction_facade_appmodel::internal::encode_envelope_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported4(r: &mut Reader) -> ::std::result::Result<OAImported4, Refusal> {
-    match abstraction_facade_appmodel::internal::decode_envelope_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-type OAImported5 = abstraction_facade_service::wire::ApplicationDescriptor;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported5(out: &mut ::std::vec::Vec<u8>, v: &OAImported5, depth: i32) {
-    match abstraction_facade_service::wire::internal::encode_application_descriptor_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported5(r: &mut Reader) -> ::std::result::Result<OAImported5, Refusal> {
-    match abstraction_facade_service::wire::internal::decode_application_descriptor_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-fn check_imported_oa_imported5(v: &OAImported5) -> ::std::result::Result<(), Refusal> {
-    abstraction_facade_service::wire::internal::check_application_descriptor(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
-}
-
-fn service_check_oa_imported5(v: &OAImported5) -> ::std::result::Result<(), Refusal> {
-    check_imported_oa_imported5(v)
-}
-
-type OAImported6 = abstraction_facade_service::wire::ApplicationActivationRecipe;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported6(out: &mut ::std::vec::Vec<u8>, v: &OAImported6, depth: i32) {
-    match abstraction_facade_service::wire::internal::encode_application_activation_recipe_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported6(r: &mut Reader) -> ::std::result::Result<OAImported6, Refusal> {
-    match abstraction_facade_service::wire::internal::decode_application_activation_recipe_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-fn check_imported_oa_imported6(v: &OAImported6) -> ::std::result::Result<(), Refusal> {
-    abstraction_facade_service::wire::internal::check_application_activation_recipe(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
-}
-
-fn service_check_oa_imported6(v: &OAImported6) -> ::std::result::Result<(), Refusal> {
-    check_imported_oa_imported6(v)
-}
-
-type OAImported7 = abstraction_facade_registration::ModelOffer;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported7(out: &mut ::std::vec::Vec<u8>, v: &OAImported7, depth: i32) {
-    match abstraction_facade_registration::internal::encode_model_offer_at(v, depth) {
-        Ok(bytes) => out.extend_from_slice(&bytes),
-        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
-    }
-}
-
-fn decode_oa_imported7(r: &mut Reader) -> ::std::result::Result<OAImported7, Refusal> {
-    match abstraction_facade_registration::internal::decode_model_offer_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-type OAImported8 = abstraction_facade_service::wire::ApplicationChange;
-
-fn decode_oa_imported8(r: &mut Reader) -> ::std::result::Result<OAImported8, Refusal> {
-    match abstraction_facade_service::wire::internal::decode_application_change_at(&r.buf[r.pos..], r.depth, r.limit) {
-        Ok((v, n)) => {
-            r.pos += n;
-            Ok(v)
-        }
-        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
-    }
-}
-
-type OAImported9 = abstraction_facade_service::wire::ApplicationPresence;
-
-// The included crate encodes and checks its own record; its refusal keeps its word.
-fn enc_oa_imported9(out: &mut ::std::vec::Vec<u8>, v: &OAImported9, depth: i32) {
     match abstraction_facade_service::wire::internal::encode_application_presence_at(v, depth) {
         Ok(bytes) => out.extend_from_slice(&bytes),
         Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
     }
 }
 
-fn decode_oa_imported9(r: &mut Reader) -> ::std::result::Result<OAImported9, Refusal> {
+fn decode_oa_imported10(r: &mut Reader) -> ::std::result::Result<OAImported10, Refusal> {
     match abstraction_facade_service::wire::internal::decode_application_presence_at(&r.buf[r.pos..], r.depth, r.limit) {
         Ok((v, n)) => {
             r.pos += n;
@@ -19260,12 +19001,304 @@ fn decode_oa_imported9(r: &mut Reader) -> ::std::result::Result<OAImported9, Ref
     }
 }
 
-fn check_imported_oa_imported9(v: &OAImported9) -> ::std::result::Result<(), Refusal> {
+fn check_imported_oa_imported10(v: &OAImported10) -> ::std::result::Result<(), Refusal> {
     abstraction_facade_service::wire::internal::check_application_presence(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
 }
 
-fn service_check_oa_imported9(v: &OAImported9) -> ::std::result::Result<(), Refusal> {
-    check_imported_oa_imported9(v)
+fn service_check_oa_imported10(v: &OAImported10) -> ::std::result::Result<(), Refusal> {
+    check_imported_oa_imported10(v)
+}
+
+type OAImported11 = abstraction_facade_appmodel::ApplicationsQuery;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported11(out: &mut ::std::vec::Vec<u8>, v: &OAImported11, depth: i32) {
+    match abstraction_facade_appmodel::internal::encode_applications_query_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported11(r: &mut Reader) -> ::std::result::Result<OAImported11, Refusal> {
+    match abstraction_facade_appmodel::internal::decode_applications_query_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+fn check_imported_oa_imported11(v: &OAImported11) -> ::std::result::Result<(), Refusal> {
+    abstraction_facade_appmodel::internal::check_applications_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+}
+
+fn service_check_oa_imported11(v: &OAImported11) -> ::std::result::Result<(), Refusal> {
+    check_imported_oa_imported11(v)
+}
+
+type OAImported12 = abstraction_facade_appmodel::OpenHandleQuery;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported12(out: &mut ::std::vec::Vec<u8>, v: &OAImported12, depth: i32) {
+    match abstraction_facade_appmodel::internal::encode_open_handle_query_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported12(r: &mut Reader) -> ::std::result::Result<OAImported12, Refusal> {
+    match abstraction_facade_appmodel::internal::decode_open_handle_query_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+fn check_imported_oa_imported12(v: &OAImported12) -> ::std::result::Result<(), Refusal> {
+    abstraction_facade_appmodel::internal::check_open_handle_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+}
+
+fn service_check_oa_imported12(v: &OAImported12) -> ::std::result::Result<(), Refusal> {
+    check_imported_oa_imported12(v)
+}
+
+type OAImported13 = abstraction_facade_appmodel::CommandsQuery;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported13(out: &mut ::std::vec::Vec<u8>, v: &OAImported13, depth: i32) {
+    match abstraction_facade_appmodel::internal::encode_commands_query_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported13(r: &mut Reader) -> ::std::result::Result<OAImported13, Refusal> {
+    match abstraction_facade_appmodel::internal::decode_commands_query_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+fn check_imported_oa_imported13(v: &OAImported13) -> ::std::result::Result<(), Refusal> {
+    abstraction_facade_appmodel::internal::check_commands_query(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+}
+
+fn service_check_oa_imported13(v: &OAImported13) -> ::std::result::Result<(), Refusal> {
+    check_imported_oa_imported13(v)
+}
+
+type OAImported14 = abstraction_facade_appmodel::GatewayCall;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported14(out: &mut ::std::vec::Vec<u8>, v: &OAImported14, depth: i32) {
+    match abstraction_facade_appmodel::internal::encode_gateway_call_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported14(r: &mut Reader) -> ::std::result::Result<OAImported14, Refusal> {
+    match abstraction_facade_appmodel::internal::decode_gateway_call_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+fn check_imported_oa_imported14(v: &OAImported14) -> ::std::result::Result<(), Refusal> {
+    abstraction_facade_appmodel::internal::check_gateway_call(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+}
+
+fn service_check_oa_imported14(v: &OAImported14) -> ::std::result::Result<(), Refusal> {
+    check_imported_oa_imported14(v)
+}
+
+type OAImported15 = abstraction_job_api::SetAcceptance;
+
+fn decode_oa_imported15(r: &mut Reader) -> ::std::result::Result<OAImported15, Refusal> {
+    match abstraction_job_api::internal::decode_set_acceptance_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+type OAImported2 = abstraction_facade_registration::ProviderFacet;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported2(out: &mut ::std::vec::Vec<u8>, v: &OAImported2, depth: i32) {
+    match abstraction_facade_registration::internal::encode_provider_facet_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported2(r: &mut Reader) -> ::std::result::Result<OAImported2, Refusal> {
+    match abstraction_facade_registration::internal::decode_provider_facet_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+type OAImported3 = abstraction_facade_appmodel::ApplicationListing;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported3(out: &mut ::std::vec::Vec<u8>, v: &OAImported3, depth: i32) {
+    match abstraction_facade_appmodel::internal::encode_application_listing_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported3(r: &mut Reader) -> ::std::result::Result<OAImported3, Refusal> {
+    match abstraction_facade_appmodel::internal::decode_application_listing_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+type OAImported4 = abstraction_facade_appmodel::CommandListing;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported4(out: &mut ::std::vec::Vec<u8>, v: &OAImported4, depth: i32) {
+    match abstraction_facade_appmodel::internal::encode_command_listing_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported4(r: &mut Reader) -> ::std::result::Result<OAImported4, Refusal> {
+    match abstraction_facade_appmodel::internal::decode_command_listing_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+type OAImported5 = abstraction_facade_appmodel::Envelope;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported5(out: &mut ::std::vec::Vec<u8>, v: &OAImported5, depth: i32) {
+    match abstraction_facade_appmodel::internal::encode_envelope_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported5(r: &mut Reader) -> ::std::result::Result<OAImported5, Refusal> {
+    match abstraction_facade_appmodel::internal::decode_envelope_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+type OAImported6 = abstraction_facade_service::wire::ApplicationDescriptor;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported6(out: &mut ::std::vec::Vec<u8>, v: &OAImported6, depth: i32) {
+    match abstraction_facade_service::wire::internal::encode_application_descriptor_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported6(r: &mut Reader) -> ::std::result::Result<OAImported6, Refusal> {
+    match abstraction_facade_service::wire::internal::decode_application_descriptor_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+fn check_imported_oa_imported6(v: &OAImported6) -> ::std::result::Result<(), Refusal> {
+    abstraction_facade_service::wire::internal::check_application_descriptor(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+}
+
+fn service_check_oa_imported6(v: &OAImported6) -> ::std::result::Result<(), Refusal> {
+    check_imported_oa_imported6(v)
+}
+
+type OAImported7 = abstraction_facade_service::wire::ApplicationActivationRecipe;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported7(out: &mut ::std::vec::Vec<u8>, v: &OAImported7, depth: i32) {
+    match abstraction_facade_service::wire::internal::encode_application_activation_recipe_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported7(r: &mut Reader) -> ::std::result::Result<OAImported7, Refusal> {
+    match abstraction_facade_service::wire::internal::decode_application_activation_recipe_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+fn check_imported_oa_imported7(v: &OAImported7) -> ::std::result::Result<(), Refusal> {
+    abstraction_facade_service::wire::internal::check_application_activation_recipe(v, 0, DEPTH_LIMIT).map_err(|e| Refusal { word: e.word, offset: e.offset })
+}
+
+fn service_check_oa_imported7(v: &OAImported7) -> ::std::result::Result<(), Refusal> {
+    check_imported_oa_imported7(v)
+}
+
+type OAImported8 = abstraction_facade_registration::ModelOffer;
+
+// The included crate encodes and checks its own record; its refusal keeps its word.
+fn enc_oa_imported8(out: &mut ::std::vec::Vec<u8>, v: &OAImported8, depth: i32) {
+    match abstraction_facade_registration::internal::encode_model_offer_at(v, depth) {
+        Ok(bytes) => out.extend_from_slice(&bytes),
+        Err(e) => ::std::panic::panic_any(Refusal { word: e.word, offset: e.offset }),
+    }
+}
+
+fn decode_oa_imported8(r: &mut Reader) -> ::std::result::Result<OAImported8, Refusal> {
+    match abstraction_facade_registration::internal::decode_model_offer_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
+}
+
+type OAImported9 = abstraction_facade_service::wire::ApplicationChange;
+
+fn decode_oa_imported9(r: &mut Reader) -> ::std::result::Result<OAImported9, Refusal> {
+    match abstraction_facade_service::wire::internal::decode_application_change_at(&r.buf[r.pos..], r.depth, r.limit) {
+        Ok((v, n)) => {
+            r.pos += n;
+            Ok(v)
+        }
+        Err(e) => Err(Refusal { word: e.word, offset: r.pos + e.offset }),
+    }
 }
 
 fn named_encode_named_application_target(v: &NamedApplicationTarget, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
@@ -21890,63 +21923,6 @@ pub fn decode_local_host_observation_document(data: &[u8]) -> ::std::result::Res
     Ok(v)
 }
 
-fn named_encode_former_start_profile(v: &FormerStartProfile, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
-    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
-        let mut out = ::std::vec::Vec::new();
-        enc_former_start_profile(&mut out, v, depth);
-        out
-    })) {
-        Ok(out) => Ok(out),
-        Err(p) => match p.downcast::<Refusal>() {
-            Ok(e) => Err(*e),
-            Err(p) => ::std::panic::resume_unwind(p),
-        },
-    }
-}
-
-fn decode_former_start_profile_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(FormerStartProfile, usize), Refusal> {
-    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT }, proven: Default::default() };
-    if depth < 0 || limit < 1 {
-        return r.refuse("depth_exceeded");
-    }
-    r.skip_ws();
-    let v = decode_former_start_profile(&mut r)?;
-    Ok((v, r.pos))
-}
-
-fn check_former_start_profile(v: &FormerStartProfile, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
-    if depth < 0 || limit < 1 {
-        return Err(Refusal { word: "depth_exceeded", offset: 0 });
-    }
-    let out = named_encode_former_start_profile(v, depth)?;
-    decode_former_start_profile_at(&out, depth, limit).map(|_| ())
-}
-
-fn encode_former_start_profile_at(v: &FormerStartProfile, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
-    if !(0..DEPTH_LIMIT).contains(&depth) {
-        return Err(Refusal { word: "depth_exceeded", offset: 0 });
-    }
-    let out = named_encode_former_start_profile(v, depth)?;
-    decode_former_start_profile_at(&out, depth, DEPTH_LIMIT)?;
-    Ok(out)
-}
-
-pub fn encode_former_start_profile_document(v: &FormerStartProfile) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
-    let mut out = encode_former_start_profile_at(v, 0)?;
-    out.push(b'\n');
-    Ok(out)
-}
-
-pub fn decode_former_start_profile_document(data: &[u8]) -> ::std::result::Result<FormerStartProfile, Refusal> {
-    let (v, n) = decode_former_start_profile_at(data, 0, DEPTH_LIMIT)?;
-    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT, proven: Default::default() };
-    r.skip_ws();
-    if r.pos != data.len() {
-        return r.refuse("trailing_bytes");
-    }
-    Ok(v)
-}
-
 fn named_encode_integration(v: &Integration, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -23127,18 +23103,6 @@ pub mod internal {
 
     pub fn encode_local_host_observation_at(v: &super::LocalHostObservation, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_local_host_observation_at(v, depth)
-    }
-
-    pub fn decode_former_start_profile_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::FormerStartProfile, usize), super::Refusal> {
-        super::decode_former_start_profile_at(data, depth, limit)
-    }
-
-    pub fn check_former_start_profile(v: &super::FormerStartProfile, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
-        super::check_former_start_profile(v, depth, limit)
-    }
-
-    pub fn encode_former_start_profile_at(v: &super::FormerStartProfile, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
-        super::encode_former_start_profile_at(v, depth)
     }
 
     pub fn decode_integration_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::Integration, usize), super::Refusal> {
