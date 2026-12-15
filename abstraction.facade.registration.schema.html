@@ -7,7 +7,7 @@
 
 <main>
 <nav class="site" aria-label="Primary navigation"><a class="name" href="index.html">OpenAbstractions</a>
-<a href="adopt.html">Adopt</a><a href="cases.html">Cases</a><span class="nav-devs-label">for developers</span><a href="reference.html">Reference</a><a href="coverage.html">Coverage</a><a href="catalogue.html">Catalogue</a><a href="https://github.com/openabstractions">GitHub</a></nav>
+<a href="adopt.html">Adopt</a><a href="cases.html">Cases</a><a href="whats-new.html">What's new</a><span class="nav-devs-label">for developers</span><a href="reference.html">Reference</a><a href="coverage.html">Coverage</a><a href="catalogue.html">Catalogue</a><a href="https://github.com/openabstractions">GitHub</a></nav>
 
 
 <h1>Schema</h1>
@@ -34,7 +34,7 @@
 <li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>i64</code> <code>limit</code> (required; range 1..64; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
-<p>Create only; an existing registration returns conflict. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A declaration grants no ungoverned rights. Unsupported facets return unsupported before effects.</p>
+<p>Create only; an existing registration returns conflict. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A registration grants no ungoverned rights. Unsupported facets return unsupported before effects.</p>
 <h3><code>Register</code></h3><p><code>request-response</code> <code>Change</code> · idempotent</p><ul>
 <li>Argument 1: <code>RegistrationSpec</code> <code>registration</code> (required, including zero/false/empty)</li>
 </ul>
@@ -86,7 +86,7 @@
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
 <tr><td>built in</td><td><code>Activation</code> <code>CleanupState</code> <code>DescriptionOutcome</code> <code>FacetKind</code> <code>IdentityEvidence</code> <code>Outcome</code> <code>PanelInputSource</code> <code>PanelSectionKind</code> <code>Placement</code> <code>ProducerCheckState</code> <code>SettingKind</code> <code>Source</code> <code>State</code> <code>Verification</code> <code>appmodel.CommandClass</code> <code>bool</code> <code>facade.ServiceReadiness</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
-<tr><td>declared below</td><td><code>AgentHost</code> <code>BoxDeclaration</code> <code>Choosers</code> <code>FacetReference</code> <code>HostRecipe</code> <code>Manifest</code> <code>Needs</code> <code>NetworkRequirement</code> <code>PanelDeclaration</code> <code>PanelPane</code> <code>Publisher</code> <code>RegistrationSpec</code> <code>RemovalReceipt</code> <code>appmodel.CommandDeclaration</code> <code>facade.DeclarationCeiling</code> <code>request.Artifact</code> <code>rights.RefusalDetail</code></td></tr>
+<tr><td>declared below</td><td><code>AgentHost</code> <code>AgentWake</code> <code>BoxDeclaration</code> <code>Choosers</code> <code>FacetReference</code> <code>HostRecipe</code> <code>Manifest</code> <code>Needs</code> <code>NetworkRequirement</code> <code>PanelDeclaration</code> <code>PanelPane</code> <code>Publisher</code> <code>RegistrationSpec</code> <code>RemovalReceipt</code> <code>TestedVersions</code> <code>appmodel.CommandDeclaration</code> <code>facade.DeclarationCeiling</code> <code>request.Artifact</code> <code>rights.RefusalDetail</code></td></tr>
 <tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
 <tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;ActivationVerb&gt;</code> <code>list&lt;ApplicationFacet&gt;</code> <code>list&lt;ApplicationReading&gt;</code> <code>list&lt;BoxWidening&gt;</code> <code>list&lt;Chooser&gt;</code> <code>list&lt;Cleanup&gt;</code> <code>list&lt;EngineFact&gt;</code> <code>list&lt;ModelNeed&gt;</code> <code>list&lt;ModelOffer&gt;</code> <code>list&lt;ModelRecipe&gt;</code> <code>list&lt;OfferFile&gt;</code> <code>list&lt;PanelInput&gt;</code> <code>list&lt;PanelSection&gt;</code> <code>list&lt;ProducerCheck&gt;</code> <code>list&lt;ProviderFacet&gt;</code> <code>list&lt;ProviderOffers&gt;</code> <code>list&lt;RecipeObject&gt;</code> <code>list&lt;Registration&gt;</code> <code>list&lt;RemoteFacet&gt;</code> <code>list&lt;RemovalReceipt&gt;</code> <code>list&lt;RequestedPermission&gt;</code> <code>list&lt;RequiredExtension&gt;</code> <code>list&lt;ScopedModel&gt;</code> <code>list&lt;ServerFacet&gt;</code> <code>list&lt;ServiceState&gt;</code> <code>list&lt;SettingDeclaration&gt;</code> <code>list&lt;facade.ApplicationInstance&gt;</code> <code>list&lt;request.Request&gt;</code> <code>list&lt;request.Source&gt;</code></td></tr>
 <tr><td>string map <span class="tag">[DEF-A10]</span></td><td><code>map&lt;string,string&gt;</code></td></tr>
@@ -394,6 +394,14 @@
 <tbody>
 <tr><td>1</td><td><code>sections</code></td><td><code>list&lt;PanelSection&gt;</code></td><td>required; length ..16 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-TestedVersions"><code>TestedVersions</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>lowest</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>highest</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
 <h3 id="struct-AgentHost"><code>AgentHost</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
 <div class="wrap"><table>
@@ -402,6 +410,9 @@
 <tr><td>1</td><td><code>program</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>signer</code></td><td><code>string</code></td><td>required; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>3</td><td><code>uninstall_key</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>tested</code></td><td><code>TestedVersions</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+<tr><td>5</td><td><code>package_family</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>6</td><td><code>bundle_id</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..255 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-BoxWidening"><code>BoxWidening</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -419,6 +430,13 @@
 <tr><td>1</td><td><code>widenings</code></td><td><code>list&lt;BoxWidening&gt;</code></td><td>required; length ..8 entries; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>2</td><td><code>host</code></td><td><code>AgentHost</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-AgentWake"><code>AgentWake</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>limits_host_tools</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
 <h3 id="struct-PanelManifest"><code>PanelManifest</code></h3>
 <p class="meta">unknown fields <code>grant</code> · compact value span at most 65536 bytes; raw value span at most 1048576 bytes</p>
 <div class="wrap"><table>
@@ -429,6 +447,7 @@
 <tr><td>3</td><td><code>panel</code></td><td><code>PanelDeclaration</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>4</td><td><code>agent_host</code></td><td><code>AgentHost</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>5</td><td><code>box</code></td><td><code>BoxDeclaration</code></td><td>optional · omitted when absent</td><td><code>rust</code> <code>box_declaration</code></td></tr>
+<tr><td>6</td><td><code>wake</code></td><td><code>AgentWake</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-Manifest"><code>Manifest</code></h3>
 <p class="meta">the document <span class="tag">[DEF-A1]</span> · unknown fields <code>refuse</code> · compact value span at most 262177 bytes; raw value span at most 1048576 bytes</p>

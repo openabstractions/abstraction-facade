@@ -7,16 +7,17 @@
 
 <main>
 <nav class="site" aria-label="Primary navigation"><a class="name" href="index.html">OpenAbstractions</a>
-<a href="adopt.html">Adopt</a><a href="cases.html">Cases</a><span class="nav-devs-label">for developers</span><a href="reference.html">Reference</a><a href="coverage.html">Coverage</a><a href="catalogue.html">Catalogue</a><a href="https://github.com/openabstractions">GitHub</a></nav>
+<a href="adopt.html">Adopt</a><a href="cases.html">Cases</a><a href="whats-new.html">What's new</a><span class="nav-devs-label">for developers</span><a href="reference.html">Reference</a><a href="coverage.html">Coverage</a><a href="catalogue.html">Catalogue</a><a href="https://github.com/openabstractions">GitHub</a></nav>
 
 
 <h1>Schema</h1>
 <p class="lead">Use this reference to inspect fields, methods, accepted values and failure outcomes. For setup and working examples, start with the <a href="reference.html">API guide</a>.</p>
 <p>Definition: <code>abstraction.facade.messages</code></p>
-<nav aria-label="Schema sections" class="meta"><a href="#service-Messages">Messages</a> · <a href="#types">Types</a> · <a href="#structs">Fields</a> · <a href="#enums">Enumerations</a> · <a href="#encoding">Encoding</a> · <a href="#refusals">Refusals</a></nav>
+<nav aria-label="Schema sections" class="meta"><a href="#service-Messages">Messages</a> · <a href="#service-BoxChats">BoxChats</a> · <a href="#types">Types</a> · <a href="#structs">Fields</a> · <a href="#enums">Enumerations</a> · <a href="#encoding">Encoding</a> · <a href="#refusals">Refusals</a></nav>
 <h2 id="service-Messages">Service <code>Messages</code> <span class="tag">[DEF-S1]</span></h2>
 <p>PRIVATE DEVELOPMENT kept-agent communication at the existing native applications host. Codex sender and Claude receiver use separate explicitly kept native launchers. OA derives actors from current account/program/process evidence and never impersonates the person. Durable CAS acceptance, native inbox ownership and person-only pair consent remain receiving authority. Active Wait is the first milestone; reliable idle delivery/rearm and public API freeze remain held.</p>
 <p>Wire identity: <code>abstraction.facade/messages@1</code></p>
+<p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
 <p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p>Observe body-free delivery evidence for the authenticated original source peer&#39;s accepted reference under the actual current pairing epoch. Source runtimes derive the reference from their original native actor&#39;s accepted forwarding record before polling. A locator supplies no authority. The receiver checks authenticated source peer, intended local owner and current epoch before and after disclosure. Native direct callers and unrelated peers are forbidden. Revocation or unavailable proof cannot invent a receipt. This method sends no body, grants no resource permission, acknowledges nothing and performs no Send replay.</p>
@@ -49,19 +50,19 @@
 <li>Argument 4: <code>ChatBinding</code> <code>binding</code> (required, including zero/false/empty)</li>
 <li>Argument 5: <code>string</code> <code>predecessor</code> (optional · omitted when absent; length 1..256 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>)</li>
 </ul>
-<p>Send under the actual retained source owner while sealing a separate current declared canonical chat return route. Ordinary Send remains unchanged. The immutable acceptance retains the source occurrence and return route separately. Header.from_context and replies use that sealed route. No body ownership, permission or automatic retry is added. A new occurrence cannot reconcile or impersonate the original source occurrence. Remote callers cannot invoke this operation.</p>
+<p>Send under the actual retained source owner while sealing a separate current declared canonical chat return route. Ordinary Send remains unchanged. The immutable acceptance retains the source occurrence and return route separately. Header.from_context and replies use that sealed route. No body ownership, permission or automatic retry is added. A new occurrence cannot reconcile or impersonate the original source occurrence. Remote callers cannot invoke this method.</p>
 <h3><code>SendChat</code></h3><p><code>request-response</code> <code>SendResult</code> · idempotency key request.request.idempotency_key</p><ul>
 <li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 3: <code>ChatSendRequest</code> <code>request</code> (required, including zero/false/empty)</li>
 </ul>
-<p>Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. Without context or context_title, exactly one live inbox of the authorized local program is selected; two or more return conflict/ambiguous_receiver with those live chats as choices, at most 8, most recently opened first, titles cut to 60 characters, with hints, and nothing selected. With no live inbox, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection.</p>
+<p>Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. A send names its chat: a context from a listing or a choice, or a context_title that matches exactly one chat. A receiver alone selects nothing, with one chat or several: it returns invalid/chat_required with the program&#39;s known, unretired chats as choices, at most 8, most recently exchanged with the calling chat first, then by latest activity, titles cut to 60 characters, with hints and last_exchanged_unix_ms. With no known chat, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection.</p>
 <h3><code>Prepare</code></h3><p><code>request-response</code> <code>PrepareResult</code> · readonly</p><ul>
 <li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 3: <code>PrepareRequest</code> <code>request</code> (required, including zero/false/empty)</li>
 </ul>
-<p>Reply through the existing native recipient/context/Send authority to one canonical incoming question, or to one note addressed to this chat. A note is answered with a note to its sender chat carrying the note as reply_to and its context_id; nothing is pinned. This makes no prior-body-read claim. The service derives route, sanitized subject, original expiry and paired return correlation from stored question/actor facts. Pin the first simplified request fingerprint in the existing question state before dispatch; changed body conflicts and identical calls reconcile existing custody before terminal/deadline rejection. A new occurrence cannot impersonate the original publisher; unreconcilable custody remains unknown. No second store, outbox, permission or automatic retry. Paired return delegates existing permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward this local operation.</p>
+<p>Reply through the existing native recipient/context/Send authority to one canonical incoming question, or to one note addressed to this chat. A note is answered with a note to its sender chat carrying the note as reply_to and its context_id; nothing is pinned. This makes no prior-body-read claim. The service derives route, sanitized subject, original expiry and paired return correlation from stored question/actor facts. Pin the first simplified request fingerprint in the existing question state before dispatch; changed body conflicts and identical calls reconcile existing custody before terminal/deadline rejection. A new occurrence cannot impersonate the original publisher; unreconcilable custody remains unknown. No second store, outbox, permission or automatic retry. Paired return delegates existing permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward this local method.</p>
 <h3><code>Reply</code></h3><p><code>request-response</code> <code>SendResult</code> · idempotent</p><ul>
 <li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
@@ -78,7 +79,7 @@
 <h3><code>InboxesList</code></h3><p><code>request-response</code> <code>InboxPage</code> · readonly</p><ul>
 <li>Argument 1: <code>InboxQuery</code> <code>query</code> (required, including zero/false/empty)</li>
 </ul>
-<p>Local admission requires a nonempty retained native owning instance and forbids caller-supplied origin/pairing_epoch. An exact peer_key forwards once after separate source permission; the runtime derives origin claims. Remote admission requires empty instance, intended local peer_key and origin, authorizes only authenticated remote:&lt;SPKI&gt;, and never forwards. Inbox/body/person operations remain local. Exact receiver consent is person-only. Canonical key lookup precedes limits, including remote namespace partitioning. Remote quotas aggregate by peer and receiver. References grant no authority. A remote reply is a new authorized peer Send carrying foreign correlation only; it never mutates a destination-local question. Remote withdrawal is explicitly unsupported before permission or budget effects. Possibly dispatched reply loss is unknown and requires explicit same-peer/key/body reconciliation; no outbox or automatic retry. Current local reply/cancellation rules remain unchanged.</p>
+<p>Local admission requires a nonempty retained native owning instance and forbids caller-supplied origin/pairing_epoch. An exact peer_key forwards once after separate source permission; the runtime derives origin claims. Remote admission requires empty instance, intended local peer_key and origin, authorizes only authenticated remote:&lt;SPKI&gt;, and never forwards. Inbox, body and person methods remain local. Exact receiver consent is person-only. Canonical key lookup precedes limits, including remote namespace partitioning. Remote quotas aggregate by peer and receiver. References grant no authority. A remote reply is a new authorized peer Send carrying foreign correlation only; it never mutates a destination-local question. Remote withdrawal is explicitly unsupported before permission or budget effects. Possibly dispatched reply loss is unknown and requires explicit same-peer/key/body reconciliation; no outbox or automatic retry. Current local reply/cancellation rules remain unchanged.</p>
 <h3><code>Send</code></h3><p><code>request-response</code> <code>SendResult</code> · idempotency key request.idempotency_key</p><ul>
 <li>Argument 1: <code>string</code> <code>instance</code> (required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
@@ -93,7 +94,7 @@
 <li>Argument 5: <code>string</code> <code>revision</code> (required; length ..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 6: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
-<p>Administrative exception for the actual native Panel operator in the runtime account. Returns at most one canonical retained Message, empty cursor and revision; missing or expired returns an empty page. Recheck native operator authority and expiry before disclosure. No acknowledgment, presence, inbox, agent enrollment or gateway tool. Remote receiving never exposes this method. InboxesForPerson and StopForPerson share this operator check. ObserveDelivery serves authenticated source peers. The other methods remain kept-agent operations.</p>
+<p>Administrative exception for the actual native Panel operator in the runtime account. Returns at most one canonical retained Message, empty cursor and revision; missing or expired returns an empty page. Recheck native operator authority and expiry before disclosure. No acknowledgment, presence, inbox, agent enrollment or gateway tool. Remote receiving never exposes this method. InboxesForPerson and StopForPerson share this operator check. ObserveDelivery serves authenticated source peers. The other methods serve kept agents only.</p>
 <h3><code>ReadForPerson</code></h3><p><code>request-response</code> <code>Page</code> · readonly</p><ul>
 <li>Argument 1: <code>string</code> <code>message_id</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
@@ -118,6 +119,29 @@
 <li>Argument 1: <code>string</code> <code>instance</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 <li>Argument 2: <code>string</code> <code>source_context</code> (required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
 </ul>
+<h2 id="service-BoxChats">Service <code>BoxChats</code> <span class="tag">[DEF-S1]</span></h2>
+<p>The runtime&#39;s box chats listener, at the endpoint a box&#39;s guest data names as {oa.box_chats.endpoint}. Every call requires the person&#39;s account and the proven root process of a kept box whose app&#39;s signed declaration names box.host; the proof names that one process by its process identity, because every process in the box can reach the endpoint. The helper is the app&#39;s own enrolled image; every call it makes is decided for app:&lt;name&gt;.</p>
+<p>Wire identity: <code>abstraction.facade/box-chats@1</code></p>
+<p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
+<p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Opens the box app&#39;s own enrolled helper image for one host chat. The runtime derives the app, box and session from the caller, starts the helper outside the box in its own job with arguments and variables it writes, the chat only as OA_BOX_CHAT_ID, and keeps the chat in the box&#39;s roster under application.message_retain. Past the box&#39;s cap of live helpers it answers unavailable.</p>
+<h3><code>Open</code></h3><p><code>request-response</code> <code>BoxChatReply</code> · idempotent <span class="tag">[DEF-S3]</span></p><ul>
+<li>Argument 1: <code>string</code> <code>chat_id</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
+<p>Reconciles the box&#39;s own roster under application.message_retain. A complete set retires absent chats and settles their queued messages as receiver_gone.</p>
+<h3><code>RetainChats</code></h3><p><code>request-response</code> <code>BoxChatsResult</code> · idempotent</p><ul>
+<li>Argument 1: <code>list&lt;BoxChat&gt;</code> <code>chats</code> (required; length ..512 entries; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>bool</code> <code>complete</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Runs one messages tool on the helper Open started for the same box, session and chat. Only the messages tools of abstraction-facade CONTRACT.md, section Agent integrations, cross: oa_messages_inbox_open, oa_messages_inboxes_list, oa_messages_prepare, oa_messages_reply, oa_messages_request_access, oa_messages_request_full_tools, oa_messages_send, oa_messages_wait and oa_messages_watch. Any other tool, and a chat of another box, app or session, answers forbidden. The call ends when the caller ends it.</p>
+<h3><code>CallTool</code></h3><p><code>request-response</code> <code>BoxChatReply</code> · no idempotency or replay guarantee</p><ul>
+<li>Argument 1: <code>BoxChatCall</code> <code>call</code> (required, including zero/false/empty)</li>
+</ul>
+<p>Ends the chat&#39;s helper. A chat with no helper answers answered.</p>
+<h3><code>Close</code></h3><p><code>request-response</code> <code>BoxChatReply</code> · idempotent</p><ul>
+<li>Argument 1: <code>string</code> <code>chat_id</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
 <h2 id="encoding">Encoding <span class="tag">[DEF-E1]</span></h2>
 <div class="wrap"><table>
 <thead><tr><th>setting</th><th>value</th><th>rule</th></tr></thead>
@@ -135,10 +159,11 @@
 <div class="wrap"><table>
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
-<tr><td>built in</td><td><code>ChatMode</code> <code>ChatOrigin</code> <code>Delivery</code> <code>DeliveryObservationOutcome</code> <code>FullToolsOutcome</code> <code>InboxReach</code> <code>Kind</code> <code>Outcome</code> <code>TaskState</code> <code>UndeliveredReason</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
-<tr><td>declared below</td><td><code>ChatLaunch</code> <code>Header</code> <code>MessageRef</code> <code>OriginClaim</code> <code>RemoteOrigin</code> <code>SendRequest</code> <code>rights.RefusalDetail</code></td></tr>
+<tr><td>built in</td><td><code>BoxChatOutcome</code> <code>BoxChatsOutcome</code> <code>ChatMode</code> <code>ChatOrigin</code> <code>Delivery</code> <code>DeliveryObservationOutcome</code> <code>FullToolsOutcome</code> <code>InboxReach</code> <code>Kind</code> <code>Outcome</code> <code>TaskState</code> <code>UndeliveredReason</code> <code>WakeBlocked</code> <code>WakeOutcome</code> <code>bool</code> <code>i32</code> <code>i64</code> <code>string</code></td></tr>
+<tr><td>declared below</td><td><code>ChatBinding</code> <code>ChatLaunch</code> <code>Header</code> <code>MessageRef</code> <code>OriginClaim</code> <code>RemoteOrigin</code> <code>SendRequest</code> <code>rights.RefusalDetail</code></td></tr>
 <tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
 <tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AgentApplication&gt;</code> <code>list&lt;Header&gt;</code> <code>list&lt;Inbox&gt;</code> <code>list&lt;LoopPair&gt;</code> <code>list&lt;LoopStop&gt;</code> <code>list&lt;Message&gt;</code> <code>list&lt;ProgramChats&gt;</code></td></tr>
+<tr><td>opaque <span class="tag">[DEF-A3]</span></td><td><code>json</code></td></tr>
 </tbody></table></div>
 <h3 id="named-types">Named types <span class="tag">[DEF-T2]</span></h3>
 <p class="meta">One spelling is written <span class="tag">[DEF-G2]</span> and a wider set is read <span class="tag">[DEF-G1]</span>; the width between them is the interoperability guarantee.</p>
@@ -242,6 +267,7 @@
 <tr><td>11</td><td><code>context</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>12</td><td><code>chat_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>13</td><td><code>loop_replies</code></td><td><code>i64</code></td><td>optional · omitted when zero; range 0..1000; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>14</td><td><code>wake_blocked</code></td><td><code>WakeBlocked</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-PrepareRequest"><code>PrepareRequest</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
@@ -358,6 +384,8 @@
 <tr><td>8</td><td><code>chat_title</code></td><td><code>string</code></td><td>optional · omitted when zero; length ..800 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>9</td><td><code>mine</code></td><td><code>bool</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 <tr><td>10</td><td><code>hints</code></td><td><code>list&lt;string&gt;</code></td><td>optional · omitted when zero; length ..8 entries; element [] length 1..32 UTF-8 bytes; element [] pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>11</td><td><code>last_exchanged_unix_ms</code></td><td><code>i64</code></td><td>optional · omitted when zero</td><td>—</td></tr>
+<tr><td>12</td><td><code>wake_blocked</code></td><td><code>WakeBlocked</code></td><td>optional · omitted when absent</td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-AgentApplication"><code>AgentApplication</code></h3>
 <p class="meta">unknown fields <code>grant</code></p>
@@ -488,6 +516,61 @@
 <tr><td>13</td><td><code>awaited_replies</code></td><td><code>i64</code></td><td>optional · omitted when absent; range 0..50; refusal <code>bad_value</code></td><td>—</td></tr>
 <tr><td>14</td><td><code>oldest_wake</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-BoxChatCall"><code>BoxChatCall</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>chat_id</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>helper</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>tool</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>arguments</code></td><td><code>json</code></td><td>required; length 2..262144 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-BoxChatReply"><code>BoxChatReply</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>BoxChatOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>result</code></td><td><code>json</code></td><td>required; length 2..983040 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>message</code></td><td><code>string</code></td><td>required; length ..1024 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>helper</code></td><td><code>string</code></td><td>optional · omitted when zero; length 1..64 UTF-8 bytes; pattern ascii_name; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-BoxChat"><code>BoxChat</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>chat_id</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>title</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-BoxChatsResult"><code>BoxChatsResult</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>BoxChatsOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>retained</code></td><td><code>i64</code></td><td>required; range 0..512; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>retired</code></td><td><code>i64</code></td><td>required; range 0..512; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-WakeRequest"><code>WakeRequest</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>context</code></td><td><code>string</code></td><td>required; length 1..64 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>pointer</code></td><td><code>string</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>chat</code></td><td><code>ChatBinding</code></td><td>required</td><td>—</td></tr>
+<tr><td>4</td><td><code>limit_host_tools</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-WakeResult"><code>WakeResult</code></h3>
+<p class="meta">unknown fields <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>WakeOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>reason</code></td><td><code>string</code></td><td>required; length ..64 UTF-8 bytes; pattern ascii_lower_token; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
 <h2 id="enums">Enumerations <span class="tag">[DEF-T5]</span></h2>
 <p>Enum fields carry JSON strings containing exact member wire spellings, never numeric IDs. Unknown names are preserved with grant and refused as bad_enum with refuse on read and write. Optional absent fields preserve presence separately from an empty string.</p>
 <p class="meta">An enumeration is a closed vocabulary of wire names, and each one says on its own what a reader does with a member it has never heard of <span class="tag">[DEF-A5]</span>.</p>
@@ -534,6 +617,17 @@
 <tr><td>6</td><td><code>lost</code></td><td><code>lost</code></td></tr>
 <tr><td>7</td><td><code>unconfirmed</code></td><td><code>unconfirmed</code></td></tr>
 <tr><td>8</td><td><code>receiver_gone</code></td><td><code>receiver_gone</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-WakeBlocked"><code>WakeBlocked</code></h3>
+<p class="meta">a member this reader does not know is <code>grant</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>helper_unsigned</code></td><td><code>helper_unsigned</code></td></tr>
+<tr><td>2</td><td><code>helper_other_publisher</code></td><td><code>helper_other_publisher</code></td></tr>
+<tr><td>3</td><td><code>helper_missing</code></td><td><code>helper_missing</code></td></tr>
+<tr><td>4</td><td><code>wake_failed</code></td><td><code>wake_failed</code></td></tr>
+<tr><td>5</td><td><code>wake_unsupported</code></td><td><code>wake_unsupported</code></td></tr>
 </tbody></table></div>
 <h3 id="enum-DeliveryObservationOutcome"><code>DeliveryObservationOutcome</code></h3>
 <p class="meta">a member this reader does not know is <code>refuse</code></p>
@@ -610,6 +704,42 @@
 <tr><td>2</td><td><code>read_only</code></td><td><code>read_only</code></td></tr>
 <tr><td>3</td><td><code>default</code></td><td><code>default</code></td></tr>
 <tr><td>4</td><td><code>accept_edits</code></td><td><code>accept_edits</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-BoxChatOutcome"><code>BoxChatOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>answered</code></td><td><code>answered</code></td></tr>
+<tr><td>2</td><td><code>not_connected</code></td><td><code>not_connected</code></td></tr>
+<tr><td>3</td><td><code>connect_pending</code></td><td><code>connect_pending</code></td></tr>
+<tr><td>4</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>5</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>6</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-BoxChatsOutcome"><code>BoxChatsOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>page</code></td><td><code>page</code></td></tr>
+<tr><td>2</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
+<tr><td>3</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>4</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+<tr><td>5</td><td><code>exhausted</code></td><td><code>exhausted</code></td></tr>
+<tr><td>6</td><td><code>unknown</code></td><td><code>unknown</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-WakeOutcome"><code>WakeOutcome</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>accepted</code></td><td><code>accepted</code></td></tr>
+<tr><td>2</td><td><code>unsupported</code></td><td><code>unsupported</code></td></tr>
+<tr><td>3</td><td><code>not_found</code></td><td><code>not_found</code></td></tr>
+<tr><td>4</td><td><code>unavailable</code></td><td><code>unavailable</code></td></tr>
+<tr><td>5</td><td><code>invalid</code></td><td><code>invalid</code></td></tr>
+<tr><td>6</td><td><code>forbidden</code></td><td><code>forbidden</code></td></tr>
 </tbody></table></div>
 <h2 id="refusals">Refusal words <span class="tag">[DEF-R1]</span></h2>
 <div class="wrap"><table>

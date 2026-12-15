@@ -39,12 +39,14 @@
         "owner_contract": "abstraction.facade/applications@2",
         "operations": [
           "abstraction.facade/applications@2#Announce",
-          "abstraction.facade/applications@2#Withdraw"
+          "abstraction.facade/applications@2#Withdraw",
+          "abstraction.facade/applications@3#DeclareLocalHost"
         ],
         "resource_profile": "abstraction.rights/legacy-exact-string@1",
         "resource_type": "string (legacy exact resource)",
         "enforced_by": [
-          "abstraction.facade/applications@2"
+          "abstraction.facade/applications@2",
+          "abstraction.facade/applications@3"
         ],
         "disclosure": "Publish/withdraw app presence.",
         "lifecycle": "One registered application, own executable/session/presence.",
@@ -163,17 +165,17 @@
     {
       "definition": {
         "action": "abstraction.facade/application.message_retain",
-        "owner_contract": "openabstractions.opencode/session-messages@1",
+        "owner_contract": "abstraction.facade/box-chats@1",
         "operations": [
-          "openabstractions.opencode/session-messages@1#Open",
-          "openabstractions.opencode/session-messages@1#RetainChats"
+          "abstraction.facade/box-chats@1#Open",
+          "abstraction.facade/box-chats@1#RetainChats"
         ],
         "resource_profile": "abstraction.rights/legacy-exact-string@1",
-        "resource_type": "string (own exact app:\u003clauncher\u003e)",
+        "resource_type": "string (own exact app:\u003cboxed app\u003e)",
         "enforced_by": [
-          "openabstractions.opencode/session-messages@1"
+          "abstraction.facade/box-chats@1"
         ],
-        "disclosure": "Keep the boxed launcher's own chats reachable for queued messages.",
+        "disclosure": "Keep the box's own chats reachable for queued messages.",
         "lifecycle": "The verified box can update its own roster. A complete set retires absent rows. A retained row holds an address for queued messages.",
         "first_use": "none",
         "served": true
@@ -183,7 +185,7 @@
       "first_use_selectors": [],
       "collection": "The verified box can update its own roster. A complete set retires absent rows. A retained row holds an address for queued messages.",
       "all_effect": "",
-      "request_type": "string (own exact app:\u003clauncher\u003e)"
+      "request_type": "string (own exact app:\u003cboxed app\u003e)"
     },
     {
       "definition": {
@@ -214,12 +216,14 @@
         "action": "abstraction.facade/application.read",
         "owner_contract": "abstraction.facade/applications@2",
         "operations": [
-          "abstraction.facade/applications@2#Observe"
+          "abstraction.facade/applications@2#Observe",
+          "abstraction.facade/applications@3#ObserveLocalHost"
         ],
         "resource_profile": "abstraction.rights/legacy-exact-string@1",
         "resource_type": "string (legacy exact resource)",
         "enforced_by": [
-          "abstraction.facade/applications@2"
+          "abstraction.facade/applications@2",
+          "abstraction.facade/applications@3"
         ],
         "disclosure": "Read filtered directory/presence.",
         "lifecycle": "One app per current filtering check; account directory response includes permitted apps.",
@@ -256,6 +260,32 @@
       "collection": "One account; the caller's own program only. The account-wide register default permits it unless the program's own rule or the switch refuses (rights RIGHTS-R22).",
       "all_effect": "",
       "request_type": "string (legacy exact resource)"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.commit",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/app-command@1",
+        "resource_type": "abstraction.facade.AppCommandTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Use one named command in the selected application.",
+        "lifecycle": "The registered application and its command in this class. The current declaration and caller restrictions still apply.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Use one app command",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/app-commands@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.AppCommandTarget"
     },
     {
       "definition": {
@@ -311,6 +341,32 @@
         "operations": [
           "abstraction.facade/applications@3#Call"
         ],
+        "resource_profile": "abstraction.facade/app-command@1",
+        "resource_type": "abstraction.facade.AppCommandTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Use one named command in the selected application.",
+        "lifecycle": "The registered application and its command in this class. The current declaration and caller restrictions still apply.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Use one app command",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/app-commands@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.AppCommandTarget"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.destroy",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
         "resource_profile": "abstraction.facade/starter-command@1",
         "resource_type": "abstraction.facade.StarterCommandResource",
         "enforced_by": [],
@@ -350,6 +406,32 @@
       "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
       "all_effect": "",
       "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.edit",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/app-command@1",
+        "resource_type": "abstraction.facade.AppCommandTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Use one named command in the selected application.",
+        "lifecycle": "The registered application and its command in this class. The current declaration and caller restrictions still apply.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Use one app command",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/app-commands@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.AppCommandTarget"
     },
     {
       "definition": {
@@ -431,6 +513,32 @@
         "operations": [
           "abstraction.facade/applications@3#Call"
         ],
+        "resource_profile": "abstraction.facade/app-command@1",
+        "resource_type": "abstraction.facade.AppCommandTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Use one named command in the selected application.",
+        "lifecycle": "The registered application and its command in this class. The current declaration and caller restrictions still apply.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Use one app command",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/app-commands@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.AppCommandTarget"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.propose",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
         "resource_profile": "abstraction.facade/starter-command@1",
         "resource_type": "abstraction.facade.StarterCommandResource",
         "enforced_by": [],
@@ -470,6 +578,32 @@
       "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
       "all_effect": "",
       "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.read",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/app-command@1",
+        "resource_type": "abstraction.facade.AppCommandTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Use one named command in the selected application.",
+        "lifecycle": "The registered application and its command in this class. The current declaration and caller restrictions still apply.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Use one app command",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/app-commands@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.AppCommandTarget"
     },
     {
       "definition": {
@@ -527,6 +661,32 @@
         "operations": [
           "abstraction.facade/applications@3#Call"
         ],
+        "resource_profile": "abstraction.facade/app-command@1",
+        "resource_type": "abstraction.facade.AppCommandTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Use one named command in the selected application.",
+        "lifecycle": "The registered application and its command in this class. The current declaration and caller restrictions still apply.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Use one app command",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/app-commands@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.AppCommandTarget"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.reveal",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
         "resource_profile": "abstraction.facade/starter-command@1",
         "resource_type": "abstraction.facade.StarterCommandResource",
         "enforced_by": [],
@@ -574,6 +734,32 @@
         "operations": [
           "abstraction.facade/applications@3#Call"
         ],
+        "resource_profile": "abstraction.facade/app-command@1",
+        "resource_type": "abstraction.facade.AppCommandTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Use one named command in the selected application.",
+        "lifecycle": "The registered application and its command in this class. The current declaration and caller restrictions still apply.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Use one app command",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/app-commands@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.AppCommandTarget"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.send",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
         "resource_profile": "abstraction.facade/starter-command@1",
         "resource_type": "abstraction.facade.StarterCommandResource",
         "enforced_by": [],
@@ -613,6 +799,32 @@
       "collection": "One exact kept application; current policy, manifest revision and owned instance are rechecked before dispatch and protected replay. Routine and standing effects retain all three operations; destroy/send occurrence consent creates no reusable grant.",
       "all_effect": "",
       "request_type": "app:\u003cregistered application name\u003e"
+    },
+    {
+      "definition": {
+        "action": "abstraction.facade/command.spend",
+        "owner_contract": "abstraction.facade/appmodel@1",
+        "operations": [
+          "abstraction.facade/applications@3#Call"
+        ],
+        "resource_profile": "abstraction.facade/app-command@1",
+        "resource_type": "abstraction.facade.AppCommandTarget",
+        "enforced_by": [
+          "abstraction.facade/applications@3"
+        ],
+        "disclosure": "Use one named command in the selected application.",
+        "lifecycle": "The registered application and its command in this class. The current declaration and caller restrictions still apply.",
+        "first_use": "none",
+        "served": true
+      },
+      "label": "Use one app command",
+      "supported_selectors": [
+        "one"
+      ],
+      "first_use_selectors": [],
+      "collection": "abstraction.facade/app-commands@1",
+      "all_effect": "",
+      "request_type": "abstraction.facade.AppCommandTarget"
     },
     {
       "definition": {

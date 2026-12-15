@@ -813,7 +813,7 @@ struct RemoteFacet {
 };
 
 // Start the held manifest-owning image with at most64 literal arguments
-// of1..4096 bytes and a100..30000ms readiness budget. Runtime holds private
+// of1..4096 bytes and a 100..30000 ms readiness deadline. Runtime holds private
 // stdio using the existing OA length-framed carrier with MCP JSON-RPC bodies.
 // No payload becomes argv. Caller cancellation ends its wait; accepted work
 // retains its owner.
@@ -836,11 +836,11 @@ struct ActivationVerb {
     Raw input_schema;
 };
 
-// Untrusted declaration. The registered action selects its existing resource
-// profile/schema and actual input preparation owner. Unknown action/profile,
-// unsupported input or unavailable validation refuses registration. No prepared
-// resource, selector evidence, approval or grant is conveyed. Sensitive
-// requests require nonempty purpose.
+// The app's requested permissions. Registration grants nothing. The person's
+// Connect writes eligible requests as the app's own rules (FAC-C3). The
+// registered action selects its resource schema and actual input preparation
+// owner. Unknown actions, unsupported input and unavailable validation refuse
+// registration. Sensitive requests require nonempty purpose.
 struct RequestedPermission {
     std::string action;
     Raw resource;
@@ -848,7 +848,7 @@ struct RequestedPermission {
 };
 
 // At most64 unique lowercase hostnames, each1..253 bytes, validated by the
-// existing credential holder host grammar. No URL, port or wildcard. Use still
+// existing credentials host-name grammar. No URL, port or wildcard. Use still
 // requires existing reach and credential policy.
 struct NetworkRequirement {
     std::vector<std::string> hosts;
@@ -971,15 +971,40 @@ struct PanelDeclaration {
     std::vector<PanelSection> sections;
 };
 
-// An adopter's host pin. program is a clean relative path under the account's
-// local application data. signer is the vendor's P-06 Authenticode key,
+// The host program releases an integration was tested on (ruling 2026-12-12
+// adapters-out-of-runtime 3.3). Each bound is a version of dotted decimal
+// numbers, optionally followed by - and a suffix; versions compare number by
+// number, a missing number is zero, and a suffixed version sorts before its
+// bare number. Both bounds are inclusive and lowest is at most highest.
+// Registration refuses another spelling.
+struct TestedVersions {
+    std::string lowest;
+    std::string highest;
+};
+
+// An adopter's host pin. package_family names a Windows MSIX host by its
+// package family name, found with the package matcher; program is then the
+// executable's path inside the package and signer the package's signer.
+// bundle_id names a macOS app bundle; program is then the executable's path
+// inside the bundle and signer the Developer ID team in abstraction-identity's
+// macOS signer form. A manifest sets at most one of the two; uninstall_key
+// applies only to a host named by path (ruling 2026-12-13 agent-roster
+// amendment 1). program is a clean relative path under the account's local
+// application data. signer is the vendor's P-06 Authenticode key,
 // authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-// names the vendor's per-user uninstall entry. Reading a declaration grants
-// nothing.
+// names the vendor's per-user uninstall entry. tested is the range of host
+// versions the integration was tested on; the integration publishes the version
+// it reads as property host_version of entity host in its connection context.
+// Outside tested, or with that version empty or absent, the integration's
+// features that read host internals show off_untested and the runtime calls no
+// wake. Reading a declaration grants nothing.
 struct AgentHost {
     std::string program;
     std::string signer;
     std::string uninstall_key;
+    std::optional<TestedVersions> tested;
+    std::string package_family;
+    std::string bundle_id;
 };
 
 // An adopter box's ancestor-attributes or write-attributes widening and the
@@ -999,25 +1024,47 @@ struct BoxDeclaration {
     std::optional<AgentHost> host;
 };
 
+// An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
+// 3.4). The runtime wakes a closed chat of the app by calling the app's wake
+// activation verb with the chat's context and the message's pointer; the
+// integration starts or queues the host turn, and the woken turn is reply-only
+// on OA's tools. limits_host_tools declares that the woken turn also runs with
+// the host's own tools limited to reading and replying until the person allows
+// more. Wake is on, with the woken turn's host tools limited, when
+// limits_host_tools is true and the image carries current OA release signer
+// proof, and off otherwise. The person's application.message_full_tools rule
+// for a sending agent turns wake on for that sender with the host's tools
+// unlimited. The integration applies agent_host.tested to the installed host
+// version and answers unsupported with reason untested when it cannot keep the
+// limit. Only the runtime calls the wake verb. An app without wake has no wake:
+// messages to its closed chats wait, and the send answers receiver_closed. A
+// declaration grants nothing.
+struct AgentWake {
+    bool limits_host_tools = false;
+};
+
 // The Panel manifest: a second signed document beside the application manifest
 // (ruling 2026-11-27 panel-declarations ruling 0), the RCDATA resource
 // OA_PANEL_MANIFEST on Windows and Contents/Resources/OA_PANEL_MANIFEST.json on
 // macOS, read from the same held verified image. name equals the application
 // manifest's name. settings declares the app's own configuration keys; panel
 // declares its Panel sections. agent_host and box are adopter declarations from
-// ruling 2026-11-28 items 2.3 and 2.4. agent_host is the program the person
-// runs, which enrollment registers; box.host is the program a box runs.
-// ReadPanel omits these declarations without current held OA release signer
-// proof. An agent_host declaration also requires an agent section. Keep covers
-// both documents, and a change to either is a manifest change. An image without
-// it declares none of these members. A member a runtime does not know is
-// ignored with one log line and grants nothing.
+// ruling 2026-11-28 items 2.3 and 2.4. wake declares that the runtime may wake
+// the app's closed chats through its wake activation verb (ruling 2026-12-12
+// adapters-out-of-runtime 3.4); it requires an agent section. agent_host is the
+// program the person runs, which enrollment registers; box.host is the program
+// a box runs. ReadPanel omits these declarations without current held OA
+// release signer proof. An agent_host declaration also requires an agent
+// section. Keep covers both documents, and a change to either is a manifest
+// change. An image without it declares none of these members. A member a
+// runtime does not know is ignored with one log line and grants nothing.
 struct PanelManifest {
     std::string name;
     std::vector<SettingDeclaration> settings;
     std::optional<PanelDeclaration> panel;
     std::optional<AgentHost> agent_host;
     std::optional<BoxDeclaration> box;
+    std::optional<AgentWake> wake;
 };
 
 // choosers absent preserves legacy chooser conventions; present empty declares
@@ -1223,9 +1270,10 @@ struct OffersPage {
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 struct EndpointRefusalDetail {
     std::string source;
     EndpointRefusalDecision decision{};
@@ -1579,9 +1627,11 @@ inline void enc_panel_input(std::string&, const PanelInput&, int);
 inline void enc_panel_pane(std::string&, const PanelPane&, int);
 inline void enc_panel_section(std::string&, const PanelSection&, int);
 inline void enc_panel_declaration(std::string&, const PanelDeclaration&, int);
+inline void enc_tested_versions(std::string&, const TestedVersions&, int);
 inline void enc_agent_host(std::string&, const AgentHost&, int);
 inline void enc_box_widening(std::string&, const BoxWidening&, int);
 inline void enc_box_declaration(std::string&, const BoxDeclaration&, int);
+inline void enc_agent_wake(std::string&, const AgentWake&, int);
 inline void enc_panel_manifest(std::string&, const PanelManifest&, int);
 inline void enc_manifest(std::string&, const Manifest&, int);
 inline void enc_application_facet(std::string&, const ApplicationFacet&, int);
@@ -2790,6 +2840,28 @@ inline void enc_panel_declaration(std::string& out, const PanelDeclaration& v, i
     out += '}';
 }
 
+inline void enc_tested_versions(std::string& out, const TestedVersions& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.lowest.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.lowest.size(); ++i) { const auto c = static_cast<unsigned char>(v.lowest[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.lowest.size() && static_cast<unsigned char>(v.lowest[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.highest.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.highest.size(); ++i) { const auto c = static_cast<unsigned char>(v.highest[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.highest.size() && static_cast<unsigned char>(v.highest[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "lowest");
+    out += ": ";
+    esc(out, v.lowest);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "highest");
+    out += ": ";
+    esc(out, v.highest);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_agent_host(std::string& out, const AgentHost& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.program.size()); n < 1ULL || n > 256ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.program.size(); ++i) { const auto c = static_cast<unsigned char>(v.program[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.program.size() && static_cast<unsigned char>(v.program[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
@@ -2797,6 +2869,10 @@ inline void enc_agent_host(std::string& out, const AgentHost& v, int depth) {
     for (std::size_t i = 0; i < v.signer.size(); ++i) { const auto c = static_cast<unsigned char>(v.signer[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.signer.size() && static_cast<unsigned char>(v.signer[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     if (const auto n = static_cast<std::uint64_t>(v.uninstall_key.size()); n > 128ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.uninstall_key.size(); ++i) { const auto c = static_cast<unsigned char>(v.uninstall_key[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.uninstall_key.size() && static_cast<unsigned char>(v.uninstall_key[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.package_family.size()); n != 0 && (n < 1ULL || n > 128ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.package_family.size(); ++i) { const auto c = static_cast<unsigned char>(v.package_family[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.package_family.size() && static_cast<unsigned char>(v.package_family[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.bundle_id.size()); n != 0 && (n < 1ULL || n > 255ULL)) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.bundle_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.bundle_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.bundle_id.size() && static_cast<unsigned char>(v.bundle_id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     out += '{';
     out += '\n';
     pad(out, depth + 1);
@@ -2816,6 +2892,30 @@ inline void enc_agent_host(std::string& out, const AgentHost& v, int depth) {
         esc(out, "uninstall_key");
         out += ": ";
         esc(out, v.uninstall_key);
+    }
+    if (v.tested.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "tested");
+        out += ": ";
+        enc_tested_versions(out, *v.tested, depth + 1);
+    }
+    if (!v.package_family.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "package_family");
+        out += ": ";
+        esc(out, v.package_family);
+    }
+    if (!v.bundle_id.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "bundle_id");
+        out += ": ";
+        esc(out, v.bundle_id);
     }
     out += '\n';
     pad(out, depth);
@@ -2860,6 +2960,18 @@ inline void enc_box_declaration(std::string& out, const BoxDeclaration& v, int d
         out += ": ";
         enc_agent_host(out, *v.host, depth + 1);
     }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_agent_wake(std::string& out, const AgentWake& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "limits_host_tools");
+    out += ": ";
+    out += v.limits_host_tools ? "true" : "false";
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -2911,6 +3023,15 @@ inline void enc_panel_manifest(std::string& out, const PanelManifest& v, int dep
         esc(out, "box");
         out += ": ";
         enc_box_declaration(out, *v.box, depth + 1);
+    }
+    encoded_counter.check(out, 65536);
+    if (v.wake.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "wake");
+        out += ": ";
+        enc_agent_wake(out, *v.wake, depth + 1);
     }
     encoded_counter.check(out, 65536);
     out += '\n';
@@ -4683,9 +4804,11 @@ inline PanelInput decode_panel_input(Reader& r);
 inline PanelPane decode_panel_pane(Reader& r);
 inline PanelSection decode_panel_section(Reader& r);
 inline PanelDeclaration decode_panel_declaration(Reader& r);
+inline TestedVersions decode_tested_versions(Reader& r);
 inline AgentHost decode_agent_host(Reader& r);
 inline BoxWidening decode_box_widening(Reader& r);
 inline BoxDeclaration decode_box_declaration(Reader& r);
+inline AgentWake decode_agent_wake(Reader& r);
 inline PanelManifest decode_panel_manifest(Reader& r);
 inline Manifest decode_manifest(Reader& r);
 inline ApplicationFacet decode_application_facet(Reader& r);
@@ -6324,6 +6447,51 @@ inline PanelDeclaration decode_panel_declaration(Reader& r) {
     return v;
 }
 
+inline TestedVersions decode_tested_versions(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    TestedVersions v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "lowest") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.lowest = r.str();
+            } else if (key == "highest") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.highest = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.lowest.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.lowest.size(); ++i) { const auto c = static_cast<unsigned char>(v.lowest[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.lowest.size() && static_cast<unsigned char>(v.lowest[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.highest.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.highest.size(); ++i) { const auto c = static_cast<unsigned char>(v.highest[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.highest.size() && static_cast<unsigned char>(v.highest[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline AgentHost decode_agent_host(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -6353,6 +6521,18 @@ inline AgentHost decode_agent_host(Reader& r) {
                 if (seen & 4u) r.refuse("duplicate_field");
                 seen |= 4u;
                 v.uninstall_key = r.str();
+            } else if (key == "tested") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.tested = decode_tested_versions(r);
+            } else if (key == "package_family") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.package_family = r.str();
+            } else if (key == "bundle_id") {
+                if (seen & 32u) r.refuse("duplicate_field");
+                seen |= 32u;
+                v.bundle_id = r.str();
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -6372,6 +6552,10 @@ inline AgentHost decode_agent_host(Reader& r) {
     for (std::size_t i = 0; i < v.signer.size(); ++i) { const auto c = static_cast<unsigned char>(v.signer[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.signer.size() && static_cast<unsigned char>(v.signer[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.uninstall_key.size()); n > 128ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.uninstall_key.size(); ++i) { const auto c = static_cast<unsigned char>(v.uninstall_key[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.uninstall_key.size() && static_cast<unsigned char>(v.uninstall_key[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.package_family.size()); n != 0 && (n < 1ULL || n > 128ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.package_family.size(); ++i) { const auto c = static_cast<unsigned char>(v.package_family[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.package_family.size() && static_cast<unsigned char>(v.package_family[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.bundle_id.size()); n != 0 && (n < 1ULL || n > 255ULL)) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.bundle_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.bundle_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.bundle_id.size() && static_cast<unsigned char>(v.bundle_id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     return v;
 }
 
@@ -6462,6 +6646,43 @@ inline BoxDeclaration decode_box_declaration(Reader& r) {
     return v;
 }
 
+inline AgentWake decode_agent_wake(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    AgentWake v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "limits_host_tools") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.limits_host_tools = r.boolean();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
 inline PanelManifest decode_panel_manifest(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     check_encoded_size(r, 65536);
@@ -6500,6 +6721,10 @@ inline PanelManifest decode_panel_manifest(Reader& r) {
                 if (seen & 16u) r.refuse("duplicate_field");
                 seen |= 16u;
                 v.box = decode_box_declaration(r);
+            } else if (key == "wake") {
+                if (seen & 32u) r.refuse("duplicate_field");
+                seen |= 32u;
+                v.wake = decode_agent_wake(r);
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -8920,6 +9145,21 @@ template <> inline PanelDeclaration from_json<PanelDeclaration>(std::string_view
     return v;
 }
 
+inline std::string to_json(const TestedVersions& v) {
+    std::string out;
+    detail::enc_tested_versions(out, v, 0);
+    return out;
+}
+
+template <> inline TestedVersions from_json<TestedVersions>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    TestedVersions v = detail::decode_tested_versions(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const AgentHost& v) {
     std::string out;
     detail::enc_agent_host(out, v, 0);
@@ -8960,6 +9200,21 @@ template <> inline BoxDeclaration from_json<BoxDeclaration>(std::string_view dat
     detail::Reader r{data};
     r.skip_ws();
     BoxDeclaration v = detail::decode_box_declaration(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const AgentWake& v) {
+    std::string out;
+    detail::enc_agent_wake(out, v, 0);
+    return out;
+}
+
+template <> inline AgentWake from_json<AgentWake>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    AgentWake v = detail::decode_agent_wake(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
     return v;
@@ -9860,6 +10115,13 @@ inline std::string encode_panel_declaration(const PanelDeclaration& v){return de
 inline PanelDeclaration decode_panel_declaration(std::string_view in){std::size_t n=0;auto v=detail::decode_panel_declaration_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
+inline TestedVersions decode_tested_versions_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_tested_versions(r);consumed=r.pos;return v;}
+inline std::string encode_tested_versions_at(const TestedVersions& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_tested_versions(out,v,depth);std::size_t n=0;decode_tested_versions_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_tested_versions(const TestedVersions& v){return detail::encode_tested_versions_at(v,0)+"\n";}
+inline TestedVersions decode_tested_versions(std::string_view in){std::size_t n=0;auto v=detail::decode_tested_versions_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
 inline AgentHost decode_agent_host_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_agent_host(r);consumed=r.pos;return v;}
 inline std::string encode_agent_host_at(const AgentHost& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_agent_host(out,v,depth);std::size_t n=0;decode_agent_host_at(out,depth,1000,n);return out;}
 }  // namespace detail
@@ -9879,6 +10141,13 @@ inline std::string encode_box_declaration_at(const BoxDeclaration& v,int depth){
 }  // namespace detail
 inline std::string encode_box_declaration(const BoxDeclaration& v){return detail::encode_box_declaration_at(v,0)+"\n";}
 inline BoxDeclaration decode_box_declaration(std::string_view in){std::size_t n=0;auto v=detail::decode_box_declaration_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline AgentWake decode_agent_wake_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_agent_wake(r);consumed=r.pos;return v;}
+inline std::string encode_agent_wake_at(const AgentWake& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_agent_wake(out,v,depth);std::size_t n=0;decode_agent_wake_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_agent_wake(const AgentWake& v){return detail::encode_agent_wake_at(v,0)+"\n";}
+inline AgentWake decode_agent_wake(std::string_view in){std::size_t n=0;auto v=detail::decode_agent_wake_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline PanelManifest decode_panel_manifest_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_panel_manifest(r);consumed=r.pos;return v;}

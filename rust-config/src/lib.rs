@@ -19,7 +19,7 @@ pub const CONFIG_OBSERVER_V2_CONTRACT: &str = "abstraction.config/observer@2";
 /// The abstraction.config services a facade machine resolves: one resolve call per
 /// service, named from its wire name.
 pub trait ConfigMachine<C: abstraction_facade_service::Connector> {
-    /// Bind abstraction.config/reader@1. Per-user configuration read service.
+    /// Bind abstraction.config/reader@1. Per-user settings read service.
     fn resolve_config_reader(
         &self,
         guarantees: Vec<String>,

@@ -57,6 +57,19 @@ fn ws(c: u8) -> bool {
     c == b' ' || c == b'\t' || c == b'\n' || c == b'\r'
 }
 
+// raw writes an opaque value's bytes as they are ([DEF-A3]).
+fn raw(out: &mut ::std::vec::Vec<u8>, b: &[u8], _depth: i32) {
+    // Whitespace around the value is not part of it.
+    let (mut i, mut j) = (0, b.len());
+    while i < j && ws(b[i]) {
+        i += 1;
+    }
+    while j > i && ws(b[j - 1]) {
+        j -= 1;
+    }
+    out.extend_from_slice(&b[i..j]);
+}
+
 fn esc(out: &mut ::std::vec::Vec<u8>, s: &str) {
     out.push(b'"');
     for c in s.as_bytes() {
@@ -275,6 +288,18 @@ pub mod undelivered_reason {
     pub const RECEIVER_GONE: &str = "receiver_gone";
     /// Every name this definition declares, in declaration order.
     pub const ALL: [&str; 8] = [EXPIRED, REFUSED, CONTEXT_CLOSED, RECEIVER_REMOVED, PEER_REMOVED, LOST, UNCONFIRMED, RECEIVER_GONE];
+}
+
+/// Names of the open vocabulary WakeBlocked. A reader keeps a name it has never heard
+/// of, so fields carry `String` and a match needs an arm for the rest.
+pub mod wake_blocked {
+    pub const HELPER_UNSIGNED: &str = "helper_unsigned";
+    pub const HELPER_OTHER_PUBLISHER: &str = "helper_other_publisher";
+    pub const HELPER_MISSING: &str = "helper_missing";
+    pub const WAKE_FAILED: &str = "wake_failed";
+    pub const WAKE_UNSUPPORTED: &str = "wake_unsupported";
+    /// Every name this definition declares, in declaration order.
+    pub const ALL: [&str; 5] = [HELPER_UNSIGNED, HELPER_OTHER_PUBLISHER, HELPER_MISSING, WAKE_FAILED, WAKE_UNSUPPORTED];
 }
 
 /// The closed vocabulary DeliveryObservationOutcome. A reader refuses a name it does not list.
@@ -584,6 +609,183 @@ pub mod chat_mode {
     pub const ACCEPT_EDITS: &str = "accept_edits";
     /// Every name this definition declares, in declaration order.
     pub const ALL: [&str; 4] = [PLAN, READ_ONLY, DEFAULT, ACCEPT_EDITS];
+}
+
+/// The closed vocabulary BoxChatOutcome. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum BoxChatOutcome {
+    Answered,
+    NotConnected,
+    ConnectPending,
+    Forbidden,
+    Unavailable,
+    Invalid,
+}
+
+impl BoxChatOutcome {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 6] = [Self::Answered, Self::NotConnected, Self::ConnectPending, Self::Forbidden, Self::Unavailable, Self::Invalid];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Answered => "answered",
+            Self::NotConnected => "not_connected",
+            Self::ConnectPending => "connect_pending",
+            Self::Forbidden => "forbidden",
+            Self::Unavailable => "unavailable",
+            Self::Invalid => "invalid",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "answered" => Some(Self::Answered),
+            "not_connected" => Some(Self::NotConnected),
+            "connect_pending" => Some(Self::ConnectPending),
+            "forbidden" => Some(Self::Forbidden),
+            "unavailable" => Some(Self::Unavailable),
+            "invalid" => Some(Self::Invalid),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for BoxChatOutcome {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for BoxChatOutcome {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for BoxChatOutcome {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+/// The closed vocabulary BoxChatsOutcome. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum BoxChatsOutcome {
+    Page,
+    Forbidden,
+    Unavailable,
+    Invalid,
+    Exhausted,
+    Unknown,
+}
+
+impl BoxChatsOutcome {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 6] = [Self::Page, Self::Forbidden, Self::Unavailable, Self::Invalid, Self::Exhausted, Self::Unknown];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Page => "page",
+            Self::Forbidden => "forbidden",
+            Self::Unavailable => "unavailable",
+            Self::Invalid => "invalid",
+            Self::Exhausted => "exhausted",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "page" => Some(Self::Page),
+            "forbidden" => Some(Self::Forbidden),
+            "unavailable" => Some(Self::Unavailable),
+            "invalid" => Some(Self::Invalid),
+            "exhausted" => Some(Self::Exhausted),
+            "unknown" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for BoxChatsOutcome {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for BoxChatsOutcome {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for BoxChatsOutcome {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+/// The closed vocabulary WakeOutcome. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum WakeOutcome {
+    Accepted,
+    Unsupported,
+    NotFound,
+    Unavailable,
+    Invalid,
+    Forbidden,
+}
+
+impl WakeOutcome {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 6] = [Self::Accepted, Self::Unsupported, Self::NotFound, Self::Unavailable, Self::Invalid, Self::Forbidden];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Unsupported => "unsupported",
+            Self::NotFound => "not_found",
+            Self::Unavailable => "unavailable",
+            Self::Invalid => "invalid",
+            Self::Forbidden => "forbidden",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "accepted" => Some(Self::Accepted),
+            "unsupported" => Some(Self::Unsupported),
+            "not_found" => Some(Self::NotFound),
+            "unavailable" => Some(Self::Unavailable),
+            "invalid" => Some(Self::Invalid),
+            "forbidden" => Some(Self::Forbidden),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for WakeOutcome {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for WakeOutcome {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for WakeOutcome {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
 }
 
 /// Names of the open vocabulary ServiceErrorCode. A reader keeps a name it has never heard
@@ -1006,6 +1208,7 @@ pub struct SendResult {
     pub context: ::std::string::String,
     pub chat_title: ::std::string::String,
     pub loop_replies: i64,
+    pub wake_blocked: ::std::option::Option<::std::string::String>,
 }
 
 /// receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -1152,11 +1355,14 @@ pub struct ChatInboxChange {
 /// native inbox; queued has no live inbox and messages wait until the session
 /// opens it; starts_on_question has no live inbox and a question starts or
 /// wakes the session. watching keeps its meaning. reach grants no authority and
-/// proves no delivery. hints appear only on conflict/ambiguous_receiver
-/// choices: last_exchanged marks the chat that last sent a message to, or
-/// received one from, the sending chat; last_typed marks the chat the person
-/// last typed in, only when that signal is established. At most one row carries
-/// each hint. Hints are shown, never acted on.
+/// proves no delivery. hints appear only on conflict/ambiguous_receiver and
+/// invalid/chat_required choices: last_exchanged marks the chat that last sent
+/// a message to, or received one from, the sending chat; last_typed marks the
+/// chat the person last typed in, only when that signal is established. At most
+/// one row carries each hint. Hints are shown, never acted on.
+/// last_exchanged_unix_ms is when this chat last exchanged a message with the
+/// calling chat; it is display data, absent when they never exchanged one, and
+/// a send still names its chat.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inbox {
     pub program: ::std::string::String,
@@ -1169,6 +1375,8 @@ pub struct Inbox {
     pub chat_title: ::std::string::String,
     pub mine: ::std::option::Option<bool>,
     pub hints: ::std::vec::Vec<::std::string::String>,
+    pub last_exchanged_unix_ms: i64,
+    pub wake_blocked: ::std::option::Option<::std::string::String>,
 }
 
 /// Registered agent application the kept local caller may ask the person to
@@ -1246,10 +1454,10 @@ pub struct LoopEditResult {
 /// semantic row fields and runtime epoch; foreign or changed semantic snapshot
 /// is gap. last_seen_unix_ms is observation telemetry excluded from snapshot
 /// identity; returned rows carry fresh observed last_seen_unix_ms. Rights
-/// outage returns unavailable with no partial page. A local listing returns the
-/// caller's own rows and the chats the caller has a thread with; every other
-/// reachable chat is counted per program in other_chats on the first page, with
-/// no title or context.
+/// outage returns unavailable with no partial page. A local listing returns
+/// every chat of the programs the caller may message, by program, title and
+/// context, each with last_exchanged_unix_ms when it exchanged a message with
+/// the caller. other_chats stays empty on a local listing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InboxPage {
     pub outcome: Outcome,
@@ -1261,8 +1469,12 @@ pub struct InboxPage {
 }
 
 /// delivery, undelivered and count occur only on the sender outgoing delivery
-/// events. delivered proves the receiving inbox acknowledged its body page,
-/// never processing. undelivered is terminal non-delivery with a display
+/// events. When the person allows a held send, the sender gets one queued
+/// event, without notify_delivered; every other success event needs
+/// notify_delivered. That queued event and every undelivered event wake the
+/// sender's chat as an incoming note does; their text is OA's own and carries
+/// no peer text. delivered proves the receiving inbox acknowledged its body
+/// page, never processing. undelivered is terminal non-delivery with a display
 /// reason; count is the number of outcomes represented. Local message_id
 /// identifies the original acceptance; paired reference qualifies it with the
 /// owner peer. Delivery is independent of a question TaskState. Sanitized
@@ -1364,6 +1576,72 @@ pub struct Page {
     pub oldest_wake: ::std::string::String,
 }
 
+/// One messages tool call from a chat the box already opened. chat_id is the
+/// host program's chat. helper names the helper instance Open started for that
+/// chat; a call aimed at a helper that has since ended is refused. It grants
+/// nothing. arguments is the tool's JSON object.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BoxChatCall {
+    pub chat_id: ::std::string::String,
+    pub helper: ::std::string::String,
+    pub tool: ::std::string::String,
+    pub arguments: Raw,
+}
+
+/// An answered Open sets helper, the name of the helper instance it started for
+/// the chat. An answered CallTool holds the helper's MCP tool result in result.
+/// Other outcomes and operations hold {} and no helper.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoxChatReply {
+    pub outcome: BoxChatOutcome,
+    pub result: Raw,
+    pub message: ::std::string::String,
+    pub helper: ::std::string::String,
+}
+
+/// One host chat in the box's roster, with its untrusted display title.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BoxChat {
+    pub chat_id: ::std::string::String,
+    pub title: ::std::string::String,
+}
+
+/// page reports the box's roster size and the number of chats this call
+/// retired. unknown: retirement settlement is pending; the same call may be
+/// repeated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoxChatsResult {
+    pub outcome: BoxChatsOutcome,
+    pub retained: i64,
+    pub retired: i64,
+}
+
+/// A message waits in a chat that is not reading its mailbox. context is the
+/// chat's mailbox, the context InboxOpenChat returned; it decides which chat is
+/// meant. pointer is the wake key of that message in that chat, the value
+/// TurnWake takes as wake. The integration starts the new turn so that its
+/// first messages call is TurnWake with it, which marks the turn as woken, and
+/// the turn then reads the message. chat is the chat as the agent program last
+/// reported it through InboxOpenChat, given so the integration can find and
+/// resume that chat; it is data, and no field of it names a program, argument
+/// or permission. limit_host_tools true: the turn must run with the agent
+/// program's own tools limited to reading and replying until the person allows
+/// more through RequestFullTools.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WakeRequest {
+    pub context: ::std::string::String,
+    pub pointer: ::std::string::String,
+    pub chat: ChatBinding,
+    pub limit_host_tools: bool,
+}
+
+/// reason is one of the words its outcome lists, or empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WakeResult {
+    pub outcome: WakeOutcome,
+    pub reason: ::std::string::String,
+}
+
 /// The one refusal record every OA service carries beside a refusing outcome
 /// (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
 /// rights, credentials, license, terms, identity or os. decision is denied for
@@ -1373,9 +1651,10 @@ pub struct Page {
 /// <owner>/<name>; question the pending question's id; credential the
 /// credential's name; retry_after_ms the earliest useful retry in milliseconds,
 /// omitted when zero. Stop asking is denied with ask none. Current carriers
-/// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-/// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-/// Other services adopt it in their scheduled versions.
+/// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+/// declared in config.thrift, messages.thrift, registration.thrift,
+/// inference.thrift and models.thrift. Other services adopt it in their
+/// scheduled versions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EndpointRefusalDetail {
     pub source: ::std::string::String,
@@ -1562,6 +1841,27 @@ struct OAMessagesPersonTurnArguments {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OABoxChatsOpenArguments {
+    chat_id: ::std::string::String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OABoxChatsRetainChatsArguments {
+    chats: ::std::vec::Vec<BoxChat>,
+    complete: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OABoxChatsCallToolArguments {
+    call: BoxChatCall,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OABoxChatsCloseArguments {
+    chat_id: ::std::string::String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAServiceFrame {
     version: i32,
     service: ::std::string::String,
@@ -1673,6 +1973,26 @@ struct OAMessagesTurnWakeResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAMessagesPersonTurnResult {
     value: TurnWakeResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OABoxChatsOpenResult {
+    value: BoxChatReply,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OABoxChatsRetainChatsResult {
+    value: BoxChatsResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OABoxChatsCallToolResult {
+    value: BoxChatReply,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OABoxChatsCloseResult {
+    value: BoxChatReply,
 }
 
 fn enc_observe_delivery_result(out: &mut ::std::vec::Vec<u8>, v: &ObserveDeliveryResult, depth: i32) {
@@ -2110,6 +2430,14 @@ fn enc_send_result(out: &mut ::std::vec::Vec<u8>, v: &SendResult, depth: i32) {
         esc(out, "loop_replies");
         out.extend_from_slice(b": ");
         num(out, v.loop_replies);
+    }
+    if let Some(value) = &v.wake_blocked {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "wake_blocked");
+        out.extend_from_slice(b": ");
+        esc(out, value);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -2606,6 +2934,22 @@ fn enc_inbox(out: &mut ::std::vec::Vec<u8>, v: &Inbox, depth: i32) {
         esc(out, "hints");
         out.extend_from_slice(b": ");
         strs(out, &v.hints, depth + 1);
+    }
+    if v.last_exchanged_unix_ms != 0 {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "last_exchanged_unix_ms");
+        out.extend_from_slice(b": ");
+        num(out, v.last_exchanged_unix_ms);
+    }
+    if let Some(value) = &v.wake_blocked {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "wake_blocked");
+        out.extend_from_slice(b": ");
+        esc(out, value);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -3219,6 +3563,193 @@ fn enc_page(out: &mut ::std::vec::Vec<u8>, v: &Page, depth: i32) {
         out.extend_from_slice(b": ");
         esc(out, &v.oldest_wake);
     }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_box_chat_call(out: &mut ::std::vec::Vec<u8>, v: &BoxChatCall, depth: i32) {
+    let n = v.chat_id.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.chat_id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.helper.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !v.helper.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.tool.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !v.tool.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.arguments.len();
+    if !(2..=262144).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "chat_id");
+    out.extend_from_slice(b": ");
+    esc(out, &v.chat_id);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "helper");
+    out.extend_from_slice(b": ");
+    esc(out, &v.helper);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "tool");
+    out.extend_from_slice(b": ");
+    esc(out, &v.tool);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "arguments");
+    out.extend_from_slice(b": ");
+    raw(out, &v.arguments, depth + 1);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_box_chat_reply(out: &mut ::std::vec::Vec<u8>, v: &BoxChatReply, depth: i32) {
+    let n = v.result.len();
+    if !(2..=983040).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.message.len();
+    if n > 1024 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.message.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.helper.len();
+    if n != 0 && !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !v.helper.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "result");
+    out.extend_from_slice(b": ");
+    raw(out, &v.result, depth + 1);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "message");
+    out.extend_from_slice(b": ");
+    esc(out, &v.message);
+    if !v.helper.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "helper");
+        out.extend_from_slice(b": ");
+        esc(out, &v.helper);
+    }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_box_chat(out: &mut ::std::vec::Vec<u8>, v: &BoxChat, depth: i32) {
+    let n = v.chat_id.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.chat_id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.title.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "chat_id");
+    out.extend_from_slice(b": ");
+    esc(out, &v.chat_id);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "title");
+    out.extend_from_slice(b": ");
+    esc(out, &v.title);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_box_chats_result(out: &mut ::std::vec::Vec<u8>, v: &BoxChatsResult, depth: i32) {
+    if !(0..=512).contains(&v.retained) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(0..=512).contains(&v.retired) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "retained");
+    out.extend_from_slice(b": ");
+    num(out, v.retained);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "retired");
+    out.extend_from_slice(b": ");
+    num(out, v.retired);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_wake_request(out: &mut ::std::vec::Vec<u8>, v: &WakeRequest, depth: i32) {
+    let n = v.context.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.context.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.pointer.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.pointer.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "context");
+    out.extend_from_slice(b": ");
+    esc(out, &v.context);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "pointer");
+    out.extend_from_slice(b": ");
+    esc(out, &v.pointer);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "chat");
+    out.extend_from_slice(b": ");
+    enc_chat_binding(out, &v.chat, depth + 1);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "limit_host_tools");
+    out.extend_from_slice(b": ");
+    out.extend_from_slice(if v.limit_host_tools { b"true" } else { b"false" });
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_wake_result(out: &mut ::std::vec::Vec<u8>, v: &WakeResult, depth: i32) {
+    let n = v.reason.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !v.reason.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b':' || c == b'_' || c == b'.' || c == b'-') { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out.extend_from_slice(b": ");
+    esc(out, &v.reason);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -3973,6 +4504,68 @@ fn enc_oa_messages_person_turn_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAMe
     esc(out, "source_context");
     out.extend_from_slice(b": ");
     esc(out, &v.source_context);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_box_chats_open_arguments(out: &mut ::std::vec::Vec<u8>, v: &OABoxChatsOpenArguments, depth: i32) {
+    let n = v.chat_id.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.chat_id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "chat_id");
+    out.extend_from_slice(b": ");
+    esc(out, &v.chat_id);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_box_chats_retain_chats_arguments(out: &mut ::std::vec::Vec<u8>, v: &OABoxChatsRetainChatsArguments, depth: i32) {
+    let n = v.chats.len();
+    if n > 512 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "chats");
+    out.extend_from_slice(b": ");
+    enc_list(out, &v.chats, depth + 1, enc_box_chat);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "complete");
+    out.extend_from_slice(b": ");
+    out.extend_from_slice(if v.complete { b"true" } else { b"false" });
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_box_chats_call_tool_arguments(out: &mut ::std::vec::Vec<u8>, v: &OABoxChatsCallToolArguments, depth: i32) {
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "call");
+    out.extend_from_slice(b": ");
+    enc_box_chat_call(out, &v.call, depth + 1);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_box_chats_close_arguments(out: &mut ::std::vec::Vec<u8>, v: &OABoxChatsCloseArguments, depth: i32) {
+    let n = v.chat_id.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.chat_id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "chat_id");
+    out.extend_from_slice(b": ");
+    esc(out, &v.chat_id);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -5287,6 +5880,7 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
     let mut field_context: ::std::string::String = ::std::default::Default::default();
     let mut field_chat_title: ::std::string::String = ::std::default::Default::default();
     let mut field_loop_replies: i64 = ::std::default::Default::default();
+    let mut field_wake_blocked: ::std::option::Option<::std::string::String> = None;
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -5395,6 +5989,13 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
                     seen |= 4096;
                     field_loop_replies = r.integer(i64::MIN, i64::MAX)?;
                 }
+                "wake_blocked" => {
+                    if seen & 8192 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8192;
+                    field_wake_blocked = Some(r.string()?);
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -5447,6 +6048,7 @@ fn decode_send_result(r: &mut Reader) -> ::std::result::Result<SendResult, Refus
         context: field_context,
         chat_title: field_chat_title,
         loop_replies: field_loop_replies,
+        wake_blocked: field_wake_blocked,
     })
 }
 
@@ -6377,6 +6979,8 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
     let mut field_chat_title: ::std::string::String = ::std::default::Default::default();
     let mut field_mine: ::std::option::Option<bool> = None;
     let mut field_hints: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
+    let mut field_last_exchanged_unix_ms: i64 = ::std::default::Default::default();
+    let mut field_wake_blocked: ::std::option::Option<::std::string::String> = None;
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -6464,6 +7068,20 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
                     seen |= 512;
                     field_hints = r.str_list()?;
                 }
+                "last_exchanged_unix_ms" => {
+                    if seen & 1024 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1024;
+                    field_last_exchanged_unix_ms = r.integer(i64::MIN, i64::MAX)?;
+                }
+                "wake_blocked" => {
+                    if seen & 2048 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2048;
+                    field_wake_blocked = Some(r.string()?);
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -6524,6 +7142,8 @@ fn decode_inbox(r: &mut Reader) -> ::std::result::Result<Inbox, Refusal> {
         chat_title: field_chat_title,
         mine: field_mine,
         hints: field_hints,
+        last_exchanged_unix_ms: field_last_exchanged_unix_ms,
+        wake_blocked: field_wake_blocked,
     })
 }
 
@@ -7758,6 +8378,497 @@ fn decode_page(r: &mut Reader) -> ::std::result::Result<Page, Refusal> {
         newest_unread_unix_ms: field_newest_unread_unix_ms,
         awaited_replies: field_awaited_replies,
         oldest_wake: field_oldest_wake,
+    })
+}
+
+fn decode_box_chat_call(r: &mut Reader) -> ::std::result::Result<BoxChatCall, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_chat_id: ::std::string::String = ::std::default::Default::default();
+    let mut field_helper: ::std::string::String = ::std::default::Default::default();
+    let mut field_tool: ::std::string::String = ::std::default::Default::default();
+    let mut field_arguments: Raw = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "chat_id" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_chat_id = r.string()?;
+                }
+                "helper" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_helper = r.string()?;
+                }
+                "tool" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_tool = r.string()?;
+                }
+                "arguments" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_arguments = r.raw_value()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 15 != 15 {
+        return r.refuse("missing_field");
+    }
+    let n = field_chat_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_chat_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_helper.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if !field_helper.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { return r.refuse("bad_value"); }
+    let n = field_tool.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if !field_tool.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { return r.refuse("bad_value"); }
+    let n = field_arguments.len();
+    if !(2..=262144).contains(&n) { return r.refuse("bad_value"); }
+    Ok(BoxChatCall {
+        chat_id: field_chat_id,
+        helper: field_helper,
+        tool: field_tool,
+        arguments: field_arguments,
+    })
+}
+
+fn decode_box_chat_reply(r: &mut Reader) -> ::std::result::Result<BoxChatReply, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_result: Raw = ::std::default::Default::default();
+    let mut field_message: ::std::string::String = ::std::default::Default::default();
+    let mut field_helper: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "result" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_result = r.raw_value()?;
+                }
+                "message" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_message = r.string()?;
+                }
+                "helper" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_helper = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_result.len();
+    if !(2..=983040).contains(&n) { return r.refuse("bad_value"); }
+    let n = field_message.len();
+    if n > 1024 { return r.refuse("bad_value"); }
+    if field_message.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_helper.len();
+    if n != 0 && !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if !field_helper.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(BoxChatOutcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(BoxChatReply {
+        outcome: field_outcome,
+        result: field_result,
+        message: field_message,
+        helper: field_helper,
+    })
+}
+
+fn decode_box_chat(r: &mut Reader) -> ::std::result::Result<BoxChat, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_chat_id: ::std::string::String = ::std::default::Default::default();
+    let mut field_title: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "chat_id" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_chat_id = r.string()?;
+                }
+                "title" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_title = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_chat_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_chat_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_title.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    Ok(BoxChat {
+        chat_id: field_chat_id,
+        title: field_title,
+    })
+}
+
+fn decode_box_chats_result(r: &mut Reader) -> ::std::result::Result<BoxChatsResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_retained: i64 = ::std::default::Default::default();
+    let mut field_retired: i64 = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "retained" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_retained = r.integer(i64::MIN, i64::MAX)?;
+                }
+                "retired" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_retired = r.integer(i64::MIN, i64::MAX)?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    if !(0..=512).contains(&field_retained) { return r.refuse("bad_value"); }
+    if !(0..=512).contains(&field_retired) { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(BoxChatsOutcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(BoxChatsResult {
+        outcome: field_outcome,
+        retained: field_retained,
+        retired: field_retired,
+    })
+}
+
+fn decode_wake_request(r: &mut Reader) -> ::std::result::Result<WakeRequest, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_context: ::std::string::String = ::std::default::Default::default();
+    let mut field_pointer: ::std::string::String = ::std::default::Default::default();
+    let mut field_chat: ChatBinding = ::std::default::Default::default();
+    let mut field_limit_host_tools: bool = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "context" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_context = r.string()?;
+                }
+                "pointer" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_pointer = r.string()?;
+                }
+                "chat" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_chat = decode_chat_binding(r)?;
+                }
+                "limit_host_tools" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_limit_host_tools = r.boolean()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 15 != 15 {
+        return r.refuse("missing_field");
+    }
+    let n = field_context.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_context.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_pointer.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_pointer.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(WakeRequest {
+        context: field_context,
+        pointer: field_pointer,
+        chat: field_chat,
+        limit_host_tools: field_limit_host_tools,
+    })
+}
+
+fn decode_wake_result(r: &mut Reader) -> ::std::result::Result<WakeResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_reason: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "reason" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_reason = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_reason.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    if !field_reason.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b':' || c == b'_' || c == b'.' || c == b'-') { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(WakeOutcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(WakeResult {
+        outcome: field_outcome,
+        reason: field_reason,
     })
 }
 
@@ -9627,6 +10738,239 @@ fn decode_oa_messages_person_turn_arguments(r: &mut Reader) -> ::std::result::Re
     })
 }
 
+fn decode_oa_box_chats_open_arguments(r: &mut Reader) -> ::std::result::Result<OABoxChatsOpenArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_chat_id: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "chat_id" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_chat_id = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let n = field_chat_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_chat_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OABoxChatsOpenArguments {
+        chat_id: field_chat_id,
+    })
+}
+
+fn decode_oa_box_chats_retain_chats_arguments(r: &mut Reader) -> ::std::result::Result<OABoxChatsRetainChatsArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_chats: ::std::vec::Vec<BoxChat> = ::std::default::Default::default();
+    let mut field_complete: bool = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "chats" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_chats = decode_list(r, decode_box_chat)?;
+                }
+                "complete" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_complete = r.boolean()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_chats.len();
+    if n > 512 { return r.refuse("bad_value"); }
+    Ok(OABoxChatsRetainChatsArguments {
+        chats: field_chats,
+        complete: field_complete,
+    })
+}
+
+fn decode_oa_box_chats_call_tool_arguments(r: &mut Reader) -> ::std::result::Result<OABoxChatsCallToolArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_call: BoxChatCall = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "call" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_call = decode_box_chat_call(r)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    Ok(OABoxChatsCallToolArguments {
+        call: field_call,
+    })
+}
+
+fn decode_oa_box_chats_close_arguments(r: &mut Reader) -> ::std::result::Result<OABoxChatsCloseArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_chat_id: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "chat_id" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_chat_id = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let n = field_chat_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_chat_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(OABoxChatsCloseArguments {
+        chat_id: field_chat_id,
+    })
+}
+
 fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFrame, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -10896,6 +12240,234 @@ fn decode_oa_messages_person_turn_result(r: &mut Reader) -> ::std::result::Resul
     })
 }
 
+fn decode_oa_box_chats_open_result(r: &mut Reader) -> ::std::result::Result<OABoxChatsOpenResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<BoxChatReply> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_box_chat_reply(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OABoxChatsOpenResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_box_chats_retain_chats_result(r: &mut Reader) -> ::std::result::Result<OABoxChatsRetainChatsResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<BoxChatsResult> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_box_chats_result(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OABoxChatsRetainChatsResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_box_chats_call_tool_result(r: &mut Reader) -> ::std::result::Result<OABoxChatsCallToolResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<BoxChatReply> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_box_chat_reply(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OABoxChatsCallToolResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_box_chats_close_result(r: &mut Reader) -> ::std::result::Result<OABoxChatsCloseResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<BoxChatReply> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_box_chat_reply(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OABoxChatsCloseResult {
+        value: field_value,
+    })
+}
+
 pub fn decode(data: &[u8]) -> ::std::result::Result<Page, Refusal> {
     let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
     r.skip_ws();
@@ -11454,6 +13026,114 @@ impl JsonRecord for Page {
     }
 }
 
+impl JsonRecord for BoxChatCall {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_box_chat_call(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_box_chat_call(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for BoxChatReply {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_box_chat_reply(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_box_chat_reply(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for BoxChat {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_box_chat(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_box_chat(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for BoxChatsResult {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_box_chats_result(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_box_chats_result(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for WakeRequest {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_wake_request(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_wake_request(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for WakeResult {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_wake_result(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_wake_result(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for EndpointRefusalDetail {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -11705,6 +13385,32 @@ fn service_check_loop_replies_edit(v: &LoopRepliesEdit) -> ::std::result::Result
     Ok(())
 }
 
+fn service_check_box_chat_call(v: &BoxChatCall) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.chat_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.chat_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.helper.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if !v.helper.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { return r.refuse("bad_value"); }
+    let n = v.tool.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if !v.tool.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-') { return r.refuse("bad_value"); }
+    let n = v.arguments.len();
+    if !(2..=262144).contains(&n) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
+fn service_check_box_chat(v: &BoxChat) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.chat_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.chat_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = v.title.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    Ok(())
+}
+
 fn service_check_oa_messages_observe_delivery_arguments(v: &OAMessagesObserveDeliveryArguments) -> ::std::result::Result<(), Refusal> {
     let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
     let n = v.pairing_epoch.len();
@@ -11904,6 +13610,37 @@ fn service_check_oa_messages_person_turn_arguments(v: &OAMessagesPersonTurnArgum
     Ok(())
 }
 
+fn service_check_oa_box_chats_open_arguments(v: &OABoxChatsOpenArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.chat_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.chat_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
+fn service_check_oa_box_chats_retain_chats_arguments(v: &OABoxChatsRetainChatsArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.chats.len();
+    if n > 512 { return r.refuse("bad_value"); }
+    for value in &v.chats {
+        service_check_box_chat(value)?;
+    }
+    Ok(())
+}
+
+fn service_check_oa_box_chats_call_tool_arguments(v: &OABoxChatsCallToolArguments) -> ::std::result::Result<(), Refusal> {
+    service_check_box_chat_call(&v.call)?;
+    Ok(())
+}
+
+fn service_check_oa_box_chats_close_arguments(v: &OABoxChatsCloseArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.chat_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if v.chat_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
 fn service_check_oa_service_frame(_v: &OAServiceFrame) -> ::std::result::Result<(), Refusal> {
     Ok(())
 }
@@ -12035,22 +13772,24 @@ pub trait Messages {
     /// return route separately. Header.from_context and replies use that sealed
     /// route. No body ownership, permission or automatic retry is added. A new
     /// occurrence cannot reconcile or impersonate the original source
-    /// occurrence. Remote callers cannot invoke this operation.
+    /// occurrence. Remote callers cannot invoke this method.
     fn send_chat(&self, instance: ::std::string::String, source_context: ::std::string::String, request: ChatSendRequest) -> ::std::result::Result<SendResult, Self::Error>;
     /// Current native owning inbox admission and existing filtered discovery
     /// select one exact authorized receiver/context. Missing or hidden
-    /// destinations refuse; ambiguity is conflict/ambiguous_receiver. Without
-    /// context or context_title, exactly one live inbox of the authorized local
-    /// program is selected; two or more return conflict/ambiguous_receiver with
-    /// those live chats as choices, at most 8, most recently opened first,
-    /// titles cut to 60 characters, with hints, and nothing selected. With no
-    /// live inbox, return unavailable/no_reachable_chat. An explicit context
-    /// selects that exact chat, with any supplied context_title checked against
-    /// it. A title without context may return conflict/ambiguous_receiver with
-    /// at most 8 choices and titles cut to 60 characters. Service chooses one
-    /// fresh idempotency key and absolute deadlines under existing
-    /// question/note bounds. Preparation sends nothing and grants nothing.
-    /// Natural aliases remain adopter display projection.
+    /// destinations refuse; ambiguity is conflict/ambiguous_receiver. A send
+    /// names its chat: a context from a listing or a choice, or a context_title
+    /// that matches exactly one chat. A receiver alone selects nothing, with
+    /// one chat or several: it returns invalid/chat_required with the program's
+    /// known, unretired chats as choices, at most 8, most recently exchanged
+    /// with the calling chat first, then by latest activity, titles cut to 60
+    /// characters, with hints and last_exchanged_unix_ms. With no known chat,
+    /// return unavailable/no_reachable_chat. An explicit context selects that
+    /// exact chat, with any supplied context_title checked against it. A title
+    /// without context may return conflict/ambiguous_receiver with at most 8
+    /// choices and titles cut to 60 characters. Service chooses one fresh
+    /// idempotency key and absolute deadlines under existing question/note
+    /// bounds. Preparation sends nothing and grants nothing. Natural aliases
+    /// remain adopter display projection.
     fn prepare(&self, instance: ::std::string::String, source_context: ::std::string::String, request: PrepareRequest) -> ::std::result::Result<PrepareResult, Self::Error>;
     /// Reply through the existing native recipient/context/Send authority to
     /// one canonical incoming question, or to one note addressed to this chat.
@@ -12065,7 +13804,7 @@ pub trait Messages {
     /// custody remains unknown. No second store, outbox, permission or
     /// automatic retry. Paired return delegates existing
     /// permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward
-    /// this local operation.
+    /// this local method.
     fn reply(&self, instance: ::std::string::String, source_context: ::std::string::String, message_id: ::std::string::String, body: ::std::string::String) -> ::std::result::Result<SendResult, Self::Error>;
     /// Open the native caller's live presence context. Current trusted
     /// kept-agent class and independent process pin are required. Status has at
@@ -12081,7 +13820,7 @@ pub trait Messages {
     /// once after separate source permission; the runtime derives origin
     /// claims. Remote admission requires empty instance, intended local
     /// peer_key and origin, authorizes only authenticated remote:<SPKI>, and
-    /// never forwards. Inbox/body/person operations remain local. Exact
+    /// never forwards. Inbox, body and person methods remain local. Exact
     /// receiver consent is person-only. Canonical key lookup precedes limits,
     /// including remote namespace partitioning. Remote quotas aggregate by peer
     /// and receiver. References grant no authority. A remote reply is a new
@@ -12111,8 +13850,7 @@ pub trait Messages {
     /// acknowledgment, presence, inbox, agent enrollment or gateway tool.
     /// Remote receiving never exposes this method. InboxesForPerson and
     /// StopForPerson share this operator check. ObserveDelivery serves
-    /// authenticated source peers. The other methods remain kept-agent
-    /// operations.
+    /// authenticated source peers. The other methods serve kept agents only.
     fn read_for_person(&self, message_id: ::std::string::String) -> ::std::result::Result<Page, Self::Error>;
     /// Administrative exception for the actual native Panel operator in the
     /// runtime account, under the same operator check as ReadForPerson. Stops
@@ -12614,6 +14352,147 @@ impl<T: FrameTransport> MessagesClient<T> {
             return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
         }
         let result = service_decode(&reply.payload, decode_oa_messages_inbox_open_chat_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+}
+
+/// The runtime's box chats listener, at the endpoint a box's guest data names
+/// as {oa.box_chats.endpoint}. Every call requires the person's account and the
+/// proven root process of a kept box whose app's signed declaration names
+/// box.host; the proof names that one process by its process identity, because
+/// every process in the box can reach the endpoint. The helper is the app's own
+/// enrolled image; every call it makes is decided for app:<name>.
+pub trait BoxChats {
+    type Error;
+    /// Opens the box app's own enrolled helper image for one host chat. The
+    /// runtime derives the app, box and session from the caller, starts the
+    /// helper outside the box in its own job with arguments and variables it
+    /// writes, the chat only as OA_BOX_CHAT_ID, and keeps the chat in the box's
+    /// roster under application.message_retain. Past the box's cap of live
+    /// helpers it answers unavailable.
+    fn open(&self, chat_id: ::std::string::String) -> ::std::result::Result<BoxChatReply, Self::Error>;
+    /// Reconciles the box's own roster under application.message_retain. A
+    /// complete set retires absent chats and settles their queued messages as
+    /// receiver_gone.
+    fn retain_chats(&self, chats: ::std::vec::Vec<BoxChat>, complete: bool) -> ::std::result::Result<BoxChatsResult, Self::Error>;
+    /// Runs one messages tool on the helper Open started for the same box,
+    /// session and chat. Only the messages tools of abstraction-facade
+    /// CONTRACT.md, section Agent integrations, cross: oa_messages_inbox_open,
+    /// oa_messages_inboxes_list, oa_messages_prepare, oa_messages_reply,
+    /// oa_messages_request_access, oa_messages_request_full_tools,
+    /// oa_messages_send, oa_messages_wait and oa_messages_watch. Any other
+    /// tool, and a chat of another box, app or session, answers forbidden. The
+    /// call ends when the caller ends it.
+    fn call_tool(&self, call: BoxChatCall) -> ::std::result::Result<BoxChatReply, Self::Error>;
+    /// Ends the chat's helper. A chat with no helper answers answered.
+    fn close(&self, chat_id: ::std::string::String) -> ::std::result::Result<BoxChatReply, Self::Error>;
+}
+
+pub struct BoxChatsClient<T> {
+    transport: T,
+}
+
+impl<T> BoxChatsClient<T> {
+    pub fn new(transport: T) -> Self {
+        Self { transport }
+    }
+
+    pub fn transport(&self) -> &T {
+        &self.transport
+    }
+}
+
+impl<T: FrameTransport> BoxChats for BoxChatsClient<T> {
+    type Error = CallError<T::Error>;
+    fn open(&self, chat_id: ::std::string::String) -> ::std::result::Result<BoxChatReply, Self::Error> {
+        let args = OABoxChatsOpenArguments { chat_id };
+        let arguments = service_encode(&args, service_check_oa_box_chats_open_arguments, enc_oa_box_chats_open_arguments, decode_oa_box_chats_open_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/box-chats@1".into(), method: "Open".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/box-chats@1" || reply.method != "Open" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_box_chats_open_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn retain_chats(&self, chats: ::std::vec::Vec<BoxChat>, complete: bool) -> ::std::result::Result<BoxChatsResult, Self::Error> {
+        let args = OABoxChatsRetainChatsArguments { chats, complete };
+        let arguments = service_encode(&args, service_check_oa_box_chats_retain_chats_arguments, enc_oa_box_chats_retain_chats_arguments, decode_oa_box_chats_retain_chats_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/box-chats@1".into(), method: "RetainChats".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/box-chats@1" || reply.method != "RetainChats" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_box_chats_retain_chats_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn call_tool(&self, call: BoxChatCall) -> ::std::result::Result<BoxChatReply, Self::Error> {
+        let args = OABoxChatsCallToolArguments { call };
+        let arguments = service_encode(&args, service_check_oa_box_chats_call_tool_arguments, enc_oa_box_chats_call_tool_arguments, decode_oa_box_chats_call_tool_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/box-chats@1".into(), method: "CallTool".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/box-chats@1" || reply.method != "CallTool" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_box_chats_call_tool_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+
+    fn close(&self, chat_id: ::std::string::String) -> ::std::result::Result<BoxChatReply, Self::Error> {
+        let args = OABoxChatsCloseArguments { chat_id };
+        let arguments = service_encode(&args, service_check_oa_box_chats_close_arguments, enc_oa_box_chats_close_arguments, decode_oa_box_chats_close_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.facade/box-chats@1".into(), method: "Close".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.facade/box-chats@1" || reply.method != "Close" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_box_chats_close_result).map_err(CallError::Refusal)?;
         Ok(result.value)
     }
 }
@@ -14364,6 +16243,348 @@ pub fn decode_page_document(data: &[u8]) -> ::std::result::Result<Page, Refusal>
     Ok(v)
 }
 
+fn named_encode_box_chat_call(v: &BoxChatCall, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_box_chat_call(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_box_chat_call_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(BoxChatCall, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_box_chat_call(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_box_chat_call(v: &BoxChatCall, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_box_chat_call(v, depth)?;
+    decode_box_chat_call_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_box_chat_call_at(v: &BoxChatCall, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_box_chat_call(v, depth)?;
+    decode_box_chat_call_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_box_chat_call_document(v: &BoxChatCall) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_box_chat_call_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_box_chat_call_document(data: &[u8]) -> ::std::result::Result<BoxChatCall, Refusal> {
+    let (v, n) = decode_box_chat_call_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_box_chat_reply(v: &BoxChatReply, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_box_chat_reply(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_box_chat_reply_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(BoxChatReply, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_box_chat_reply(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_box_chat_reply(v: &BoxChatReply, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_box_chat_reply(v, depth)?;
+    decode_box_chat_reply_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_box_chat_reply_at(v: &BoxChatReply, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_box_chat_reply(v, depth)?;
+    decode_box_chat_reply_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_box_chat_reply_document(v: &BoxChatReply) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_box_chat_reply_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_box_chat_reply_document(data: &[u8]) -> ::std::result::Result<BoxChatReply, Refusal> {
+    let (v, n) = decode_box_chat_reply_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_box_chat(v: &BoxChat, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_box_chat(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_box_chat_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(BoxChat, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_box_chat(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_box_chat(v: &BoxChat, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_box_chat(v, depth)?;
+    decode_box_chat_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_box_chat_at(v: &BoxChat, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_box_chat(v, depth)?;
+    decode_box_chat_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_box_chat_document(v: &BoxChat) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_box_chat_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_box_chat_document(data: &[u8]) -> ::std::result::Result<BoxChat, Refusal> {
+    let (v, n) = decode_box_chat_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_box_chats_result(v: &BoxChatsResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_box_chats_result(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_box_chats_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(BoxChatsResult, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_box_chats_result(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_box_chats_result(v: &BoxChatsResult, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_box_chats_result(v, depth)?;
+    decode_box_chats_result_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_box_chats_result_at(v: &BoxChatsResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_box_chats_result(v, depth)?;
+    decode_box_chats_result_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_box_chats_result_document(v: &BoxChatsResult) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_box_chats_result_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_box_chats_result_document(data: &[u8]) -> ::std::result::Result<BoxChatsResult, Refusal> {
+    let (v, n) = decode_box_chats_result_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_wake_request(v: &WakeRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_wake_request(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_wake_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(WakeRequest, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_wake_request(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_wake_request(v: &WakeRequest, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_wake_request(v, depth)?;
+    decode_wake_request_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_wake_request_at(v: &WakeRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_wake_request(v, depth)?;
+    decode_wake_request_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_wake_request_document(v: &WakeRequest) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_wake_request_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_wake_request_document(data: &[u8]) -> ::std::result::Result<WakeRequest, Refusal> {
+    let (v, n) = decode_wake_request_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_wake_result(v: &WakeResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_wake_result(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_wake_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(WakeResult, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_wake_result(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_wake_result(v: &WakeResult, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_wake_result(v, depth)?;
+    decode_wake_result_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_wake_result_at(v: &WakeResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_wake_result(v, depth)?;
+    decode_wake_result_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_wake_result_document(v: &WakeResult) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_wake_result_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_wake_result_document(data: &[u8]) -> ::std::result::Result<WakeResult, Refusal> {
+    let (v, n) = decode_wake_result_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 /// Items generated crates that include this one, and conformance drivers,
 /// reach. Nothing here is API; it may change in any release.
 pub mod internal {
@@ -14725,5 +16946,77 @@ pub mod internal {
 
     pub fn encode_page_at(v: &super::Page, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_page_at(v, depth)
+    }
+
+    pub fn decode_box_chat_call_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::BoxChatCall, usize), super::Refusal> {
+        super::decode_box_chat_call_at(data, depth, limit)
+    }
+
+    pub fn check_box_chat_call(v: &super::BoxChatCall, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_box_chat_call(v, depth, limit)
+    }
+
+    pub fn encode_box_chat_call_at(v: &super::BoxChatCall, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_box_chat_call_at(v, depth)
+    }
+
+    pub fn decode_box_chat_reply_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::BoxChatReply, usize), super::Refusal> {
+        super::decode_box_chat_reply_at(data, depth, limit)
+    }
+
+    pub fn check_box_chat_reply(v: &super::BoxChatReply, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_box_chat_reply(v, depth, limit)
+    }
+
+    pub fn encode_box_chat_reply_at(v: &super::BoxChatReply, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_box_chat_reply_at(v, depth)
+    }
+
+    pub fn decode_box_chat_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::BoxChat, usize), super::Refusal> {
+        super::decode_box_chat_at(data, depth, limit)
+    }
+
+    pub fn check_box_chat(v: &super::BoxChat, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_box_chat(v, depth, limit)
+    }
+
+    pub fn encode_box_chat_at(v: &super::BoxChat, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_box_chat_at(v, depth)
+    }
+
+    pub fn decode_box_chats_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::BoxChatsResult, usize), super::Refusal> {
+        super::decode_box_chats_result_at(data, depth, limit)
+    }
+
+    pub fn check_box_chats_result(v: &super::BoxChatsResult, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_box_chats_result(v, depth, limit)
+    }
+
+    pub fn encode_box_chats_result_at(v: &super::BoxChatsResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_box_chats_result_at(v, depth)
+    }
+
+    pub fn decode_wake_request_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::WakeRequest, usize), super::Refusal> {
+        super::decode_wake_request_at(data, depth, limit)
+    }
+
+    pub fn check_wake_request(v: &super::WakeRequest, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_wake_request(v, depth, limit)
+    }
+
+    pub fn encode_wake_request_at(v: &super::WakeRequest, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_wake_request_at(v, depth)
+    }
+
+    pub fn decode_wake_result_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::WakeResult, usize), super::Refusal> {
+        super::decode_wake_result_at(data, depth, limit)
+    }
+
+    pub fn check_wake_result(v: &super::WakeResult, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_wake_result(v, depth, limit)
+    }
+
+    pub fn encode_wake_result_at(v: &super::WakeResult, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_wake_result_at(v, depth)
     }
 }

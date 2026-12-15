@@ -12,6 +12,7 @@ APPLICATIONS_V2_CONTRACT = "abstraction.facade/applications@2"
 APPLICATIONS_V3_CONTRACT = "abstraction.facade/applications@3"
 APPLICATIONS_OPERATOR_CONTRACT = "abstraction.applications/operator@1"
 MESSAGES_CONTRACT = "abstraction.facade/messages@1"
+BOX_CHATS_CONTRACT = "abstraction.facade/box-chats@1"
 REGISTRY_V3_CONTRACT = "abstraction.facade/registry@3"
 ASKS_APPLICATION_CONTRACT = "abstraction.asks/application@1"
 ASKS_OPERATOR_CONTRACT = "abstraction.asks/operator@1"
@@ -88,7 +89,7 @@ class _Resolvers:
     """The typed resolvers of the facade Machine."""
 
     def resolve_registry(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.facade/registry@1. The runtime's one directory of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP engines the router reaches, and other runtimes over mutual TLS."""
+        """Bind abstraction.facade/registry@1. The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS."""
         from abstraction.facade import RegistryClient
         binding = self.resolve_service(REGISTRY_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return RegistryClient(binding)
@@ -100,7 +101,7 @@ class _Resolvers:
         return RegistryV2Client(binding)
 
     def resolve_applications_v2(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.facade/applications@2. [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence profile owned by the OA service."""
+        """Bind abstraction.facade/applications@2. [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence service owned by the runtime."""
         from abstraction.facade import ApplicationsClient
         binding = self.resolve_service(APPLICATIONS_V2_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return ApplicationsClient(binding)
@@ -122,6 +123,12 @@ class _Resolvers:
         from abstraction.facade.messages import MessagesClient
         binding = self.resolve_service(MESSAGES_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return MessagesClient(binding)
+
+    def resolve_box_chats(self, *, guarantees=(), scope: Scope = Scope.ANY):
+        """Bind abstraction.facade/box-chats@1. The runtime's box chats listener, at the endpoint a box's guest data names as {oa.box_chats.endpoint}."""
+        from abstraction.facade.messages import BoxChatsClient
+        binding = self.resolve_service(BOX_CHATS_CONTRACT, guarantees=guarantees, scope=scope)
+        return BoxChatsClient(binding)
 
     def resolve_registry_v3(self, *, guarantees=(), scope: Scope = Scope.ANY):
         """Bind abstraction.facade/registry@3. Complete Facade program-directory successor DRAFT."""
@@ -178,7 +185,7 @@ class _Resolvers:
         return NotificationOperatorClient(binding)
 
     def resolve_config_reader(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.config/reader@1. Per-user configuration read service."""
+        """Bind abstraction.config/reader@1. Per-user settings read service."""
         from abstraction.config import ConfigReaderClient
         binding = self.resolve_service(CONFIG_READER_CONTRACT, guarantees=guarantees, scope=scope)
         return ConfigReaderClient(binding)
@@ -286,13 +293,13 @@ class _Resolvers:
         return ChatV2Client(binding)
 
     def resolve_inference_chat_v3(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.inference/chat@3. The final-form chat seat, native or paired through the same capability API."""
+        """Bind abstraction.inference/chat@3. The chat service, native or paired through the same capability API."""
         from abstraction.inference.client import ChatV3
         binding = self.resolve_service(INFERENCE_CHAT_V3_CONTRACT, guarantees=guarantees, scope=scope)
         return ChatV3(binding)
 
     def resolve_inference_preload(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: OpenCode's Local assistant's first answer on Qwen3.6-35B-A3B took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead (research/live-runs/2026-10-02-demo-model-opencode.md)."""
+        """Bind abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: a coding assistant's first answer on a local 35B model took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead."""
         from abstraction.inference.api import PreloaderClient
         binding = self.resolve_service(INFERENCE_PRELOAD_CONTRACT, guarantees=guarantees, scope=scope)
         return PreloaderClient(binding)
@@ -340,7 +347,7 @@ class _Resolvers:
         return VideoClient(binding)
 
     def resolve_inference_operator(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway window and its local keys, and read the inference audit."""
+        """Bind abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway and its gateway keys, and read the inference audit."""
         from abstraction.inference.api import OperatorClient
         binding = self.resolve_service(INFERENCE_OPERATOR_CONTRACT, guarantees=guarantees, scope=scope, wait_ms=30000)
         return OperatorClient(binding)
@@ -358,7 +365,7 @@ class _Resolvers:
         return Jobs(binding, required_guarantees=tuple(guarantees))
 
     def resolve_job_operations(self, *, guarantees=(), scope: Scope = Scope.ANY):
-        """Bind abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service wire identity."""
+        """Bind abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service name."""
         from abstraction.facade.jobs import Jobs
         binding = self.resolve_service(JOB_OPERATIONS_CONTRACT, guarantees=guarantees, scope=scope)
         return Jobs(binding, required_guarantees=tuple(guarantees))

@@ -15,6 +15,8 @@ import (
 const (
 	LogHistoryAction   = "abstraction.logging/history.read"
 	LogHistoryResource = "abstraction.logging/history"
+	// RuntimeLogResource names the runtime's own records under LogHistoryAction.
+	RuntimeLogResource = "abstraction.logging/runtime"
 	LogSourceAction    = logservice.SourceReadAction
 	// ModelLookupAction's resource is the requested registry name.
 	ModelLookupAction = "abstraction.model/lookup"

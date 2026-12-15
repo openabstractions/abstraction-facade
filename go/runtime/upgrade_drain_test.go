@@ -256,16 +256,15 @@ func drainSubmit(t *testing.T, ctx context.Context, c *client.JobsClient, key, s
 	return *result.Receipt
 }
 
-func drainHeld(t *testing.T, held chan drainHolding, n int, within time.Duration) map[string]drainHolding {
+func drainHeld(t *testing.T, held chan drainHolding, n int) map[string]drainHolding {
 	t.Helper()
 	got := map[string]drainHolding{}
-	deadline := time.After(within)
 	for len(got) < n {
 		select {
 		case h := <-held:
 			got[h.step] = h
-		case <-deadline:
-			t.Fatalf("%d of %d jobs held within %s", len(got), n, within)
+		case <-t.Context().Done():
+			t.Fatalf("%d of %d jobs held before the test ended", len(got), n)
 		}
 	}
 	return got
@@ -293,6 +292,15 @@ func TestUpgradeDrainHandsLeasesOverByEpoch(t *testing.T) {
 
 	a := jobOptions(t)
 	a.ManagedJobs, a.JobOwner, a.JobExecutor = true, "", old
+	// The predecessor reports when its drain bound, and not its executor,
+	// ended the drain.
+	lapsed := make(chan struct{})
+	var lapseOnce sync.Once
+	a.OnError = func(err error) {
+		if errors.Is(err, errJobDrainLapsed) {
+			lapseOnce.Do(func() { close(lapsed) })
+		}
+	}
 	_, stopOld := runJobRuntime(t, a)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -301,25 +309,28 @@ func TestUpgradeDrainHandsLeasesOverByEpoch(t *testing.T) {
 		"polite": drainSubmit(t, ctx, c, "drain-polite", "polite"),
 		"stuck":  drainSubmit(t, ctx, c, "drain-stuck", "stuck"),
 	}
-	before := drainHeld(t, old.held, 2, 10*time.Second)
+	before := drainHeld(t, old.held, 2)
 
 	// The upgrade: the installed runtime stops, and its replacement starts on
 	// the same store while the predecessor still drains.
-	stopped := time.Now()
 	oldDone := make(chan struct{})
 	go func() { defer close(oldDone); stopOld() }()
 	b := jobOptions(t)
 	b.ManagedJobs, b.JobOwner, b.JobExecutor, b.JobRoot = true, "", replacement, a.JobRoot
 	_, stopNew := runJobRuntime(t, b)
 	defer stopNew()
-	after := drainHeld(t, replacement.held, 2, JobDrainBound+5*time.Second)
-	if took := time.Since(stopped); took > JobDrainBound+3*time.Second {
-		t.Fatalf("handover took %s, past the drain bound %s", took, JobDrainBound)
+	// The stuck step is still stuck here, so the handover cannot have
+	// waited for it: the drain bound ended the predecessor's drain.
+	after := drainHeld(t, replacement.held, 2)
+	select {
+	case <-lapsed:
+	case <-t.Context().Done():
+		t.Fatal("the predecessor never reported its drain bound lapsing")
 	}
 	select {
 	case <-oldDone:
-	case <-time.After(JobDrainBound + 3*time.Second):
-		t.Fatal("the stopped runtime outlived its drain bound")
+	case <-t.Context().Done():
+		t.Fatal("the stopped runtime never ended with its stuck step still running")
 	}
 	for step, h := range after {
 		was := before[step]

@@ -26,7 +26,7 @@ func NewJobOperatorWithTransport(transport listen.FrameClient, options JobsOptio
 
 // resolvedJobOperator is the client ResolveJobOperator returns (idl/sdk_names.tsv).
 func resolvedJobOperator(b Binding, need Requirements) (*JobOperatorClient, error) {
-	return NewJobOperatorWithTransport(b.transport, JobsOptions{RequiredGuarantees: need.Guarantees})
+	return NewJobOperatorWithTransport(b.Transport(), JobsOptions{RequiredGuarantees: need.Guarantees})
 }
 
 func (c *JobOperatorClient) wire(ctx context.Context) *api.JobOperatorClient {

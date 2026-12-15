@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
@@ -106,12 +105,7 @@ func TestResolvedProviderRetainsIndependentTrust(t *testing.T) {
 			if runtime.GOOS == "linux" {
 				expected.Principal = identity.User{Kind: "posix", UID: os.Geteuid(), GID: -1}
 			}
-			machine := Discover()
-			selections := 0
-			machine.selectInstalled = func(context.Context) (bootstrap.Selection, error) {
-				selections++
-				return bootstrap.Selection{Endpoint: resolverEndpoint, Server: expected}, nil
-			}
+			machine := NewVerified(resolverEndpoint, expected)
 			policyCalls := 0
 			if mode != "installed-profile" {
 				machine = machine.WithProviderTrust(func(ctx context.Context, ref wire.ServiceReference) (listen.ServerExpectation, error) {
@@ -167,8 +161,8 @@ func TestResolvedProviderRetainsIndependentTrust(t *testing.T) {
 			if !refused && bytes.Load() == 0 {
 				t.Fatal("provider was not called")
 			}
-			if selections != 1 || mode != "installed-profile" && policyCalls != 1 {
-				t.Fatalf("selection/policy repeated: %d/%d", selections, policyCalls)
+			if mode != "installed-profile" && policyCalls != 1 {
+				t.Fatalf("policy repeated: %d", policyCalls)
 			}
 		})
 	}
@@ -261,10 +255,7 @@ func TestDefaultProviderRejectsOtherImage(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		expected.Principal = identity.User{Kind: "posix", UID: os.Geteuid(), GID: -1}
 	}
-	machine := Discover()
-	machine.selectInstalled = func(context.Context) (bootstrap.Selection, error) {
-		return bootstrap.Selection{Endpoint: resolverEndpoint, Server: expected}, nil
-	}
+	machine := NewVerified(resolverEndpoint, expected)
 	sink, err := machine.ResolveLoggingSink(ctx, Requirements{})
 	if err != nil {
 		t.Fatal(err)

@@ -562,6 +562,36 @@ func (v UndeliveredReason) Known() bool {
 	return false
 }
 
+// WakeBlocked is an open vocabulary: a reader keeps a word it has never heard, so
+// a value may be none of the constants below. WakeBlocked(word) and string(v)
+// convert between the raw word and the vocabulary.
+type WakeBlocked string
+
+const (
+	WakeBlockedHelperUnsigned       WakeBlocked = "helper_unsigned"
+	WakeBlockedHelperOtherPublisher WakeBlocked = "helper_other_publisher"
+	WakeBlockedHelperMissing        WakeBlocked = "helper_missing"
+	WakeBlockedWakeFailed           WakeBlocked = "wake_failed"
+	WakeBlockedWakeUnsupported      WakeBlocked = "wake_unsupported"
+)
+
+// WakeBlockedValues returns every member of WakeBlocked in declaration order, in a new slice.
+func WakeBlockedValues() []WakeBlocked {
+	return []WakeBlocked{WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported}
+}
+
+// IsKnown reports whether v is a declared member of WakeBlocked.
+func (v WakeBlocked) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of WakeBlocked.
+func (v WakeBlocked) Known() bool {
+	switch v {
+	case WakeBlockedHelperUnsigned, WakeBlockedHelperOtherPublisher, WakeBlockedHelperMissing, WakeBlockedWakeFailed, WakeBlockedWakeUnsupported:
+		return true
+	}
+	return false
+}
+
 // DeliveryObservationOutcome is a closed vocabulary. Its numeric values are private implementation
 // tags; String and ParseDeliveryObservationOutcome preserve the exact wire words.
 type DeliveryObservationOutcome uint32
@@ -1216,6 +1246,372 @@ func (v ChatMode) Known() bool {
 		return true
 	}
 	return false
+}
+
+// BoxChatOutcome is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseBoxChatOutcome preserve the exact wire words.
+type BoxChatOutcome uint32
+
+const (
+	BoxChatOutcomeAnswered       BoxChatOutcome = 1
+	BoxChatOutcomeNotConnected   BoxChatOutcome = 2
+	BoxChatOutcomeConnectPending BoxChatOutcome = 3
+	BoxChatOutcomeForbidden      BoxChatOutcome = 4
+	BoxChatOutcomeUnavailable    BoxChatOutcome = 5
+	BoxChatOutcomeInvalid        BoxChatOutcome = 6
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v BoxChatOutcome) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v BoxChatOutcome) WireName() (string, bool) {
+	switch v {
+	case BoxChatOutcomeAnswered:
+		return "answered", true
+	case BoxChatOutcomeNotConnected:
+		return "not_connected", true
+	case BoxChatOutcomeConnectPending:
+		return "connect_pending", true
+	case BoxChatOutcomeForbidden:
+		return "forbidden", true
+	case BoxChatOutcomeUnavailable:
+		return "unavailable", true
+	case BoxChatOutcomeInvalid:
+		return "invalid", true
+	}
+	return "", false
+}
+
+// ParseBoxChatOutcome returns the member named by an exact wire word.
+func ParseBoxChatOutcome(word string) (BoxChatOutcome, bool) {
+	switch word {
+	case "answered":
+		return BoxChatOutcomeAnswered, true
+	case "not_connected":
+		return BoxChatOutcomeNotConnected, true
+	case "connect_pending":
+		return BoxChatOutcomeConnectPending, true
+	case "forbidden":
+		return BoxChatOutcomeForbidden, true
+	case "unavailable":
+		return BoxChatOutcomeUnavailable, true
+	case "invalid":
+		return BoxChatOutcomeInvalid, true
+	}
+	return BoxChatOutcome(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v BoxChatOutcome) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *BoxChatOutcome) UnmarshalText(text []byte) error {
+	word, ok := ParseBoxChatOutcome(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v BoxChatOutcome) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *BoxChatOutcome) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseBoxChatOutcome(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// BoxChatOutcomeValues returns every member of BoxChatOutcome in declaration order, in a new slice.
+func BoxChatOutcomeValues() []BoxChatOutcome {
+	return []BoxChatOutcome{BoxChatOutcomeAnswered, BoxChatOutcomeNotConnected, BoxChatOutcomeConnectPending, BoxChatOutcomeForbidden, BoxChatOutcomeUnavailable, BoxChatOutcomeInvalid}
+}
+
+// IsKnown reports whether v is a declared member of BoxChatOutcome.
+func (v BoxChatOutcome) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of BoxChatOutcome.
+func (v BoxChatOutcome) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// BoxChatsOutcome is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseBoxChatsOutcome preserve the exact wire words.
+type BoxChatsOutcome uint32
+
+const (
+	BoxChatsOutcomePage        BoxChatsOutcome = 1
+	BoxChatsOutcomeForbidden   BoxChatsOutcome = 2
+	BoxChatsOutcomeUnavailable BoxChatsOutcome = 3
+	BoxChatsOutcomeInvalid     BoxChatsOutcome = 4
+	BoxChatsOutcomeExhausted   BoxChatsOutcome = 5
+	BoxChatsOutcomeUnknown     BoxChatsOutcome = 6
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v BoxChatsOutcome) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v BoxChatsOutcome) WireName() (string, bool) {
+	switch v {
+	case BoxChatsOutcomePage:
+		return "page", true
+	case BoxChatsOutcomeForbidden:
+		return "forbidden", true
+	case BoxChatsOutcomeUnavailable:
+		return "unavailable", true
+	case BoxChatsOutcomeInvalid:
+		return "invalid", true
+	case BoxChatsOutcomeExhausted:
+		return "exhausted", true
+	case BoxChatsOutcomeUnknown:
+		return "unknown", true
+	}
+	return "", false
+}
+
+// ParseBoxChatsOutcome returns the member named by an exact wire word.
+func ParseBoxChatsOutcome(word string) (BoxChatsOutcome, bool) {
+	switch word {
+	case "page":
+		return BoxChatsOutcomePage, true
+	case "forbidden":
+		return BoxChatsOutcomeForbidden, true
+	case "unavailable":
+		return BoxChatsOutcomeUnavailable, true
+	case "invalid":
+		return BoxChatsOutcomeInvalid, true
+	case "exhausted":
+		return BoxChatsOutcomeExhausted, true
+	case "unknown":
+		return BoxChatsOutcomeUnknown, true
+	}
+	return BoxChatsOutcome(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v BoxChatsOutcome) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *BoxChatsOutcome) UnmarshalText(text []byte) error {
+	word, ok := ParseBoxChatsOutcome(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v BoxChatsOutcome) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *BoxChatsOutcome) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseBoxChatsOutcome(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// BoxChatsOutcomeValues returns every member of BoxChatsOutcome in declaration order, in a new slice.
+func BoxChatsOutcomeValues() []BoxChatsOutcome {
+	return []BoxChatsOutcome{BoxChatsOutcomePage, BoxChatsOutcomeForbidden, BoxChatsOutcomeUnavailable, BoxChatsOutcomeInvalid, BoxChatsOutcomeExhausted, BoxChatsOutcomeUnknown}
+}
+
+// IsKnown reports whether v is a declared member of BoxChatsOutcome.
+func (v BoxChatsOutcome) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of BoxChatsOutcome.
+func (v BoxChatsOutcome) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// WakeOutcome is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseWakeOutcome preserve the exact wire words.
+type WakeOutcome uint32
+
+const (
+	WakeOutcomeAccepted    WakeOutcome = 1
+	WakeOutcomeUnsupported WakeOutcome = 2
+	WakeOutcomeNotFound    WakeOutcome = 3
+	WakeOutcomeUnavailable WakeOutcome = 4
+	WakeOutcomeInvalid     WakeOutcome = 5
+	WakeOutcomeForbidden   WakeOutcome = 6
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v WakeOutcome) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v WakeOutcome) WireName() (string, bool) {
+	switch v {
+	case WakeOutcomeAccepted:
+		return "accepted", true
+	case WakeOutcomeUnsupported:
+		return "unsupported", true
+	case WakeOutcomeNotFound:
+		return "not_found", true
+	case WakeOutcomeUnavailable:
+		return "unavailable", true
+	case WakeOutcomeInvalid:
+		return "invalid", true
+	case WakeOutcomeForbidden:
+		return "forbidden", true
+	}
+	return "", false
+}
+
+// ParseWakeOutcome returns the member named by an exact wire word.
+func ParseWakeOutcome(word string) (WakeOutcome, bool) {
+	switch word {
+	case "accepted":
+		return WakeOutcomeAccepted, true
+	case "unsupported":
+		return WakeOutcomeUnsupported, true
+	case "not_found":
+		return WakeOutcomeNotFound, true
+	case "unavailable":
+		return WakeOutcomeUnavailable, true
+	case "invalid":
+		return WakeOutcomeInvalid, true
+	case "forbidden":
+		return WakeOutcomeForbidden, true
+	}
+	return WakeOutcome(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v WakeOutcome) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *WakeOutcome) UnmarshalText(text []byte) error {
+	word, ok := ParseWakeOutcome(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v WakeOutcome) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *WakeOutcome) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseWakeOutcome(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// WakeOutcomeValues returns every member of WakeOutcome in declaration order, in a new slice.
+func WakeOutcomeValues() []WakeOutcome {
+	return []WakeOutcome{WakeOutcomeAccepted, WakeOutcomeUnsupported, WakeOutcomeNotFound, WakeOutcomeUnavailable, WakeOutcomeInvalid, WakeOutcomeForbidden}
+}
+
+// IsKnown reports whether v is a declared member of WakeOutcome.
+func (v WakeOutcome) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of WakeOutcome.
+func (v WakeOutcome) Known() bool {
+	_, ok := v.WireName()
+	return ok
 }
 
 // ServiceErrorCode is an open vocabulary: a reader keeps a word it has never heard, so
@@ -1957,6 +2353,7 @@ type SendResult struct {
 	Context            string
 	ChatTitle          string
 	LoopReplies        int64
+	WakeBlocked        *WakeBlocked
 }
 
 // receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -2092,22 +2489,27 @@ type ChatInboxChange struct {
 // inbox; queued has no live inbox and messages wait until the session opens it;
 // starts_on_question has no live inbox and a question starts or wakes the
 // session. watching keeps its meaning. reach grants no authority and proves no
-// delivery. hints appear only on conflict/ambiguous_receiver choices:
-// last_exchanged marks the chat that last sent a message to, or received one
-// from, the sending chat; last_typed marks the chat the person last typed in,
-// only when that signal is established. At most one row carries each hint.
-// Hints are shown, never acted on.
+// delivery. hints appear only on conflict/ambiguous_receiver and
+// invalid/chat_required choices: last_exchanged marks the chat that last sent a
+// message to, or received one from, the sending chat; last_typed marks the chat
+// the person last typed in, only when that signal is established. At most one
+// row carries each hint. Hints are shown, never acted on.
+// last_exchanged_unix_ms is when this chat last exchanged a message with the
+// calling chat; it is display data, absent when they never exchanged one, and a
+// send still names its chat.
 type Inbox struct {
-	Program        string
-	Context        string
-	Status         string
-	Revision       string
-	Watching       bool
-	LastSeenUnixMs int64
-	Reach          *InboxReach
-	ChatTitle      string
-	Mine           *bool
-	Hints          []string
+	Program             string
+	Context             string
+	Status              string
+	Revision            string
+	Watching            bool
+	LastSeenUnixMs      int64
+	Reach               *InboxReach
+	ChatTitle           string
+	Mine                *bool
+	Hints               []string
+	LastExchangedUnixMs int64
+	WakeBlocked         *WakeBlocked
 }
 
 // Registered agent application the kept local caller may ask the person to
@@ -2178,10 +2580,10 @@ type LoopEditResult struct {
 // semantic row fields and runtime epoch; foreign or changed semantic snapshot
 // is gap. last_seen_unix_ms is observation telemetry excluded from snapshot
 // identity; returned rows carry fresh observed last_seen_unix_ms. Rights outage
-// returns unavailable with no partial page. A local listing returns the
-// caller's own rows and the chats the caller has a thread with; every other
-// reachable chat is counted per program in other_chats on the first page, with
-// no title or context.
+// returns unavailable with no partial page. A local listing returns every chat
+// of the programs the caller may message, by program, title and context, each
+// with last_exchanged_unix_ms when it exchanged a message with the caller.
+// other_chats stays empty on a local listing.
 type InboxPage struct {
 	Outcome         Outcome
 	Cursor          string
@@ -2192,9 +2594,13 @@ type InboxPage struct {
 }
 
 // delivery, undelivered and count occur only on the sender outgoing delivery
-// events. delivered proves the receiving inbox acknowledged its body page,
-// never processing. undelivered is terminal non-delivery with a display reason;
-// count is the number of outcomes represented. Local message_id identifies the
+// events. When the person allows a held send, the sender gets one queued event,
+// without notify_delivered; every other success event needs notify_delivered.
+// That queued event and every undelivered event wake the sender's chat as an
+// incoming note does; their text is OA's own and carries no peer text.
+// delivered proves the receiving inbox acknowledged its body page, never
+// processing. undelivered is terminal non-delivery with a display reason; count
+// is the number of outcomes represented. Local message_id identifies the
 // original acceptance; paired reference qualifies it with the owner peer.
 // Delivery is independent of a question TaskState. Sanitized untrusted
 // assistant-audience metadata. Contains no body or acknowledgment authority.
@@ -2291,6 +2697,65 @@ type Page struct {
 	OldestWake         string
 }
 
+// One messages tool call from a chat the box already opened. chat_id is the
+// host program's chat. helper names the helper instance Open started for that
+// chat; a call aimed at a helper that has since ended is refused. It grants
+// nothing. arguments is the tool's JSON object.
+type BoxChatCall struct {
+	ChatID    string
+	Helper    string
+	Tool      string
+	Arguments Raw
+}
+
+// An answered Open sets helper, the name of the helper instance it started for
+// the chat. An answered CallTool holds the helper's MCP tool result in result.
+// Other outcomes and operations hold {} and no helper.
+type BoxChatReply struct {
+	Outcome BoxChatOutcome
+	Result  Raw
+	Message string
+	Helper  string
+}
+
+// One host chat in the box's roster, with its untrusted display title.
+type BoxChat struct {
+	ChatID string
+	Title  string
+}
+
+// page reports the box's roster size and the number of chats this call retired.
+// unknown: retirement settlement is pending; the same call may be repeated.
+type BoxChatsResult struct {
+	Outcome  BoxChatsOutcome
+	Retained int64
+	Retired  int64
+}
+
+// A message waits in a chat that is not reading its mailbox. context is the
+// chat's mailbox, the context InboxOpenChat returned; it decides which chat is
+// meant. pointer is the wake key of that message in that chat, the value
+// TurnWake takes as wake. The integration starts the new turn so that its first
+// messages call is TurnWake with it, which marks the turn as woken, and the
+// turn then reads the message. chat is the chat as the agent program last
+// reported it through InboxOpenChat, given so the integration can find and
+// resume that chat; it is data, and no field of it names a program, argument or
+// permission. limit_host_tools true: the turn must run with the agent program's
+// own tools limited to reading and replying until the person allows more
+// through RequestFullTools.
+type WakeRequest struct {
+	Context        string
+	Pointer        string
+	Chat           ChatBinding
+	LimitHostTools bool
+}
+
+// reason is one of the words its outcome lists, or empty.
+type WakeResult struct {
+	Outcome WakeOutcome
+	Reason  string
+}
+
 // The one refusal record every OA service carries beside a refusing outcome
 // (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
 // rights, credentials, license, terms, identity or os. decision is denied for
@@ -2300,9 +2765,10 @@ type Page struct {
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 type EndpointRefusalDetail struct {
 	Source       EndpointRefusalSource
 	Decision     EndpointRefusalDecision
@@ -2465,6 +2931,23 @@ type oaMessagesPersonTurnArguments struct {
 	SourceContext string
 }
 
+type oaBoxChatsOpenArguments struct {
+	ChatID string
+}
+
+type oaBoxChatsRetainChatsArguments struct {
+	Chats    []BoxChat
+	Complete bool
+}
+
+type oaBoxChatsCallToolArguments struct {
+	Call BoxChatCall
+}
+
+type oaBoxChatsCloseArguments struct {
+	ChatID string
+}
+
 type oaServiceFrame struct {
 	Version   int32
 	Service   string
@@ -2557,6 +3040,22 @@ type oaMessagesTurnWakeResult struct {
 
 type oaMessagesPersonTurnResult struct {
 	Value TurnWakeResult
+}
+
+type oaBoxChatsOpenResult struct {
+	Value BoxChatReply
+}
+
+type oaBoxChatsRetainChatsResult struct {
+	Value BoxChatsResult
+}
+
+type oaBoxChatsCallToolResult struct {
+	Value BoxChatReply
+}
+
+type oaBoxChatsCloseResult struct {
+	Value BoxChatReply
 }
 
 func encObserveDeliveryResult(out []byte, v *ObserveDeliveryResult, depth int) []byte {
@@ -3132,6 +3631,14 @@ func encSendResult(out []byte, v *SendResult, depth int) []byte {
 		out = esc(out, "loop_replies")
 		out = append(out, ':', ' ')
 		out = num(out, v.LoopReplies)
+	}
+	if v.WakeBlocked != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "wake_blocked")
+		out = append(out, ':', ' ')
+		out = esc(out, string(*v.WakeBlocked))
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -3788,6 +4295,22 @@ func encInbox(out []byte, v *Inbox, depth int) []byte {
 		out = esc(out, "hints")
 		out = append(out, ':', ' ')
 		out = strs(out, v.Hints, depth+1)
+	}
+	if v.LastExchangedUnixMs != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "last_exchanged_unix_ms")
+		out = append(out, ':', ' ')
+		out = num(out, v.LastExchangedUnixMs)
+	}
+	if v.WakeBlocked != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "wake_blocked")
+		out = append(out, ':', ' ')
+		out = esc(out, string(*v.WakeBlocked))
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -4577,6 +5100,258 @@ func encPage(out []byte, v *Page, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = esc(out, v.OldestWake)
 	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encBoxChatCall(out []byte, v *BoxChatCall, depth int) []byte {
+	if n := len(v.ChatID); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.ChatID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Helper); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for i := 0; i < len(v.Helper); i++ {
+		if c := v.Helper[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Tool); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for i := 0; i < len(v.Tool); i++ {
+		if c := v.Tool[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Arguments); n < 2 || n > 262144 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "chat_id")
+	out = append(out, ':', ' ')
+	out = esc(out, v.ChatID)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "helper")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Helper)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "tool")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Tool)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "arguments")
+	out = append(out, ':', ' ')
+	out = raw(out, v.Arguments, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encBoxChatReply(out []byte, v *BoxChatReply, depth int) []byte {
+	if n := len(v.Result); n < 2 || n > 983040 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Message); n > 1024 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Message {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Helper); n != 0 && (n < 1 || n > 64) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for i := 0; i < len(v.Helper); i++ {
+		if c := v.Helper[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "result")
+	out = append(out, ':', ' ')
+	out = raw(out, v.Result, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "message")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Message)
+	if v.Helper != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "helper")
+		out = append(out, ':', ' ')
+		out = esc(out, v.Helper)
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encBoxChat(out []byte, v *BoxChat, depth int) []byte {
+	if n := len(v.ChatID); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.ChatID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Title); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "chat_id")
+	out = append(out, ':', ' ')
+	out = esc(out, v.ChatID)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "title")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Title)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encBoxChatsResult(out []byte, v *BoxChatsResult, depth int) []byte {
+	if v.Retained < 0 || v.Retained > 512 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if v.Retired < 0 || v.Retired > 512 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "retained")
+	out = append(out, ':', ' ')
+	out = num(out, v.Retained)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "retired")
+	out = append(out, ':', ' ')
+	out = num(out, v.Retired)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encWakeRequest(out []byte, v *WakeRequest, depth int) []byte {
+	if n := len(v.Context); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Context {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Pointer); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Pointer {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "context")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Context)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "pointer")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Pointer)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "chat")
+	out = append(out, ':', ' ')
+	out = encChatBinding(out, &v.Chat, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "limit_host_tools")
+	out = append(out, ':', ' ')
+	if v.LimitHostTools {
+		out = append(out, 't', 'r', 'u', 'e')
+	} else {
+		out = append(out, 'f', 'a', 'l', 's', 'e')
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encWakeResult(out []byte, v *WakeResult, depth int) []byte {
+	if n := len(v.Reason); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for i := 0; i < len(v.Reason); i++ {
+		if c := v.Reason[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == ':' || c == '_' || c == '.' || c == '-') {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "reason")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Reason)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -5589,6 +6364,83 @@ func encOAMessagesPersonTurnArguments(out []byte, v *oaMessagesPersonTurnArgumen
 	return append(out, '}')
 }
 
+func encOABoxChatsOpenArguments(out []byte, v *oaBoxChatsOpenArguments, depth int) []byte {
+	if n := len(v.ChatID); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.ChatID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "chat_id")
+	out = append(out, ':', ' ')
+	out = esc(out, v.ChatID)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOABoxChatsRetainChatsArguments(out []byte, v *oaBoxChatsRetainChatsArguments, depth int) []byte {
+	if n := len(v.Chats); n > 512 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "chats")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Chats, depth+1, encBoxChat)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "complete")
+	out = append(out, ':', ' ')
+	if v.Complete {
+		out = append(out, 't', 'r', 'u', 'e')
+	} else {
+		out = append(out, 'f', 'a', 'l', 's', 'e')
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOABoxChatsCallToolArguments(out []byte, v *oaBoxChatsCallToolArguments, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "call")
+	out = append(out, ':', ' ')
+	out = encBoxChatCall(out, &v.Call, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOABoxChatsCloseArguments(out []byte, v *oaBoxChatsCloseArguments, depth int) []byte {
+	if n := len(v.ChatID); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.ChatID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "chat_id")
+	out = append(out, ':', ' ')
+	out = esc(out, v.ChatID)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOAServiceFrame(out []byte, v *oaServiceFrame, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -5908,6 +6760,54 @@ func encOAMessagesPersonTurnResult(out []byte, v *oaMessagesPersonTurnResult, de
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
 	out = encTurnWakeResult(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOABoxChatsOpenResult(out []byte, v *oaBoxChatsOpenResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encBoxChatReply(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOABoxChatsRetainChatsResult(out []byte, v *oaBoxChatsRetainChatsResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encBoxChatsResult(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOABoxChatsCallToolResult(out []byte, v *oaBoxChatsCallToolResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encBoxChatReply(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOABoxChatsCloseResult(out []byte, v *oaBoxChatsCloseResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encBoxChatReply(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7761,6 +8661,17 @@ func (r *reader) decodeSendResult() (*SendResult, error) {
 					return nil, err
 				}
 				v.LoopReplies = x
+			case "wake_blocked":
+				if seen&8192 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8192
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word := WakeBlocked(x)
+				v.WakeBlocked = &word
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -9119,6 +10030,27 @@ func (r *reader) decodeInbox() (*Inbox, error) {
 					return nil, err
 				}
 				v.Hints = x
+			case "last_exchanged_unix_ms":
+				if seen&1024 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1024
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.LastExchangedUnixMs = x
+			case "wake_blocked":
+				if seen&2048 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2048
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word := WakeBlocked(x)
+				v.WakeBlocked = &word
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -10782,6 +11714,628 @@ func (r *reader) decodePage() (*Page, error) {
 	}
 	for _, c := range v.OldestWake {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeBoxChatCall() (*BoxChatCall, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &BoxChatCall{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "chat_id":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.ChatID = x
+			case "helper":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Helper = x
+			case "tool":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Tool = x
+			case "arguments":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.rawValue()
+				if err != nil {
+					return nil, err
+				}
+				v.Arguments = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&15 != 15 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.ChatID); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.ChatID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Helper); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for i := 0; i < len(v.Helper); i++ {
+		if c := v.Helper[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Tool); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for i := 0; i < len(v.Tool); i++ {
+		if c := v.Tool[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Arguments); n < 2 || n > 262144 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeBoxChatReply() (*BoxChatReply, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &BoxChatReply{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseBoxChatOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "result":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.rawValue()
+				if err != nil {
+					return nil, err
+				}
+				v.Result = x
+			case "message":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Message = x
+			case "helper":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Helper = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Result); n < 2 || n > 983040 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Message); n > 1024 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Message {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Helper); n != 0 && (n < 1 || n > 64) {
+		return nil, r.refuse("bad_value")
+	}
+	for i := 0; i < len(v.Helper); i++ {
+		if c := v.Helper[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeBoxChat() (*BoxChat, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &BoxChat{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "chat_id":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.ChatID = x
+			case "title":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Title = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.ChatID); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.ChatID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Title); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeBoxChatsResult() (*BoxChatsResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &BoxChatsResult{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseBoxChatsOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "retained":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.Retained = x
+			case "retired":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.Retired = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if v.Retained < 0 || v.Retained > 512 {
+		return nil, r.refuse("bad_value")
+	}
+	if v.Retired < 0 || v.Retired > 512 {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeWakeRequest() (*WakeRequest, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &WakeRequest{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "context":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Context = x
+			case "pointer":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Pointer = x
+			case "chat":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.decodeChatBinding()
+				if err != nil {
+					return nil, err
+				}
+				v.Chat = *x
+			case "limit_host_tools":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.LimitHostTools = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&15 != 15 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Context); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Context {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Pointer); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Pointer {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeWakeResult() (*WakeResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &WakeResult{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseWakeOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "reason":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Reason = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Reason); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for i := 0; i < len(v.Reason); i++ {
+		if c := v.Reason[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == ':' || c == '_' || c == '.' || c == '-') {
 			return nil, r.refuse("bad_value")
 		}
 	}
@@ -13095,6 +14649,271 @@ func (r *reader) decodeOAMessagesPersonTurnArguments() (*oaMessagesPersonTurnArg
 	return v, nil
 }
 
+func (r *reader) decodeOABoxChatsOpenArguments() (*oaBoxChatsOpenArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaBoxChatsOpenArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "chat_id":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.ChatID = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.ChatID); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.ChatID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOABoxChatsRetainChatsArguments() (*oaBoxChatsRetainChatsArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaBoxChatsRetainChatsArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "chats":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := decodeList(r, (*reader).decodeBoxChat)
+				if err != nil {
+					return nil, err
+				}
+				v.Chats = x
+			case "complete":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.Complete = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Chats); n > 512 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOABoxChatsCallToolArguments() (*oaBoxChatsCallToolArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaBoxChatsCallToolArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "call":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeBoxChatCall()
+				if err != nil {
+					return nil, err
+				}
+				v.Call = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOABoxChatsCloseArguments() (*oaBoxChatsCloseArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaBoxChatsCloseArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "chat_id":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.ChatID = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.ChatID); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.ChatID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAServiceFrame() (*oaServiceFrame, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -14434,6 +16253,242 @@ func (r *reader) decodeOAMessagesPersonTurnResult() (*oaMessagesPersonTurnResult
 	return v, nil
 }
 
+func (r *reader) decodeOABoxChatsOpenResult() (*oaBoxChatsOpenResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaBoxChatsOpenResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeBoxChatReply()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOABoxChatsRetainChatsResult() (*oaBoxChatsRetainChatsResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaBoxChatsRetainChatsResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeBoxChatsResult()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOABoxChatsCallToolResult() (*oaBoxChatsCallToolResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaBoxChatsCallToolResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeBoxChatReply()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOABoxChatsCloseResult() (*oaBoxChatsCloseResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaBoxChatsCloseResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeBoxChatReply()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func Decode(in []byte) (*Page, error) {
 	r := &reader{buf: in}
 	r.ws()
@@ -14672,6 +16727,48 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encPage(nil, v, 0), nil
+	case BoxChatCall:
+		return encBoxChatCall(nil, &v, 0), nil
+	case *BoxChatCall:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encBoxChatCall(nil, v, 0), nil
+	case BoxChatReply:
+		return encBoxChatReply(nil, &v, 0), nil
+	case *BoxChatReply:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encBoxChatReply(nil, v, 0), nil
+	case BoxChat:
+		return encBoxChat(nil, &v, 0), nil
+	case *BoxChat:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encBoxChat(nil, v, 0), nil
+	case BoxChatsResult:
+		return encBoxChatsResult(nil, &v, 0), nil
+	case *BoxChatsResult:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encBoxChatsResult(nil, v, 0), nil
+	case WakeRequest:
+		return encWakeRequest(nil, &v, 0), nil
+	case *WakeRequest:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encWakeRequest(nil, v, 0), nil
+	case WakeResult:
+		return encWakeResult(nil, &v, 0), nil
+	case *WakeResult:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encWakeResult(nil, v, 0), nil
 	case EndpointRefusalDetail:
 		return encEndpointRefusalDetail(nil, &v, 0), nil
 	case *EndpointRefusalDetail:
@@ -15137,6 +17234,90 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *BoxChatCall:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeBoxChatCall()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *BoxChatReply:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeBoxChatReply()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *BoxChat:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeBoxChat()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *BoxChatsResult:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeBoxChatsResult()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *WakeRequest:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeWakeRequest()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *WakeResult:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeWakeResult()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *EndpointRefusalDetail:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -15340,6 +17521,27 @@ func exchangeTimed(t interface{}, frame []byte, v oaServiceFrame) ([]byte, error
 		return nil, DispatchError("wrong_mode")
 	}
 	return x.ExchangeFrame(frame)
+}
+
+// ServiceName validates the request envelope and version for routing. The chosen
+// generated dispatcher validates service, method and typed arguments before use.
+func ServiceName(frame []byte) (string, error) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return "", err
+	}
+	return v.Service, nil
+}
+
+// ServiceMethod validates the complete request envelope and version and returns
+// its untrusted routing pair. Dispatchers retain method and typed argument checks.
+// It exposes no arguments and supplies no caller authority or handler outcome.
+func ServiceMethod(frame []byte) (service string, method string, err error) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return "", "", err
+	}
+	return v.Service, v.Method, nil
 }
 
 // ExchangeFrame returns the response associated with this call. Correlation,
@@ -16896,7 +19098,7 @@ func (d *MessagesDispatcher) ServiceContract() string { return "abstraction.faca
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *MessagesDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:c323dba2008707165b97adb33d78fed6fb22d972c6ee29add7dd972f43dae39e"
+	return "sha256:3d07d199bf31fcd7d5d9d410299e914964b93549403e2f9d29e4635ea5b22f01"
 }
 func (d *MessagesDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -17923,6 +20125,502 @@ func (d *MessagesDispatcher) invokePersonTurn(h Messages, args *oaMessagesPerson
 	return
 }
 
+type BoxChats interface {
+	Open(chatID string) (BoxChatReply, error)
+	RetainChats(chats []BoxChat, complete bool) (BoxChatsResult, error)
+	CallTool(call BoxChatCall) (BoxChatReply, error)
+	Close(chatID string) (BoxChatReply, error)
+}
+type BoxChatsTransport interface {
+	FrameExchanger
+}
+type BoxChatsClient struct{ transport BoxChatsTransport }
+
+func NewBoxChatsClient(t BoxChatsTransport) *BoxChatsClient { return &BoxChatsClient{transport: t} }
+
+type BoxChatsDispatcher struct {
+	Handler BoxChats
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) BoxChats
+}
+
+func (d *BoxChatsDispatcher) handler(ctx context.Context, v *oaServiceFrame) (BoxChats, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *BoxChatsClient) WithContext(ctx context.Context) *BoxChatsClient {
+	return &BoxChatsClient{transport: withContext(c.transport, ctx)}
+}
+func (d *BoxChatsDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
+	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
+		return "see", true
+	}
+	if contract == "abstraction.facade/endpoint@2" && method == "Describe" {
+		return "see", true
+	}
+	if contract != d.ServiceContract() {
+		return "local", false
+	}
+	switch method {
+	case "Open":
+		return "local", true
+	case "RetainChats":
+		return "local", true
+	case "CallTool":
+		return "local", true
+	case "Close":
+		return "local", true
+	}
+	return "local", false
+}
+func (c *BoxChatsClient) Open(chatID string) (result BoxChatReply, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaBoxChatsOpenArguments{ChatID: chatID}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/box-chats@1", Method: "Open", Arguments: Raw(encOABoxChatsOpenArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaBoxChatsOpenResult
+	decoded, err = r.decodeOABoxChatsOpenResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *BoxChatsClient) RetainChats(chats []BoxChat, complete bool) (result BoxChatsResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaBoxChatsRetainChatsArguments{Chats: chats, Complete: complete}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/box-chats@1", Method: "RetainChats", Arguments: Raw(encOABoxChatsRetainChatsArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaBoxChatsRetainChatsResult
+	decoded, err = r.decodeOABoxChatsRetainChatsResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *BoxChatsClient) CallTool(call BoxChatCall) (result BoxChatReply, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaBoxChatsCallToolArguments{Call: call}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/box-chats@1", Method: "CallTool", Arguments: Raw(encOABoxChatsCallToolArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaBoxChatsCallToolResult
+	decoded, err = r.decodeOABoxChatsCallToolResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+func (c *BoxChatsClient) Close(chatID string) (result BoxChatReply, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaBoxChatsCloseArguments{ChatID: chatID}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.facade/box-chats@1", Method: "Close", Arguments: Raw(encOABoxChatsCloseArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaBoxChatsCloseResult
+	decoded, err = r.decodeOABoxChatsCloseResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+
+// DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
+// ready unless its handler implements Ready() (bool, string) and reports otherwise.
+func (d *BoxChatsDispatcher) DescribeService() (contract string, ready bool, why string) {
+	if h, ok := d.Handler.(interface{ Ready() (bool, string) }); ok {
+		if ready, why = h.Ready(); ready {
+			why = ""
+		}
+		return "abstraction.facade/box-chats@1", ready, why
+	}
+	return "abstraction.facade/box-chats@1", true, ""
+}
+
+// DescribeServiceMetadata returns optional handler display facts for Describe.
+// They grant no authority and do not change service admission.
+func (d *BoxChatsDispatcher) DescribeServiceMetadata() (guarantees []string, capabilities map[string]string) {
+	if h, ok := d.Handler.(interface {
+		DescribeMetadata() ([]string, map[string]string)
+	}); ok {
+		return h.DescribeMetadata()
+	}
+	return nil, nil
+}
+
+// ServiceContract is the wire name ServeEndpoint routes this dispatcher's frames by.
+func (d *BoxChatsDispatcher) ServiceContract() string { return "abstraction.facade/box-chats@1" }
+
+// DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
+func (d *BoxChatsDispatcher) DescribeServiceDefinitionHash() string {
+	return "sha256:d21fcf3a286f8169f6264669b0cfec75f094d6b932b0bd09a12c3be2d25c9e24"
+}
+func (d *BoxChatsDispatcher) WriteFrame(frame []byte) error {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return err
+	}
+	if v.Service != "abstraction.facade/box-chats@1" {
+		return DispatchError("unknown_service")
+	}
+	switch v.Method {
+	case "Open":
+		return DispatchError("wrong_mode")
+	case "RetainChats":
+		return DispatchError("wrong_mode")
+	case "CallTool":
+		return DispatchError("wrong_mode")
+	case "Close":
+		return DispatchError("wrong_mode")
+	default:
+		return DispatchError("unknown_method")
+	}
+}
+
+// ExchangeFrame answers one request frame outside any transport call.
+func (d *BoxChatsDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *BoxChatsDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return nil, err
+	}
+	if v.Service == EndpointContract {
+		return DescribeEndpoint(frame, "", "", d)
+	}
+	if v.Service == EndpointV2Contract {
+		return DescribeEndpoint(frame, "", "", d)
+	}
+	if v.Service != "abstraction.facade/box-chats@1" {
+		return serviceReply(v, "", DispatchError("unknown_service"))
+	}
+	switch v.Method {
+	case "Open":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOABoxChatsOpenArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeOpen(h, args)
+		return serviceReply(v, payload, err)
+	case "RetainChats":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOABoxChatsRetainChatsArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRetainChats(h, args)
+		return serviceReply(v, payload, err)
+	case "CallTool":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOABoxChatsCallToolArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeCallTool(h, args)
+		return serviceReply(v, payload, err)
+	case "Close":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOABoxChatsCloseArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeClose(h, args)
+		return serviceReply(v, payload, err)
+	default:
+		return serviceReply(v, "", DispatchError("unknown_method"))
+	}
+}
+func (d *BoxChatsDispatcher) invokeOpen(h BoxChats, args *oaBoxChatsOpenArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/box-chats@1", "Open", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result BoxChatReply
+	result, err = h.Open(args.ChatID)
+	if err != nil {
+		return
+	}
+	value := oaBoxChatsOpenResult{Value: result}
+	payload = Raw(encOABoxChatsOpenResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOABoxChatsOpenResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *BoxChatsDispatcher) invokeRetainChats(h BoxChats, args *oaBoxChatsRetainChatsArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/box-chats@1", "RetainChats", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result BoxChatsResult
+	result, err = h.RetainChats(args.Chats, args.Complete)
+	if err != nil {
+		return
+	}
+	value := oaBoxChatsRetainChatsResult{Value: result}
+	payload = Raw(encOABoxChatsRetainChatsResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOABoxChatsRetainChatsResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *BoxChatsDispatcher) invokeCallTool(h BoxChats, args *oaBoxChatsCallToolArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/box-chats@1", "CallTool", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result BoxChatReply
+	result, err = h.CallTool(args.Call)
+	if err != nil {
+		return
+	}
+	value := oaBoxChatsCallToolResult{Value: result}
+	payload = Raw(encOABoxChatsCallToolResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOABoxChatsCallToolResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *BoxChatsDispatcher) invokeClose(h BoxChats, args *oaBoxChatsCloseArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.facade/box-chats@1", "Close", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result BoxChatReply
+	result, err = h.Close(args.ChatID)
+	if err != nil {
+		return
+	}
+	value := oaBoxChatsCloseResult{Value: result}
+	payload = Raw(encOABoxChatsCloseResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOABoxChatsCloseResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+
 // NewIdempotencyKey returns a fresh key for the keyed methods of abstraction.facade/messages@1: 32 base64url characters from 24 random bytes.
 // Keep the key to retry the same request; a new operation needs a new key.
 func NewIdempotencyKey() (string, error) {
@@ -18085,3 +20783,33 @@ func DecodePageAt(in []byte,depth,limit int)(*Page,int,error){r:=&reader{buf:in,
 func EncodePageAt(v *Page,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encPage(nil,v,depth);if _,_,e:=DecodePageAt(out,depth,64);e!=nil{panic(e)};return out}
 func EncodePage(v *Page)[]byte{return append(EncodePageAt(v,0),"\n"...)}
 func DecodePage(in []byte)(*Page,error){v,n,e:=DecodePageAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeBoxChatCallAt(in []byte,depth,limit int)(*BoxChatCall,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeBoxChatCall();return v,r.pos,e}
+func EncodeBoxChatCallAt(v *BoxChatCall,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxChatCall(nil,v,depth);if _,_,e:=DecodeBoxChatCallAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeBoxChatCall(v *BoxChatCall)[]byte{return append(EncodeBoxChatCallAt(v,0),"\n"...)}
+func DecodeBoxChatCall(in []byte)(*BoxChatCall,error){v,n,e:=DecodeBoxChatCallAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeBoxChatReplyAt(in []byte,depth,limit int)(*BoxChatReply,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeBoxChatReply();return v,r.pos,e}
+func EncodeBoxChatReplyAt(v *BoxChatReply,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxChatReply(nil,v,depth);if _,_,e:=DecodeBoxChatReplyAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeBoxChatReply(v *BoxChatReply)[]byte{return append(EncodeBoxChatReplyAt(v,0),"\n"...)}
+func DecodeBoxChatReply(in []byte)(*BoxChatReply,error){v,n,e:=DecodeBoxChatReplyAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeBoxChatAt(in []byte,depth,limit int)(*BoxChat,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeBoxChat();return v,r.pos,e}
+func EncodeBoxChatAt(v *BoxChat,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxChat(nil,v,depth);if _,_,e:=DecodeBoxChatAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeBoxChat(v *BoxChat)[]byte{return append(EncodeBoxChatAt(v,0),"\n"...)}
+func DecodeBoxChat(in []byte)(*BoxChat,error){v,n,e:=DecodeBoxChatAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeBoxChatsResultAt(in []byte,depth,limit int)(*BoxChatsResult,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeBoxChatsResult();return v,r.pos,e}
+func EncodeBoxChatsResultAt(v *BoxChatsResult,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxChatsResult(nil,v,depth);if _,_,e:=DecodeBoxChatsResultAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeBoxChatsResult(v *BoxChatsResult)[]byte{return append(EncodeBoxChatsResultAt(v,0),"\n"...)}
+func DecodeBoxChatsResult(in []byte)(*BoxChatsResult,error){v,n,e:=DecodeBoxChatsResultAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeWakeRequestAt(in []byte,depth,limit int)(*WakeRequest,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeWakeRequest();return v,r.pos,e}
+func EncodeWakeRequestAt(v *WakeRequest,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encWakeRequest(nil,v,depth);if _,_,e:=DecodeWakeRequestAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeWakeRequest(v *WakeRequest)[]byte{return append(EncodeWakeRequestAt(v,0),"\n"...)}
+func DecodeWakeRequest(in []byte)(*WakeRequest,error){v,n,e:=DecodeWakeRequestAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeWakeResultAt(in []byte,depth,limit int)(*WakeResult,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeWakeResult();return v,r.pos,e}
+func EncodeWakeResultAt(v *WakeResult,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encWakeResult(nil,v,depth);if _,_,e:=DecodeWakeResultAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeWakeResult(v *WakeResult)[]byte{return append(EncodeWakeResultAt(v,0),"\n"...)}
+func DecodeWakeResult(in []byte)(*WakeResult,error){v,n,e:=DecodeWakeResultAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}

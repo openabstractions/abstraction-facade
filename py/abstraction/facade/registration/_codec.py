@@ -475,10 +475,10 @@ class RemoteFacet:
 @dataclasses.dataclass(kw_only=True)
 class HostRecipe:
     """Start the held manifest-owning image with at most64 literal arguments
-    of1..4096 bytes and a100..30000ms readiness budget. Runtime holds private
-    stdio using the existing OA length-framed carrier with MCP JSON-RPC bodies.
-    No payload becomes argv. Caller cancellation ends its wait; accepted work
-    retains its owner."""
+    of1..4096 bytes and a 100..30000 ms readiness deadline. Runtime holds
+    private stdio using the existing OA length-framed carrier with MCP JSON-RPC
+    bodies. No payload becomes argv. Caller cancellation ends its wait; accepted
+    work retains its owner."""
 
     arguments: list[str] = dataclasses.field(default_factory=list)
     readiness_deadline_ms: int = 0
@@ -503,11 +503,11 @@ class ActivationVerb:
 
 @dataclasses.dataclass(kw_only=True)
 class RequestedPermission:
-    """Untrusted declaration. The registered action selects its existing resource
-    profile/schema and actual input preparation owner. Unknown action/profile,
-    unsupported input or unavailable validation refuses registration. No
-    prepared resource, selector evidence, approval or grant is conveyed.
-    Sensitive requests require nonempty purpose."""
+    """The app's requested permissions. Registration grants nothing. The person's
+    Connect writes eligible requests as the app's own rules (FAC-C3). The
+    registered action selects its resource schema and actual input preparation
+    owner. Unknown actions, unsupported input and unavailable validation refuse
+    registration. Sensitive requests require nonempty purpose."""
 
     action: str = ""
     resource: bytes | str = ""
@@ -517,7 +517,7 @@ class RequestedPermission:
 @dataclasses.dataclass(kw_only=True)
 class NetworkRequirement:
     """At most64 unique lowercase hostnames, each1..253 bytes, validated by the
-    existing credential holder host grammar. No URL, port or wildcard. Use still
+    existing credentials host-name grammar. No URL, port or wildcard. Use still
     requires existing reach and credential policy."""
 
     hosts: list[str] = dataclasses.field(default_factory=list)
@@ -660,16 +660,43 @@ class PanelDeclaration:
 
 
 @dataclasses.dataclass(kw_only=True)
+class TestedVersions:
+    """The host program releases an integration was tested on (ruling 2026-12-12
+    adapters-out-of-runtime 3.3). Each bound is a version of dotted decimal
+    numbers, optionally followed by - and a suffix; versions compare number by
+    number, a missing number is zero, and a suffixed version sorts before its
+    bare number. Both bounds are inclusive and lowest is at most highest.
+    Registration refuses another spelling."""
+
+    lowest: str = ""
+    highest: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class AgentHost:
-    """An adopter's host pin. program is a clean relative path under the account's
-    local application data. signer is the vendor's P-06 Authenticode key,
+    """An adopter's host pin. package_family names a Windows MSIX host by its
+    package family name, found with the package matcher; program is then the
+    executable's path inside the package and signer the package's signer.
+    bundle_id names a macOS app bundle; program is then the executable's path
+    inside the bundle and signer the Developer ID team in abstraction-identity's
+    macOS signer form. A manifest sets at most one of the two; uninstall_key
+    applies only to a host named by path (ruling 2026-12-13 agent-roster
+    amendment 1). program is a clean relative path under the account's local
+    application data. signer is the vendor's P-06 Authenticode key,
     authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-    names the vendor's per-user uninstall entry. Reading a declaration grants
-    nothing."""
+    names the vendor's per-user uninstall entry. tested is the range of host
+    versions the integration was tested on; the integration publishes the
+    version it reads as property host_version of entity host in its connection
+    context. Outside tested, or with that version empty or absent, the
+    integration's features that read host internals show off_untested and the
+    runtime calls no wake. Reading a declaration grants nothing."""
 
     program: str = ""
     signer: str = ""
     uninstall_key: str = ""
+    tested: TestedVersions | None = None
+    package_family: str = ""
+    bundle_id: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -694,6 +721,27 @@ class BoxDeclaration:
 
 
 @dataclasses.dataclass(kw_only=True)
+class AgentWake:
+    """An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
+    3.4). The runtime wakes a closed chat of the app by calling the app's wake
+    activation verb with the chat's context and the message's pointer; the
+    integration starts or queues the host turn, and the woken turn is reply-only
+    on OA's tools. limits_host_tools declares that the woken turn also runs with
+    the host's own tools limited to reading and replying until the person allows
+    more. Wake is on, with the woken turn's host tools limited, when
+    limits_host_tools is true and the image carries current OA release signer
+    proof, and off otherwise. The person's application.message_full_tools rule
+    for a sending agent turns wake on for that sender with the host's tools
+    unlimited. The integration applies agent_host.tested to the installed host
+    version and answers unsupported with reason untested when it cannot keep the
+    limit. Only the runtime calls the wake verb. An app without wake has no
+    wake: messages to its closed chats wait, and the send answers
+    receiver_closed. A declaration grants nothing."""
+
+    limits_host_tools: bool = False
+
+
+@dataclasses.dataclass(kw_only=True)
 class PanelManifest:
     """The Panel manifest: a second signed document beside the application manifest
     (ruling 2026-11-27 panel-declarations ruling 0), the RCDATA resource
@@ -701,19 +749,23 @@ class PanelManifest:
     on macOS, read from the same held verified image. name equals the
     application manifest's name. settings declares the app's own configuration
     keys; panel declares its Panel sections. agent_host and box are adopter
-    declarations from ruling 2026-11-28 items 2.3 and 2.4. agent_host is the
-    program the person runs, which enrollment registers; box.host is the program
-    a box runs. ReadPanel omits these declarations without current held OA
-    release signer proof. An agent_host declaration also requires an agent
-    section. Keep covers both documents, and a change to either is a manifest
-    change. An image without it declares none of these members. A member a
-    runtime does not know is ignored with one log line and grants nothing."""
+    declarations from ruling 2026-11-28 items 2.3 and 2.4. wake declares that
+    the runtime may wake the app's closed chats through its wake activation verb
+    (ruling 2026-12-12 adapters-out-of-runtime 3.4); it requires an agent
+    section. agent_host is the program the person runs, which enrollment
+    registers; box.host is the program a box runs. ReadPanel omits these
+    declarations without current held OA release signer proof. An agent_host
+    declaration also requires an agent section. Keep covers both documents, and
+    a change to either is a manifest change. An image without it declares none
+    of these members. A member a runtime does not know is ignored with one log
+    line and grants nothing."""
 
     name: str = ""
     settings: list[SettingDeclaration] = dataclasses.field(default_factory=list)
     panel: PanelDeclaration | None = None
     agent_host: AgentHost | None = None
     box: BoxDeclaration | None = None
+    wake: AgentWake | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -2435,6 +2487,32 @@ def _write_panel_declaration(out, v, depth):
     out += b"}"
 
 
+def _write_tested_versions(out, v, depth):
+    if isinstance(v.lowest, str):
+        _size = len(v.lowest.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.lowest, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.lowest): raise Refusal("bad_value", 0)
+    if isinstance(v.highest, str):
+        _size = len(v.highest.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.highest, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.highest): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "lowest")
+    out += b": "
+    _esc(out, v.lowest)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "highest")
+    out += b": "
+    _esc(out, v.highest)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_agent_host(out, v, depth):
     if isinstance(v.program, str):
         _size = len(v.program.encode("utf-8", "surrogatepass"))
@@ -2448,6 +2526,14 @@ def _write_agent_host(out, v, depth):
         _size = len(v.uninstall_key.encode("utf-8", "surrogatepass"))
         if _size > 128: raise Refusal("bad_value", 0)
     if isinstance(v.uninstall_key, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.uninstall_key): raise Refusal("bad_value", 0)
+    if isinstance(v.package_family, str):
+        _size = len(v.package_family.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 128): raise Refusal("bad_value", 0)
+    if isinstance(v.package_family, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.package_family): raise Refusal("bad_value", 0)
+    if isinstance(v.bundle_id, str):
+        _size = len(v.bundle_id.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 255): raise Refusal("bad_value", 0)
+    if isinstance(v.bundle_id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.bundle_id): raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2467,6 +2553,27 @@ def _write_agent_host(out, v, depth):
         _esc(out, "uninstall_key")
         out += b": "
         _esc(out, v.uninstall_key)
+    if v.tested is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "tested")
+        out += b": "
+        _write_tested_versions(out, v.tested, depth + 1)
+    if v.package_family:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "package_family")
+        out += b": "
+        _esc(out, v.package_family)
+    if v.bundle_id:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "bundle_id")
+        out += b": "
+        _esc(out, v.bundle_id)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2520,6 +2627,18 @@ def _write_box_declaration(out, v, depth):
     out += b"}"
 
 
+def _write_agent_wake(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "limits_host_tools")
+    out += b": "
+    out += b"true" if v.limits_host_tools else b"false"
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_panel_manifest(out, v, depth):
     encoded_counter = _CompactEncodedCounter(len(out))
     if isinstance(v.name, str):
@@ -2567,6 +2686,14 @@ def _write_panel_manifest(out, v, depth):
         _esc(out, "box")
         out += b": "
         _write_box_declaration(out, v.box, depth + 1)
+    encoded_counter.check(out, 65536)
+    if v.wake is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "wake")
+        out += b": "
+        _write_agent_wake(out, v.wake, depth + 1)
     encoded_counter.check(out, 65536)
     out += b"\n"
     _pad(out, depth)
@@ -6143,6 +6270,60 @@ def _read_panel_declaration(r):
     return v
 
 
+def _read_tested_versions(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = TestedVersions()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "lowest":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.lowest = r.string()
+            elif key == "highest":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.highest = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.lowest.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.lowest): raise r.refuse("bad_value")
+    _size = len(v.highest.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.highest): raise r.refuse("bad_value")
+    return v
+
+
 def _read_agent_host(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -6178,6 +6359,21 @@ def _read_agent_host(r):
                     raise r.refuse("duplicate_field")
                 seen |= 4
                 v.uninstall_key = r.string()
+            elif key == "tested":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.tested = _read_tested_versions(r)
+            elif key == "package_family":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.package_family = r.string()
+            elif key == "bundle_id":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.bundle_id = r.string()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -6202,6 +6398,12 @@ def _read_agent_host(r):
     _size = len(v.uninstall_key.encode("utf-8", "surrogatepass"))
     if _size > 128: raise r.refuse("bad_value")
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.uninstall_key): raise r.refuse("bad_value")
+    _size = len(v.package_family.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 128): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.package_family): raise r.refuse("bad_value")
+    _size = len(v.bundle_id.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 255): raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.bundle_id): raise r.refuse("bad_value")
     return v
 
 
@@ -6309,6 +6511,49 @@ def _read_box_declaration(r):
     return v
 
 
+def _read_agent_wake(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = AgentWake()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "limits_host_tools":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.limits_host_tools = r.boolean()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_panel_manifest(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -6355,6 +6600,11 @@ def _read_panel_manifest(r):
                     raise r.refuse("duplicate_field")
                 seen |= 16
                 v.box = _read_box_declaration(r)
+            elif key == "wake":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.wake = _read_agent_wake(r)
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -8306,9 +8556,11 @@ _JSON_RECORDS = {
     PanelPane: (_write_panel_pane, _read_panel_pane),
     PanelSection: (_write_panel_section, _read_panel_section),
     PanelDeclaration: (_write_panel_declaration, _read_panel_declaration),
+    TestedVersions: (_write_tested_versions, _read_tested_versions),
     AgentHost: (_write_agent_host, _read_agent_host),
     BoxWidening: (_write_box_widening, _read_box_widening),
     BoxDeclaration: (_write_box_declaration, _read_box_declaration),
+    AgentWake: (_write_agent_wake, _read_agent_wake),
     PanelManifest: (_write_panel_manifest, _read_panel_manifest),
     Manifest: (_write_manifest, _read_manifest),
     ApplicationFacet: (_write_application_facet, _read_application_facet),
@@ -8697,10 +8949,12 @@ _SERVICE_RECORDS = {
     "PanelPane": (PanelPane, [("bundle", "string", "never"), ("sha256", "string", "never"), ("api", "string", "never"), ]),
     "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ]),
     "PanelDeclaration": (PanelDeclaration, [("sections", "list<PanelSection>", "never"), ]),
-    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ]),
+    "TestedVersions": (TestedVersions, [("lowest", "string", "never"), ("highest", "string", "never"), ]),
+    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ]),
     "BoxWidening": (BoxWidening, [("kind", "string", "never"), ("reason", "string", "never"), ]),
     "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ]),
-    "PanelManifest": (PanelManifest, [("name", "string", "never"), ("settings", "list<SettingDeclaration>", "zero"), ("panel", "PanelDeclaration", "absent"), ("agent_host", "AgentHost", "absent"), ("box", "BoxDeclaration", "absent"), ]),
+    "AgentWake": (AgentWake, [("limits_host_tools", "bool", "never"), ]),
+    "PanelManifest": (PanelManifest, [("name", "string", "never"), ("settings", "list<SettingDeclaration>", "zero"), ("panel", "PanelDeclaration", "absent"), ("agent_host", "AgentHost", "absent"), ("box", "BoxDeclaration", "absent"), ("wake", "AgentWake", "absent"), ]),
     "Manifest": (Manifest, [("version", "string", "never"), ("name", "string", "never"), ("title", "string", "never"), ("description", "string", "never"), ("offers", "OAImported7", "never"), ("host", "HostRecipe", "never"), ("script_host", "bool", "never"), ("requests", "list<RequestedPermission>", "never"), ("network", "NetworkRequirement", "never"), ("needs", "Needs", "never"), ("purpose", "string", "never"), ("verbs", "list<ActivationVerb>", "never"), ("choosers", "Choosers", "absent"), ]),
     "ApplicationFacet": (ApplicationFacet, [("name", "string", "never"), ("manifest", "Manifest", "never"), ]),
     "RegistrationSpec": (RegistrationSpec, [("program", "string", "never"), ("providers", "list<ProviderFacet>", "never"), ("servers", "list<ServerFacet>", "never"), ("remotes", "list<RemoteFacet>", "never"), ("applications", "list<ApplicationFacet>", "never"), ]),
@@ -8853,7 +9107,7 @@ class RegistryV3:
         expected-revision argument is transmitted. Revalidate operator/native
         image/publisher/manifest and entire spec before one atomic
         epoch/revision commit. Source is derived from actual
-        installation/operator/self context. A declaration grants no ungoverned
+        installation/operator/self context. A registration grants no ungoverned
         rights. Unsupported facets return unsupported before effects."""
         raise NotImplementedError
 
@@ -9403,10 +9657,12 @@ _NAMED_RECORDS = {
     "PanelPane": (PanelPane, [("bundle", "string", "never"), ("sha256", "string", "never"), ("api", "string", "never"), ]),
     "PanelSection": (PanelSection, [("id", "string", "never"), ("title", "string", "never"), ("kind", "enum", "never"), ("context", "string", "zero"), ("keys", "list<string>", "zero"), ("setup", "bool", "zero"), ("pane", "PanelPane", "absent"), ("inputs", "list<PanelInput>", "zero"), ("commands", "list<string>", "zero"), ]),
     "PanelDeclaration": (PanelDeclaration, [("sections", "list<PanelSection>", "never"), ]),
-    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ]),
+    "TestedVersions": (TestedVersions, [("lowest", "string", "never"), ("highest", "string", "never"), ]),
+    "AgentHost": (AgentHost, [("program", "string", "never"), ("signer", "string", "never"), ("uninstall_key", "string", "zero"), ("tested", "TestedVersions", "absent"), ("package_family", "string", "zero"), ("bundle_id", "string", "zero"), ]),
     "BoxWidening": (BoxWidening, [("kind", "string", "never"), ("reason", "string", "never"), ]),
     "BoxDeclaration": (BoxDeclaration, [("widenings", "list<BoxWidening>", "never"), ("host", "AgentHost", "absent"), ]),
-    "PanelManifest": (PanelManifest, [("name", "string", "never"), ("settings", "list<SettingDeclaration>", "zero"), ("panel", "PanelDeclaration", "absent"), ("agent_host", "AgentHost", "absent"), ("box", "BoxDeclaration", "absent"), ]),
+    "AgentWake": (AgentWake, [("limits_host_tools", "bool", "never"), ]),
+    "PanelManifest": (PanelManifest, [("name", "string", "never"), ("settings", "list<SettingDeclaration>", "zero"), ("panel", "PanelDeclaration", "absent"), ("agent_host", "AgentHost", "absent"), ("box", "BoxDeclaration", "absent"), ("wake", "AgentWake", "absent"), ]),
     "Manifest": (Manifest, [("version", "string", "never"), ("name", "string", "never"), ("title", "string", "never"), ("description", "string", "never"), ("offers", "OAImported7", "never"), ("host", "HostRecipe", "never"), ("script_host", "bool", "never"), ("requests", "list<RequestedPermission>", "never"), ("network", "NetworkRequirement", "never"), ("needs", "Needs", "never"), ("purpose", "string", "never"), ("verbs", "list<ActivationVerb>", "never"), ("choosers", "Choosers", "absent"), ]),
     "ApplicationFacet": (ApplicationFacet, [("name", "string", "never"), ("manifest", "Manifest", "never"), ]),
     "RegistrationSpec": (RegistrationSpec, [("program", "string", "never"), ("providers", "list<ProviderFacet>", "never"), ("servers", "list<ServerFacet>", "never"), ("remotes", "list<RemoteFacet>", "never"), ("applications", "list<ApplicationFacet>", "never"), ]),
@@ -9582,6 +9838,10 @@ def _check_panel_declaration(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("PanelDeclaration", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_tested_versions(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("TestedVersions", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_agent_host(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("AgentHost", v, depth, min(limit, _DEPTH_LIMIT))
 
@@ -9592,6 +9852,10 @@ def _check_box_widening(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_box_declaration(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("BoxDeclaration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_agent_wake(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("AgentWake", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_panel_manifest(v, depth=0, limit=_DEPTH_LIMIT):
@@ -10595,6 +10859,41 @@ def decode_panel_declaration(data):
     return v
 
 
+def _decode_tested_versions_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_tested_versions(r)
+    return v, r.pos
+
+
+def _encode_tested_versions_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_tested_versions(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_tested_versions(out, v, depth)
+    _decode_tested_versions_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_tested_versions(v):
+    return _encode_tested_versions_at(v, 0) + "\n".encode()
+
+
+def decode_tested_versions(data):
+    v, n = _decode_tested_versions_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 def _decode_agent_host_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -10692,6 +10991,41 @@ def encode_box_declaration(v):
 
 def decode_box_declaration(data):
     v, n = _decode_box_declaration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_agent_wake_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_agent_wake(r)
+    return v, r.pos
+
+
+def _encode_agent_wake_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_agent_wake(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_agent_wake(out, v, depth)
+    _decode_agent_wake_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_agent_wake(v):
+    return _encode_agent_wake_at(v, 0) + "\n".encode()
+
+
+def decode_agent_wake(data):
+    v, n = _decode_agent_wake_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

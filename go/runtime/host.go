@@ -163,6 +163,10 @@ type Options struct {
 	// QuestionResponderAdmission checks the bound responder before Asks reads
 	// the Book. Responder-wait uses QuestionResponderWait instead.
 	QuestionResponderAdmission func(context.Context, *identity.Peer) error
+	// QuestionResponderRefusal names responder callers refused by identity
+	// alone, before the rights preparation runs. Its second argument says
+	// whether the call is a responder wait.
+	QuestionResponderRefusal func(*identity.Peer, bool) bool
 	// QuestionChoiceResponder checks an enrolled assistant answering a
 	// shared ordinary choice (asks ASK-R9). Nil keeps those methods refused.
 	QuestionChoiceResponder asksservice.AuthorizeChoiceResponder
@@ -253,6 +257,9 @@ type Options struct {
 	// JobResultLinked hears each name LinkResult makes (JOB-A17); nil
 	// hears nothing. It must return at once.
 	JobResultLinked func(acceptanceprovider.ResultLinked)
+	// JobResultHeld is asked, before a linked result is collected, whether
+	// another owner still holds the file at its path; nil holds nothing.
+	JobResultHeld func(path string) bool
 	// JobMethodPolicy may narrow access per generated method after caller
 	// authorization. Nil retains same-owner Program-proven access plus JobPolicy.
 	// It supplies no rights-service lookup by itself.
@@ -345,12 +352,21 @@ func (h *Host) OfferDownload(ctx context.Context, call *listen.FramedCall, key s
 
 // CollectJobTmp delegates one explicit pass to the already-open Job provider.
 // It starts no provider and schedules no maintenance; the serve runtime calls
-// it once a day with the current tmp_max_retention.
+// it at start and after work ends, with the current tmp_max_retention.
 func (h *Host) CollectJobTmp(ctx context.Context, now time.Time, maxRetention time.Duration) ([]acceptanceprovider.TmpRemoval, error) {
 	if h == nil || h.jobs == nil || h.jobs.provider == nil {
 		return nil, nil
 	}
 	return h.jobs.collectTmp(ctx, now, maxRetention)
+}
+
+// OnJobEnded gives the already-open Job provider a function told each time
+// its executor ends an operation. A host without Jobs tells nobody.
+func (h *Host) OnJobEnded(ended func()) {
+	if h == nil || h.jobs == nil || h.jobs.provider == nil {
+		return
+	}
+	h.jobs.provider.SetOnEnded(ended)
 }
 
 // CollectJobPartials delegates one explicit partial-only pass to the
@@ -594,6 +610,7 @@ func Listen(options Options) (*Host, error) {
 			h.jobs.onError = options.OnError
 			h.jobs.provider.SetErrorReporter(options.OnError)
 			h.jobs.provider.SetResultLinked(options.JobResultLinked)
+			h.jobs.provider.SetResultHeld(options.JobResultHeld)
 			if options.JobOfferRequestLookup != nil {
 				options.JobOfferRequestLookup(h.jobs.provider.AcceptedOfferRequest)
 			}
@@ -755,6 +772,11 @@ func Listen(options Options) (*Host, error) {
 			}
 			if options.RightsPolicy != nil && options.RightsPolicy.RefreshMetaHolder != nil && (options.QuestionResponder != nil || options.QuestionChoiceResponder != nil || options.QuestionAnsweringRequest != nil) {
 				if err := h.questions.EnableResponderPreparation(options.RightsPolicy.PrepareMetaHolderContext); err != nil {
+					return nil, errors.Join(err, h.Close())
+				}
+			}
+			if options.QuestionResponderRefusal != nil {
+				if err := h.questions.EnableResponderRefusal(options.QuestionResponderRefusal); err != nil {
 					return nil, errors.Join(err, h.Close())
 				}
 			}

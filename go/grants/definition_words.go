@@ -34,7 +34,7 @@ func definitionQuote(value string) string { return "“" + value + "”" }
 // (asks ASK-R10) says about the right it asks for, beside the Panel's
 // warning, which lists the classes it answers and those that stay with the
 // person.
-const EnrollmentDisclosure = "Passwords and keys, spending money, new apps, network sharing, deleting your files, OpenAbstractions itself and anything marked sensitive always come to you. An answer to an app's choice cannot be undone. It ends after 30 days without an answer; review it and stop it in the OpenAbstractions Panel."
+const EnrollmentDisclosure = "Passwords and keys, spending money, new apps, network sharing, deleting your files, OpenAbstractions itself and anything marked sensitive always come to you. An answer to an app's choice cannot be undone. Review it and stop it in the OpenAbstractions Panel."
 
 // FirstUseRefuseInterval is how long a person's refusal of a first-use
 // question stands before the same refusal asks again (asks ASK-R2). A plain

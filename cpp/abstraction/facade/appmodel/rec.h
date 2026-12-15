@@ -311,6 +311,11 @@ inline constexpr std::string_view kOpenHandleStateOpened = "opened";
 inline constexpr std::string_view kOpenHandleStateExpired = "expired";
 inline constexpr std::string_view kOpenHandleStateRefused = "refused";
 
+inline const std::vector<std::string> kListedApplicationStateNames = {"disabled", "not_permitted", "unavailable"};
+inline constexpr std::string_view kListedApplicationStateDisabled = "disabled";
+inline constexpr std::string_view kListedApplicationStateNotPermitted = "not_permitted";
+inline constexpr std::string_view kListedApplicationStateUnavailable = "unavailable";
+
 inline const std::vector<std::string> kVersions = {"appmodel@1"};
 
 inline const std::vector<std::string> kExtensions = {"collection_delta", "undo", "proposal", "async", "by_person", "detail"};
@@ -487,7 +492,7 @@ struct ChangeBatch {
     std::string reason;
 };
 
-// B9. One named operation the application declares (FAC-M9). name is
+// B9. One named command the application declares (FAC-M9). name is
 // <kind>.<verb>, 3..128 bytes, each part 1..64 bytes of a-z 0-9 _ starting with
 // a letter, and its kind part names a declared kind. title and description are
 // untrusted application text of 1..256 and 0..4096 bytes. class is exactly one
@@ -673,13 +678,14 @@ struct CommandDeclaration {
     std::vector<DeclaredCommand> commands;
 };
 
-// The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists
-// every application for which the caller's subject holds a read permit, and for
-// a kept agent each application it may open, by name and title with no
-// instances; it raises no question. application names one application, the name
-// of resource app:<name>: the listing then holds that application alone, an
-// unregistered name answers not_found, and naming one with no stored rule
-// raises its first-use question.
+// The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists by
+// name and title each registered application whose application.read the
+// caller's subject holds, with live instances where it also holds command.read
+// and a state otherwise, and for a kept agent each application it may open; it
+// raises no question. application names one application, the name of resource
+// app:<name>: the listing then holds that application alone, an unregistered
+// name answers not_found, and naming one with no stored rule raises its
+// first-use question.
 struct ApplicationsQuery {
     std::string application;
 };
@@ -746,19 +752,31 @@ struct OpenHandle {
     std::string reason;
 };
 
+// The state of one listed application that shows no instances (FAC-M22).
+// application names an entry of the same listing. The state grants nothing.
+struct ListedState {
+    std::string application;
+    std::string state;
+};
+
 // The answer of oa_applications_describe (FAC-M22). open is present exactly
 // when the listing DescribeOpen answers has outcome page. page lists at most 64
-// applications in name order: those whose command.read the caller's subject is
-// permitted and, for a kept agent, those it may open, shown with name and title
-// and no instances (FAC-M22). A query naming one application answers not_found,
-// not_permitted or refused for it with no applications and a reason. Other
-// outcomes carry no applications and a reason.
+// applications in name order: each registered application whose
+// application.read the caller's subject is permitted, with live instances for
+// those whose command.read it is permitted, and for a kept agent each
+// application it may open. An entry without instances for another cause appears
+// in states with that cause: a disabled application, one the caller may not
+// read, and one the gateway could not check. A kept agent sees an application
+// it may open with its open_verbs (FAC-M22). A query naming one application
+// answers not_found, not_permitted or refused for it with no applications and a
+// reason. Other outcomes carry no applications and a reason.
 struct ApplicationListing {
     ReadingOutcome outcome{};
     std::vector<ListedApplication> applications;
     std::string reason;
     std::vector<ApplicationOpenVerbs> open_verbs;
     std::optional<OpenHandle> open;
+    std::vector<ListedState> states;
 };
 
 // The arguments of oa_applications_commands_list (FAC-M32): one application and
@@ -1047,6 +1065,7 @@ inline void enc_listed_application(std::string&, const ListedApplication&, int);
 inline void enc_listed_open_verb(std::string&, const ListedOpenVerb&, int);
 inline void enc_application_open_verbs(std::string&, const ApplicationOpenVerbs&, int);
 inline void enc_open_handle(std::string&, const OpenHandle&, int);
+inline void enc_listed_state(std::string&, const ListedState&, int);
 inline void enc_application_listing(std::string&, const ApplicationListing&, int);
 inline void enc_commands_query(std::string&, const CommandsQuery&, int);
 inline void enc_command_listing(std::string&, const CommandListing&, int);
@@ -2030,9 +2049,30 @@ inline void enc_open_handle(std::string& out, const OpenHandle& v, int depth) {
     out += '}';
 }
 
+inline void enc_listed_state(std::string& out, const ListedState& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "application");
+    out += ": ";
+    esc(out, v.application);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "state");
+    out += ": ";
+    esc(out, v.state);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_application_listing(std::string& out, const ApplicationListing& v, int depth) {
     CompactEncodedCounter encoded_counter(out.size());
     if (const auto n = static_cast<std::uint64_t>(v.open_verbs.size()); n != 0 && (n < 1ULL || n > 64ULL)) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.states.size()); n != 0 && (n < 1ULL || n > 64ULL)) throw Refusal("bad_value",0);
     if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
     out += '{';
     out += '\n';
@@ -2071,6 +2111,15 @@ inline void enc_application_listing(std::string& out, const ApplicationListing& 
         esc(out, "open");
         out += ": ";
         enc_open_handle(out, *v.open, depth + 1);
+    }
+    encoded_counter.check(out, 1048576);
+    if (!v.states.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "states");
+        out += ": ";
+        enc_list<ListedState>(out, v.states, depth + 1, enc_listed_state);
     }
     encoded_counter.check(out, 1048576);
     out += '\n';
@@ -2872,6 +2921,7 @@ inline ListedApplication decode_listed_application(Reader& r);
 inline ListedOpenVerb decode_listed_open_verb(Reader& r);
 inline ApplicationOpenVerbs decode_application_open_verbs(Reader& r);
 inline OpenHandle decode_open_handle(Reader& r);
+inline ListedState decode_listed_state(Reader& r);
 inline ApplicationListing decode_application_listing(Reader& r);
 inline CommandsQuery decode_commands_query(Reader& r);
 inline CommandListing decode_command_listing(Reader& r);
@@ -4404,6 +4454,49 @@ inline OpenHandle decode_open_handle(Reader& r) {
     return v;
 }
 
+inline ListedState decode_listed_state(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    ListedState v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "application") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.application = r.str();
+            } else if (key == "state") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.state = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline ApplicationListing decode_application_listing(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     check_encoded_size(r, 1048576);
@@ -4443,6 +4536,10 @@ inline ApplicationListing decode_application_listing(Reader& r) {
                 if (seen & 16u) r.refuse("duplicate_field");
                 seen |= 16u;
                 v.open = decode_open_handle(r);
+            } else if (key == "states") {
+                if (seen & 32u) r.refuse("duplicate_field");
+                seen |= 32u;
+                v.states = decode_list<ListedState>(r, decode_listed_state);
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -4457,6 +4554,7 @@ inline ApplicationListing decode_application_listing(Reader& r) {
     --r.depth;
     if ((seen & 7u) != 7u) r.refuse("missing_field");
     if (const auto n = static_cast<std::uint64_t>(v.open_verbs.size()); n != 0 && (n < 1ULL || n > 64ULL)) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.states.size()); n != 0 && (n < 1ULL || n > 64ULL)) r.refuse("bad_value");
     if (wire_outcome) {
         const auto parsed = parse_reading_outcome(*wire_outcome);
         if (!parsed) r.refuse("bad_enum");
@@ -5371,6 +5469,21 @@ template <> inline OpenHandle from_json<OpenHandle>(std::string_view data) {
     return v;
 }
 
+inline std::string to_json(const ListedState& v) {
+    std::string out;
+    detail::enc_listed_state(out, v, 0);
+    return out;
+}
+
+template <> inline ListedState from_json<ListedState>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    ListedState v = detail::decode_listed_state(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const ApplicationListing& v) {
     std::string out;
     detail::enc_application_listing(out, v, 0);
@@ -5704,6 +5817,13 @@ inline std::string encode_open_handle_at(const OpenHandle& v,int depth){detail::
 }  // namespace detail
 inline std::string encode_open_handle(const OpenHandle& v){return detail::encode_open_handle_at(v,0)+"\n";}
 inline OpenHandle decode_open_handle(std::string_view in){std::size_t n=0;auto v=detail::decode_open_handle_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline ListedState decode_listed_state_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_listed_state(r);consumed=r.pos;return v;}
+inline std::string encode_listed_state_at(const ListedState& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_listed_state(out,v,depth);std::size_t n=0;decode_listed_state_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_listed_state(const ListedState& v){return detail::encode_listed_state_at(v,0)+"\n";}
+inline ListedState decode_listed_state(std::string_view in){std::size_t n=0;auto v=detail::decode_listed_state_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline ApplicationListing decode_application_listing_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_application_listing(r);consumed=r.pos;return v;}

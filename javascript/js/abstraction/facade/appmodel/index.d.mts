@@ -15,17 +15,22 @@ export interface ApplicationCause {
 
 // The answer of oa_applications_describe (FAC-M22). open is present exactly
 // when the listing DescribeOpen answers has outcome page. page lists at most 64
-// applications in name order: those whose command.read the caller's subject is
-// permitted and, for a kept agent, those it may open, shown with name and title
-// and no instances (FAC-M22). A query naming one application answers not_found,
-// not_permitted or refused for it with no applications and a reason. Other
-// outcomes carry no applications and a reason.
+// applications in name order: each registered application whose
+// application.read the caller's subject is permitted, with live instances for
+// those whose command.read it is permitted, and for a kept agent each
+// application it may open. An entry without instances for another cause appears
+// in states with that cause: a disabled application, one the caller may not
+// read, and one the gateway could not check. A kept agent sees an application
+// it may open with its open_verbs (FAC-M22). A query naming one application
+// answers not_found, not_permitted or refused for it with no applications and a
+// reason. Other outcomes carry no applications and a reason.
 export interface ApplicationListing {
   outcome: ReadingOutcome;
   applications: ListedApplication[];
   reason: string;
   openVerbs: ApplicationOpenVerbs[];
   open: OpenHandle | null;
+  states: ListedState[];
 }
 
 // Open metadata for one visible application in ApplicationListing.
@@ -34,13 +39,14 @@ export interface ApplicationOpenVerbs {
   verbs: ListedOpenVerb[];
 }
 
-// The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists
-// every application for which the caller's subject holds a read permit, and for
-// a kept agent each application it may open, by name and title with no
-// instances; it raises no question. application names one application, the name
-// of resource app:<name>: the listing then holds that application alone, an
-// unregistered name answers not_found, and naming one with no stored rule
-// raises its first-use question.
+// The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists by
+// name and title each registered application whose application.read the
+// caller's subject holds, with live instances where it also holds command.read
+// and a state otherwise, and for a kept agent each application it may open; it
+// raises no question. application names one application, the name of resource
+// app:<name>: the listing then holds that application alone, an unregistered
+// name answers not_found, and naming one with no stored rule raises its
+// first-use question.
 export interface ApplicationsQuery {
   application: string;
 }
@@ -207,7 +213,7 @@ export interface CommandResult {
   idempotencyKey: string;
 }
 
-// B9. One named operation the application declares (FAC-M9). name is
+// B9. One named command the application declares (FAC-M9). name is
 // <kind>.<verb>, 3..128 bytes, each part 1..64 bytes of a-z 0-9 _ starting with
 // a letter, and its kind part names a declared kind. title and description are
 // untrusted application text of 1..256 and 0..4096 bytes. class is exactly one
@@ -510,6 +516,7 @@ export interface JsonRecords {
   ListedOpenVerb: ListedOpenVerb;
   ApplicationOpenVerbs: ApplicationOpenVerbs;
   OpenHandle: OpenHandle;
+  ListedState: ListedState;
   ApplicationListing: ApplicationListing;
   CommandsQuery: CommandsQuery;
   CommandListing: CommandListing;
@@ -549,6 +556,9 @@ export interface ListedApplication {
   instances: ListedInstance[];
 }
 
+export type ListedApplicationState = (typeof ListedApplicationState)[keyof typeof ListedApplicationState];
+export declare const ListedApplicationState: Readonly<{ Disabled: "disabled"; NotPermitted: "not_permitted"; Unavailable: "unavailable" }>;
+
 // One live instance of an application (FAC-M22): its applications@2 instance
 // handle, the contract it serves, abstraction.facade/appmodel@1, and at most 32
 // contexts with their current revisions, the most recently used first. An
@@ -570,6 +580,13 @@ export interface ListedOpenVerb {
   name: string;
   description: string;
   inputSchema: string | Uint8Array;
+}
+
+// The state of one listed application that shows no instances (FAC-M22).
+// application names an entry of the same listing. The state grants nothing.
+export interface ListedState {
+  application: string;
+  state: ListedApplicationState | (string & {});
 }
 
 // The state of one open whose question outlived its call (architect ruling
@@ -721,6 +738,8 @@ export declare function decodeListedInstance(data: Uint8Array): ListedInstance;
 
 export declare function decodeListedOpenVerb(data: Uint8Array): ListedOpenVerb;
 
+export declare function decodeListedState(data: Uint8Array): ListedState;
+
 export declare function decodeOpenHandle(data: Uint8Array): OpenHandle;
 
 export declare function decodeOpenHandleQuery(data: Uint8Array): OpenHandleQuery;
@@ -798,6 +817,8 @@ export declare function encodeListedApplication(v: ListedApplication): Uint8Arra
 export declare function encodeListedInstance(v: ListedInstance): Uint8Array;
 
 export declare function encodeListedOpenVerb(v: ListedOpenVerb): Uint8Array;
+
+export declare function encodeListedState(v: ListedState): Uint8Array;
 
 export declare function encodeOpenHandle(v: OpenHandle): Uint8Array;
 
@@ -882,6 +903,8 @@ export declare function newListedApplication(): ListedApplication;
 export declare function newListedInstance(): ListedInstance;
 
 export declare function newListedOpenVerb(): ListedOpenVerb;
+
+export declare function newListedState(): ListedState;
 
 export declare function newOpenHandle(): OpenHandle;
 

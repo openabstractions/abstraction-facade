@@ -167,6 +167,14 @@ class UndeliveredReason(_StrEnum):
     RECEIVER_GONE = "receiver_gone"
 
 
+class WakeBlocked(_StrEnum):
+    HELPER_UNSIGNED = "helper_unsigned"
+    HELPER_OTHER_PUBLISHER = "helper_other_publisher"
+    HELPER_MISSING = "helper_missing"
+    WAKE_FAILED = "wake_failed"
+    WAKE_UNSUPPORTED = "wake_unsupported"
+
+
 class DeliveryObservationOutcome(_StrEnum):
     OBSERVED = "observed"
     UNKNOWN = "unknown"
@@ -220,6 +228,33 @@ class ChatMode(_StrEnum):
     READ_ONLY = "read_only"
     DEFAULT = "default"
     ACCEPT_EDITS = "accept_edits"
+
+
+class BoxChatOutcome(_StrEnum):
+    ANSWERED = "answered"
+    NOT_CONNECTED = "not_connected"
+    CONNECT_PENDING = "connect_pending"
+    FORBIDDEN = "forbidden"
+    UNAVAILABLE = "unavailable"
+    INVALID = "invalid"
+
+
+class BoxChatsOutcome(_StrEnum):
+    PAGE = "page"
+    FORBIDDEN = "forbidden"
+    UNAVAILABLE = "unavailable"
+    INVALID = "invalid"
+    EXHAUSTED = "exhausted"
+    UNKNOWN = "unknown"
+
+
+class WakeOutcome(_StrEnum):
+    ACCEPTED = "accepted"
+    UNSUPPORTED = "unsupported"
+    NOT_FOUND = "not_found"
+    UNAVAILABLE = "unavailable"
+    INVALID = "invalid"
+    FORBIDDEN = "forbidden"
 
 
 class ServiceErrorCode(_StrEnum):
@@ -416,6 +451,7 @@ class SendResult:
     context: str = ""
     chat_title: str = ""
     loop_replies: int = 0
+    wake_blocked: WakeBlocked | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -574,11 +610,14 @@ class Inbox:
     native inbox; queued has no live inbox and messages wait until the session
     opens it; starts_on_question has no live inbox and a question starts or
     wakes the session. watching keeps its meaning. reach grants no authority and
-    proves no delivery. hints appear only on conflict/ambiguous_receiver
-    choices: last_exchanged marks the chat that last sent a message to, or
-    received one from, the sending chat; last_typed marks the chat the person
-    last typed in, only when that signal is established. At most one row carries
-    each hint. Hints are shown, never acted on."""
+    proves no delivery. hints appear only on conflict/ambiguous_receiver and
+    invalid/chat_required choices: last_exchanged marks the chat that last sent
+    a message to, or received one from, the sending chat; last_typed marks the
+    chat the person last typed in, only when that signal is established. At most
+    one row carries each hint. Hints are shown, never acted on.
+    last_exchanged_unix_ms is when this chat last exchanged a message with the
+    calling chat; it is display data, absent when they never exchanged one, and
+    a send still names its chat."""
 
     program: str = ""
     context: str = ""
@@ -590,6 +629,8 @@ class Inbox:
     chat_title: str = ""
     mine: bool | None = None
     hints: list[str] = dataclasses.field(default_factory=list)
+    last_exchanged_unix_ms: int = 0
+    wake_blocked: WakeBlocked | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -676,10 +717,10 @@ class InboxPage:
     semantic row fields and runtime epoch; foreign or changed semantic snapshot
     is gap. last_seen_unix_ms is observation telemetry excluded from snapshot
     identity; returned rows carry fresh observed last_seen_unix_ms. Rights
-    outage returns unavailable with no partial page. A local listing returns the
-    caller's own rows and the chats the caller has a thread with; every other
-    reachable chat is counted per program in other_chats on the first page, with
-    no title or context."""
+    outage returns unavailable with no partial page. A local listing returns
+    every chat of the programs the caller may message, by program, title and
+    context, each with last_exchanged_unix_ms when it exchanged a message with
+    the caller. other_chats stays empty on a local listing."""
 
     outcome: Outcome | None = None
     cursor: str = ""
@@ -692,8 +733,12 @@ class InboxPage:
 @dataclasses.dataclass(kw_only=True)
 class Header:
     """delivery, undelivered and count occur only on the sender outgoing delivery
-    events. delivered proves the receiving inbox acknowledged its body page,
-    never processing. undelivered is terminal non-delivery with a display
+    events. When the person allows a held send, the sender gets one queued
+    event, without notify_delivered; every other success event needs
+    notify_delivered. That queued event and every undelivered event wake the
+    sender's chat as an incoming note does; their text is OA's own and carries
+    no peer text. delivered proves the receiving inbox acknowledged its body
+    page, never processing. undelivered is terminal non-delivery with a display
     reason; count is the number of outcomes represented. Local message_id
     identifies the original acceptance; paired reference qualifies it with the
     owner peer. Delivery is independent of a question TaskState. Sanitized
@@ -797,6 +842,78 @@ class Page:
 
 
 @dataclasses.dataclass(kw_only=True)
+class BoxChatCall:
+    """One messages tool call from a chat the box already opened. chat_id is the
+    host program's chat. helper names the helper instance Open started for that
+    chat; a call aimed at a helper that has since ended is refused. It grants
+    nothing. arguments is the tool's JSON object."""
+
+    chat_id: str = ""
+    helper: str = ""
+    tool: str = ""
+    arguments: bytes | str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class BoxChatReply:
+    """An answered Open sets helper, the name of the helper instance it started for
+    the chat. An answered CallTool holds the helper's MCP tool result in result.
+    Other outcomes and operations hold {} and no helper."""
+
+    outcome: BoxChatOutcome | None = None
+    result: bytes | str = ""
+    message: str = ""
+    helper: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class BoxChat:
+    """One host chat in the box's roster, with its untrusted display title."""
+
+    chat_id: str = ""
+    title: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class BoxChatsResult:
+    """page reports the box's roster size and the number of chats this call
+    retired. unknown: retirement settlement is pending; the same call may be
+    repeated."""
+
+    outcome: BoxChatsOutcome | None = None
+    retained: int = 0
+    retired: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
+class WakeRequest:
+    """A message waits in a chat that is not reading its mailbox. context is the
+    chat's mailbox, the context InboxOpenChat returned; it decides which chat is
+    meant. pointer is the wake key of that message in that chat, the value
+    TurnWake takes as wake. The integration starts the new turn so that its
+    first messages call is TurnWake with it, which marks the turn as woken, and
+    the turn then reads the message. chat is the chat as the agent program last
+    reported it through InboxOpenChat, given so the integration can find and
+    resume that chat; it is data, and no field of it names a program, argument
+    or permission. limit_host_tools true: the turn must run with the agent
+    program's own tools limited to reading and replying until the person allows
+    more through RequestFullTools."""
+
+    context: str = ""
+    pointer: str = ""
+    chat: ChatBinding = dataclasses.field(default_factory=ChatBinding)
+    limit_host_tools: bool = False
+
+
+@dataclasses.dataclass(kw_only=True)
+class WakeResult:
+    """reason is one of the words its outcome lists, or empty."""
+
+    outcome: WakeOutcome | None = None
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class EndpointRefusalDetail:
     """The one refusal record every OA service carries beside a refusing outcome
     (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
@@ -807,9 +924,10 @@ class EndpointRefusalDetail:
     <owner>/<name>; question the pending question's id; credential the
     credential's name; retry_after_ms the earliest useful retry in milliseconds,
     omitted when zero. Stop asking is denied with ask none. Current carriers
-    include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-    config.thrift, messages.thrift, registration.thrift and inference.thrift.
-    Other services adopt it in their scheduled versions."""
+    include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+    declared in config.thrift, messages.thrift, registration.thrift,
+    inference.thrift and models.thrift. Other services adopt it in their
+    scheduled versions."""
 
     source: EndpointRefusalSource | str = ""
     decision: EndpointRefusalDecision | None = None
@@ -998,6 +1116,27 @@ class _MessagesPersonTurnArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _BoxChatsOpenArguments:
+    chat_id: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class _BoxChatsRetainChatsArguments:
+    chats: list[BoxChat] = dataclasses.field(default_factory=list)
+    complete: bool = False
+
+
+@dataclasses.dataclass(kw_only=True)
+class _BoxChatsCallToolArguments:
+    call: BoxChatCall = dataclasses.field(default_factory=BoxChatCall)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _BoxChatsCloseArguments:
+    chat_id: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ServiceFrame:
     version: int = 0
     service: str = ""
@@ -1109,6 +1248,26 @@ class _MessagesTurnWakeResult:
 @dataclasses.dataclass(kw_only=True)
 class _MessagesPersonTurnResult:
     value: TurnWakeResult = dataclasses.field(default_factory=TurnWakeResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _BoxChatsOpenResult:
+    value: BoxChatReply = dataclasses.field(default_factory=BoxChatReply)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _BoxChatsRetainChatsResult:
+    value: BoxChatsResult = dataclasses.field(default_factory=BoxChatsResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _BoxChatsCallToolResult:
+    value: BoxChatReply = dataclasses.field(default_factory=BoxChatReply)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _BoxChatsCloseResult:
+    value: BoxChatReply = dataclasses.field(default_factory=BoxChatReply)
 
 
 def _write_observe_delivery_result(out, v, depth):
@@ -1476,6 +1635,9 @@ def _write_send_result(out, v, depth):
     if type(v.loop_replies) is not int: raise Refusal("wrong_type", 0)
     if v.loop_replies < 0 or v.loop_replies > 1000: raise Refusal("bad_value", 0)
     _closed_enum(Outcome, v.outcome)
+    if v.wake_blocked is not None:
+        if not isinstance(v.wake_blocked, str):
+            raise Refusal("wrong_type", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -1561,6 +1723,13 @@ def _write_send_result(out, v, depth):
         _esc(out, "loop_replies")
         out += b": "
         _num(out, v.loop_replies)
+    if v.wake_blocked is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "wake_blocked")
+        out += b": "
+        _esc(out, v.wake_blocked)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2020,6 +2189,9 @@ def _write_inbox(out, v, depth):
             if isinstance(oa_element, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in oa_element): raise Refusal("bad_value", 0)
     if v.reach is not None:
         _closed_enum(InboxReach, v.reach)
+    if v.wake_blocked is not None:
+        if not isinstance(v.wake_blocked, str):
+            raise Refusal("wrong_type", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2084,6 +2256,20 @@ def _write_inbox(out, v, depth):
         _esc(out, "hints")
         out += b": "
         _strs(out, v.hints, depth + 1)
+    if v.last_exchanged_unix_ms != 0:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "last_exchanged_unix_ms")
+        out += b": "
+        _num(out, v.last_exchanged_unix_ms)
+    if v.wake_blocked is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "wake_blocked")
+        out += b": "
+        _esc(out, v.wake_blocked)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2739,6 +2925,209 @@ def _write_page(out, v, depth):
         _esc(out, "oldest_wake")
         out += b": "
         _esc(out, v.oldest_wake)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_chat_call(out, v, depth):
+    if isinstance(v.chat_id, str):
+        _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.chat_id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.chat_id): raise Refusal("bad_value", 0)
+    if isinstance(v.helper, str):
+        _size = len(v.helper.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.helper, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.helper): raise Refusal("bad_value", 0)
+    if isinstance(v.tool, str):
+        _size = len(v.tool.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.tool, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.tool): raise Refusal("bad_value", 0)
+    if isinstance(v.arguments, (str, bytes, bytearray)):
+        _size = len(v.arguments.encode("utf-8", "surrogatepass") if isinstance(v.arguments, str) else v.arguments)
+        if _size < 2 or _size > 262144: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "chat_id")
+    out += b": "
+    _esc(out, v.chat_id)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "helper")
+    out += b": "
+    _esc(out, v.helper)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "tool")
+    out += b": "
+    _esc(out, v.tool)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "arguments")
+    out += b": "
+    _raw(out, v.arguments, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_chat_reply(out, v, depth):
+    if isinstance(v.result, (str, bytes, bytearray)):
+        _size = len(v.result.encode("utf-8", "surrogatepass") if isinstance(v.result, str) else v.result)
+        if _size < 2 or _size > 983040: raise Refusal("bad_value", 0)
+    if isinstance(v.message, str):
+        _size = len(v.message.encode("utf-8", "surrogatepass"))
+        if _size > 1024: raise Refusal("bad_value", 0)
+    if isinstance(v.message, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.message): raise Refusal("bad_value", 0)
+    if isinstance(v.helper, str):
+        _size = len(v.helper.encode("utf-8", "surrogatepass"))
+        if _size != 0 and (_size < 1 or _size > 64): raise Refusal("bad_value", 0)
+    if isinstance(v.helper, str) and not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.helper): raise Refusal("bad_value", 0)
+    _closed_enum(BoxChatOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "result")
+    out += b": "
+    _raw(out, v.result, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "message")
+    out += b": "
+    _esc(out, v.message)
+    if v.helper:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "helper")
+        out += b": "
+        _esc(out, v.helper)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_chat(out, v, depth):
+    if isinstance(v.chat_id, str):
+        _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.chat_id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.chat_id): raise Refusal("bad_value", 0)
+    if isinstance(v.title, str):
+        _size = len(v.title.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "chat_id")
+    out += b": "
+    _esc(out, v.chat_id)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "title")
+    out += b": "
+    _esc(out, v.title)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_box_chats_result(out, v, depth):
+    if type(v.retained) is not int: raise Refusal("wrong_type", 0)
+    if v.retained < 0 or v.retained > 512: raise Refusal("bad_value", 0)
+    if type(v.retired) is not int: raise Refusal("wrong_type", 0)
+    if v.retired < 0 or v.retired > 512: raise Refusal("bad_value", 0)
+    _closed_enum(BoxChatsOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "retained")
+    out += b": "
+    _num(out, v.retained)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "retired")
+    out += b": "
+    _num(out, v.retired)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_wake_request(out, v, depth):
+    if isinstance(v.context, str):
+        _size = len(v.context.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.context, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.context): raise Refusal("bad_value", 0)
+    if isinstance(v.pointer, str):
+        _size = len(v.pointer.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.pointer, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.pointer): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "context")
+    out += b": "
+    _esc(out, v.context)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "pointer")
+    out += b": "
+    _esc(out, v.pointer)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "chat")
+    out += b": "
+    _write_chat_binding(out, v.chat, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "limit_host_tools")
+    out += b": "
+    out += b"true" if v.limit_host_tools else b"false"
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_wake_result(out, v, depth):
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and not all(c in "abcdefghijklmnopqrstuvwxyz0123456789_.:-" for c in v.reason): raise Refusal("bad_value", 0)
+    _closed_enum(WakeOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -3553,6 +3942,71 @@ def _write_oa_messages_person_turn_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_box_chats_open_arguments(out, v, depth):
+    if isinstance(v.chat_id, str):
+        _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.chat_id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.chat_id): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "chat_id")
+    out += b": "
+    _esc(out, v.chat_id)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_box_chats_retain_chats_arguments(out, v, depth):
+    if isinstance(v.chats, list):
+        _size = len(v.chats)
+        if _size > 512: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "chats")
+    out += b": "
+    _write_list(out, v.chats, depth + 1, _write_box_chat)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "complete")
+    out += b": "
+    out += b"true" if v.complete else b"false"
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_box_chats_call_tool_arguments(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "call")
+    out += b": "
+    _write_box_chat_call(out, v.call, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_box_chats_close_arguments(out, v, depth):
+    if isinstance(v.chat_id, str):
+        _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.chat_id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.chat_id): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "chat_id")
+    out += b": "
+    _esc(out, v.chat_id)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_service_frame(out, v, depth):
     if v.timeout_ms is not None and type(v.timeout_ms) is not int: raise Refusal("wrong_type", 0)
     if v.timeout_ms is not None and not (-9223372036854775808 <= v.timeout_ms <= 9223372036854775807): raise Refusal("number_spelling", 0)
@@ -3857,6 +4311,54 @@ def _write_oa_messages_person_turn_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_turn_wake_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_box_chats_open_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_box_chat_reply(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_box_chats_retain_chats_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_box_chats_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_box_chats_call_tool_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_box_chat_reply(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_box_chats_close_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_box_chat_reply(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4940,6 +5442,11 @@ def _read_send_result(r):
                     raise r.refuse("duplicate_field")
                 seen |= 4096
                 v.loop_replies = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "wake_blocked":
+                if seen & 8192:
+                    raise r.refuse("duplicate_field")
+                seen |= 8192
+                v.wake_blocked = r.string()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -4974,6 +5481,8 @@ def _read_send_result(r):
         v.outcome = Outcome(v.outcome)
     except ValueError:
         raise r.refuse("bad_enum") from None
+    if v.wake_blocked is not None:
+        v.wake_blocked = _open_enum(WakeBlocked, v.wake_blocked)
     return v
 
 
@@ -5704,6 +6213,16 @@ def _read_inbox(r):
                     raise r.refuse("duplicate_field")
                 seen |= 512
                 v.hints = r.str_list()
+            elif key == "last_exchanged_unix_ms":
+                if seen & 1024:
+                    raise r.refuse("duplicate_field")
+                seen |= 1024
+                v.last_exchanged_unix_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "wake_blocked":
+                if seen & 2048:
+                    raise r.refuse("duplicate_field")
+                seen |= 2048
+                v.wake_blocked = r.string()
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -5746,6 +6265,8 @@ def _read_inbox(r):
             v.reach = InboxReach(v.reach)
         except ValueError:
             raise r.refuse("bad_enum") from None
+    if v.wake_blocked is not None:
+        v.wake_blocked = _open_enum(WakeBlocked, v.wake_blocked)
     return v
 
 
@@ -6617,6 +7138,364 @@ def _read_page(r):
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.oldest_wake): raise r.refuse("bad_value")
     try:
         v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_box_chat_call(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxChatCall()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "chat_id":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.chat_id = r.string()
+            elif key == "helper":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.helper = r.string()
+            elif key == "tool":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.tool = r.string()
+            elif key == "arguments":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.arguments = r.raw_value()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.chat_id): raise r.refuse("bad_value")
+    _size = len(v.helper.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.helper): raise r.refuse("bad_value")
+    _size = len(v.tool.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.tool): raise r.refuse("bad_value")
+    _size = len(v.arguments.encode("utf-8", "surrogatepass") if isinstance(v.arguments, str) else v.arguments)
+    if _size < 2 or _size > 262144: raise r.refuse("bad_value")
+    return v
+
+
+def _read_box_chat_reply(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxChatReply()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "result":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.result = r.raw_value()
+            elif key == "message":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.message = r.string()
+            elif key == "helper":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.helper = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.result.encode("utf-8", "surrogatepass") if isinstance(v.result, str) else v.result)
+    if _size < 2 or _size > 983040: raise r.refuse("bad_value")
+    _size = len(v.message.encode("utf-8", "surrogatepass"))
+    if _size > 1024: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.message): raise r.refuse("bad_value")
+    _size = len(v.helper.encode("utf-8", "surrogatepass"))
+    if _size != 0 and (_size < 1 or _size > 64): raise r.refuse("bad_value")
+    if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-" for c in v.helper): raise r.refuse("bad_value")
+    try:
+        v.outcome = BoxChatOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_box_chat(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxChat()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "chat_id":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.chat_id = r.string()
+            elif key == "title":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.title = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.chat_id): raise r.refuse("bad_value")
+    _size = len(v.title.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    return v
+
+
+def _read_box_chats_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = BoxChatsResult()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "retained":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.retained = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "retired":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.retired = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    if v.retained < 0 or v.retained > 512: raise r.refuse("bad_value")
+    if v.retired < 0 or v.retired > 512: raise r.refuse("bad_value")
+    try:
+        v.outcome = BoxChatsOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_wake_request(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = WakeRequest()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "context":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.context = r.string()
+            elif key == "pointer":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.pointer = r.string()
+            elif key == "chat":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.chat = _read_chat_binding(r)
+            elif key == "limit_host_tools":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.limit_host_tools = r.boolean()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.context.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.context): raise r.refuse("bad_value")
+    _size = len(v.pointer.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.pointer): raise r.refuse("bad_value")
+    return v
+
+
+def _read_wake_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = WakeResult()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "reason":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if not all(c in "abcdefghijklmnopqrstuvwxyz0123456789_.:-" for c in v.reason): raise r.refuse("bad_value")
+    try:
+        v.outcome = WakeOutcome(v.outcome)
     except ValueError:
         raise r.refuse("bad_enum") from None
     return v
@@ -7956,6 +8835,175 @@ def _read_oa_messages_person_turn_arguments(r):
     return v
 
 
+def _read_oa_box_chats_open_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _BoxChatsOpenArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "chat_id":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.chat_id = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.chat_id): raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_box_chats_retain_chats_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _BoxChatsRetainChatsArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "chats":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.chats = _read_list(r, _read_box_chat)
+            elif key == "complete":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.complete = r.boolean()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.chats)
+    if _size > 512: raise r.refuse("bad_value")
+    return v
+
+
+def _read_oa_box_chats_call_tool_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _BoxChatsCallToolArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "call":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.call = _read_box_chat_call(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_box_chats_close_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _BoxChatsCloseArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "chat_id":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.chat_id = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.chat_id.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.chat_id): raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_service_frame(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -8820,6 +9868,162 @@ def _read_oa_messages_person_turn_result(r):
     return v
 
 
+def _read_oa_box_chats_open_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _BoxChatsOpenResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_box_chat_reply(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_box_chats_retain_chats_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _BoxChatsRetainChatsResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_box_chats_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_box_chats_call_tool_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _BoxChatsCallToolResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_box_chat_reply(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_box_chats_close_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _BoxChatsCloseResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_box_chat_reply(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def decode(data):
     r = _Reader(bytes(data))
     r.ws()
@@ -8861,6 +10065,12 @@ _JSON_RECORDS = {
     Header: (_write_header, _read_header),
     Message: (_write_message, _read_message),
     Page: (_write_page, _read_page),
+    BoxChatCall: (_write_box_chat_call, _read_box_chat_call),
+    BoxChatReply: (_write_box_chat_reply, _read_box_chat_reply),
+    BoxChat: (_write_box_chat, _read_box_chat),
+    BoxChatsResult: (_write_box_chats_result, _read_box_chats_result),
+    WakeRequest: (_write_wake_request, _read_wake_request),
+    WakeResult: (_write_wake_result, _read_wake_result),
     EndpointRefusalDetail: (_write_endpoint_refusal_detail, _read_endpoint_refusal_detail),
     EndpointProducerCheck: (_write_endpoint_producer_check, _read_endpoint_producer_check),
     EndpointServiceState: (_write_endpoint_service_state, _read_endpoint_service_state),
@@ -9006,6 +10216,14 @@ def _service_check(kind, value, depth=0):
                 _service_check(field_kind, item, depth + 1)
     if not valid:
         raise Refusal("wrong_type", 0)
+
+def service_name(frame):
+    """Validate envelope/version for routing; dispatchers validate typed arguments."""
+    value = _service_decode(_read_oa_service_frame, frame)
+    if value.version != 1:
+        raise DispatchError("unknown_version")
+    return value.service
+
 
 
 class ServiceError(Exception):
@@ -9220,7 +10438,7 @@ _SERVICE_RECORDS = {
     "InboxQuery": (InboxQuery, [("cursor", "string", "never"), ("peer_key", "string", "zero"), ("pairing_epoch", "string", "zero"), ("receiver", "string", "zero"), ]),
     "SendRequest": (SendRequest, [("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("body", "string", "never"), ("idempotency_key", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("withdraw", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("peer_key", "string", "zero"), ("origin", "OriginClaim", "absent"), ("reply_reference", "MessageRef", "absent"), ("withdraw_reference", "MessageRef", "absent"), ("pairing_epoch", "string", "zero"), ("notify_delivered", "bool", "absent"), ]),
     "ChatSendRequest": (ChatSendRequest, [("request", "SendRequest", "never"), ("return_context", "string", "never"), ]),
-    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ]),
+    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
     "PrepareRequest": (PrepareRequest, [("receiver", "string", "never"), ("body", "string", "never"), ("context", "string", "zero"), ("kind", "enum", "absent"), ("subject", "string", "zero"), ("ttl_ms", "i64", "zero"), ("answer_within_ms", "i64", "zero"), ("context_title", "string", "zero"), ]),
     "PrepareResult": (PrepareResult, [("outcome", "enum", "never"), ("send_request", "SendRequest", "absent"), ("reason", "string", "zero"), ("choices", "list<Inbox>", "zero"), ("chat_title", "string", "zero"), ]),
     "StopResult": (StopResult, [("outcome", "enum", "never"), ("reason", "string", "zero"), ]),
@@ -9231,7 +10449,7 @@ _SERVICE_RECORDS = {
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
     "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
     "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
-    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ]),
+    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ("last_exchanged_unix_ms", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
     "LoopStop": (LoopStop, [("conversation", "string", "never"), ("id", "string", "never"), ("stopped_at_unix_ms", "i64", "never"), ]),
@@ -9243,6 +10461,12 @@ _SERVICE_RECORDS = {
     "Header": (Header, [("message_id", "string", "never"), ("from_", "string", "never"), ("from_context", "string", "never"), ("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("context_id", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("task_state", "enum", "absent"), ("refused", "bool", "never"), ("reference", "MessageRef", "absent"), ("remote_origin", "RemoteOrigin", "absent"), ("reply_reference", "MessageRef", "absent"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ("count", "i64", "absent"), ]),
     "Message": (Message, [("header", "Header", "never"), ("idempotency_key", "string", "never"), ("body", "string", "never"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("revision", "string", "never"), ("messages", "list<Message>", "never"), ("headers", "list<Header>", "never"), ("pending_until_unix_ms", "i64", "zero"), ("reply_until_unix_ms", "i64", "zero"), ("wake", "string", "zero"), ("unread", "i64", "absent"), ("pending_questions", "i64", "absent"), ("oldest_unread_unix_ms", "i64", "absent"), ("newest_unread_unix_ms", "i64", "absent"), ("awaited_replies", "i64", "absent"), ("oldest_wake", "string", "zero"), ]),
+    "BoxChatCall": (BoxChatCall, [("chat_id", "string", "never"), ("helper", "string", "never"), ("tool", "string", "never"), ("arguments", "json", "never"), ]),
+    "BoxChatReply": (BoxChatReply, [("outcome", "enum", "never"), ("result", "json", "never"), ("message", "string", "never"), ("helper", "string", "zero"), ]),
+    "BoxChat": (BoxChat, [("chat_id", "string", "never"), ("title", "string", "never"), ]),
+    "BoxChatsResult": (BoxChatsResult, [("outcome", "enum", "never"), ("retained", "i64", "never"), ("retired", "i64", "never"), ]),
+    "WakeRequest": (WakeRequest, [("context", "string", "never"), ("pointer", "string", "never"), ("chat", "ChatBinding", "never"), ("limit_host_tools", "bool", "never"), ]),
+    "WakeResult": (WakeResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
     "EndpointRefusalDetail": (EndpointRefusalDetail, [("source", "enum", "never"), ("decision", "enum", "never"), ("ask", "enum", "never"), ("action", "string", "absent"), ("question", "string", "absent"), ("credential", "string", "absent"), ("retry_after_ms", "i64", "zero"), ]),
     "EndpointProducerCheck": (EndpointProducerCheck, [("kind", "string", "never"), ("copy", "string", "never"), ("state", "enum", "never"), ("reason", "string", "never"), ("checked", "string", "never"), ]),
     "EndpointServiceState": (EndpointServiceState, [("service", "string", "never"), ("readiness", "enum", "never"), ("reason", "string", "never"), ("guarantees", "list<string>", "never"), ("capabilities", "map<string,string>", "never"), ("definition_hash", "string", "never"), ]),
@@ -9266,6 +10490,10 @@ _SERVICE_RECORDS = {
     "OAMessagesRequestFullToolsArguments": (_MessagesRequestFullToolsArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("request", "FullToolsRequest", "never"), ]),
     "OAMessagesTurnWakeArguments": (_MessagesTurnWakeArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ("wake", "string", "never"), ]),
     "OAMessagesPersonTurnArguments": (_MessagesPersonTurnArguments, [("instance", "string", "never"), ("source_context", "string", "never"), ]),
+    "OABoxChatsOpenArguments": (_BoxChatsOpenArguments, [("chat_id", "string", "never"), ]),
+    "OABoxChatsRetainChatsArguments": (_BoxChatsRetainChatsArguments, [("chats", "list<BoxChat>", "never"), ("complete", "bool", "never"), ]),
+    "OABoxChatsCallToolArguments": (_BoxChatsCallToolArguments, [("call", "BoxChatCall", "never"), ]),
+    "OABoxChatsCloseArguments": (_BoxChatsCloseArguments, [("chat_id", "string", "never"), ]),
     "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ("timeout_ms", "i64", "absent"), ]),
     "OAServiceReply": (_ServiceReply, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("ok", "bool", "never"), ("payload", "json", "never"), ]),
     "OAServiceError": (_ServiceError, [("code", "string", "never"), ("message", "string", "never"), ]),
@@ -9287,6 +10515,10 @@ _SERVICE_RECORDS = {
     "OAMessagesRequestFullToolsResult": (_MessagesRequestFullToolsResult, [("value", "FullToolsResult", "never"), ]),
     "OAMessagesTurnWakeResult": (_MessagesTurnWakeResult, [("value", "TurnWakeResult", "never"), ]),
     "OAMessagesPersonTurnResult": (_MessagesPersonTurnResult, [("value", "TurnWakeResult", "never"), ]),
+    "OABoxChatsOpenResult": (_BoxChatsOpenResult, [("value", "BoxChatReply", "never"), ]),
+    "OABoxChatsRetainChatsResult": (_BoxChatsRetainChatsResult, [("value", "BoxChatsResult", "never"), ]),
+    "OABoxChatsCallToolResult": (_BoxChatsCallToolResult, [("value", "BoxChatReply", "never"), ]),
+    "OABoxChatsCloseResult": (_BoxChatsCloseResult, [("value", "BoxChatReply", "never"), ]),
 }
 
 
@@ -9374,24 +10606,26 @@ class Messages:
         return route separately. Header.from_context and replies use that sealed
         route. No body ownership, permission or automatic retry is added. A new
         occurrence cannot reconcile or impersonate the original source
-        occurrence. Remote callers cannot invoke this operation."""
+        occurrence. Remote callers cannot invoke this method."""
         raise NotImplementedError
 
     def prepare(self, instance: str, source_context: str, request: PrepareRequest) -> PrepareResult:
         """Current native owning inbox admission and existing filtered discovery
         select one exact authorized receiver/context. Missing or hidden
-        destinations refuse; ambiguity is conflict/ambiguous_receiver. Without
-        context or context_title, exactly one live inbox of the authorized local
-        program is selected; two or more return conflict/ambiguous_receiver with
-        those live chats as choices, at most 8, most recently opened first,
-        titles cut to 60 characters, with hints, and nothing selected. With no
-        live inbox, return unavailable/no_reachable_chat. An explicit context
-        selects that exact chat, with any supplied context_title checked against
-        it. A title without context may return conflict/ambiguous_receiver with
-        at most 8 choices and titles cut to 60 characters. Service chooses one
-        fresh idempotency key and absolute deadlines under existing
-        question/note bounds. Preparation sends nothing and grants nothing.
-        Natural aliases remain adopter display projection."""
+        destinations refuse; ambiguity is conflict/ambiguous_receiver. A send
+        names its chat: a context from a listing or a choice, or a context_title
+        that matches exactly one chat. A receiver alone selects nothing, with
+        one chat or several: it returns invalid/chat_required with the program's
+        known, unretired chats as choices, at most 8, most recently exchanged
+        with the calling chat first, then by latest activity, titles cut to 60
+        characters, with hints and last_exchanged_unix_ms. With no known chat,
+        return unavailable/no_reachable_chat. An explicit context selects that
+        exact chat, with any supplied context_title checked against it. A title
+        without context may return conflict/ambiguous_receiver with at most 8
+        choices and titles cut to 60 characters. Service chooses one fresh
+        idempotency key and absolute deadlines under existing question/note
+        bounds. Preparation sends nothing and grants nothing. Natural aliases
+        remain adopter display projection."""
         raise NotImplementedError
 
     def reply(self, instance: str, source_context: str, message_id: str, body: str) -> SendResult:
@@ -9408,7 +10642,7 @@ class Messages:
         custody remains unknown. No second store, outbox, permission or
         automatic retry. Paired return delegates existing
         permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward
-        this local operation."""
+        this local method."""
         raise NotImplementedError
 
     def inbox_open(self, instance: str, context: str, status: str) -> InboxChange:
@@ -9430,7 +10664,7 @@ class Messages:
         once after separate source permission; the runtime derives origin
         claims. Remote admission requires empty instance, intended local
         peer_key and origin, authorizes only authenticated remote:<SPKI>, and
-        never forwards. Inbox/body/person operations remain local. Exact
+        never forwards. Inbox, body and person methods remain local. Exact
         receiver consent is person-only. Canonical key lookup precedes limits,
         including remote namespace partitioning. Remote quotas aggregate by peer
         and receiver. References grant no authority. A remote reply is a new
@@ -9464,8 +10698,7 @@ class Messages:
         acknowledgment, presence, inbox, agent enrollment or gateway tool.
         Remote receiving never exposes this method. InboxesForPerson and
         StopForPerson share this operator check. ObserveDelivery serves
-        authenticated source peers. The other methods remain kept-agent
-        operations."""
+        authenticated source peers. The other methods serve kept agents only."""
         raise NotImplementedError
 
     def stop_for_person(self, message_id: str) -> StopResult:
@@ -10131,6 +11364,214 @@ class MessagesDispatcher:
         return payload
 
 
+class BoxChats:
+    """The runtime's box chats listener, at the endpoint a box's guest data names
+    as {oa.box_chats.endpoint}. Every call requires the person's account and the
+    proven root process of a kept box whose app's signed declaration names
+    box.host; the proof names that one process by its process identity, because
+    every process in the box can reach the endpoint. The helper is the app's own
+    enrolled image; every call it makes is decided for app:<name>."""
+
+    def open(self, chat_id: str) -> BoxChatReply:
+        """Opens the box app's own enrolled helper image for one host chat. The
+        runtime derives the app, box and session from the caller, starts the
+        helper outside the box in its own job with arguments and variables it
+        writes, the chat only as OA_BOX_CHAT_ID, and keeps the chat in the box's
+        roster under application.message_retain. Past the box's cap of live
+        helpers it answers unavailable."""
+        raise NotImplementedError
+
+    def retain_chats(self, chats: list[BoxChat], complete: bool) -> BoxChatsResult:
+        """Reconciles the box's own roster under application.message_retain. A
+        complete set retires absent chats and settles their queued messages as
+        receiver_gone."""
+        raise NotImplementedError
+
+    def call_tool(self, call: BoxChatCall) -> BoxChatReply:
+        """Runs one messages tool on the helper Open started for the same box,
+        session and chat. Only the messages tools of abstraction-facade
+        CONTRACT.md, section Agent integrations, cross: oa_messages_inbox_open,
+        oa_messages_inboxes_list, oa_messages_prepare, oa_messages_reply,
+        oa_messages_request_access, oa_messages_request_full_tools,
+        oa_messages_send, oa_messages_wait and oa_messages_watch. Any other
+        tool, and a chat of another box, app or session, answers forbidden. The
+        call ends when the caller ends it."""
+        raise NotImplementedError
+
+    def close(self, chat_id: str) -> BoxChatReply:
+        """Ends the chat's helper. A chat with no helper answers answered."""
+        raise NotImplementedError
+
+
+class BoxChatsClient(BoxChats):
+    """Calls abstraction.facade/box-chats@1 through a transport that exchanges frames."""
+
+    def __init__(self, transport):
+        self._transport = transport
+
+    def open(self, chat_id: str) -> BoxChatReply:
+        _service_check("string", chat_id)
+        _args = _BoxChatsOpenArguments()
+        _args.chat_id = chat_id
+        _arguments = _service_encode(_write_oa_box_chats_open_arguments, _args, 1)
+        _service_decode(_read_oa_box_chats_open_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/box-chats@1", "Open", _arguments), "abstraction.facade/box-chats@1", "Open")
+        _result = _service_decode(_read_oa_box_chats_open_result, _payload, 1)
+        return _result.value
+
+    def retain_chats(self, chats: list[BoxChat], complete: bool) -> BoxChatsResult:
+        _service_check("list<BoxChat>", chats)
+        _service_check("bool", complete)
+        _args = _BoxChatsRetainChatsArguments()
+        _args.chats = chats
+        _args.complete = complete
+        _arguments = _service_encode(_write_oa_box_chats_retain_chats_arguments, _args, 1)
+        _service_decode(_read_oa_box_chats_retain_chats_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/box-chats@1", "RetainChats", _arguments), "abstraction.facade/box-chats@1", "RetainChats")
+        _result = _service_decode(_read_oa_box_chats_retain_chats_result, _payload, 1)
+        return _result.value
+
+    def call_tool(self, call: BoxChatCall) -> BoxChatReply:
+        _service_check("BoxChatCall", call)
+        _args = _BoxChatsCallToolArguments()
+        _args.call = call
+        _arguments = _service_encode(_write_oa_box_chats_call_tool_arguments, _args, 1)
+        _service_decode(_read_oa_box_chats_call_tool_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/box-chats@1", "CallTool", _arguments), "abstraction.facade/box-chats@1", "CallTool")
+        _result = _service_decode(_read_oa_box_chats_call_tool_result, _payload, 1)
+        return _result.value
+
+    def close(self, chat_id: str) -> BoxChatReply:
+        _service_check("string", chat_id)
+        _args = _BoxChatsCloseArguments()
+        _args.chat_id = chat_id
+        _arguments = _service_encode(_write_oa_box_chats_close_arguments, _args, 1)
+        _service_decode(_read_oa_box_chats_close_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/box-chats@1", "Close", _arguments), "abstraction.facade/box-chats@1", "Close")
+        _result = _service_decode(_read_oa_box_chats_close_result, _payload, 1)
+        return _result.value
+
+
+class BoxChatsDispatcher:
+    """Answers abstraction.facade/box-chats@1 frames with handler, an object with BoxChats's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.facade/box-chats@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.facade/box-chats@1", True, ""
+        ok, why = ready()
+        return "abstraction.facade/box-chats@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.facade/box-chats@1":
+            raise DispatchError("unknown_service")
+        if request.method == "Open":
+            raise DispatchError("wrong_mode")
+        if request.method == "RetainChats":
+            raise DispatchError("wrong_mode")
+        if request.method == "CallTool":
+            raise DispatchError("wrong_mode")
+        if request.method == "Close":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.facade/box-chats@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Open":
+                args = _service_decode(_read_oa_box_chats_open_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_open(args))
+            if request.method == "RetainChats":
+                args = _service_decode(_read_oa_box_chats_retain_chats_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_retain_chats(args))
+            if request.method == "CallTool":
+                args = _service_decode(_read_oa_box_chats_call_tool_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_call_tool(args))
+            if request.method == "Close":
+                args = _service_decode(_read_oa_box_chats_close_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_close(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_open(self, args):
+        try:
+            result = self.handler.open(args.chat_id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/box-chats@1", "Open")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_BoxChatsOpenResult, _write_oa_box_chats_open_result, _read_oa_box_chats_open_result, "BoxChatReply", result)
+        return payload
+
+    def _invoke_retain_chats(self, args):
+        try:
+            result = self.handler.retain_chats(args.chats, args.complete)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/box-chats@1", "RetainChats")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_BoxChatsRetainChatsResult, _write_oa_box_chats_retain_chats_result, _read_oa_box_chats_retain_chats_result, "BoxChatsResult", result)
+        return payload
+
+    def _invoke_call_tool(self, args):
+        try:
+            result = self.handler.call_tool(args.call)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/box-chats@1", "CallTool")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_BoxChatsCallToolResult, _write_oa_box_chats_call_tool_result, _read_oa_box_chats_call_tool_result, "BoxChatReply", result)
+        return payload
+
+    def _invoke_close(self, args):
+        try:
+            result = self.handler.close(args.chat_id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/box-chats@1", "Close")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_BoxChatsCloseResult, _write_oa_box_chats_close_result, _read_oa_box_chats_close_result, "BoxChatReply", result)
+        return payload
+
+
 def new_idempotency_key():
     """A fresh key for the keyed methods of abstraction.facade/messages@1: 32 base64url characters from 24 random bytes.
 
@@ -10177,7 +11618,7 @@ _NAMED_RECORDS = {
     "InboxQuery": (InboxQuery, [("cursor", "string", "never"), ("peer_key", "string", "zero"), ("pairing_epoch", "string", "zero"), ("receiver", "string", "zero"), ]),
     "SendRequest": (SendRequest, [("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("body", "string", "never"), ("idempotency_key", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("withdraw", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("peer_key", "string", "zero"), ("origin", "OriginClaim", "absent"), ("reply_reference", "MessageRef", "absent"), ("withdraw_reference", "MessageRef", "absent"), ("pairing_epoch", "string", "zero"), ("notify_delivered", "bool", "absent"), ]),
     "ChatSendRequest": (ChatSendRequest, [("request", "SendRequest", "never"), ("return_context", "string", "never"), ]),
-    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ]),
+    "SendResult": (SendResult, [("outcome", "enum", "never"), ("message_id", "string", "never"), ("context_id", "string", "never"), ("receiver_watching", "bool", "never"), ("awaiting_permission", "bool", "never"), ("retry_after_ms", "i64", "never"), ("reference", "MessageRef", "absent"), ("reason", "string", "zero"), ("refused", "bool", "zero"), ("refusal", "OAImported0", "absent"), ("context", "string", "zero"), ("chat_title", "string", "zero"), ("loop_replies", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
     "PrepareRequest": (PrepareRequest, [("receiver", "string", "never"), ("body", "string", "never"), ("context", "string", "zero"), ("kind", "enum", "absent"), ("subject", "string", "zero"), ("ttl_ms", "i64", "zero"), ("answer_within_ms", "i64", "zero"), ("context_title", "string", "zero"), ]),
     "PrepareResult": (PrepareResult, [("outcome", "enum", "never"), ("send_request", "SendRequest", "absent"), ("reason", "string", "zero"), ("choices", "list<Inbox>", "zero"), ("chat_title", "string", "zero"), ]),
     "StopResult": (StopResult, [("outcome", "enum", "never"), ("reason", "string", "zero"), ]),
@@ -10188,7 +11629,7 @@ _NAMED_RECORDS = {
     "ChatBinding": (ChatBinding, [("chat_id", "string", "never"), ("chat_title", "string", "zero"), ("source_instance", "string", "zero"), ("launch", "ChatLaunch", "absent"), ]),
     "InboxChange": (InboxChange, [("outcome", "enum", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
     "ChatInboxChange": (ChatInboxChange, [("outcome", "enum", "never"), ("context", "string", "never"), ("revision", "string", "never"), ("holder", "string", "never"), ("opened_unix_ms", "i64", "never"), ]),
-    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ]),
+    "Inbox": (Inbox, [("program", "string", "never"), ("context", "string", "never"), ("status", "string", "never"), ("revision", "string", "never"), ("watching", "bool", "never"), ("last_seen_unix_ms", "i64", "never"), ("reach", "enum", "absent"), ("chat_title", "string", "zero"), ("mine", "bool", "absent"), ("hints", "list<string>", "zero"), ("last_exchanged_unix_ms", "i64", "zero"), ("wake_blocked", "enum", "absent"), ]),
     "AgentApplication": (AgentApplication, [("program", "string", "never"), ("title", "string", "never"), ]),
     "ProgramChats": (ProgramChats, [("program", "string", "never"), ("chats", "i32", "never"), ]),
     "LoopStop": (LoopStop, [("conversation", "string", "never"), ("id", "string", "never"), ("stopped_at_unix_ms", "i64", "never"), ]),
@@ -10200,6 +11641,12 @@ _NAMED_RECORDS = {
     "Header": (Header, [("message_id", "string", "never"), ("from_", "string", "never"), ("from_context", "string", "never"), ("to", "string", "never"), ("context", "string", "never"), ("kind", "enum", "never"), ("subject", "string", "never"), ("context_id", "string", "never"), ("expires_unix_ms", "i64", "never"), ("reply_to", "string", "zero"), ("answer_by_unix_ms", "i64", "zero"), ("task_state", "enum", "absent"), ("refused", "bool", "never"), ("reference", "MessageRef", "absent"), ("remote_origin", "RemoteOrigin", "absent"), ("reply_reference", "MessageRef", "absent"), ("delivery", "enum", "absent"), ("undelivered", "enum", "absent"), ("count", "i64", "absent"), ]),
     "Message": (Message, [("header", "Header", "never"), ("idempotency_key", "string", "never"), ("body", "string", "never"), ]),
     "Page": (Page, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("revision", "string", "never"), ("messages", "list<Message>", "never"), ("headers", "list<Header>", "never"), ("pending_until_unix_ms", "i64", "zero"), ("reply_until_unix_ms", "i64", "zero"), ("wake", "string", "zero"), ("unread", "i64", "absent"), ("pending_questions", "i64", "absent"), ("oldest_unread_unix_ms", "i64", "absent"), ("newest_unread_unix_ms", "i64", "absent"), ("awaited_replies", "i64", "absent"), ("oldest_wake", "string", "zero"), ]),
+    "BoxChatCall": (BoxChatCall, [("chat_id", "string", "never"), ("helper", "string", "never"), ("tool", "string", "never"), ("arguments", "json", "never"), ]),
+    "BoxChatReply": (BoxChatReply, [("outcome", "enum", "never"), ("result", "json", "never"), ("message", "string", "never"), ("helper", "string", "zero"), ]),
+    "BoxChat": (BoxChat, [("chat_id", "string", "never"), ("title", "string", "never"), ]),
+    "BoxChatsResult": (BoxChatsResult, [("outcome", "enum", "never"), ("retained", "i64", "never"), ("retired", "i64", "never"), ]),
+    "WakeRequest": (WakeRequest, [("context", "string", "never"), ("pointer", "string", "never"), ("chat", "ChatBinding", "never"), ("limit_host_tools", "bool", "never"), ]),
+    "WakeResult": (WakeResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
 }
 
 
@@ -10372,6 +11819,30 @@ def _check_message(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_page(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("Page", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_chat_call(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxChatCall", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_chat_reply(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxChatReply", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_chat(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxChat", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_box_chats_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("BoxChatsResult", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_wake_request(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("WakeRequest", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_wake_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("WakeResult", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _decode_observe_delivery_result_at(data, depth, limit):
@@ -11416,6 +12887,216 @@ def encode_page(v):
 
 def decode_page(data):
     v, n = _decode_page_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_chat_call_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_chat_call(r)
+    return v, r.pos
+
+
+def _encode_box_chat_call_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_chat_call(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_chat_call(out, v, depth)
+    _decode_box_chat_call_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_chat_call(v):
+    return _encode_box_chat_call_at(v, 0) + "\n".encode()
+
+
+def decode_box_chat_call(data):
+    v, n = _decode_box_chat_call_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_chat_reply_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_chat_reply(r)
+    return v, r.pos
+
+
+def _encode_box_chat_reply_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_chat_reply(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_chat_reply(out, v, depth)
+    _decode_box_chat_reply_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_chat_reply(v):
+    return _encode_box_chat_reply_at(v, 0) + "\n".encode()
+
+
+def decode_box_chat_reply(data):
+    v, n = _decode_box_chat_reply_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_chat_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_chat(r)
+    return v, r.pos
+
+
+def _encode_box_chat_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_chat(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_chat(out, v, depth)
+    _decode_box_chat_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_chat(v):
+    return _encode_box_chat_at(v, 0) + "\n".encode()
+
+
+def decode_box_chat(data):
+    v, n = _decode_box_chat_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_box_chats_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_box_chats_result(r)
+    return v, r.pos
+
+
+def _encode_box_chats_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_box_chats_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_box_chats_result(out, v, depth)
+    _decode_box_chats_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_box_chats_result(v):
+    return _encode_box_chats_result_at(v, 0) + "\n".encode()
+
+
+def decode_box_chats_result(data):
+    v, n = _decode_box_chats_result_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_wake_request_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_wake_request(r)
+    return v, r.pos
+
+
+def _encode_wake_request_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_wake_request(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_wake_request(out, v, depth)
+    _decode_wake_request_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_wake_request(v):
+    return _encode_wake_request_at(v, 0) + "\n".encode()
+
+
+def decode_wake_request(data):
+    v, n = _decode_wake_request_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_wake_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_wake_result(r)
+    return v, r.pos
+
+
+def _encode_wake_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_wake_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_wake_result(out, v, depth)
+    _decode_wake_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_wake_result(v):
+    return _encode_wake_result_at(v, 0) + "\n".encode()
+
+
+def decode_wake_result(data):
+    v, n = _decode_wake_result_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

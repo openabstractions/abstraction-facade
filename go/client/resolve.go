@@ -44,6 +44,7 @@ const (
 	ApplicationsOperatorContract = "abstraction.applications/operator@1"
 	MachinesContract = "abstraction.facade/machines@1"
 	MessagesContract = "abstraction.facade/messages@1"
+	BoxChatsContract = "abstraction.facade/box-chats@1"
 	RegistryV3Contract = "abstraction.facade/registry@3"
 	AsksApplicationContract = "abstraction.asks/application@1"
 	AsksOperatorContract = "abstraction.asks/operator@1"
@@ -119,7 +120,7 @@ const (
 	StorageLoanContract = "abstraction.storage/loan@1"
 )
 
-// ResolveRegistry binds abstraction.facade/registry@1. The runtime's one directory of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP engines the router reaches, and other runtimes over mutual TLS.
+// ResolveRegistry binds abstraction.facade/registry@1. The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS.
 func (m *Machine) ResolveRegistry(ctx context.Context, need Requirements) (*facadewire.RegistryClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.facade", RegistryContract, need)
 	if err != nil {
@@ -141,7 +142,7 @@ func (m *Machine) ResolveRegistryV2(ctx context.Context, need Requirements) (*fa
 	return facadewire.NewRegistryV2Client(transport), nil
 }
 
-// ResolveApplicationsV2 binds abstraction.facade/applications@2. [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence profile owned by the OA service.
+// ResolveApplicationsV2 binds abstraction.facade/applications@2. [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence service owned by the runtime.
 func (m *Machine) ResolveApplicationsV2(ctx context.Context, need Requirements) (*facadewire.ApplicationsClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.facade", ApplicationsV2Contract, need)
 	if err != nil {
@@ -193,11 +194,11 @@ func (t presenceSessionTransport) ExchangeFrameParked(frame []byte, timed func(i
 // the terminal answer or transport error, and the local receipt time of the
 // last confirmed renewal if there was one. The caller owns Announce, readmission
 // and any legacy renewal for its original instance.
-func (b Binding) HoldPresence(ctx context.Context, presence facadewire.ApplicationPresence) (time.Time, facadewire.ApplicationChange, error) {
+func HoldPresence(ctx context.Context, b Binding, presence facadewire.ApplicationPresence) (time.Time, facadewire.ApplicationChange, error) {
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, facadewire.ApplicationChange{}, err
 	}
-	if b.reference.Contract != ApplicationsV3Contract || b.reference.Scope != ScopeLocal {
+	if reference := b.Reference(); reference.Contract != ApplicationsV3Contract || reference.Scope != ScopeLocal {
 		return time.Time{}, facadewire.ApplicationChange{}, errors.New("Hold requires a local applications@3 binding")
 	}
 	if presence.Application == "" || presence.Instance == "" {
@@ -258,6 +259,15 @@ func (m *Machine) ResolveMessages(ctx context.Context, need Requirements) (*faca
 	// The call budget plus the longest wait a method of abstraction.facade/messages@1 takes.
 	transport = transport.WithDefaults(listen.DefaultFrameTimeout+30000*time.Millisecond, listen.DefaultMaxFrame)
 	return facademessageswire.NewMessagesClient(transport), nil
+}
+
+// ResolveBoxChats binds abstraction.facade/box-chats@1. The runtime's box chats listener, at the endpoint a box's guest data names as {oa.box_chats.endpoint}.
+func (m *Machine) ResolveBoxChats(ctx context.Context, need Requirements) (*facademessageswire.BoxChatsClient, error) {
+	transport, err := m.resolve(ctx, "abstraction.facade", BoxChatsContract, need)
+	if err != nil {
+		return nil, err
+	}
+	return facademessageswire.NewBoxChatsClient(transport), nil
 }
 
 // ResolveRegistryV3 binds abstraction.facade/registry@3. Complete Facade program-directory successor DRAFT.
@@ -363,7 +373,7 @@ func (m *Machine) ResolveAsksResponderWait(ctx context.Context, need Requirement
 	return asksclient.NewResponderWaitWithTransport(transport), nil
 }
 
-// ResolveConfigReader binds abstraction.config/reader@1. Per-user configuration read service.
+// ResolveConfigReader binds abstraction.config/reader@1. Per-user settings read service.
 func (m *Machine) ResolveConfigReader(ctx context.Context, need Requirements) (*configclient.Client, error) {
 	transport, err := m.resolve(ctx, "abstraction.config", ConfigReaderContract, need)
 	if err != nil {
@@ -529,7 +539,7 @@ func (m *Machine) ResolveInferenceChatV2(ctx context.Context, need Requirements)
 	return inferenceclient.NewChatV2WithTransport(transport), nil
 }
 
-// ResolveInferenceChatV3 binds abstraction.inference/chat@3. The final-form chat seat, native or paired through the same capability API.
+// ResolveInferenceChatV3 binds abstraction.inference/chat@3. The chat service, native or paired through the same capability API.
 func (m *Machine) ResolveInferenceChatV3(ctx context.Context, need Requirements) (*inferenceclient.ChatV3, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceChatV3Contract, need)
 	if err != nil {
@@ -538,7 +548,7 @@ func (m *Machine) ResolveInferenceChatV3(ctx context.Context, need Requirements)
 	return inferenceclient.NewChatV3WithTransport(transport), nil
 }
 
-// ResolveInferencePreload binds abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: OpenCode's Local assistant's first answer on Qwen3.6-35B-A3B took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead (research/live-runs/2026-10-02-demo-model-opencode.md).
+// ResolveInferencePreload binds abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: a coding assistant's first answer on a local 35B model took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead.
 func (m *Machine) ResolveInferencePreload(ctx context.Context, need Requirements) (*inferenceapiwire.PreloaderClient, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferencePreloadContract, need)
 	if err != nil {
@@ -610,7 +620,7 @@ func (m *Machine) ResolveInferenceVideo(ctx context.Context, need Requirements) 
 	return inferenceapiwire.NewVideoClient(transport), nil
 }
 
-// ResolveInferenceOperator binds abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway window and its local keys, and read the inference audit.
+// ResolveInferenceOperator binds abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway and its gateway keys, and read the inference audit.
 func (m *Machine) ResolveInferenceOperator(ctx context.Context, need Requirements) (*inferenceclient.Operator, error) {
 	transport, err := m.resolve(ctx, "abstraction.inference", InferenceOperatorContract, need)
 	if err != nil {
@@ -630,38 +640,38 @@ func (m *Machine) ResolveInferenceSelectionOperatorV2(ctx context.Context, need 
 
 // ResolveJobAcceptance binds abstraction.job/acceptance@1. Version 1 recoverable acceptance vocabulary, local or remote.
 func (m *Machine) ResolveJobAcceptance(ctx context.Context, need Requirements) (*JobsClient, error) {
-	transport, reference, err := m.resolveReference(ctx, "abstraction.job", JobAcceptanceContract, need)
+	binding, err := m.ResolveService(ctx, JobAcceptanceContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedJobs(Binding{transport: transport, reference: reference}, need)
+	return resolvedJobs(binding, need)
 }
 
-// ResolveJobOperations binds abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service wire identity.
+// ResolveJobOperations binds abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service name.
 func (m *Machine) ResolveJobOperations(ctx context.Context, need Requirements) (*JobsClient, error) {
-	transport, reference, err := m.resolveReference(ctx, "abstraction.job", JobOperationsContract, need)
+	binding, err := m.ResolveService(ctx, JobOperationsContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedJobs(Binding{transport: transport, reference: reference}, need)
+	return resolvedJobs(binding, need)
 }
 
 // ResolveJobInventory binds abstraction.job/inventory@1. Bounded own-scope inventory on the acceptance provider endpoint.
 func (m *Machine) ResolveJobInventory(ctx context.Context, need Requirements) (*InventoryClient, error) {
-	transport, reference, err := m.resolveReference(ctx, "abstraction.job", JobInventoryContract, need)
+	binding, err := m.ResolveService(ctx, JobInventoryContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedJobInventory(Binding{transport: transport, reference: reference}, need)
+	return resolvedJobInventory(binding, need)
 }
 
 // ResolveJobOperator binds abstraction.job/operator@1. Account-wide inventory and cross-scope cancellation on the acceptance provider endpoint, for the person acting through an operator program.
 func (m *Machine) ResolveJobOperator(ctx context.Context, need Requirements) (*JobOperatorClient, error) {
-	transport, reference, err := m.resolveReference(ctx, "abstraction.job", JobOperatorContract, need)
+	binding, err := m.ResolveService(ctx, JobOperatorContract, need)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedJobOperator(Binding{transport: transport, reference: reference}, need)
+	return resolvedJobOperator(binding, need)
 }
 
 // ResolveLoggingSink binds abstraction.logging/sink@1. A sink for structured log records across a service boundary.

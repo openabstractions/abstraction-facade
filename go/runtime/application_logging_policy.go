@@ -188,3 +188,41 @@ func requireLegacyLogHistory(ctx context.Context, decisions Decider, peer *ident
 	}
 	return classifyDecision(&enforce.DecisionError{Outcome: decision.Outcome.String(), PolicyRevision: decision.PolicyRevision}, logservice.ErrHistoryPolicyUnavailable)
 }
+
+// RuntimeLogReadFromRights decides LogHistoryAction on RuntimeLogResource,
+// the runtime's own records, for subject. The person's block on
+// RuntimeLogResource or on the whole LogHistoryResource answers
+// logservice.ErrRuntimeLogBlocked; an absent rule answers the decision error;
+// an unobtainable decision answers logservice.ErrHistoryPolicyUnavailable.
+func RuntimeLogReadFromRights(decisions Decider) func(context.Context, rwire.Subject) error {
+	return func(ctx context.Context, subject rwire.Subject) error {
+		if absentDecider(decisions) {
+			return logservice.ErrHistoryPolicyUnavailable
+		}
+		ctx, cancel := budget.Within(ctx, rights.DecisionReadBudget, rights.DecisionReadBudget)
+		defer cancel()
+		var decision rwire.Decision
+		for _, resource := range []string{LogHistoryResource, RuntimeLogResource} {
+			request := rwire.LegacyOperationRequest{LegacyAction: LogHistoryAction, LegacyResource: resource}
+			var err error
+			switch d := decisions.(type) {
+			case localSelectorDecider:
+				decision = d.CheckLegacyOperationContext(ctx, subject, request)
+			case externalSelectorDecider:
+				decision, err = d.CheckLegacyOperationForContext(ctx, subject, request)
+			default:
+				return logservice.ErrHistoryPolicyUnavailable
+			}
+			if err != nil || ctx.Err() != nil {
+				return errors.Join(logservice.ErrHistoryPolicyUnavailable, err, ctx.Err())
+			}
+			if decision.Outcome == rwire.DecisionOutcomeDenied {
+				return logservice.ErrRuntimeLogBlocked
+			}
+		}
+		if decision.Outcome == rwire.DecisionOutcomePermitted && decision.PolicyRevision != "" {
+			return nil
+		}
+		return classifyDecision(&enforce.DecisionError{Outcome: decision.Outcome.String(), PolicyRevision: decision.PolicyRevision}, logservice.ErrHistoryPolicyUnavailable)
+	}
+}

@@ -14,7 +14,7 @@ pub const APPLICATIONS_V2_CONTRACT: &str = "abstraction.facade/applications@2";
 pub const MACHINES_CONTRACT: &str = "abstraction.facade/machines@1";
 
 impl<C: Connector> Machine<C> {
-    /// Bind abstraction.facade/registry@1. The runtime's one directory of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP engines the router reaches, and other runtimes over mutual TLS.
+    /// Bind abstraction.facade/registry@1. The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS.
     pub fn resolve_registry(
         &self,
         guarantees: Vec<String>,
@@ -30,7 +30,7 @@ impl<C: Connector> Machine<C> {
     ) -> Result<wire::RegistryV2Client<Binding<C>>, Error<TransportError<C>>> {
         Ok(wire::RegistryV2Client::new(self.resolve_service(REGISTRY_V2_CONTRACT, guarantees, scope)?))
     }
-    /// Bind abstraction.facade/applications@2. [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence profile owned by the OA service.
+    /// Bind abstraction.facade/applications@2. [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence service owned by the runtime.
     pub fn resolve_applications_v2(
         &self,
         guarantees: Vec<String>,

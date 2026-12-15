@@ -190,6 +190,12 @@ class OpenHandleState(_StrEnum):
     REFUSED = "refused"
 
 
+class ListedApplicationState(_StrEnum):
+    DISABLED = "disabled"
+    NOT_PERMITTED = "not_permitted"
+    UNAVAILABLE = "unavailable"
+
+
 VERSIONS = ["appmodel@1"]
 
 
@@ -402,7 +408,7 @@ class ChangeBatch:
 
 @dataclasses.dataclass(kw_only=True)
 class CommandSpec:
-    """B9. One named operation the application declares (FAC-M9). name is
+    """B9. One named command the application declares (FAC-M9). name is
     <kind>.<verb>, 3..128 bytes, each part 1..64 bytes of a-z 0-9 _ starting
     with a letter, and its kind part names a declared kind. title and
     description are untrusted application text of 1..256 and 0..4096 bytes.
@@ -610,13 +616,14 @@ class CommandDeclaration:
 
 @dataclasses.dataclass(kw_only=True)
 class ApplicationsQuery:
-    """The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists
-    every application for which the caller's subject holds a read permit, and
-    for a kept agent each application it may open, by name and title with no
-    instances; it raises no question. application names one application, the
-    name of resource app:<name>: the listing then holds that application alone,
-    an unregistered name answers not_found, and naming one with no stored rule
-    raises its first-use question."""
+    """The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists by
+    name and title each registered application whose application.read the
+    caller's subject holds, with live instances where it also holds command.read
+    and a state otherwise, and for a kept agent each application it may open; it
+    raises no question. application names one application, the name of resource
+    app:<name>: the listing then holds that application alone, an unregistered
+    name answers not_found, and naming one with no stored rule raises its
+    first-use question."""
 
     application: str = ""
 
@@ -696,20 +703,35 @@ class OpenHandle:
 
 
 @dataclasses.dataclass(kw_only=True)
+class ListedState:
+    """The state of one listed application that shows no instances (FAC-M22).
+    application names an entry of the same listing. The state grants nothing."""
+
+    application: str = ""
+    state: ListedApplicationState | str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class ApplicationListing:
     """The answer of oa_applications_describe (FAC-M22). open is present exactly
     when the listing DescribeOpen answers has outcome page. page lists at most
-    64 applications in name order: those whose command.read the caller's subject
-    is permitted and, for a kept agent, those it may open, shown with name and
-    title and no instances (FAC-M22). A query naming one application answers
-    not_found, not_permitted or refused for it with no applications and a
-    reason. Other outcomes carry no applications and a reason."""
+    64 applications in name order: each registered application whose
+    application.read the caller's subject is permitted, with live instances for
+    those whose command.read it is permitted, and for a kept agent each
+    application it may open. An entry without instances for another cause
+    appears in states with that cause: a disabled application, one the caller
+    may not read, and one the gateway could not check. A kept agent sees an
+    application it may open with its open_verbs (FAC-M22). A query naming one
+    application answers not_found, not_permitted or refused for it with no
+    applications and a reason. Other outcomes carry no applications and a
+    reason."""
 
     outcome: ReadingOutcome | None = None
     applications: list[ListedApplication] = dataclasses.field(default_factory=list)
     reason: str = ""
     open_verbs: list[ApplicationOpenVerbs] = dataclasses.field(default_factory=list)
     open: OpenHandle | None = None
+    states: list[ListedState] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1855,10 +1877,37 @@ def _write_open_handle(out, v, depth):
     out += b"}"
 
 
+def _write_listed_state(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if not isinstance(v.state, str):
+        raise Refusal("wrong_type", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "state")
+    out += b": "
+    _esc(out, v.state)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_application_listing(out, v, depth):
     encoded_counter = _CompactEncodedCounter(len(out))
     if isinstance(v.open_verbs, list):
         _size = len(v.open_verbs)
+        if _size != 0 and (_size < 1 or _size > 64): raise Refusal("bad_value", 0)
+    if isinstance(v.states, list):
+        _size = len(v.states)
         if _size != 0 and (_size < 1 or _size > 64): raise Refusal("bad_value", 0)
     _closed_enum(ReadingOutcome, v.outcome)
     out += b"{"
@@ -1897,6 +1946,14 @@ def _write_application_listing(out, v, depth):
         _esc(out, "open")
         out += b": "
         _write_open_handle(out, v.open, depth + 1)
+    encoded_counter.check(out, 1048576)
+    if v.states:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "states")
+        out += b": "
+        _write_list(out, v.states, depth + 1, _write_listed_state)
     encoded_counter.check(out, 1048576)
     out += b"\n"
     _pad(out, depth)
@@ -4466,6 +4523,58 @@ def _read_open_handle(r):
     return v
 
 
+def _read_listed_state(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ListedState()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            elif key == "state":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.state = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    v.state = _open_enum(ListedApplicationState, v.state)
+    return v
+
+
 def _read_application_listing(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -4512,6 +4621,11 @@ def _read_application_listing(r):
                     raise r.refuse("duplicate_field")
                 seen |= 16
                 v.open = _read_open_handle(r)
+            elif key == "states":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.states = _read_list(r, _read_listed_state)
             else:
                 if key in unknown_keys:
                     raise r.refuse("duplicate_key")
@@ -4528,6 +4642,8 @@ def _read_application_listing(r):
     if seen & 7 != 7:
         raise r.refuse("missing_field")
     _size = len(v.open_verbs)
+    if _size != 0 and (_size < 1 or _size > 64): raise r.refuse("bad_value")
+    _size = len(v.states)
     if _size != 0 and (_size < 1 or _size > 64): raise r.refuse("bad_value")
     try:
         v.outcome = ReadingOutcome(v.outcome)
@@ -5070,6 +5186,7 @@ _JSON_RECORDS = {
     ListedOpenVerb: (_write_listed_open_verb, _read_listed_open_verb),
     ApplicationOpenVerbs: (_write_application_open_verbs, _read_application_open_verbs),
     OpenHandle: (_write_open_handle, _read_open_handle),
+    ListedState: (_write_listed_state, _read_listed_state),
     ApplicationListing: (_write_application_listing, _read_application_listing),
     CommandsQuery: (_write_commands_query, _read_commands_query),
     CommandListing: (_write_command_listing, _read_command_listing),
@@ -5152,7 +5269,8 @@ _NAMED_RECORDS = {
     "ListedOpenVerb": (ListedOpenVerb, [("name", "string", "never"), ("description", "string", "never"), ("input_schema", "json", "never"), ]),
     "ApplicationOpenVerbs": (ApplicationOpenVerbs, [("application", "string", "never"), ("verbs", "list<ListedOpenVerb>", "never"), ]),
     "OpenHandle": (OpenHandle, [("handle", "string", "never"), ("application", "string", "never"), ("state", "enum", "never"), ("instance", "string", "absent"), ("reason", "string", "absent"), ]),
-    "ApplicationListing": (ApplicationListing, [("outcome", "enum", "never"), ("applications", "list<ListedApplication>", "never"), ("reason", "string", "never"), ("open_verbs", "list<ApplicationOpenVerbs>", "zero"), ("open", "OpenHandle", "absent"), ]),
+    "ListedState": (ListedState, [("application", "string", "never"), ("state", "enum", "never"), ]),
+    "ApplicationListing": (ApplicationListing, [("outcome", "enum", "never"), ("applications", "list<ListedApplication>", "never"), ("reason", "string", "never"), ("open_verbs", "list<ApplicationOpenVerbs>", "zero"), ("open", "OpenHandle", "absent"), ("states", "list<ListedState>", "zero"), ]),
     "CommandsQuery": (CommandsQuery, [("application", "string", "never"), ("instance", "string", "never"), ]),
     "CommandListing": (CommandListing, [("outcome", "enum", "never"), ("application", "string", "never"), ("instance", "string", "never"), ("commands", "list<CommandSpec>", "never"), ("reason", "string", "never"), ]),
     "GatewayCall": (GatewayCall, [("application", "string", "never"), ("instance", "string", "never"), ("tool", "string", "never"), ("arguments", "json", "never"), ("mode", "enum", "absent"), ("expected_revision", "string", "zero"), ("idempotency_key", "string", "zero"), ("context", "string", "zero"), ("proposal", "string", "zero"), ("require_read_permit", "bool", "absent"), ]),
@@ -5335,6 +5453,10 @@ def _check_application_open_verbs(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_open_handle(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("OpenHandle", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_listed_state(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ListedState", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_application_listing(v, depth=0, limit=_DEPTH_LIMIT):
@@ -6442,6 +6564,41 @@ def encode_open_handle(v):
 
 def decode_open_handle(data):
     v, n = _decode_open_handle_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_listed_state_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_listed_state(r)
+    return v, r.pos
+
+
+def _encode_listed_state_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_listed_state(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_listed_state(out, v, depth)
+    _decode_listed_state_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_listed_state(v):
+    return _encode_listed_state_at(v, 0) + "\n".encode()
+
+
+def decode_listed_state(data):
+    v, n = _decode_listed_state_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

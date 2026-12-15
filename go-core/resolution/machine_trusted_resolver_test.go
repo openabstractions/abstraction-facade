@@ -1,13 +1,13 @@
 //go:build windows || linux
 
-package client
+package resolution
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
-	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
+	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 	"os"
@@ -46,7 +46,7 @@ func (selectionResolver) Resolve(request wire.ResolveRequest) (wire.ResolveResul
 func TestDefaultResolverUsesInstallationExpectation(t *testing.T) {
 	for _, mode := range []string{"correct", "wrong-installation", "wrong-principal", "incomplete-expectation", "explicit", "compatibility"} {
 		t.Run(mode, func(t *testing.T) {
-			endpoint := fmt.Sprintf(`\\.\pipe\oa-trusted-resolver-%d-%d`, os.Getpid(), time.Now().UnixNano())
+			endpoint := fmt.Sprintf(`\\.\pipe\oa-trusted-resolver-%d-%d`, os.Getpid(), endpointSeq.Add(1))
 			if runtime.GOOS == "linux" {
 				dir, err := os.MkdirTemp("", "oa-trust-")
 				if err != nil {
@@ -128,7 +128,7 @@ func TestDefaultResolverUsesInstallationExpectation(t *testing.T) {
 			if mode == "compatibility" {
 				machine = NewUnverified(endpoint)
 			}
-			_, err = machine.ResolveLoggingSink(ctx, Requirements{})
+			_, err = machine.ResolveService(ctx, "abstraction.logging/sink@1", Requirements{})
 			// A trust refusal may happen before dialing. Close the fixture's
 			// listener before joining its single Accept worker in that case.
 			listener.Close()
@@ -170,7 +170,7 @@ func TestDefaultResolverSelectionRefusals(t *testing.T) {
 	for _, want := range []error{bootstrap.ErrNoTrustedInstallation, bootstrap.ErrAmbiguousInstallation, bootstrap.ErrUnsupportedSelection} {
 		machine := Discover()
 		machine.selectInstalled = func(context.Context) (bootstrap.Selection, error) { return bootstrap.Selection{}, want }
-		if _, err := machine.ResolveLoggingSink(context.Background(), Requirements{}); !errors.Is(err, want) {
+		if _, err := machine.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{}); !errors.Is(err, want) {
 			t.Fatal(err)
 		}
 		observation, err := machine.Observe(context.Background(), DefaultStatusRequests())

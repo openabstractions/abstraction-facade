@@ -77,15 +77,12 @@ func (m *Machine) RestoreJobs(ctx context.Context, saved JobsBinding) (*JobsClie
 	if saved.Endpoint == "" || saved.LogicalOwner == "" || (saved.Contract != JobAcceptanceContract && saved.Contract != JobOperationsContract) {
 		return nil, jobError("invalid_binding", "saved endpoint, logical owner and job contract required")
 	}
-	_, server, _, lookedFor, err := m.resolverSelection(ctx)
-	if err != nil {
-		return nil, resolution.Unreachable(ctx, err, "abstraction.job", saved.Contract, lookedFor)
-	}
 	ref := wire.ServiceReference{Provider: saved.Provider, Capability: "abstraction.job", Contract: saved.Contract, Guarantees: slices.Clone(saved.RequiredGuarantees), Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: saved.Endpoint}
-	transport, err := resolution.BindLocal(ctx, ref, server, m.providerTrust)
+	binding, err := m.core().RestoreBinding(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
+	transport := binding.Transport()
 	c, err := NewJobsWithTransport(transport, JobsOptions{RequiredGuarantees: saved.RequiredGuarantees, ExpectedOwner: saved.LogicalOwner})
 	if err != nil {
 		return nil, err
@@ -101,11 +98,11 @@ func (m *Machine) RestoreJobs(ctx context.Context, saved JobsBinding) (*JobsClie
 // return (idl/sdk_names.tsv): every receipt must carry the guarantees the
 // caller resolved with, and the binding keeps its provider for restart.
 func resolvedJobs(b Binding, need Requirements) (*JobsClient, error) {
-	c, err := NewJobsWithTransport(b.transport, JobsOptions{RequiredGuarantees: need.Guarantees})
+	c, err := NewJobsWithTransport(b.Transport(), JobsOptions{RequiredGuarantees: need.Guarantees})
 	if err != nil {
 		return nil, err
 	}
-	c.provider, c.contract = b.reference.Provider, b.reference.Contract
+	c.provider, c.contract = b.Reference().Provider, b.Reference().Contract
 	return c, nil
 }
 

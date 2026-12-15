@@ -398,30 +398,38 @@ The Applications directory and its receiving operations are experimental.
 | Action | Resource profile | Owning operations | First-use targets | Compiled receiver |
 |---|---|---|---|---|
 | `abstraction.facade/application.activate` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Activate` | `none` | served in compiled context |
-| `abstraction.facade/application.announce` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Announce`, `abstraction.facade/applications@2#Withdraw` | `none` | served in compiled context |
+| `abstraction.facade/application.announce` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Announce`, `abstraction.facade/applications@2#Withdraw`, `abstraction.facade/applications@3#DeclareLocalHost` | `none` | served in compiled context |
 | `abstraction.facade/application.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register`, `abstraction.facade/applications@2#Remove`, `abstraction.facade/applications@3#SetActivation` | `none` | served in compiled context |
 | `abstraction.facade/application.message` | `abstraction.facade/named-agent-message@1` | `abstraction.facade/messages@1#Send` | One | served in compiled context |
 | `abstraction.facade/application.message` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
 | `abstraction.facade/application.message_full_tools` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Wait` | `none` | served in compiled context |
-| `abstraction.facade/application.message_retain` | `abstraction.rights/legacy-exact-string@1` | `openabstractions.opencode/session-messages@1#Open`, `openabstractions.opencode/session-messages@1#RetainChats` | `none` | served in compiled context |
+| `abstraction.facade/application.message_retain` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/box-chats@1#Open`, `abstraction.facade/box-chats@1#RetainChats` | `none` | served in compiled context |
 | `abstraction.facade/application.message_start` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/messages@1#Send` | Legacy `exact` | served in compiled context |
-| `abstraction.facade/application.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Observe` | `none` | served in compiled context |
+| `abstraction.facade/application.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Observe`, `abstraction.facade/applications@3#ObserveLocalHost` | `none` | served in compiled context |
 | `abstraction.facade/application.register_self` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@2#Register` | `none` | served in compiled context |
+| `abstraction.facade/command.commit` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.commit` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.commit` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.destroy` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.destroy` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.destroy` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.edit` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.edit` | `abstraction.facade/kept-application-class@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.edit` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.edit` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.propose` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.propose` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.propose` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.read` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.read` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.read` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate`, `abstraction.facade/applications@3#Describe`, `abstraction.facade/applications@3#Commands` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.reveal` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.reveal` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.reveal` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | Legacy `exact` | served in compiled context |
+| `abstraction.facade/command.send` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.send` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.send` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
+| `abstraction.facade/command.spend` | `abstraction.facade/app-command@1` | `abstraction.facade/applications@3#Call` | `none` | served in compiled context |
 | `abstraction.facade/command.spend` | `abstraction.facade/starter-command@1` | `abstraction.facade/applications@3#Call` | `none` | defined, unserved |
 | `abstraction.facade/command.spend` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/applications@3#Call`, `abstraction.facade/applications@3#Activate` | `none` | served in compiled context |
 | `abstraction.facade/provider.manage` | `abstraction.rights/legacy-exact-string@1` | `abstraction.facade/registry@1#Declarations`, `abstraction.facade/registry@1#Declare`, `abstraction.facade/registry@1#Withdraw`, `abstraction.facade/registry@1#Observe`, `abstraction.facade/registry@2#Declarations`, `abstraction.facade/registry@2#Declare`, `abstraction.facade/registry@2#Withdraw`, `abstraction.facade/registry@2#Observe`, `abstraction.facade/registry@2#DeclarationsPinned`, `abstraction.facade/registry@2#DeclarePinned`, `abstraction.facade/registry@2#ReplacePinned`, `abstraction.facade/registry@2#ObservePinned` | `none` | served in compiled context |

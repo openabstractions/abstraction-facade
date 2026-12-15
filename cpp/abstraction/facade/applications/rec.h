@@ -167,6 +167,47 @@ inline constexpr std::string_view kBoxSourceNone = "none";
 inline constexpr std::string_view kBoxSourceDeclaration = "declaration";
 inline constexpr std::string_view kBoxSourcePerson = "person";
 
+enum class ConnectOutcome : std::int32_t {
+    Applied = 1,
+    Unchanged = 2,
+    Conflict = 3,
+    Invalid = 4,
+    Forbidden = 5,
+    Unavailable = 6,
+};
+
+// The member's name on the wire; empty for a value that names no member.
+inline constexpr std::string_view wire_name(ConnectOutcome value) {
+    switch (value) {
+        case ConnectOutcome::Applied: return "applied";
+        case ConnectOutcome::Unchanged: return "unchanged";
+        case ConnectOutcome::Conflict: return "conflict";
+        case ConnectOutcome::Invalid: return "invalid";
+        case ConnectOutcome::Forbidden: return "forbidden";
+        case ConnectOutcome::Unavailable: return "unavailable";
+    }
+    return {};
+}
+
+// The member a wire name spells; empty for a name this vocabulary refuses.
+inline std::optional<ConnectOutcome> parse_connect_outcome(std::string_view name) {
+    if (name == "applied") return ConnectOutcome::Applied;
+    if (name == "unchanged") return ConnectOutcome::Unchanged;
+    if (name == "conflict") return ConnectOutcome::Conflict;
+    if (name == "invalid") return ConnectOutcome::Invalid;
+    if (name == "forbidden") return ConnectOutcome::Forbidden;
+    if (name == "unavailable") return ConnectOutcome::Unavailable;
+    return std::nullopt;
+}
+
+// A member equals its wire name, so code holding the contract's word compares directly.
+inline constexpr bool operator==(ConnectOutcome value, std::string_view name) { return wire_name(value) == name; }
+inline constexpr bool operator!=(ConnectOutcome value, std::string_view name) { return wire_name(value) != name; }
+inline constexpr bool operator==(std::string_view name, ConnectOutcome value) { return wire_name(value) == name; }
+inline constexpr bool operator!=(std::string_view name, ConnectOutcome value) { return wire_name(value) != name; }
+
+inline const std::vector<std::string> kConnectOutcomeNames = {"applied", "unchanged", "conflict", "invalid", "forbidden", "unavailable"};
+
 enum class AgentEnrollmentState : std::int32_t {
     None = 1,
     Pending = 2,
@@ -567,9 +608,9 @@ struct RegisterRequest {
     std::string expected_revision;
 };
 
-// The Panel's Connect click for one app (architect ruling 2026-11-11): the app
-// name, its program path and the lowercase SHA-256 of the exact image the Panel
-// installed. The runtime keeps it ten minutes, for one use.
+// Setup's pin for one app: the name, program path and lowercase SHA-256 of the
+// exact installed image. The runtime keeps it for ten minutes and one use. The
+// pin grants no requested permissions.
 struct ConnectExpectation {
     std::string application;
     std::string program;
@@ -637,6 +678,12 @@ struct PanelReading {
 struct ChangeRequest {
     std::string application;
     std::string expected_revision;
+};
+
+struct ConnectResult {
+    ConnectOutcome outcome{};
+    std::string revision;
+    std::string reason;
 };
 
 // Operator-only conditional enrollment intent for an existing native directory
@@ -751,9 +798,9 @@ struct SignInStartResult {
 
 // asked: the person is asked in OpenAbstractions' own setup question, or
 // already is; the answer is the person's and is never reported here.
-// already_set_up: this computer serves the use's pick and the account's chat
+// already_set_up: this machine serves the use's pick and the account's chat
 // default selects it. cannot_run: no catalogue entry for the use fits or is
-// served on this computer, and reason states the figures; or no presenter
+// served on this machine, and reason states the figures; or no presenter
 // watches, and reason says OpenAbstractions' popup host is not running. No
 // outcome reports a download decision.
 struct SetupResult {
@@ -986,11 +1033,17 @@ struct ActivationConfiguration {
 // A kept app's loopback HTTP listener and profiles. job is a handle value in
 // the exact calling process. The receiver can duplicate it with query access
 // alone. Owner, generation and epoch come from the native binding and its kept
-// registration.
+// registration. wire names the protocol the listener speaks. Empty means the
+// protocol of the server kind named after the calling app. models_wire names
+// the protocol its model list and loaded models are read through, one of
+// abstraction.router models_wires; empty means that kind's, or the wire's own
+// model list. job is a Windows job handle; elsewhere omit it.
 struct LocalHostDeclaration {
     std::string base;
     std::vector<std::string> profiles;
     std::optional<std::int64_t> job;
+    std::string wire;
+    std::string models_wire;
 };
 
 // Applied means the runtime verified the listener and retained a declaration
@@ -998,6 +1051,63 @@ struct LocalHostDeclaration {
 struct DeclareLocalHostResult {
     Outcome outcome{};
     std::string reason;
+};
+
+// An app's running server as the runtime verified it: its loopback address, the
+// kinds of work it serves, the protocol it declared and the process that
+// listens. Empty wire means the protocol of the server kind named after the
+// app. Before each connection a reader checks that the listener on base still
+// belongs to pid; OA's provider kit does this check.
+struct LocalHost {
+    std::string base;
+    std::vector<std::string> profiles;
+    std::string wire;
+    std::int64_t pid = 0;
+};
+
+// page is the current state: host is present while the app has a verified
+// server and absent while it has none. stale: the cursor came from an earlier
+// runtime; read again with an empty cursor. unknown: no registered app of that
+// name. forbidden: the caller is not one of the app's programs and lacks
+// application.read on app:<name>. invalid: a malformed argument. unavailable:
+// the runtime cannot read the record now. Only page carries a host.
+struct LocalHostObservation {
+    Outcome outcome{};
+    std::string cursor;
+    std::optional<LocalHost> host;
+    std::string reason;
+};
+
+// One integration OpenAbstractions knows (ruling 2026-12-13 agent-roster 4).
+// name is the app name its declaration registers. title names the agent to the
+// person. signer is the helper image's signer: openabstractions-release for the
+// current OA release signer, or authenticode-dn-sha256: followed by 64
+// lowercase hex digits. self_registers lets the entry's own helper image,
+// carrying signer, register the name; otherwise only the operator path with the
+// person's Keep registers it. helper_images maps an operating system (windows,
+// darwin, linux) to the helper image's file name. download is the publisher's
+// page. core_min and core_below bound the runtime versions the integration
+// supports. labels are further words a person may use for the agent; they
+// translate a receiver label only. An entry protects its name and grants no
+// right, enrollment or Keep.
+struct Integration {
+    std::string name;
+    std::string title;
+    std::string signer;
+    bool self_registers = false;
+    std::map<std::string, std::string> helper_images;
+    std::string download;
+    std::string core_min;
+    std::string core_below;
+    std::vector<std::string> labels;
+};
+
+// The signed integration catalogue integrations.json, shipped from
+// installer/integrations/ (ruling 2026-12-13 agent-roster 4). Setup offers and
+// installs its entries; the runtime protects their names. Names are unique. A
+// catalogue grants no right, enrollment or Keep.
+struct Integrations {
+    std::vector<Integration> integrations;
 };
 
 // A native Panel read of one current offer. Only page carries the selected
@@ -1024,6 +1134,33 @@ struct ModelOfferRow {
     std::int64_t total_size = 0;
 };
 
+// One app the person removed: its name, the title, program and publisher its
+// registration had, when the person removed it as an RFC 3339 time, and the
+// revision Connect takes to bring it back. The removal covers that name and
+// that program under any name. Title, program and publisher are display data
+// and carry no authority; publisher is empty for an unsigned program.
+struct Removal {
+    std::string application;
+    std::string title;
+    std::string program;
+    std::string revision;
+    std::string removed_at;
+    std::string publisher;
+};
+
+// A page of the apps the person removed, ordered by name. Only page carries
+// removals and cursor; an empty cursor on page marks the last page. A foreign
+// or changed cursor answers stale with no removals, and the Panel starts again
+// from an empty cursor. Damaged removal records answer unavailable with reason
+// damaged; the person's Connect of any name then rewrites them empty. Every
+// other outcome carries no removals, an empty cursor and a reason.
+struct RemovalPage {
+    Outcome outcome{};
+    std::string cursor;
+    std::vector<Removal> removals;
+    std::string reason;
+};
+
 // A page of the Panel's Download rows, ordered bytewise by provider, model and
 // engine. Only page carries rows and cursor; an empty cursor on page marks the
 // last page. A foreign, unreadable or changed-reading cursor answers stale with
@@ -1045,9 +1182,10 @@ struct ModelOfferPage {
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 struct EndpointRefusalDetail {
     std::string source;
     EndpointRefusalDecision decision{};
@@ -1428,6 +1566,12 @@ struct OAApplicationsDeclareLocalHostArguments {
     LocalHostDeclaration host;
 };
 
+struct OAApplicationsObserveLocalHostArguments {
+    std::string application;
+    std::string cursor;
+    std::int64_t wait_ms = 0;
+};
+
 struct OAApplicationsOperatorListModelOffersArguments {
     std::string cursor;
 };
@@ -1445,6 +1589,18 @@ struct OAApplicationsOperatorReserveOfferDownloadArguments {
 
 struct OAApplicationsOperatorExpectConnectArguments {
     ConnectExpectation expectation;
+};
+
+struct OAApplicationsOperatorConnectArguments {
+    ChangeRequest request;
+};
+
+struct OAApplicationsOperatorRemoveForPersonArguments {
+    ChangeRequest request;
+};
+
+struct OAApplicationsOperatorRemovalsForPersonArguments {
+    std::string cursor;
 };
 
 struct OAApplicationsOperatorReadBoxArguments {
@@ -1604,6 +1760,10 @@ struct OAApplicationsDeclareLocalHostResult {
     DeclareLocalHostResult value;
 };
 
+struct OAApplicationsObserveLocalHostResult {
+    LocalHostObservation value;
+};
+
 struct OAApplicationsOperatorListModelOffersResult {
     ModelOfferPage value;
 };
@@ -1618,6 +1778,18 @@ struct OAApplicationsOperatorReserveOfferDownloadResult {
 
 struct OAApplicationsOperatorExpectConnectResult {
     ::abstraction::facade::ApplicationChange value;
+};
+
+struct OAApplicationsOperatorConnectResult {
+    ConnectResult value;
+};
+
+struct OAApplicationsOperatorRemoveForPersonResult {
+    Change value;
+};
+
+struct OAApplicationsOperatorRemovalsForPersonResult {
+    RemovalPage value;
 };
 
 struct OAApplicationsOperatorReadBoxResult {
@@ -1651,6 +1823,7 @@ inline void enc_box_workspace(std::string&, const BoxWorkspace&, int);
 inline void enc_box_grants(std::string&, const BoxGrants&, int);
 inline void enc_panel_reading(std::string&, const PanelReading&, int);
 inline void enc_change_request(std::string&, const ChangeRequest&, int);
+inline void enc_connect_result(std::string&, const ConnectResult&, int);
 inline void enc_agent_enrollment_request(std::string&, const AgentEnrollmentRequest&, int);
 inline void enc_agent_enrollment(std::string&, const AgentEnrollment&, int);
 inline void enc_agent_enrollment_result(std::string&, const AgentEnrollmentResult&, int);
@@ -1682,8 +1855,14 @@ inline void enc_call_with_detail_result(std::string&, const CallWithDetailResult
 inline void enc_activation_configuration(std::string&, const ActivationConfiguration&, int);
 inline void enc_local_host_declaration(std::string&, const LocalHostDeclaration&, int);
 inline void enc_declare_local_host_result(std::string&, const DeclareLocalHostResult&, int);
+inline void enc_local_host(std::string&, const LocalHost&, int);
+inline void enc_local_host_observation(std::string&, const LocalHostObservation&, int);
+inline void enc_integration(std::string&, const Integration&, int);
+inline void enc_integrations(std::string&, const Integrations&, int);
 inline void enc_model_offer_download_plan(std::string&, const ModelOfferDownloadPlan&, int);
 inline void enc_model_offer_row(std::string&, const ModelOfferRow&, int);
+inline void enc_removal(std::string&, const Removal&, int);
+inline void enc_removal_page(std::string&, const RemovalPage&, int);
 inline void enc_model_offer_page(std::string&, const ModelOfferPage&, int);
 inline void enc_endpoint_refusal_detail(std::string&, const EndpointRefusalDetail&, int);
 inline void enc_endpoint_producer_check(std::string&, const EndpointProducerCheck&, int);
@@ -1718,10 +1897,14 @@ inline void enc_oa_applications_request_setup_arguments(std::string&, const OAAp
 inline void enc_oa_applications_receive_setup_request_arguments(std::string&, const OAApplicationsReceiveSetupRequestArguments&, int);
 inline void enc_oa_applications_report_setup_step_arguments(std::string&, const OAApplicationsReportSetupStepArguments&, int);
 inline void enc_oa_applications_declare_local_host_arguments(std::string&, const OAApplicationsDeclareLocalHostArguments&, int);
+inline void enc_oa_applications_observe_local_host_arguments(std::string&, const OAApplicationsObserveLocalHostArguments&, int);
 inline void enc_oa_applications_operator_list_model_offers_arguments(std::string&, const OAApplicationsOperatorListModelOffersArguments&, int);
 inline void enc_oa_applications_operator_read_model_offer_arguments(std::string&, const OAApplicationsOperatorReadModelOfferArguments&, int);
 inline void enc_oa_applications_operator_reserve_offer_download_arguments(std::string&, const OAApplicationsOperatorReserveOfferDownloadArguments&, int);
 inline void enc_oa_applications_operator_expect_connect_arguments(std::string&, const OAApplicationsOperatorExpectConnectArguments&, int);
+inline void enc_oa_applications_operator_connect_arguments(std::string&, const OAApplicationsOperatorConnectArguments&, int);
+inline void enc_oa_applications_operator_remove_for_person_arguments(std::string&, const OAApplicationsOperatorRemoveForPersonArguments&, int);
+inline void enc_oa_applications_operator_removals_for_person_arguments(std::string&, const OAApplicationsOperatorRemovalsForPersonArguments&, int);
 inline void enc_oa_applications_operator_read_box_arguments(std::string&, const OAApplicationsOperatorReadBoxArguments&, int);
 inline void enc_oa_applications_operator_set_box_arguments(std::string&, const OAApplicationsOperatorSetBoxArguments&, int);
 inline void enc_oa_applications_operator_read_panel_arguments(std::string&, const OAApplicationsOperatorReadPanelArguments&, int);
@@ -1758,10 +1941,14 @@ inline void enc_oa_applications_request_setup_result(std::string&, const OAAppli
 inline void enc_oa_applications_receive_setup_request_result(std::string&, const OAApplicationsReceiveSetupRequestResult&, int);
 inline void enc_oa_applications_report_setup_step_result(std::string&, const OAApplicationsReportSetupStepResult&, int);
 inline void enc_oa_applications_declare_local_host_result(std::string&, const OAApplicationsDeclareLocalHostResult&, int);
+inline void enc_oa_applications_observe_local_host_result(std::string&, const OAApplicationsObserveLocalHostResult&, int);
 inline void enc_oa_applications_operator_list_model_offers_result(std::string&, const OAApplicationsOperatorListModelOffersResult&, int);
 inline void enc_oa_applications_operator_read_model_offer_result(std::string&, const OAApplicationsOperatorReadModelOfferResult&, int);
 inline void enc_oa_applications_operator_reserve_offer_download_result(std::string&, const OAApplicationsOperatorReserveOfferDownloadResult&, int);
 inline void enc_oa_applications_operator_expect_connect_result(std::string&, const OAApplicationsOperatorExpectConnectResult&, int);
+inline void enc_oa_applications_operator_connect_result(std::string&, const OAApplicationsOperatorConnectResult&, int);
+inline void enc_oa_applications_operator_remove_for_person_result(std::string&, const OAApplicationsOperatorRemoveForPersonResult&, int);
+inline void enc_oa_applications_operator_removals_for_person_result(std::string&, const OAApplicationsOperatorRemovalsForPersonResult&, int);
 inline void enc_oa_applications_operator_read_box_result(std::string&, const OAApplicationsOperatorReadBoxResult&, int);
 inline void enc_oa_applications_operator_set_box_result(std::string&, const OAApplicationsOperatorSetBoxResult&, int);
 inline void enc_oa_applications_operator_read_panel_result(std::string&, const OAApplicationsOperatorReadPanelResult&, int);
@@ -2099,6 +2286,34 @@ inline void enc_change_request(std::string& out, const ChangeRequest& v, int dep
     esc(out, "expected_revision");
     out += ": ";
     esc(out, v.expected_revision);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_connect_result(std::string& out, const ConnectResult& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 4096ULL) throw Refusal("bad_value",0);
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out += ": ";
+    esc(out, v.revision);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out += ": ";
+    esc(out, v.reason);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3093,6 +3308,10 @@ inline void enc_local_host_declaration(std::string& out, const LocalHostDeclarat
     if (v.job.has_value()) {
     if (*v.job < 1LL || *v.job > 9223372036854775807LL) throw Refusal("bad_value",0);
     }
+    if (const auto n = static_cast<std::uint64_t>(v.wire.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.wire.size(); ++i) { const auto c = static_cast<unsigned char>(v.wire[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.wire.size() && static_cast<unsigned char>(v.wire[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.models_wire.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.models_wire.size(); ++i) { const auto c = static_cast<unsigned char>(v.models_wire[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.models_wire.size() && static_cast<unsigned char>(v.models_wire[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
     out += '{';
     out += '\n';
     pad(out, depth + 1);
@@ -3112,6 +3331,22 @@ inline void enc_local_host_declaration(std::string& out, const LocalHostDeclarat
         esc(out, "job");
         out += ": ";
         num(out, *v.job);
+    }
+    if (!v.wire.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "wire");
+        out += ": ";
+        esc(out, v.wire);
+    }
+    if (!v.models_wire.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "models_wire");
+        out += ": ";
+        esc(out, v.models_wire);
     }
     out += '\n';
     pad(out, depth);
@@ -3134,6 +3369,202 @@ inline void enc_declare_local_host_result(std::string& out, const DeclareLocalHo
     esc(out, "reason");
     out += ": ";
     esc(out, v.reason);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_local_host(std::string& out, const LocalHost& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.base.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.base.size(); ++i) { const auto c = static_cast<unsigned char>(v.base[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.base.size() && static_cast<unsigned char>(v.base[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.profiles.size()); n < 1ULL || n > 16ULL) throw Refusal("bad_value",0);
+    for (const auto& oaElement : v.profiles) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    }
+    for (const auto& oaElement : v.profiles) {
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    }
+    if (const auto n = static_cast<std::uint64_t>(v.wire.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.wire.size(); ++i) { const auto c = static_cast<unsigned char>(v.wire[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.wire.size() && static_cast<unsigned char>(v.wire[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (v.pid < 1LL || v.pid > 9223372036854775807LL) throw Refusal("bad_value",0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "base");
+    out += ": ";
+    esc(out, v.base);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "profiles");
+    out += ": ";
+    strs(out, v.profiles, depth + 1);
+    if (!v.wire.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "wire");
+        out += ": ";
+        esc(out, v.wire);
+    }
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "pid");
+    out += ": ";
+    num(out, v.pid);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_local_host_observation(std::string& out, const LocalHostObservation& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.reason.size(); ++i) { const auto c = static_cast<unsigned char>(v.reason[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.reason.size() && static_cast<unsigned char>(v.reason[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out += ": ";
+    esc(out, v.cursor);
+    if (v.host.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "host");
+        out += ": ";
+        enc_local_host(out, *v.host, depth + 1);
+    }
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out += ": ";
+    esc(out, v.reason);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_integration(std::string& out, const Integration& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.name.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.name.size(); ++i) { const auto c = static_cast<unsigned char>(v.name[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.name.size() && static_cast<unsigned char>(v.name[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.title.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.title.size(); ++i) { const auto c = static_cast<unsigned char>(v.title[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.title.size() && static_cast<unsigned char>(v.title[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.signer.size()); n < 1ULL || n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.signer.size(); ++i) { const auto c = static_cast<unsigned char>(v.signer[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.signer.size() && static_cast<unsigned char>(v.signer[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.helper_images.size()); n < 1ULL || n > 8ULL) throw Refusal("bad_value",0);
+    for (const auto& oaEntry : v.helper_images) { const auto& oaElement = oaEntry.first;
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 16ULL) throw Refusal("bad_value",0);
+    }
+    for (const auto& oaEntry : v.helper_images) { const auto& oaElement = oaEntry.first;
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    }
+    for (const auto& oaEntry : v.helper_images) { const auto& oaElement = oaEntry.second;
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    }
+    for (const auto& oaEntry : v.helper_images) { const auto& oaElement = oaEntry.second;
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    }
+    if (const auto n = static_cast<std::uint64_t>(v.download.size()); n > 512ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.download.size(); ++i) { const auto c = static_cast<unsigned char>(v.download[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.download.size() && static_cast<unsigned char>(v.download[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.core_min.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.core_min.size(); ++i) { const auto c = static_cast<unsigned char>(v.core_min[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.core_min.size() && static_cast<unsigned char>(v.core_min[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.core_below.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.core_below.size(); ++i) { const auto c = static_cast<unsigned char>(v.core_below[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.core_below.size() && static_cast<unsigned char>(v.core_below[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.labels.size()); n > 8ULL) throw Refusal("bad_value",0);
+    for (const auto& oaElement : v.labels) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    }
+    for (const auto& oaElement : v.labels) {
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "name");
+    out += ": ";
+    esc(out, v.name);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "title");
+    out += ": ";
+    esc(out, v.title);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "signer");
+    out += ": ";
+    esc(out, v.signer);
+    if (v.self_registers) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "self_registers");
+        out += ": ";
+        out += v.self_registers ? "true" : "false";
+    }
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "helper_images");
+    out += ": ";
+    strmap(out, v.helper_images, depth + 1);
+    if (!v.download.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "download");
+        out += ": ";
+        esc(out, v.download);
+    }
+    if (!v.core_min.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "core_min");
+        out += ": ";
+        esc(out, v.core_min);
+    }
+    if (!v.core_below.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "core_below");
+        out += ": ";
+        esc(out, v.core_below);
+    }
+    if (!v.labels.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "labels");
+        out += ": ";
+        strs(out, v.labels, depth + 1);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_integrations(std::string& out, const Integrations& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.integrations.size()); n > 64ULL) throw Refusal("bad_value",0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "integrations");
+    out += ": ";
+    enc_list<Integration>(out, v.integrations, depth + 1, enc_integration);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3229,6 +3660,95 @@ inline void enc_model_offer_row(std::string& out, const ModelOfferRow& v, int de
     esc(out, "total_size");
     out += ": ";
     num(out, v.total_size);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_removal(std::string& out, const Removal& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.title.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.title.size(); ++i) { const auto c = static_cast<unsigned char>(v.title[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.title.size() && static_cast<unsigned char>(v.title[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.program.size()); n > 4096ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.program.size(); ++i) { const auto c = static_cast<unsigned char>(v.program[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.program.size() && static_cast<unsigned char>(v.program[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n < 1ULL || n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.removed_at.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.removed_at.size(); ++i) { const auto c = static_cast<unsigned char>(v.removed_at[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.removed_at.size() && static_cast<unsigned char>(v.removed_at[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.publisher.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.publisher.size(); ++i) { const auto c = static_cast<unsigned char>(v.publisher[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.publisher.size() && static_cast<unsigned char>(v.publisher[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "application");
+    out += ": ";
+    esc(out, v.application);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "title");
+    out += ": ";
+    esc(out, v.title);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "program");
+    out += ": ";
+    esc(out, v.program);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "revision");
+    out += ": ";
+    esc(out, v.revision);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "removed_at");
+    out += ": ";
+    esc(out, v.removed_at);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "publisher");
+    out += ": ";
+    esc(out, v.publisher);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_removal_page(std::string& out, const RemovalPage& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.removals.size()); n > 64ULL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 4096ULL) throw Refusal("bad_value",0);
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out += ": ";
+    esc(out, v.cursor);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "removals");
+    out += ": ";
+    enc_list<Removal>(out, v.removals, depth + 1, enc_removal);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out += ": ";
+    esc(out, v.reason);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3943,6 +4463,35 @@ inline void enc_oa_applications_declare_local_host_arguments(std::string& out, c
     out += '}';
 }
 
+inline void enc_oa_applications_observe_local_host_arguments(std::string& out, const OAApplicationsObserveLocalHostArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (v.wait_ms < 0LL || v.wait_ms > 30000LL) throw Refusal("bad_value",0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "application");
+    out += ": ";
+    esc(out, v.application);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out += ": ";
+    esc(out, v.cursor);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "wait_ms");
+    out += ": ";
+    num(out, v.wait_ms);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_oa_applications_operator_list_model_offers_arguments(std::string& out, const OAApplicationsOperatorListModelOffersArguments& v, int depth) {
     if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) throw Refusal("bad_value",0);
     for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
@@ -4016,6 +4565,44 @@ inline void enc_oa_applications_operator_expect_connect_arguments(std::string& o
     esc(out, "expectation");
     out += ": ";
     enc_connect_expectation(out, v.expectation, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_applications_operator_connect_arguments(std::string& out, const OAApplicationsOperatorConnectArguments& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "request");
+    out += ": ";
+    enc_change_request(out, v.request, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_applications_operator_remove_for_person_arguments(std::string& out, const OAApplicationsOperatorRemoveForPersonArguments& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "request");
+    out += ": ";
+    enc_change_request(out, v.request, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_applications_operator_removals_for_person_arguments(std::string& out, const OAApplicationsOperatorRemovalsForPersonArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out += ": ";
+    esc(out, v.cursor);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -4547,6 +5134,18 @@ inline void enc_oa_applications_declare_local_host_result(std::string& out, cons
     out += '}';
 }
 
+inline void enc_oa_applications_observe_local_host_result(std::string& out, const OAApplicationsObserveLocalHostResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_local_host_observation(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_oa_applications_operator_list_model_offers_result(std::string& out, const OAApplicationsOperatorListModelOffersResult& v, int depth) {
     out += '{';
     out += '\n';
@@ -4590,6 +5189,42 @@ inline void enc_oa_applications_operator_expect_connect_result(std::string& out,
     esc(out, "value");
     out += ": ";
     enc_oa_imported8(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_applications_operator_connect_result(std::string& out, const OAApplicationsOperatorConnectResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_connect_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_applications_operator_remove_for_person_result(std::string& out, const OAApplicationsOperatorRemoveForPersonResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_change(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_applications_operator_removals_for_person_result(std::string& out, const OAApplicationsOperatorRemovalsForPersonResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_removal_page(out, v.value, depth + 1);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -5116,6 +5751,7 @@ inline BoxWorkspace decode_box_workspace(Reader& r);
 inline BoxGrants decode_box_grants(Reader& r);
 inline PanelReading decode_panel_reading(Reader& r);
 inline ChangeRequest decode_change_request(Reader& r);
+inline ConnectResult decode_connect_result(Reader& r);
 inline AgentEnrollmentRequest decode_agent_enrollment_request(Reader& r);
 inline AgentEnrollment decode_agent_enrollment(Reader& r);
 inline AgentEnrollmentResult decode_agent_enrollment_result(Reader& r);
@@ -5147,8 +5783,14 @@ inline CallWithDetailResult decode_call_with_detail_result(Reader& r);
 inline ActivationConfiguration decode_activation_configuration(Reader& r);
 inline LocalHostDeclaration decode_local_host_declaration(Reader& r);
 inline DeclareLocalHostResult decode_declare_local_host_result(Reader& r);
+inline LocalHost decode_local_host(Reader& r);
+inline LocalHostObservation decode_local_host_observation(Reader& r);
+inline Integration decode_integration(Reader& r);
+inline Integrations decode_integrations(Reader& r);
 inline ModelOfferDownloadPlan decode_model_offer_download_plan(Reader& r);
 inline ModelOfferRow decode_model_offer_row(Reader& r);
+inline Removal decode_removal(Reader& r);
+inline RemovalPage decode_removal_page(Reader& r);
 inline ModelOfferPage decode_model_offer_page(Reader& r);
 inline EndpointRefusalDetail decode_endpoint_refusal_detail(Reader& r);
 inline EndpointProducerCheck decode_endpoint_producer_check(Reader& r);
@@ -5183,10 +5825,14 @@ inline OAApplicationsRequestSetupArguments decode_oa_applications_request_setup_
 inline OAApplicationsReceiveSetupRequestArguments decode_oa_applications_receive_setup_request_arguments(Reader& r);
 inline OAApplicationsReportSetupStepArguments decode_oa_applications_report_setup_step_arguments(Reader& r);
 inline OAApplicationsDeclareLocalHostArguments decode_oa_applications_declare_local_host_arguments(Reader& r);
+inline OAApplicationsObserveLocalHostArguments decode_oa_applications_observe_local_host_arguments(Reader& r);
 inline OAApplicationsOperatorListModelOffersArguments decode_oa_applications_operator_list_model_offers_arguments(Reader& r);
 inline OAApplicationsOperatorReadModelOfferArguments decode_oa_applications_operator_read_model_offer_arguments(Reader& r);
 inline OAApplicationsOperatorReserveOfferDownloadArguments decode_oa_applications_operator_reserve_offer_download_arguments(Reader& r);
 inline OAApplicationsOperatorExpectConnectArguments decode_oa_applications_operator_expect_connect_arguments(Reader& r);
+inline OAApplicationsOperatorConnectArguments decode_oa_applications_operator_connect_arguments(Reader& r);
+inline OAApplicationsOperatorRemoveForPersonArguments decode_oa_applications_operator_remove_for_person_arguments(Reader& r);
+inline OAApplicationsOperatorRemovalsForPersonArguments decode_oa_applications_operator_removals_for_person_arguments(Reader& r);
 inline OAApplicationsOperatorReadBoxArguments decode_oa_applications_operator_read_box_arguments(Reader& r);
 inline OAApplicationsOperatorSetBoxArguments decode_oa_applications_operator_set_box_arguments(Reader& r);
 inline OAApplicationsOperatorReadPanelArguments decode_oa_applications_operator_read_panel_arguments(Reader& r);
@@ -5223,10 +5869,14 @@ inline OAApplicationsRequestSetupResult decode_oa_applications_request_setup_res
 inline OAApplicationsReceiveSetupRequestResult decode_oa_applications_receive_setup_request_result(Reader& r);
 inline OAApplicationsReportSetupStepResult decode_oa_applications_report_setup_step_result(Reader& r);
 inline OAApplicationsDeclareLocalHostResult decode_oa_applications_declare_local_host_result(Reader& r);
+inline OAApplicationsObserveLocalHostResult decode_oa_applications_observe_local_host_result(Reader& r);
 inline OAApplicationsOperatorListModelOffersResult decode_oa_applications_operator_list_model_offers_result(Reader& r);
 inline OAApplicationsOperatorReadModelOfferResult decode_oa_applications_operator_read_model_offer_result(Reader& r);
 inline OAApplicationsOperatorReserveOfferDownloadResult decode_oa_applications_operator_reserve_offer_download_result(Reader& r);
 inline OAApplicationsOperatorExpectConnectResult decode_oa_applications_operator_expect_connect_result(Reader& r);
+inline OAApplicationsOperatorConnectResult decode_oa_applications_operator_connect_result(Reader& r);
+inline OAApplicationsOperatorRemoveForPersonResult decode_oa_applications_operator_remove_for_person_result(Reader& r);
+inline OAApplicationsOperatorRemovalsForPersonResult decode_oa_applications_operator_removals_for_person_result(Reader& r);
 inline OAApplicationsOperatorReadBoxResult decode_oa_applications_operator_read_box_result(Reader& r);
 inline OAApplicationsOperatorSetBoxResult decode_oa_applications_operator_set_box_result(Reader& r);
 inline OAApplicationsOperatorReadPanelResult decode_oa_applications_operator_read_panel_result(Reader& r);
@@ -5820,6 +6470,58 @@ inline ChangeRequest decode_change_request(Reader& r) {
     for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (const auto n = static_cast<std::uint64_t>(v.expected_revision.size()); n < 1ULL || n > 256ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.expected_revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.expected_revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.expected_revision.size() && static_cast<unsigned char>(v.expected_revision[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline ConnectResult decode_connect_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    ConnectResult v;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "revision") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.revision = r.str();
+            } else if (key == "reason") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.reason = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 4096ULL) r.refuse("bad_value");
+    if (wire_outcome) {
+        const auto parsed = parse_connect_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
     return v;
 }
 
@@ -7400,6 +8102,14 @@ inline LocalHostDeclaration decode_local_host_declaration(Reader& r) {
                 if (seen & 4u) r.refuse("duplicate_field");
                 seen |= 4u;
                 v.job = r.integer(INT64_MIN, INT64_MAX);
+            } else if (key == "wire") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.wire = r.str();
+            } else if (key == "models_wire") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.models_wire = r.str();
             } else {
                 r.refuse("unknown_field");
             }
@@ -7424,6 +8134,10 @@ inline LocalHostDeclaration decode_local_host_declaration(Reader& r) {
     if (v.job.has_value()) {
     if (*v.job < 1LL || *v.job > 9223372036854775807LL) r.refuse("bad_value");
     }
+    if (const auto n = static_cast<std::uint64_t>(v.wire.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.wire.size(); ++i) { const auto c = static_cast<unsigned char>(v.wire[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.wire.size() && static_cast<unsigned char>(v.wire[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.models_wire.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.models_wire.size(); ++i) { const auto c = static_cast<unsigned char>(v.models_wire[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.models_wire.size() && static_cast<unsigned char>(v.models_wire[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     return v;
 }
 
@@ -7471,6 +8185,265 @@ inline DeclareLocalHostResult decode_declare_local_host_result(Reader& r) {
         if (!parsed) r.refuse("bad_enum");
         v.outcome = *parsed;
     }
+    return v;
+}
+
+inline LocalHost decode_local_host(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    LocalHost v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "base") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.base = r.str();
+            } else if (key == "profiles") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.profiles = r.str_list();
+            } else if (key == "wire") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.wire = r.str();
+            } else if (key == "pid") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.pid = r.integer(INT64_MIN, INT64_MAX);
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 11u) != 11u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.base.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.base.size(); ++i) { const auto c = static_cast<unsigned char>(v.base[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.base.size() && static_cast<unsigned char>(v.base[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.profiles.size()); n < 1ULL || n > 16ULL) r.refuse("bad_value");
+    for (const auto& oaElement : v.profiles) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    }
+    for (const auto& oaElement : v.profiles) {
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    }
+    if (const auto n = static_cast<std::uint64_t>(v.wire.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.wire.size(); ++i) { const auto c = static_cast<unsigned char>(v.wire[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.wire.size() && static_cast<unsigned char>(v.wire[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (v.pid < 1LL || v.pid > 9223372036854775807LL) r.refuse("bad_value");
+    return v;
+}
+
+inline LocalHostObservation decode_local_host_observation(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    LocalHostObservation v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "cursor") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.cursor = r.str();
+            } else if (key == "host") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.host = decode_local_host(r);
+            } else if (key == "reason") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.reason = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 11u) != 11u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.reason.size(); ++i) { const auto c = static_cast<unsigned char>(v.reason[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.reason.size() && static_cast<unsigned char>(v.reason[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (wire_outcome) {
+        const auto parsed = parse_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
+    return v;
+}
+
+inline Integration decode_integration(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    Integration v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "name") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.name = r.str();
+            } else if (key == "title") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.title = r.str();
+            } else if (key == "signer") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.signer = r.str();
+            } else if (key == "self_registers") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.self_registers = r.boolean();
+            } else if (key == "helper_images") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.helper_images = str_map(r);
+            } else if (key == "download") {
+                if (seen & 32u) r.refuse("duplicate_field");
+                seen |= 32u;
+                v.download = r.str();
+            } else if (key == "core_min") {
+                if (seen & 64u) r.refuse("duplicate_field");
+                seen |= 64u;
+                v.core_min = r.str();
+            } else if (key == "core_below") {
+                if (seen & 128u) r.refuse("duplicate_field");
+                seen |= 128u;
+                v.core_below = r.str();
+            } else if (key == "labels") {
+                if (seen & 256u) r.refuse("duplicate_field");
+                seen |= 256u;
+                v.labels = r.str_list();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 23u) != 23u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.name.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.name.size(); ++i) { const auto c = static_cast<unsigned char>(v.name[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.name.size() && static_cast<unsigned char>(v.name[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.title.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.title.size(); ++i) { const auto c = static_cast<unsigned char>(v.title[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.title.size() && static_cast<unsigned char>(v.title[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.signer.size()); n < 1ULL || n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.signer.size(); ++i) { const auto c = static_cast<unsigned char>(v.signer[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.signer.size() && static_cast<unsigned char>(v.signer[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.helper_images.size()); n < 1ULL || n > 8ULL) r.refuse("bad_value");
+    for (const auto& oaEntry : v.helper_images) { const auto& oaElement = oaEntry.first;
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 16ULL) r.refuse("bad_value");
+    }
+    for (const auto& oaEntry : v.helper_images) { const auto& oaElement = oaEntry.first;
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    }
+    for (const auto& oaEntry : v.helper_images) { const auto& oaElement = oaEntry.second;
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    }
+    for (const auto& oaEntry : v.helper_images) { const auto& oaElement = oaEntry.second;
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    }
+    if (const auto n = static_cast<std::uint64_t>(v.download.size()); n > 512ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.download.size(); ++i) { const auto c = static_cast<unsigned char>(v.download[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.download.size() && static_cast<unsigned char>(v.download[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.core_min.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.core_min.size(); ++i) { const auto c = static_cast<unsigned char>(v.core_min[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.core_min.size() && static_cast<unsigned char>(v.core_min[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.core_below.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.core_below.size(); ++i) { const auto c = static_cast<unsigned char>(v.core_below[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.core_below.size() && static_cast<unsigned char>(v.core_below[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.labels.size()); n > 8ULL) r.refuse("bad_value");
+    for (const auto& oaElement : v.labels) {
+    if (const auto n = static_cast<std::uint64_t>(oaElement.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    }
+    for (const auto& oaElement : v.labels) {
+    for (std::size_t i = 0; i < oaElement.size(); ++i) { const auto c = static_cast<unsigned char>(oaElement[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < oaElement.size() && static_cast<unsigned char>(oaElement[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    }
+    return v;
+}
+
+inline Integrations decode_integrations(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    Integrations v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "integrations") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.integrations = decode_list<Integration>(r, decode_integration);
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.integrations.size()); n > 64ULL) r.refuse("bad_value");
     return v;
 }
 
@@ -7595,6 +8568,132 @@ inline ModelOfferRow decode_model_offer_row(Reader& r) {
     if (const auto n = static_cast<std::uint64_t>(v.title.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
     for (std::size_t i = 0; i < v.title.size(); ++i) { const auto c = static_cast<unsigned char>(v.title[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.title.size() && static_cast<unsigned char>(v.title[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (v.total_size < 1LL || v.total_size > 9223372036854775807LL) r.refuse("bad_value");
+    return v;
+}
+
+inline Removal decode_removal(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    Removal v;
+    std::map<std::string, bool> unknown_keys;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "application") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.application = r.str();
+            } else if (key == "title") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.title = r.str();
+            } else if (key == "program") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.program = r.str();
+            } else if (key == "revision") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.revision = r.str();
+            } else if (key == "removed_at") {
+                if (seen & 16u) r.refuse("duplicate_field");
+                seen |= 16u;
+                v.removed_at = r.str();
+            } else if (key == "publisher") {
+                if (seen & 32u) r.refuse("duplicate_field");
+                seen |= 32u;
+                v.publisher = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 63u) != 63u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.title.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.title.size(); ++i) { const auto c = static_cast<unsigned char>(v.title[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.title.size() && static_cast<unsigned char>(v.title[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.program.size()); n > 4096ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.program.size(); ++i) { const auto c = static_cast<unsigned char>(v.program[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.program.size() && static_cast<unsigned char>(v.program[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.revision.size()); n < 1ULL || n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.revision.size(); ++i) { const auto c = static_cast<unsigned char>(v.revision[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.revision.size() && static_cast<unsigned char>(v.revision[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.removed_at.size()); n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.removed_at.size(); ++i) { const auto c = static_cast<unsigned char>(v.removed_at[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.removed_at.size() && static_cast<unsigned char>(v.removed_at[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.publisher.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.publisher.size(); ++i) { const auto c = static_cast<unsigned char>(v.publisher[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.publisher.size() && static_cast<unsigned char>(v.publisher[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline RemovalPage decode_removal_page(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    RemovalPage v;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "cursor") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.cursor = r.str();
+            } else if (key == "removals") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.removals = decode_list<Removal>(r, decode_removal);
+            } else if (key == "reason") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.reason = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 15u) != 15u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.removals.size()); n > 64ULL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 4096ULL) r.refuse("bad_value");
+    if (wire_outcome) {
+        const auto parsed = parse_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
     return v;
 }
 
@@ -9039,6 +10138,54 @@ inline OAApplicationsDeclareLocalHostArguments decode_oa_applications_declare_lo
     return v;
 }
 
+inline OAApplicationsObserveLocalHostArguments decode_oa_applications_observe_local_host_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAApplicationsObserveLocalHostArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "application") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.application = r.str();
+            } else if (key == "cursor") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.cursor = r.str();
+            } else if (key == "wait_ms") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.wait_ms = r.integer(INT64_MIN, INT64_MAX);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.application.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.application.size(); ++i) { const auto c = static_cast<unsigned char>(v.application[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.application.size() && static_cast<unsigned char>(v.application[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (v.wait_ms < 0LL || v.wait_ms > 30000LL) r.refuse("bad_value");
+    return v;
+}
+
 inline OAApplicationsOperatorListModelOffersArguments decode_oa_applications_operator_list_model_offers_arguments(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -9200,6 +10347,113 @@ inline OAApplicationsOperatorExpectConnectArguments decode_oa_applications_opera
     ++r.pos;
     --r.depth;
     if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAApplicationsOperatorConnectArguments decode_oa_applications_operator_connect_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAApplicationsOperatorConnectArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "request") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.request = decode_change_request(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAApplicationsOperatorRemoveForPersonArguments decode_oa_applications_operator_remove_for_person_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAApplicationsOperatorRemoveForPersonArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "request") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.request = decode_change_request(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAApplicationsOperatorRemovalsForPersonArguments decode_oa_applications_operator_removals_for_person_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAApplicationsOperatorRemovalsForPersonArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "cursor") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.cursor = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.cursor.size()); n > 256ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.cursor.size(); ++i) { const auto c = static_cast<unsigned char>(v.cursor[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.cursor.size() && static_cast<unsigned char>(v.cursor[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     return v;
 }
 
@@ -10529,6 +11783,41 @@ inline OAApplicationsDeclareLocalHostResult decode_oa_applications_declare_local
     return v;
 }
 
+inline OAApplicationsObserveLocalHostResult decode_oa_applications_observe_local_host_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAApplicationsObserveLocalHostResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_local_host_observation(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
 inline OAApplicationsOperatorListModelOffersResult decode_oa_applications_operator_list_model_offers_result(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -10654,6 +11943,111 @@ inline OAApplicationsOperatorExpectConnectResult decode_oa_applications_operator
                 if (seen & 1u) r.refuse("duplicate_field");
                 seen |= 1u;
                 v.value = decode_oa_imported8(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAApplicationsOperatorConnectResult decode_oa_applications_operator_connect_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAApplicationsOperatorConnectResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_connect_result(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAApplicationsOperatorRemoveForPersonResult decode_oa_applications_operator_remove_for_person_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAApplicationsOperatorRemoveForPersonResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_change(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OAApplicationsOperatorRemovalsForPersonResult decode_oa_applications_operator_removals_for_person_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OAApplicationsOperatorRemovalsForPersonResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_removal_page(r);
             } else {
                 r.refuse("unknown_field");
             }
@@ -11035,6 +12429,21 @@ template <> inline ChangeRequest from_json<ChangeRequest>(std::string_view data)
     detail::Reader r{data};
     r.skip_ws();
     ChangeRequest v = detail::decode_change_request(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const ConnectResult& v) {
+    std::string out;
+    detail::enc_connect_result(out, v, 0);
+    return out;
+}
+
+template <> inline ConnectResult from_json<ConnectResult>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    ConnectResult v = detail::decode_connect_result(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
     return v;
@@ -11505,6 +12914,66 @@ template <> inline DeclareLocalHostResult from_json<DeclareLocalHostResult>(std:
     return v;
 }
 
+inline std::string to_json(const LocalHost& v) {
+    std::string out;
+    detail::enc_local_host(out, v, 0);
+    return out;
+}
+
+template <> inline LocalHost from_json<LocalHost>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    LocalHost v = detail::decode_local_host(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const LocalHostObservation& v) {
+    std::string out;
+    detail::enc_local_host_observation(out, v, 0);
+    return out;
+}
+
+template <> inline LocalHostObservation from_json<LocalHostObservation>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    LocalHostObservation v = detail::decode_local_host_observation(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const Integration& v) {
+    std::string out;
+    detail::enc_integration(out, v, 0);
+    return out;
+}
+
+template <> inline Integration from_json<Integration>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    Integration v = detail::decode_integration(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const Integrations& v) {
+    std::string out;
+    detail::enc_integrations(out, v, 0);
+    return out;
+}
+
+template <> inline Integrations from_json<Integrations>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    Integrations v = detail::decode_integrations(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const ModelOfferDownloadPlan& v) {
     std::string out;
     detail::enc_model_offer_download_plan(out, v, 0);
@@ -11530,6 +12999,36 @@ template <> inline ModelOfferRow from_json<ModelOfferRow>(std::string_view data)
     detail::Reader r{data};
     r.skip_ws();
     ModelOfferRow v = detail::decode_model_offer_row(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const Removal& v) {
+    std::string out;
+    detail::enc_removal(out, v, 0);
+    return out;
+}
+
+template <> inline Removal from_json<Removal>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    Removal v = detail::decode_removal(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const RemovalPage& v) {
+    std::string out;
+    detail::enc_removal_page(out, v, 0);
+    return out;
+}
+
+template <> inline RemovalPage from_json<RemovalPage>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    RemovalPage v = detail::decode_removal_page(r);
     r.skip_ws();
     if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
     return v;
@@ -11775,6 +13274,7 @@ virtual SetupResult request_setup(const std::string& use)=0;
 virtual SetupRequestRead receive_setup_request(const std::string& after)=0;
 virtual SetupStepReport report_setup_step(const SetupPresenterReceipt& receipt)=0;
 virtual DeclareLocalHostResult declare_local_host(const LocalHostDeclaration& host)=0;
+virtual LocalHostObservation observe_local_host(const std::string& application,const std::string& cursor,const std::int64_t& wait_ms)=0;
 };
 template<class Transport>struct ApplicationsClient:Applications{Transport& transport_;explicit ApplicationsClient(Transport&t):transport_(t){}
 AgentUpdateResult find_agent_update(const AgentUpdateRequest& request)override{detail::OAApplicationsFindAgentUpdateArguments args;
@@ -11953,6 +13453,22 @@ detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_declare_local_host_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
+LocalHostObservation observe_local_host(const std::string& application,const std::string& cursor,const std::int64_t& wait_ms)override{detail::OAApplicationsObserveLocalHostArguments args;
+args.application=application;
+args.cursor=cursor;
+args.wait_ms=wait_ms;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/applications@3";v.method="ObserveLocalHost";detail::enc_oa_applications_observe_local_host_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_observe_local_host_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+auto observe_local_host_pages(const std::string& application,const std::string& cursor,const std::int64_t& wait_ms){if(wait_ms<0||wait_ms>30000)throw std::invalid_argument("observe wait_ms is 0..30000");detail::OAApplicationsObserveLocalHostArguments _observe_args;
+_observe_args.application=application;
+_observe_args.cursor=cursor;
+_observe_args.wait_ms=wait_ms;
+using PageType=LocalHostObservation;struct Range {struct End{};struct Iterator {ApplicationsClient* client;detail::OAApplicationsObserveLocalHostArguments* args;PageType* value;bool* closed;
+Iterator& operator++(){if(!*closed){auto page=client->observe_local_host(args->application,args->cursor,args->wait_ms);args->cursor=page.cursor;*value=page;}return *this;}
+const PageType& operator*()const{return *value;}bool operator!=(End)const{return !*closed;}void close(){*closed=true;}
+};ApplicationsClient* client;detail::OAApplicationsObserveLocalHostArguments args;PageType value{};bool closed=false;Iterator begin(){Iterator it{client,&args,&value,&closed};++it;return it;}End end(){return {};}};return Range{this,_observe_args};}
 };
 struct ApplicationsService{inline static constexpr std::string_view kWireName="abstraction.facade/applications@3";inline static constexpr std::string_view kCapability="abstraction.facade";template<class Transport>using Client=ApplicationsClient<Transport>;};
 struct ApplicationsDispatcher:FrameWriter,FrameExchanger{Applications&handler;explicit ApplicationsDispatcher(Applications&h):handler(h){}
@@ -11960,7 +13476,7 @@ struct ApplicationsDispatcher:FrameWriter,FrameExchanger{Applications&handler;ex
 template<class H,class=decltype(static_cast<Applications&>(*static_cast<H*>(nullptr)))>explicit ApplicationsDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/applications@3",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:ca2bfa63a6f11983eb9d531b718251a278d833ce40e943ac7248d2db8ac484fd";}
+std::string describe_service_definition_hash()const{return "sha256:08ef44e4597f705f9840c0359bb82443cfab3c0e8d3bc93a575b2bafc3e1c34b";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/applications@3")throw DispatchError("unknown_service");
 if(v.method=="FindAgentUpdate"){
@@ -12018,6 +13534,8 @@ throw DispatchError("wrong_mode");}
 if(v.method=="ReportSetupStep"){
 throw DispatchError("wrong_mode");}
 if(v.method=="DeclareLocalHost"){
+throw DispatchError("wrong_mode");}
+if(v.method=="ObserveLocalHost"){
 throw DispatchError("wrong_mode");}
 throw DispatchError("unknown_method");}
 std::string exchange_frame(std::string_view frame)override{return exchange_frame(frame,nullptr);}
@@ -12083,6 +13601,8 @@ if(v.method=="ReportSetupStep"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_report_setup_step_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_report_setup_step(args);return detail::service_reply(v,payload);}
 if(v.method=="DeclareLocalHost"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_declare_local_host_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_declare_local_host(args);return detail::service_reply(v,payload);}
+if(v.method=="ObserveLocalHost"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_observe_local_host_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_observe_local_host(args);return detail::service_reply(v,payload);}
 throw ServiceError("unknown_method","");}catch(const ServiceError&e){return detail::service_reply(v,"",&e);}catch(const Refusal&e){ServiceError error(e.word,"");return detail::service_reply(v,"",&error);}
 }
 private:
@@ -12395,6 +13915,17 @@ value.value=result;
 Raw payload;detail::enc_oa_applications_declare_local_host_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_applications_declare_local_host_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
 }catch(...){throw ServiceError("invalid_result","");}
 }
+Raw invoke_observe_local_host(const detail::OAApplicationsObserveLocalHostArguments&args){
+LocalHostObservation result{};
+try{
+result=handler.observe_local_host(args.application,args.cursor,args.wait_ms);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAApplicationsObserveLocalHostResult value;
+value.value=result;
+Raw payload;detail::enc_oa_applications_observe_local_host_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_applications_observe_local_host_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
 private:
 void* ready_self_=nullptr;
 bool(*ready_hook_)(void*,std::string&)=nullptr;
@@ -12405,6 +13936,9 @@ virtual ModelOfferPage list_model_offers(const std::string& cursor)=0;
 virtual ModelOfferDownloadPlan read_model_offer(const std::string& provider,const std::string& model,const std::string& engine)=0;
 virtual ::abstraction::job::acceptance::SetAcceptance reserve_offer_download(const std::string& plan,const std::string& key)=0;
 virtual ::abstraction::facade::ApplicationChange expect_connect(const ConnectExpectation& expectation)=0;
+virtual ConnectResult connect(const ChangeRequest& request)=0;
+virtual Change remove_for_person(const ChangeRequest& request)=0;
+virtual RemovalPage removals_for_person(const std::string& cursor)=0;
 virtual ApplicationBox read_box(const std::string& application)=0;
 virtual ApplicationBox set_box(const std::string& application,const bool& boxed)=0;
 virtual PanelReading read_panel(const std::string& application)=0;
@@ -12437,6 +13971,24 @@ return result.value;
 args.expectation=expectation;
 detail::OAServiceFrame v;v.version=1;v.service="abstraction.applications/operator@1";v.method="ExpectConnect";detail::enc_oa_applications_operator_expect_connect_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
 auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_operator_expect_connect_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+ConnectResult connect(const ChangeRequest& request)override{detail::OAApplicationsOperatorConnectArguments args;
+args.request=request;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.applications/operator@1";v.method="Connect";detail::enc_oa_applications_operator_connect_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_operator_connect_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+Change remove_for_person(const ChangeRequest& request)override{detail::OAApplicationsOperatorRemoveForPersonArguments args;
+args.request=request;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.applications/operator@1";v.method="RemoveForPerson";detail::enc_oa_applications_operator_remove_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_operator_remove_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+RemovalPage removals_for_person(const std::string& cursor)override{detail::OAApplicationsOperatorRemovalsForPersonArguments args;
+args.cursor=cursor;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.applications/operator@1";v.method="RemovalsForPerson";detail::enc_oa_applications_operator_removals_for_person_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_applications_operator_removals_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
 return result.value;
 }
 ApplicationBox read_box(const std::string& application)override{detail::OAApplicationsOperatorReadBoxArguments args;
@@ -12480,7 +14032,7 @@ struct ApplicationsOperatorDispatcher:FrameWriter,FrameExchanger{ApplicationsOpe
 template<class H,class=decltype(static_cast<ApplicationsOperator&>(*static_cast<H*>(nullptr)))>explicit ApplicationsOperatorDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.applications/operator@1",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:eb9d0eeab43dd0f911ee800c835f623312844530a753a92ca61f46d3fd15a687";}
+std::string describe_service_definition_hash()const{return "sha256:db68aa226021342ba50d968ef4967a9d7d8cef035cd607844fe75e74331d8772";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.applications/operator@1")throw DispatchError("unknown_service");
 if(v.method=="ListModelOffers"){
@@ -12490,6 +14042,12 @@ throw DispatchError("wrong_mode");}
 if(v.method=="ReserveOfferDownload"){
 throw DispatchError("wrong_mode");}
 if(v.method=="ExpectConnect"){
+throw DispatchError("wrong_mode");}
+if(v.method=="Connect"){
+throw DispatchError("wrong_mode");}
+if(v.method=="RemoveForPerson"){
+throw DispatchError("wrong_mode");}
+if(v.method=="RemovalsForPerson"){
 throw DispatchError("wrong_mode");}
 if(v.method=="ReadBox"){
 throw DispatchError("wrong_mode");}
@@ -12517,6 +14075,12 @@ if(v.method=="ReserveOfferDownload"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_operator_reserve_offer_download_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_reserve_offer_download(args);return detail::service_reply(v,payload);}
 if(v.method=="ExpectConnect"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_operator_expect_connect_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_expect_connect(args);return detail::service_reply(v,payload);}
+if(v.method=="Connect"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_operator_connect_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_connect(args);return detail::service_reply(v,payload);}
+if(v.method=="RemoveForPerson"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_operator_remove_for_person_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_remove_for_person(args);return detail::service_reply(v,payload);}
+if(v.method=="RemovalsForPerson"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_operator_removals_for_person_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_removals_for_person(args);return detail::service_reply(v,payload);}
 if(v.method=="ReadBox"){
 detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_applications_operator_read_box_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_read_box(args);return detail::service_reply(v,payload);}
 if(v.method=="SetBox"){
@@ -12572,6 +14136,39 @@ try{
 detail::OAApplicationsOperatorExpectConnectResult value;
 value.value=result;
 Raw payload;detail::enc_oa_applications_operator_expect_connect_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_applications_operator_expect_connect_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_connect(const detail::OAApplicationsOperatorConnectArguments&args){
+ConnectResult result{};
+try{
+result=handler.connect(args.request);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAApplicationsOperatorConnectResult value;
+value.value=result;
+Raw payload;detail::enc_oa_applications_operator_connect_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_applications_operator_connect_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_remove_for_person(const detail::OAApplicationsOperatorRemoveForPersonArguments&args){
+Change result{};
+try{
+result=handler.remove_for_person(args.request);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAApplicationsOperatorRemoveForPersonResult value;
+value.value=result;
+Raw payload;detail::enc_oa_applications_operator_remove_for_person_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_applications_operator_remove_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_removals_for_person(const detail::OAApplicationsOperatorRemovalsForPersonArguments&args){
+RemovalPage result{};
+try{
+result=handler.removals_for_person(args.cursor);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OAApplicationsOperatorRemovalsForPersonResult value;
+value.value=result;
+Raw payload;detail::enc_oa_applications_operator_removals_for_person_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_applications_operator_removals_for_person_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
 }catch(...){throw ServiceError("invalid_result","");}
 }
 Raw invoke_read_box(const detail::OAApplicationsOperatorReadBoxArguments&args){
@@ -12795,6 +14392,13 @@ inline std::string encode_change_request(const ChangeRequest& v){return detail::
 inline ChangeRequest decode_change_request(std::string_view in){std::size_t n=0;auto v=detail::decode_change_request_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
+inline ConnectResult decode_connect_result_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_connect_result(r);consumed=r.pos;return v;}
+inline std::string encode_connect_result_at(const ConnectResult& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_connect_result(out,v,depth);std::size_t n=0;decode_connect_result_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_connect_result(const ConnectResult& v){return detail::encode_connect_result_at(v,0)+"\n";}
+inline ConnectResult decode_connect_result(std::string_view in){std::size_t n=0;auto v=detail::decode_connect_result_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
 inline AgentEnrollmentRequest decode_agent_enrollment_request_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_agent_enrollment_request(r);consumed=r.pos;return v;}
 inline std::string encode_agent_enrollment_request_at(const AgentEnrollmentRequest& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_agent_enrollment_request(out,v,depth);std::size_t n=0;decode_agent_enrollment_request_at(out,depth,1000,n);return out;}
 }  // namespace detail
@@ -13012,6 +14616,34 @@ inline std::string encode_declare_local_host_result(const DeclareLocalHostResult
 inline DeclareLocalHostResult decode_declare_local_host_result(std::string_view in){std::size_t n=0;auto v=detail::decode_declare_local_host_result_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
+inline LocalHost decode_local_host_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_local_host(r);consumed=r.pos;return v;}
+inline std::string encode_local_host_at(const LocalHost& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_local_host(out,v,depth);std::size_t n=0;decode_local_host_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_local_host(const LocalHost& v){return detail::encode_local_host_at(v,0)+"\n";}
+inline LocalHost decode_local_host(std::string_view in){std::size_t n=0;auto v=detail::decode_local_host_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline LocalHostObservation decode_local_host_observation_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_local_host_observation(r);consumed=r.pos;return v;}
+inline std::string encode_local_host_observation_at(const LocalHostObservation& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_local_host_observation(out,v,depth);std::size_t n=0;decode_local_host_observation_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_local_host_observation(const LocalHostObservation& v){return detail::encode_local_host_observation_at(v,0)+"\n";}
+inline LocalHostObservation decode_local_host_observation(std::string_view in){std::size_t n=0;auto v=detail::decode_local_host_observation_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline Integration decode_integration_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_integration(r);consumed=r.pos;return v;}
+inline std::string encode_integration_at(const Integration& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_integration(out,v,depth);std::size_t n=0;decode_integration_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_integration(const Integration& v){return detail::encode_integration_at(v,0)+"\n";}
+inline Integration decode_integration(std::string_view in){std::size_t n=0;auto v=detail::decode_integration_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline Integrations decode_integrations_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_integrations(r);consumed=r.pos;return v;}
+inline std::string encode_integrations_at(const Integrations& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_integrations(out,v,depth);std::size_t n=0;decode_integrations_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_integrations(const Integrations& v){return detail::encode_integrations_at(v,0)+"\n";}
+inline Integrations decode_integrations(std::string_view in){std::size_t n=0;auto v=detail::decode_integrations_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
 inline ModelOfferDownloadPlan decode_model_offer_download_plan_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_model_offer_download_plan(r);consumed=r.pos;return v;}
 inline std::string encode_model_offer_download_plan_at(const ModelOfferDownloadPlan& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_model_offer_download_plan(out,v,depth);std::size_t n=0;decode_model_offer_download_plan_at(out,depth,1000,n);return out;}
 }  // namespace detail
@@ -13024,6 +14656,20 @@ inline std::string encode_model_offer_row_at(const ModelOfferRow& v,int depth){d
 }  // namespace detail
 inline std::string encode_model_offer_row(const ModelOfferRow& v){return detail::encode_model_offer_row_at(v,0)+"\n";}
 inline ModelOfferRow decode_model_offer_row(std::string_view in){std::size_t n=0;auto v=detail::decode_model_offer_row_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline Removal decode_removal_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_removal(r);consumed=r.pos;return v;}
+inline std::string encode_removal_at(const Removal& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_removal(out,v,depth);std::size_t n=0;decode_removal_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_removal(const Removal& v){return detail::encode_removal_at(v,0)+"\n";}
+inline Removal decode_removal(std::string_view in){std::size_t n=0;auto v=detail::decode_removal_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline RemovalPage decode_removal_page_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_removal_page(r);consumed=r.pos;return v;}
+inline std::string encode_removal_page_at(const RemovalPage& v,int depth){detail::Reader r{""};if(depth<0||depth>=1000)r.refuse("depth_exceeded");std::string out;detail::enc_removal_page(out,v,depth);std::size_t n=0;decode_removal_page_at(out,depth,1000,n);return out;}
+}  // namespace detail
+inline std::string encode_removal_page(const RemovalPage& v){return detail::encode_removal_page_at(v,0)+"\n";}
+inline RemovalPage decode_removal_page(std::string_view in){std::size_t n=0;auto v=detail::decode_removal_page_at(in,0,1000,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 namespace detail {
 inline ModelOfferPage decode_model_offer_page_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<1000?limit:1000;r.skip_ws();auto v=detail::decode_model_offer_page(r);consumed=r.pos;return v;}

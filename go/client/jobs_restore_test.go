@@ -75,12 +75,8 @@ func TestRestoreJobsAuthenticatesSavedServer(t *testing.T) {
 		expected.Principal = identity.User{Kind: "posix", UID: os.Geteuid(), GID: -1}
 	}
 	installed := func(server listen.ServerExpectation) *Machine {
-		m := Discover()
-		m.selectInstalled = func(context.Context) (bootstrap.Selection, error) {
-			// The resolver endpoint is never contacted by restoration.
-			return bootstrap.Selection{Endpoint: "resolver-not-contacted", Server: server}, nil
-		}
-		return m
+		// The resolver endpoint is never contacted by restoration.
+		return NewVerified("resolver-not-contacted", server)
 	}
 	saved := JobsBinding{Provider: "jobs-provider", Contract: "abstraction.job/operations@1", Endpoint: endpoint, LogicalOwner: "owner", RequiredGuarantees: []string{"bound"}}
 
@@ -121,9 +117,9 @@ func TestRestoreJobsAuthenticatesSavedServer(t *testing.T) {
 			t.Fatalf("invalid binding %+v: %v", bad, err)
 		}
 	}
+	// The test's per-user folders hold no installation.
 	missing := Discover()
-	want := errors.New("installation evidence unavailable")
-	missing.selectInstalled = func(context.Context) (bootstrap.Selection, error) { return bootstrap.Selection{}, want }
+	want := bootstrap.ErrNoTrustedInstallation
 	if _, err := missing.RestoreJobs(ctx, saved); !errors.Is(err, want) {
 		t.Fatalf("missing installation: %v", err)
 	}

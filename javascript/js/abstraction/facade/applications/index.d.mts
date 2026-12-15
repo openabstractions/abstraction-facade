@@ -198,7 +198,7 @@ export declare class ApplicationsClient {
   setAgentEnrollment(request: AgentEnrollmentRequest): Promise<AgentEnrollmentResult>;
   /** CAS registration from actual held signed program. Equal current input does not create another registration; stale revision conflicts. Requires existing register_self or manage authority and preserves source precedence. No grants or provider removal cascade. */
   register(request: RegisterRequest): Promise<Change>;
-  /** Reuse existing application.self_registered Ask owner, actual native authority and Keep/Remove/expiry semantics. A pending question replays; this call creates no new approval authority. */
+  /** Reuse existing application.self_registered Ask owner, actual native authority and Keep/Remove/expiry semantics. A pending question replays; this call creates no new approval authority. Deprecated in 0.9.1: it answers applied for a registered name and unknown otherwise, raises nothing, and leaves with the service's next version. */
   askConfirmation(application: string): Promise<dependencyFacade.ApplicationChange>;
   /** Conditional removal fences future mediation and legacy conflicts. Requires existing application.manage authority. Does not terminate applications, cascade provider removal or cancel accepted work. */
   remove(request: ChangeRequest): Promise<Change>;
@@ -206,7 +206,7 @@ export declare class ApplicationsClient {
   announce(key: string, presence: dependencyFacade.ApplicationPresence): Promise<dependencyFacade.ApplicationChange>;
   /** Withdraw only bound program/session's current instance under existing announce authority. No process termination or descriptor removal. */
   withdraw(application: string, instance: string): Promise<dependencyFacade.ApplicationChange>;
-  /** Hold the caller's own current instance while this call waits, under the existing application.announce authority and the bound native program, account, kernel session and epoch that renewal requires. While the call waits the instance does not expire. The instance ends, recording no clean exit, when the caller closes the connection carrying this call or when the announcing process exits. The call answers applied when wait_ms ends with the instance current, and its lease runs again from that answer; stale at once when the instance is not current or ends for another reason; forbidden when announce authority is removed while waiting, which ends the instance; unavailable with reason hold_limit when the runtime holds its limit of instances, and then the caller renews with Announce. A later Hold of the same instance takes it over and the earlier call answers applied. Sent parked (IPC-A5) it has no wait end. An earlier applications@3 answers unknown_method; its caller renews with Announce. */
+  /** Hold the caller's own current instance while this call waits, under the existing application.announce authority and the bound native program, account, kernel session and epoch that renewal requires. While the call waits the instance does not expire. The instance ends, recording no clean exit, when the caller closes the connection carrying this call or when the announcing process exits. The call answers applied when wait_ms ends with the instance current, and its lease runs again from that answer; stale at once when the instance is not current or ends for another reason; forbidden when announce authority is removed while waiting, which ends the instance; unavailable with reason hold_limit when the runtime holds its limit of instances, and then the caller renews with Announce before lease_ms runs out. A later Hold of the same instance takes it over and the earlier call answers applied. Sent parked (IPC-A5), as the generated client sends it on a kept local session, it has no wait end: one Hold keeps the instance for the life of the process with no renewal, and it answers only with one of the outcomes above. When the runtime stops, the connection ends; the caller announces again after the next runtime starts. An earlier applications@3 answers unknown_method; its caller renews with Announce. */
   hold(application: string, instance: string, waitMs: bigint): Promise<dependencyFacade.ApplicationChange>;
   /** Read/wait through the existing caller-filtered directory and permission/lease recheck owner with epoch cursors. */
   observe(query: Query): Promise<Page>;
@@ -228,17 +228,20 @@ export declare class ApplicationsClient {
   callWithDetail(key: string, call: dependencyAppmodel.GatewayCall): Promise<CallWithDetailResult>;
   /** Existing application.manage operator authority reads this account's sign-in start as the reconciler applied it. Reads only; registration confirmation remains the one way to turn it on. */
   readSignInStart(): Promise<SignInStartResult>;
-  /** An app asks for OpenAbstractions' setup step for one use (code, image or video). Its confirmed registration must have a kept signature-covered Manifest or agent release document declaring ModelNeed modality chat for code, image for image or video for video. The runtime checks the declaration and requester title in one locked pass; pending, unconfirmed, unregistered or mismatched callers receive forbidden with reason manifest:use:<use> before rights are decided. The declaration grants nothing; existing abstraction.asks/question.ask on account still decides. The runtime answers already_set_up or cannot_run from its own catalogue and chat default; otherwise, while a presenter watches (a ReceiveSetupRequest waiting now or ended within 25 seconds), it keeps one pending request for at most a minute and answers asked, and a call while one is pending, awaiting its started report, or its setup.models question remains pending until the Book expiry answers asked; with no presenter watching it keeps nothing and answers cannot_run. After the person answers Not now to an app's request, the step asks no app's request again for 24 hours or until the person starts Setup from Settings; the app still hears asked and never the person's answer. A caller with no person reachable on this runtime is forbidden. The person answers the step's own question; nothing here downloads, selects or grants. Use video sets up the reviewed video model set LTX-2.5, video with sound (architect ruling 2026-11-11): the runtime answers already_set_up when its router serves video:ltx-2.5 on this computer, and cannot_run with one sentence when this platform has no reviewed engine for it or the memory free for models is below the set's need. The step's question names the requesting app, states the download and the free space it needs, and shows the licence, the Hugging Face sources, the memory need and the preset times behind Show details; Set up gets the pinned engine and every set file through the runtime's download jobs and declares the video provider. */
+  /** An app asks for OpenAbstractions' setup step for one use (code, image or video). Its confirmed registration must have a kept signature-covered Manifest or agent release document declaring ModelNeed modality chat for code, image for image or video for video. The runtime checks the declaration and requester title in one locked pass; pending, unconfirmed, unregistered or mismatched callers receive forbidden with reason manifest:use:<use> before rights are decided. The declaration grants nothing; existing abstraction.asks/question.ask on account still decides. The runtime answers already_set_up or cannot_run from its own catalogue and chat default; otherwise, while a presenter watches (a ReceiveSetupRequest waiting now or ended within 25 seconds), it keeps one pending request for at most a minute and answers asked, and a call while one is pending, awaiting its started report, or its setup.models question remains pending until the Book expiry answers asked; with no presenter watching it keeps nothing and answers cannot_run. After the person answers Not now to an app's request, the step asks no app's request again for 24 hours or until the person starts Setup from Settings; the app still hears asked and never the person's answer. A caller with no person reachable on this runtime is forbidden. The person answers the step's own question; nothing here downloads, selects or grants. Use video sets up the reviewed video model set LTX-2.5, video with sound (architect ruling 2026-11-11): the runtime answers already_set_up when its router serves video:ltx-2.5 on this machine, and cannot_run with one sentence when this platform has no reviewed engine for it or the memory free for models is below the set's need. The step's question names the requesting app, states the download and the free space it needs, and shows the licence, the Hugging Face sources, the memory need and the preset times behind Show details; Set up gets the pinned engine and every set file through the runtime's download jobs and registers the video provider. */
   requestSetup(use: string): Promise<SetupResult>;
   /** Existing native application.manage operator authority only. An ordinary receive waits up to 20 seconds for a pending request. A negotiated native parked receive waits for a request or a caller or runtime cutoff. The after argument acknowledges and clears the named request once the presenter launched the step. No presenter lifecycle or person's answer travels here. */
   receiveSetupRequest(after: string): Promise<SetupRequestRead>;
   /** Existing native application.manage operator authority, rechecked at runtime receipt CAS. started follows the native step's session claim and admits the runtime's person-only setup.models Asks occurrence, with no responder. A fresh Settings start supersedes the old cooldown. The Panel presents and answers through Asks operator@1; runtime cooldown reads the Book's option and answered time. completed reports a successfully finished step against its current answered setup occurrence. No runtime reader opens Panel-private journals; no receipt conveys approval, grant or installation authority. */
   reportSetupStep(receipt: SetupPresenterReceipt): Promise<SetupStepReport>;
-  /** Reports a local inference host from the caller's exact kept and enabled registration. The runtime verifies the socket owner's membership in the caller's job or, with no job, its live descent from the kept image. The declaration lives with the authenticated connection and the kept epoch. A call adds no grant. */
+  /** A registered app reports its own running server. Decided as abstraction.facade/application.announce on the caller's app, which its kept registration names. The runtime proves the listener is the caller, is in the caller's job, or descends from the calling program, and keeps the declaration with the connection: closing it, a registration change or loss of announce withdraws it. Declaring again on the connection replaces it. ObserveLocalHost reads it. */
   declareLocalHost(host: LocalHostDeclaration): Promise<DeclareLocalHostResult>;
+  /** Read the server application declared with DeclareLocalHost, or wait at most wait_ms after cursor until it starts, stops or moves. An empty cursor answers at once. The app's own programs read it: the program its kept registration names, and each provider program that program registered. Any other caller needs abstraction.facade/application.read on app:<application>. Authority is checked again after each wait. A reader gets the address and no right to use the server. Sent parked (IPC-A5) it has no wait end. The declaring app parks it on its own name to learn of a withdrawal it did not cause, then declares again. */
+  observeLocalHost(application: string, cursor: string, waitMs: bigint): Promise<LocalHostObservation>;
+  observeLocalHostPages(application: string, cursor: string, waitMs: bigint): AsyncIterableIterator<LocalHostObservation>;
 }
 
-/** Operator-only applications service. Admission is the receiving same-account Program proof and the runtime's trusted typed-peer operator check. ExpectConnect admits the OpenAbstractions Panel program alone. ReadBox, SetBox, ReadPanel, ReadBoxGrants and GrantBoxFolder admit the person's operator programs, the Panel and openabstractions. A caller inside a box and every other program are forbidden. Applications and the MCP gateway use abstraction.facade/applications@3, which does not carry these methods. */
+/** Operator-only applications service. Admission is the receiving same-account Program proof and the runtime's trusted typed-peer operator check. ExpectConnect, Connect, RemoveForPerson and RemovalsForPerson admit the OpenAbstractions Panel program alone. ReadBox, SetBox, ReadPanel, ReadBoxGrants and GrantBoxFolder admit the person's operator programs, the Panel and openabstractions. A caller inside a box and every other program are forbidden. Applications and the MCP gateway use abstraction.facade/applications@3, which does not carry these methods. */
 export declare class ApplicationsOperatorClient {
   constructor(transport: FrameTransport);
   /** The bound Panel alone reads its Download rows in pages (ruling AP). The rows are the kept registrations' declared offers and the installed packages' offers ReadModelOffer also reads. An empty cursor starts a reading. The cursor binds the caller, the runtime epoch, the offers reading and the last row returned. Family.offered is Router's relation and is not merged in. No readiness, grant, plan or download follows from this read. An older runtime returns unknown_method. */
@@ -247,8 +250,14 @@ export declare class ApplicationsOperatorClient {
   readModelOffer(provider: string, model: string, engine: string): Promise<ModelOfferDownloadPlan>;
   /** The bound Panel reserves exactly the files of its native offer plan. The checked plan supplies all pins and no caller file inputs. One Job set acceptance is the consumption record. The same key recovers accepted work even after the plan expires. A stale or unknown plan without accepted work is invalid with offer_changed. The Panel forms one key per click with this definition's generated key function. An older runtime returns unknown_method. */
   reserveOfferDownload(plan: string, key: string): Promise<dependencyAcceptance.SetAcceptance>;
-  /** The Panel records the person's Connect click for one app (architect ruling 2026-11-11). Records one expectation for ten minutes. An equal app, normalized path and pin preserve the current unused expectation and its expiry while it is live. A different path or pin replaces it. A call after consumption or expiry records a new expectation. The app's own applications@3 register-self from the same normalized program path whose held image SHA-256 equals the pin, inside the window, records its waiting entry as kept with decision source panel_connect and consumes the expectation. A mismatching own registration for that app uses up the expectation and waits for the person's Keep question (AskConfirmation). An older runtime returns unknown_method. */
+  /** The Panel records Setup's image pin for one app. An equal app, normalized path and pin preserve the current unused expectation and its expiry while it is live. A different path or pin replaces it. A call after consumption or expiry records a new expectation. The registration or Replace consumes the pin. This call grants no requested permissions. An older runtime returns unknown_method. */
   expectConnect(expectation: ConnectExpectation): Promise<dependencyFacade.ApplicationChange>;
+  /** The bound Panel alone records the person's Connect for a current registration (FAC-C3). The runtime verifies the native registration image and writes eligible requested permissions in one conditional edit. A stale revision conflicts. A Connect already applied at that revision is unchanged. For a name the person removed, with no current registration, Connect with the removal's revision clears the removal and answers applied with an empty revision; the app's next registration then applies, and its requested permissions wait for the person's Connect of that registration. When the removal records are damaged, that Connect rewrites them empty and answers applied. Any other revision answers conflict. An older runtime returns unknown_method. */
+  connect(request: ChangeRequest): Promise<ConnectResult>;
+  /** The bound Panel alone records the person's Remove of a current registration. The runtime keeps a removal record for the app's name and its program, then removes the entry, and discards the name's ExpectConnect pin. While the record stays, every Register of that name, or of that program under any name, from the app itself or from an operator program, answers forbidden with reason removed, changes nothing and asks nothing. The person's Connect with the removal's revision, or a factory reset, clears it. The answer's revision is the removal's revision. A stale revision answers conflict; a name with no entry answers unknown. An older runtime returns unknown_method. */
+  removeForPerson(request: ChangeRequest): Promise<Change>;
+  /** The bound Panel alone lists the apps the person removed, in pages of at most 64, so the person can see them and Connect one again. An empty cursor starts a reading. An older runtime returns unknown_method. */
+  removalsForPerson(cursor: string): Promise<RemovalPage>;
   /** Read one app's box state (box-by-declaration ruling 2026-11-23). The person's choice wins; without one, the declaration of the adopter OA ships for the app; without either, the app runs outside a box. An application name outside the box grammar (1 to 40 lower-case letters, digits and hyphens, not starting with a hyphen) is invalid. An older runtime returns unknown_method. */
   readBox(application: string): Promise<ApplicationBox>;
   /** Record the person's choice for one app: true starts it in its box, false outside one, from its next start. Only the person sets it, from the Panel or from openabstractions box app run in their own terminal. Another app, an agent and a box are forbidden. No app boxes or unboxes another. A running app keeps how it started. An older runtime returns unknown_method. */
@@ -356,13 +365,22 @@ export interface CommandsResult {
   reason: string;
 }
 
-// The Panel's Connect click for one app (architect ruling 2026-11-11): the app
-// name, its program path and the lowercase SHA-256 of the exact image the Panel
-// installed. The runtime keeps it ten minutes, for one use.
+// Setup's pin for one app: the name, program path and lowercase SHA-256 of the
+// exact installed image. The runtime keeps it for ten minutes and one use. The
+// pin grants no requested permissions.
 export interface ConnectExpectation {
   application: string;
   program: string;
   sha256: string;
+}
+
+export type ConnectOutcome = (typeof ConnectOutcome)[keyof typeof ConnectOutcome];
+export declare const ConnectOutcome: Readonly<{ Applied: "applied"; Unchanged: "unchanged"; Conflict: "conflict"; Invalid: "invalid"; Forbidden: "forbidden"; Unavailable: "unavailable" }>;
+
+export interface ConnectResult {
+  outcome: ConnectOutcome;
+  revision: string;
+  reason: string;
 }
 
 // Applied means the runtime verified the listener and retained a declaration
@@ -407,6 +425,38 @@ export interface HostActivationResult {
   reason: string;
 }
 
+// One integration OpenAbstractions knows (ruling 2026-12-13 agent-roster 4).
+// name is the app name its declaration registers. title names the agent to the
+// person. signer is the helper image's signer: openabstractions-release for the
+// current OA release signer, or authenticode-dn-sha256: followed by 64
+// lowercase hex digits. self_registers lets the entry's own helper image,
+// carrying signer, register the name; otherwise only the operator path with the
+// person's Keep registers it. helper_images maps an operating system (windows,
+// darwin, linux) to the helper image's file name. download is the publisher's
+// page. core_min and core_below bound the runtime versions the integration
+// supports. labels are further words a person may use for the agent; they
+// translate a receiver label only. An entry protects its name and grants no
+// right, enrollment or Keep.
+export interface Integration {
+  name: string;
+  title: string;
+  signer: string;
+  selfRegisters: boolean;
+  helperImages: { [key: string]: string };
+  download: string;
+  coreMin: string;
+  coreBelow: string;
+  labels: string[];
+}
+
+// The signed integration catalogue integrations.json, shipped from
+// installer/integrations/ (ruling 2026-12-13 agent-roster 4). Setup offers and
+// installs its entries; the runtime protects their names. Names are unique. A
+// catalogue grants no right, enrollment or Keep.
+export interface Integrations {
+  integrations: Integration[];
+}
+
 // JsonRecords maps each record name toJson and fromJson take to its type.
 export interface JsonRecords {
   NamedApplicationTarget: NamedApplicationTarget;
@@ -421,6 +471,7 @@ export interface JsonRecords {
   BoxGrants: BoxGrants;
   PanelReading: PanelReading;
   ChangeRequest: ChangeRequest;
+  ConnectResult: ConnectResult;
   AgentEnrollmentRequest: AgentEnrollmentRequest;
   AgentEnrollment: AgentEnrollment;
   AgentEnrollmentResult: AgentEnrollmentResult;
@@ -452,19 +503,56 @@ export interface JsonRecords {
   ActivationConfiguration: ActivationConfiguration;
   LocalHostDeclaration: LocalHostDeclaration;
   DeclareLocalHostResult: DeclareLocalHostResult;
+  LocalHost: LocalHost;
+  LocalHostObservation: LocalHostObservation;
+  Integration: Integration;
+  Integrations: Integrations;
   ModelOfferDownloadPlan: ModelOfferDownloadPlan;
   ModelOfferRow: ModelOfferRow;
+  Removal: Removal;
+  RemovalPage: RemovalPage;
   ModelOfferPage: ModelOfferPage;
+}
+
+// An app's running server as the runtime verified it: its loopback address, the
+// kinds of work it serves, the protocol it declared and the process that
+// listens. Empty wire means the protocol of the server kind named after the
+// app. Before each connection a reader checks that the listener on base still
+// belongs to pid; OA's provider kit does this check.
+export interface LocalHost {
+  base: string;
+  profiles: string[];
+  wire: string;
+  pid: bigint;
 }
 
 // A kept app's loopback HTTP listener and profiles. job is a handle value in
 // the exact calling process. The receiver can duplicate it with query access
 // alone. Owner, generation and epoch come from the native binding and its kept
-// registration.
+// registration. wire names the protocol the listener speaks. Empty means the
+// protocol of the server kind named after the calling app. models_wire names
+// the protocol its model list and loaded models are read through, one of
+// abstraction.router models_wires; empty means that kind's, or the wire's own
+// model list. job is a Windows job handle; elsewhere omit it.
 export interface LocalHostDeclaration {
   base: string;
   profiles: string[];
   job: bigint | undefined;
+  wire: string;
+  modelsWire: string;
+}
+
+// page is the current state: host is present while the app has a verified
+// server and absent while it has none. stale: the cursor came from an earlier
+// runtime; read again with an empty cursor. unknown: no registered app of that
+// name. forbidden: the caller is not one of the app's programs and lacks
+// application.read on app:<name>. invalid: a malformed argument. unavailable:
+// the runtime cannot read the record now. Only page carries a host.
+export interface LocalHostObservation {
+  outcome: Outcome;
+  cursor: string;
+  host: LocalHost | null;
+  reason: string;
 }
 
 // A native Panel read of one current offer. Only page carries the selected
@@ -620,6 +708,33 @@ export interface RegisterRequest {
   expectedRevision: string;
 }
 
+// One app the person removed: its name, the title, program and publisher its
+// registration had, when the person removed it as an RFC 3339 time, and the
+// revision Connect takes to bring it back. The removal covers that name and
+// that program under any name. Title, program and publisher are display data
+// and carry no authority; publisher is empty for an unsigned program.
+export interface Removal {
+  application: string;
+  title: string;
+  program: string;
+  revision: string;
+  removedAt: string;
+  publisher: string;
+}
+
+// A page of the apps the person removed, ordered by name. Only page carries
+// removals and cursor; an empty cursor on page marks the last page. A foreign
+// or changed cursor answers stale with no removals, and the Panel starts again
+// from an empty cursor. Damaged removal records answer unavailable with reason
+// damaged; the person's Connect of any name then rewrites them empty. Every
+// other outcome carries no removals, an empty cursor and a reason.
+export interface RemovalPage {
+  outcome: Outcome;
+  cursor: string;
+  removals: Removal[];
+  reason: string;
+}
+
 export declare class ServiceError extends Error {
   constructor(code: string, message?: string);
   code: string;
@@ -674,9 +789,9 @@ export interface SetupRequestRead {
 
 // asked: the person is asked in OpenAbstractions' own setup question, or
 // already is; the answer is the person's and is never reported here.
-// already_set_up: this computer serves the use's pick and the account's chat
+// already_set_up: this machine serves the use's pick and the account's chat
 // default selects it. cannot_run: no catalogue entry for the use fits or is
-// served on this computer, and reason states the figures; or no presenter
+// served on this machine, and reason states the figures; or no presenter
 // watches, and reason says OpenAbstractions' popup host is not running. No
 // outcome reports a download decision.
 export interface SetupResult {
@@ -764,13 +879,23 @@ export declare function decodeCommandsResult(data: Uint8Array): CommandsResult;
 
 export declare function decodeConnectExpectation(data: Uint8Array): ConnectExpectation;
 
+export declare function decodeConnectResult(data: Uint8Array): ConnectResult;
+
 export declare function decodeDeclareLocalHostResult(data: Uint8Array): DeclareLocalHostResult;
 
 export declare function decodeDescribeResult(data: Uint8Array): DescribeResult;
 
 export declare function decodeHostActivationResult(data: Uint8Array): HostActivationResult;
 
+export declare function decodeIntegration(data: Uint8Array): Integration;
+
+export declare function decodeIntegrations(data: Uint8Array): Integrations;
+
+export declare function decodeLocalHost(data: Uint8Array): LocalHost;
+
 export declare function decodeLocalHostDeclaration(data: Uint8Array): LocalHostDeclaration;
+
+export declare function decodeLocalHostObservation(data: Uint8Array): LocalHostObservation;
 
 export declare function decodeModelOfferDownloadPlan(data: Uint8Array): ModelOfferDownloadPlan;
 
@@ -797,6 +922,10 @@ export declare function decodePanelReading(data: Uint8Array): PanelReading;
 export declare function decodeQuery(data: Uint8Array): Query;
 
 export declare function decodeRegisterRequest(data: Uint8Array): RegisterRequest;
+
+export declare function decodeRemoval(data: Uint8Array): Removal;
+
+export declare function decodeRemovalPage(data: Uint8Array): RemovalPage;
 
 export declare function decodeSetupPresenterReceipt(data: Uint8Array): SetupPresenterReceipt;
 
@@ -858,13 +987,23 @@ export declare function encodeCommandsResult(v: CommandsResult): Uint8Array;
 
 export declare function encodeConnectExpectation(v: ConnectExpectation): Uint8Array;
 
+export declare function encodeConnectResult(v: ConnectResult): Uint8Array;
+
 export declare function encodeDeclareLocalHostResult(v: DeclareLocalHostResult): Uint8Array;
 
 export declare function encodeDescribeResult(v: DescribeResult): Uint8Array;
 
 export declare function encodeHostActivationResult(v: HostActivationResult): Uint8Array;
 
+export declare function encodeIntegration(v: Integration): Uint8Array;
+
+export declare function encodeIntegrations(v: Integrations): Uint8Array;
+
+export declare function encodeLocalHost(v: LocalHost): Uint8Array;
+
 export declare function encodeLocalHostDeclaration(v: LocalHostDeclaration): Uint8Array;
+
+export declare function encodeLocalHostObservation(v: LocalHostObservation): Uint8Array;
 
 export declare function encodeModelOfferDownloadPlan(v: ModelOfferDownloadPlan): Uint8Array;
 
@@ -891,6 +1030,10 @@ export declare function encodePanelReading(v: PanelReading): Uint8Array;
 export declare function encodeQuery(v: Query): Uint8Array;
 
 export declare function encodeRegisterRequest(v: RegisterRequest): Uint8Array;
+
+export declare function encodeRemoval(v: Removal): Uint8Array;
+
+export declare function encodeRemovalPage(v: RemovalPage): Uint8Array;
 
 export declare function encodeSetupPresenterReceipt(v: SetupPresenterReceipt): Uint8Array;
 
@@ -952,6 +1095,8 @@ export declare function newCommandsResult(): CommandsResult;
 
 export declare function newConnectExpectation(): ConnectExpectation;
 
+export declare function newConnectResult(): ConnectResult;
+
 export declare function newDeclareLocalHostResult(): DeclareLocalHostResult;
 
 export declare function newDescribeResult(): DescribeResult;
@@ -960,7 +1105,15 @@ export declare function newHostActivationResult(): HostActivationResult;
 
 export declare function newIdempotencyKey(): string;
 
+export declare function newIntegration(): Integration;
+
+export declare function newIntegrations(): Integrations;
+
+export declare function newLocalHost(): LocalHost;
+
 export declare function newLocalHostDeclaration(): LocalHostDeclaration;
+
+export declare function newLocalHostObservation(): LocalHostObservation;
 
 export declare function newModelOfferDownloadPlan(): ModelOfferDownloadPlan;
 
@@ -987,6 +1140,10 @@ export declare function newPanelReading(): PanelReading;
 export declare function newQuery(): Query;
 
 export declare function newRegisterRequest(): RegisterRequest;
+
+export declare function newRemoval(): Removal;
+
+export declare function newRemovalPage(): RemovalPage;
 
 export declare function newSetupPresenterReceipt(): SetupPresenterReceipt;
 

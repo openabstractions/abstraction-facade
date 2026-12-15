@@ -201,6 +201,15 @@ class BoxSource(_StrEnum):
     PERSON = "person"
 
 
+class ConnectOutcome(_StrEnum):
+    APPLIED = "applied"
+    UNCHANGED = "unchanged"
+    CONFLICT = "conflict"
+    INVALID = "invalid"
+    FORBIDDEN = "forbidden"
+    UNAVAILABLE = "unavailable"
+
+
 class AgentEnrollmentState(_StrEnum):
     NONE = "none"
     PENDING = "pending"
@@ -304,9 +313,9 @@ class RegisterRequest:
 
 @dataclasses.dataclass(kw_only=True)
 class ConnectExpectation:
-    """The Panel's Connect click for one app (architect ruling 2026-11-11): the app
-    name, its program path and the lowercase SHA-256 of the exact image the
-    Panel installed. The runtime keeps it ten minutes, for one use."""
+    """Setup's pin for one app: the name, program path and lowercase SHA-256 of the
+    exact installed image. The runtime keeps it for ten minutes and one use. The
+    pin grants no requested permissions."""
 
     application: str = ""
     program: str = ""
@@ -385,6 +394,13 @@ class PanelReading:
 class ChangeRequest:
     application: str = ""
     expected_revision: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class ConnectResult:
+    outcome: ConnectOutcome | None = None
+    revision: str = ""
+    reason: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -521,9 +537,9 @@ class SignInStartResult:
 class SetupResult:
     """asked: the person is asked in OpenAbstractions' own setup question, or
     already is; the answer is the person's and is never reported here.
-    already_set_up: this computer serves the use's pick and the account's chat
+    already_set_up: this machine serves the use's pick and the account's chat
     default selects it. cannot_run: no catalogue entry for the use fits or is
-    served on this computer, and reason states the figures; or no presenter
+    served on this machine, and reason states the figures; or no presenter
     watches, and reason says OpenAbstractions' popup host is not running. No
     outcome reports a download decision."""
 
@@ -796,11 +812,17 @@ class LocalHostDeclaration:
     """A kept app's loopback HTTP listener and profiles. job is a handle value in
     the exact calling process. The receiver can duplicate it with query access
     alone. Owner, generation and epoch come from the native binding and its kept
-    registration."""
+    registration. wire names the protocol the listener speaks. Empty means the
+    protocol of the server kind named after the calling app. models_wire names
+    the protocol its model list and loaded models are read through, one of
+    abstraction.router models_wires; empty means that kind's, or the wire's own
+    model list. job is a Windows job handle; elsewhere omit it."""
 
     base: str = ""
     profiles: list[str] = dataclasses.field(default_factory=list)
     job: int | None = None
+    wire: str = ""
+    models_wire: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -810,6 +832,71 @@ class DeclareLocalHostResult:
 
     outcome: Outcome | None = None
     reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class LocalHost:
+    """An app's running server as the runtime verified it: its loopback address,
+    the kinds of work it serves, the protocol it declared and the process that
+    listens. Empty wire means the protocol of the server kind named after the
+    app. Before each connection a reader checks that the listener on base still
+    belongs to pid; OA's provider kit does this check."""
+
+    base: str = ""
+    profiles: list[str] = dataclasses.field(default_factory=list)
+    wire: str = ""
+    pid: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
+class LocalHostObservation:
+    """page is the current state: host is present while the app has a verified
+    server and absent while it has none. stale: the cursor came from an earlier
+    runtime; read again with an empty cursor. unknown: no registered app of that
+    name. forbidden: the caller is not one of the app's programs and lacks
+    application.read on app:<name>. invalid: a malformed argument. unavailable:
+    the runtime cannot read the record now. Only page carries a host."""
+
+    outcome: Outcome | None = None
+    cursor: str = ""
+    host: LocalHost | None = None
+    reason: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class Integration:
+    """One integration OpenAbstractions knows (ruling 2026-12-13 agent-roster 4).
+    name is the app name its declaration registers. title names the agent to the
+    person. signer is the helper image's signer: openabstractions-release for
+    the current OA release signer, or authenticode-dn-sha256: followed by 64
+    lowercase hex digits. self_registers lets the entry's own helper image,
+    carrying signer, register the name; otherwise only the operator path with
+    the person's Keep registers it. helper_images maps an operating system
+    (windows, darwin, linux) to the helper image's file name. download is the
+    publisher's page. core_min and core_below bound the runtime versions the
+    integration supports. labels are further words a person may use for the
+    agent; they translate a receiver label only. An entry protects its name and
+    grants no right, enrollment or Keep."""
+
+    name: str = ""
+    title: str = ""
+    signer: str = ""
+    self_registers: bool = False
+    helper_images: dict[str, str] = dataclasses.field(default_factory=dict)
+    download: str = ""
+    core_min: str = ""
+    core_below: str = ""
+    labels: list[str] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(kw_only=True)
+class Integrations:
+    """The signed integration catalogue integrations.json, shipped from
+    installer/integrations/ (ruling 2026-12-13 agent-roster 4). Setup offers and
+    installs its entries; the runtime protects their names. Names are unique. A
+    catalogue grants no right, enrollment or Keep."""
+
+    integrations: list[Integration] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -839,6 +926,37 @@ class ModelOfferRow:
     engine: str = ""
     title: str = ""
     total_size: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
+class Removal:
+    """One app the person removed: its name, the title, program and publisher its
+    registration had, when the person removed it as an RFC 3339 time, and the
+    revision Connect takes to bring it back. The removal covers that name and
+    that program under any name. Title, program and publisher are display data
+    and carry no authority; publisher is empty for an unsigned program."""
+
+    application: str = ""
+    title: str = ""
+    program: str = ""
+    revision: str = ""
+    removed_at: str = ""
+    publisher: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
+class RemovalPage:
+    """A page of the apps the person removed, ordered by name. Only page carries
+    removals and cursor; an empty cursor on page marks the last page. A foreign
+    or changed cursor answers stale with no removals, and the Panel starts again
+    from an empty cursor. Damaged removal records answer unavailable with reason
+    damaged; the person's Connect of any name then rewrites them empty. Every
+    other outcome carries no removals, an empty cursor and a reason."""
+
+    outcome: Outcome | None = None
+    cursor: str = ""
+    removals: list[Removal] = dataclasses.field(default_factory=list)
+    reason: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1005,6 +1123,13 @@ class _ApplicationsDeclareLocalHostArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ApplicationsObserveLocalHostArguments:
+    application: str = ""
+    cursor: str = ""
+    wait_ms: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ApplicationsOperatorListModelOffersArguments:
     cursor: str = ""
 
@@ -1025,6 +1150,21 @@ class _ApplicationsOperatorReserveOfferDownloadArguments:
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsOperatorExpectConnectArguments:
     expectation: ConnectExpectation = dataclasses.field(default_factory=ConnectExpectation)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorConnectArguments:
+    request: ChangeRequest = dataclasses.field(default_factory=ChangeRequest)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorRemoveForPersonArguments:
+    request: ChangeRequest = dataclasses.field(default_factory=ChangeRequest)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorRemovalsForPersonArguments:
+    cursor: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1221,6 +1361,11 @@ class _ApplicationsDeclareLocalHostResult:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _ApplicationsObserveLocalHostResult:
+    value: LocalHostObservation = dataclasses.field(default_factory=LocalHostObservation)
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ApplicationsOperatorListModelOffersResult:
     value: ModelOfferPage = dataclasses.field(default_factory=ModelOfferPage)
 
@@ -1238,6 +1383,21 @@ class _ApplicationsOperatorReserveOfferDownloadResult:
 @dataclasses.dataclass(kw_only=True)
 class _ApplicationsOperatorExpectConnectResult:
     value: _dependency_facade.ApplicationChange = dataclasses.field(default_factory=_Imported8)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorConnectResult:
+    value: ConnectResult = dataclasses.field(default_factory=ConnectResult)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorRemoveForPersonResult:
+    value: Change = dataclasses.field(default_factory=Change)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _ApplicationsOperatorRemovalsForPersonResult:
+    value: RemovalPage = dataclasses.field(default_factory=RemovalPage)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1644,6 +1804,38 @@ def _write_change_request(out, v, depth):
     _esc(out, "expected_revision")
     out += b": "
     _esc(out, v.expected_revision)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_connect_result(out, v, depth):
+    if isinstance(v.revision, str):
+        _size = len(v.revision.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 4096: raise Refusal("bad_value", 0)
+    _closed_enum(ConnectOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "revision")
+    out += b": "
+    _esc(out, v.revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2758,6 +2950,14 @@ def _write_local_host_declaration(out, v, depth):
     if v.job is not None:
         if type(v.job) is not int: raise Refusal("wrong_type", 0)
         if v.job < 1 or v.job > 9223372036854775807: raise Refusal("bad_value", 0)
+    if isinstance(v.wire, str):
+        _size = len(v.wire.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.wire, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.wire): raise Refusal("bad_value", 0)
+    if isinstance(v.models_wire, str):
+        _size = len(v.models_wire.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.models_wire, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.models_wire): raise Refusal("bad_value", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -2777,6 +2977,20 @@ def _write_local_host_declaration(out, v, depth):
         _esc(out, "job")
         out += b": "
         _num(out, v.job)
+    if v.wire:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "wire")
+        out += b": "
+        _esc(out, v.wire)
+    if v.models_wire:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "models_wire")
+        out += b": "
+        _esc(out, v.models_wire)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2800,6 +3014,232 @@ def _write_declare_local_host_result(out, v, depth):
     _esc(out, "reason")
     out += b": "
     _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_local_host(out, v, depth):
+    if isinstance(v.base, str):
+        _size = len(v.base.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.base, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.base): raise Refusal("bad_value", 0)
+    if isinstance(v.profiles, list):
+        _size = len(v.profiles)
+        if _size < 1 or _size > 16: raise Refusal("bad_value", 0)
+    if isinstance(v.profiles, list):
+        for oa_element in v.profiles:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.profiles, list):
+        for oa_element in v.profiles:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.wire, str):
+        _size = len(v.wire.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.wire, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.wire): raise Refusal("bad_value", 0)
+    if type(v.pid) is not int: raise Refusal("wrong_type", 0)
+    if v.pid < 1 or v.pid > 9223372036854775807: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "base")
+    out += b": "
+    _esc(out, v.base)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "profiles")
+    out += b": "
+    _strs(out, v.profiles, depth + 1)
+    if v.wire:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "wire")
+        out += b": "
+        _esc(out, v.wire)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "pid")
+    out += b": "
+    _num(out, v.pid)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_local_host_observation(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    if v.host is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "host")
+        out += b": "
+        _write_local_host(out, v.host, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_integration(out, v, depth):
+    if isinstance(v.name, str):
+        _size = len(v.name.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.name, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise Refusal("bad_value", 0)
+    if isinstance(v.title, str):
+        _size = len(v.title.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.title, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise Refusal("bad_value", 0)
+    if isinstance(v.signer, str):
+        _size = len(v.signer.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.signer, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.signer): raise Refusal("bad_value", 0)
+    if isinstance(v.helper_images, dict):
+        _size = len(v.helper_images)
+        if _size < 1 or _size > 8: raise Refusal("bad_value", 0)
+    if isinstance(v.helper_images, dict):
+        for oa_element in v.helper_images:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 16: raise Refusal("bad_value", 0)
+    if isinstance(v.helper_images, dict):
+        for oa_element in v.helper_images:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.helper_images, dict):
+        for oa_element in v.helper_images.values():
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.helper_images, dict):
+        for oa_element in v.helper_images.values():
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.download, str):
+        _size = len(v.download.encode("utf-8", "surrogatepass"))
+        if _size > 512: raise Refusal("bad_value", 0)
+    if isinstance(v.download, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.download): raise Refusal("bad_value", 0)
+    if isinstance(v.core_min, str):
+        _size = len(v.core_min.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.core_min, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.core_min): raise Refusal("bad_value", 0)
+    if isinstance(v.core_below, str):
+        _size = len(v.core_below.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.core_below, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.core_below): raise Refusal("bad_value", 0)
+    if isinstance(v.labels, list):
+        _size = len(v.labels)
+        if _size > 8: raise Refusal("bad_value", 0)
+    if isinstance(v.labels, list):
+        for oa_element in v.labels:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.labels, list):
+        for oa_element in v.labels:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "name")
+    out += b": "
+    _esc(out, v.name)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "title")
+    out += b": "
+    _esc(out, v.title)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "signer")
+    out += b": "
+    _esc(out, v.signer)
+    if v.self_registers:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "self_registers")
+        out += b": "
+        out += b"true" if v.self_registers else b"false"
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "helper_images")
+    out += b": "
+    _strmap(out, v.helper_images, depth + 1)
+    if v.download:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "download")
+        out += b": "
+        _esc(out, v.download)
+    if v.core_min:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "core_min")
+        out += b": "
+        _esc(out, v.core_min)
+    if v.core_below:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "core_below")
+        out += b": "
+        _esc(out, v.core_below)
+    if v.labels:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "labels")
+        out += b": "
+        _strs(out, v.labels, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_integrations(out, v, depth):
+    if isinstance(v.integrations, list):
+        _size = len(v.integrations)
+        if _size > 64: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "integrations")
+    out += b": "
+    _write_list(out, v.integrations, depth + 1, _write_integration)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -2907,6 +3347,113 @@ def _write_model_offer_row(out, v, depth):
     _esc(out, "total_size")
     out += b": "
     _num(out, v.total_size)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_removal(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if isinstance(v.title, str):
+        _size = len(v.title.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.title, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise Refusal("bad_value", 0)
+    if isinstance(v.program, str):
+        _size = len(v.program.encode("utf-8", "surrogatepass"))
+        if _size > 4096: raise Refusal("bad_value", 0)
+    if isinstance(v.program, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.program): raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str):
+        _size = len(v.revision.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.revision, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise Refusal("bad_value", 0)
+    if isinstance(v.removed_at, str):
+        _size = len(v.removed_at.encode("utf-8", "surrogatepass"))
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.removed_at, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.removed_at): raise Refusal("bad_value", 0)
+    if isinstance(v.publisher, str):
+        _size = len(v.publisher.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.publisher, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.publisher): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "title")
+    out += b": "
+    _esc(out, v.title)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "program")
+    out += b": "
+    _esc(out, v.program)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "revision")
+    out += b": "
+    _esc(out, v.revision)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "removed_at")
+    out += b": "
+    _esc(out, v.removed_at)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "publisher")
+    out += b": "
+    _esc(out, v.publisher)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_removal_page(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    if isinstance(v.removals, list):
+        _size = len(v.removals)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.reason, str):
+        _size = len(v.reason.encode("utf-8", "surrogatepass"))
+        if _size > 4096: raise Refusal("bad_value", 0)
+    _closed_enum(Outcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "removals")
+    out += b": "
+    _write_list(out, v.removals, depth + 1, _write_removal)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "reason")
+    out += b": "
+    _esc(out, v.reason)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -3404,6 +3951,40 @@ def _write_oa_applications_declare_local_host_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_applications_observe_local_host_arguments(out, v, depth):
+    if isinstance(v.application, str):
+        _size = len(v.application.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.application, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    if type(v.wait_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "application")
+    out += b": "
+    _esc(out, v.application)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "wait_ms")
+    out += b": "
+    _num(out, v.wait_ms)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_applications_operator_list_model_offers_arguments(out, v, depth):
     if isinstance(v.cursor, str):
         _size = len(v.cursor.encode("utf-8", "surrogatepass"))
@@ -3489,6 +4070,46 @@ def _write_oa_applications_operator_expect_connect_arguments(out, v, depth):
     _esc(out, "expectation")
     out += b": "
     _write_connect_expectation(out, v.expectation, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_connect_arguments(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "request")
+    out += b": "
+    _write_change_request(out, v.request, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_remove_for_person_arguments(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "request")
+    out += b": "
+    _write_change_request(out, v.request, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_removals_for_person_arguments(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.cursor, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4035,6 +4656,18 @@ def _write_oa_applications_declare_local_host_result(out, v, depth):
     out += b"}"
 
 
+def _write_oa_applications_observe_local_host_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_local_host_observation(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_applications_operator_list_model_offers_result(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -4078,6 +4711,42 @@ def _write_oa_applications_operator_expect_connect_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_oa_imported8(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_connect_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_connect_result(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_remove_for_person_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_change(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_applications_operator_removals_for_person_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_removal_page(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -5210,6 +5879,64 @@ def _read_change_request(r):
     _size = len(v.expected_revision.encode("utf-8", "surrogatepass"))
     if _size < 1 or _size > 256: raise r.refuse("bad_value")
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.expected_revision): raise r.refuse("bad_value")
+    return v
+
+
+def _read_connect_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = ConnectResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "revision":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.revision = r.string()
+            elif key == "reason":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.reason = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.revision.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 4096: raise r.refuse("bad_value")
+    try:
+        v.outcome = ConnectOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
     return v
 
 
@@ -7023,6 +7750,16 @@ def _read_local_host_declaration(r):
                     raise r.refuse("duplicate_field")
                 seen |= 4
                 v.job = r.integer(-9223372036854775808, 9223372036854775807)
+            elif key == "wire":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.wire = r.string()
+            elif key == "models_wire":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.models_wire = r.string()
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -7049,6 +7786,12 @@ def _read_local_host_declaration(r):
             if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
     if v.job is not None:
         if v.job < 1 or v.job > 9223372036854775807: raise r.refuse("bad_value")
+    _size = len(v.wire.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.wire): raise r.refuse("bad_value")
+    _size = len(v.models_wire.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.models_wire): raise r.refuse("bad_value")
     return v
 
 
@@ -7100,6 +7843,319 @@ def _read_declare_local_host_result(r):
         v.outcome = Outcome(v.outcome)
     except ValueError:
         raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_local_host(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = LocalHost()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "base":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.base = r.string()
+            elif key == "profiles":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.profiles = r.str_list()
+            elif key == "wire":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.wire = r.string()
+            elif key == "pid":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.pid = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 11 != 11:
+        raise r.refuse("missing_field")
+    _size = len(v.base.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.base): raise r.refuse("bad_value")
+    _size = len(v.profiles)
+    if _size < 1 or _size > 16: raise r.refuse("bad_value")
+    if isinstance(v.profiles, list):
+        for oa_element in v.profiles:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if isinstance(v.profiles, list):
+        for oa_element in v.profiles:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.wire.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.wire): raise r.refuse("bad_value")
+    if v.pid < 1 or v.pid > 9223372036854775807: raise r.refuse("bad_value")
+    return v
+
+
+def _read_local_host_observation(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = LocalHostObservation()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "cursor":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.cursor = r.string()
+            elif key == "host":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.host = _read_local_host(r)
+            elif key == "reason":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.reason = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 11 != 11:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.reason): raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_integration(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = Integration()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "name":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.name = r.string()
+            elif key == "title":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.title = r.string()
+            elif key == "signer":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.signer = r.string()
+            elif key == "self_registers":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.self_registers = r.boolean()
+            elif key == "helper_images":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.helper_images = r.str_map()
+            elif key == "download":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.download = r.string()
+            elif key == "core_min":
+                if seen & 64:
+                    raise r.refuse("duplicate_field")
+                seen |= 64
+                v.core_min = r.string()
+            elif key == "core_below":
+                if seen & 128:
+                    raise r.refuse("duplicate_field")
+                seen |= 128
+                v.core_below = r.string()
+            elif key == "labels":
+                if seen & 256:
+                    raise r.refuse("duplicate_field")
+                seen |= 256
+                v.labels = r.str_list()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 23 != 23:
+        raise r.refuse("missing_field")
+    _size = len(v.name.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.name): raise r.refuse("bad_value")
+    _size = len(v.title.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise r.refuse("bad_value")
+    _size = len(v.signer.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.signer): raise r.refuse("bad_value")
+    _size = len(v.helper_images)
+    if _size < 1 or _size > 8: raise r.refuse("bad_value")
+    if isinstance(v.helper_images, dict):
+        for oa_element in v.helper_images:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 16: raise r.refuse("bad_value")
+    if isinstance(v.helper_images, dict):
+        for oa_element in v.helper_images:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    if isinstance(v.helper_images, dict):
+        for oa_element in v.helper_images.values():
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if isinstance(v.helper_images, dict):
+        for oa_element in v.helper_images.values():
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.download.encode("utf-8", "surrogatepass"))
+    if _size > 512: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.download): raise r.refuse("bad_value")
+    _size = len(v.core_min.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.core_min): raise r.refuse("bad_value")
+    _size = len(v.core_below.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.core_below): raise r.refuse("bad_value")
+    _size = len(v.labels)
+    if _size > 8: raise r.refuse("bad_value")
+    if isinstance(v.labels, list):
+        for oa_element in v.labels:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if isinstance(v.labels, list):
+        for oa_element in v.labels:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    return v
+
+
+def _read_integrations(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = Integrations()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "integrations":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.integrations = _read_list(r, _read_integration)
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.integrations)
+    if _size > 64: raise r.refuse("bad_value")
     return v
 
 
@@ -7243,6 +8299,157 @@ def _read_model_offer_row(r):
     if _size < 1 or _size > 128: raise r.refuse("bad_value")
     if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise r.refuse("bad_value")
     if v.total_size < 1 or v.total_size > 9223372036854775807: raise r.refuse("bad_value")
+    return v
+
+
+def _read_removal(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = Removal()
+    seen = 0
+    r.ws()
+    unknown_keys = set()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            elif key == "title":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.title = r.string()
+            elif key == "program":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.program = r.string()
+            elif key == "revision":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.revision = r.string()
+            elif key == "removed_at":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.removed_at = r.string()
+            elif key == "publisher":
+                if seen & 32:
+                    raise r.refuse("duplicate_field")
+                seen |= 32
+                v.publisher = r.string()
+            else:
+                if key in unknown_keys:
+                    raise r.refuse("duplicate_key")
+                unknown_keys.add(key)
+                r.skip_value()
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 63 != 63:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    _size = len(v.title.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.title): raise r.refuse("bad_value")
+    _size = len(v.program.encode("utf-8", "surrogatepass"))
+    if _size > 4096: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.program): raise r.refuse("bad_value")
+    _size = len(v.revision.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.revision): raise r.refuse("bad_value")
+    _size = len(v.removed_at.encode("utf-8", "surrogatepass"))
+    if _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.removed_at): raise r.refuse("bad_value")
+    _size = len(v.publisher.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.publisher): raise r.refuse("bad_value")
+    return v
+
+
+def _read_removal_page(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = RemovalPage()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "cursor":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.cursor = r.string()
+            elif key == "removals":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.removals = _read_list(r, _read_removal)
+            elif key == "reason":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.reason = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    _size = len(v.removals)
+    if _size > 64: raise r.refuse("bad_value")
+    _size = len(v.reason.encode("utf-8", "surrogatepass"))
+    if _size > 4096: raise r.refuse("bad_value")
+    try:
+        v.outcome = Outcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
     return v
 
 
@@ -8493,6 +9700,62 @@ def _read_oa_applications_declare_local_host_arguments(r):
     return v
 
 
+def _read_oa_applications_observe_local_host_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsObserveLocalHostArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "application":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.application = r.string()
+            elif key == "cursor":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.cursor = r.string()
+            elif key == "wait_ms":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.wait_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.application.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 64: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.application): raise r.refuse("bad_value")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_applications_operator_list_model_offers_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -8679,6 +9942,126 @@ def _read_oa_applications_operator_expect_connect_arguments(r):
     r.depth -= 1
     if seen & 1 != 1:
         raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_connect_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorConnectArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "request":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.request = _read_change_request(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_remove_for_person_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorRemoveForPersonArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "request":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.request = _read_change_request(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_removals_for_person_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorRemovalsForPersonArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.cursor): raise r.refuse("bad_value")
     return v
 
 
@@ -10172,6 +11555,45 @@ def _read_oa_applications_declare_local_host_result(r):
     return v
 
 
+def _read_oa_applications_observe_local_host_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsObserveLocalHostResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_local_host_observation(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def _read_oa_applications_operator_list_model_offers_result(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -10313,6 +11735,123 @@ def _read_oa_applications_operator_expect_connect_result(r):
                     raise r.refuse("duplicate_field")
                 seen |= 1
                 v.value = _read_oa_imported8(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_connect_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorConnectResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_connect_result(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_remove_for_person_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorRemoveForPersonResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_change(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_applications_operator_removals_for_person_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _ApplicationsOperatorRemovalsForPersonResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_removal_page(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -10546,6 +12085,7 @@ _JSON_RECORDS = {
     BoxGrants: (_write_box_grants, _read_box_grants),
     PanelReading: (_write_panel_reading, _read_panel_reading),
     ChangeRequest: (_write_change_request, _read_change_request),
+    ConnectResult: (_write_connect_result, _read_connect_result),
     AgentEnrollmentRequest: (_write_agent_enrollment_request, _read_agent_enrollment_request),
     AgentEnrollment: (_write_agent_enrollment, _read_agent_enrollment),
     AgentEnrollmentResult: (_write_agent_enrollment_result, _read_agent_enrollment_result),
@@ -10577,8 +12117,14 @@ _JSON_RECORDS = {
     ActivationConfiguration: (_write_activation_configuration, _read_activation_configuration),
     LocalHostDeclaration: (_write_local_host_declaration, _read_local_host_declaration),
     DeclareLocalHostResult: (_write_declare_local_host_result, _read_declare_local_host_result),
+    LocalHost: (_write_local_host, _read_local_host),
+    LocalHostObservation: (_write_local_host_observation, _read_local_host_observation),
+    Integration: (_write_integration, _read_integration),
+    Integrations: (_write_integrations, _read_integrations),
     ModelOfferDownloadPlan: (_write_model_offer_download_plan, _read_model_offer_download_plan),
     ModelOfferRow: (_write_model_offer_row, _read_model_offer_row),
+    Removal: (_write_removal, _read_removal),
+    RemovalPage: (_write_removal_page, _read_removal_page),
     ModelOfferPage: (_write_model_offer_page, _read_model_offer_page),
 }
 
@@ -10939,6 +12485,7 @@ _SERVICE_RECORDS = {
     "BoxGrants": (BoxGrants, [("outcome", "enum", "never"), ("application", "string", "never"), ("workspaces", "list<BoxWorkspace>", "never"), ("omitted", "i64", "never"), ("reason", "string", "never"), ]),
     "PanelReading": (PanelReading, [("outcome", "enum", "never"), ("application", "string", "never"), ("manifest", "OAImported0", "absent"), ("digest", "string", "zero"), ("reason", "string", "never"), ]),
     "ChangeRequest": (ChangeRequest, [("application", "string", "never"), ("expected_revision", "string", "never"), ]),
+    "ConnectResult": (ConnectResult, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ]),
     "AgentEnrollmentRequest": (AgentEnrollmentRequest, [("application", "string", "never"), ("expected_revision", "string", "never"), ("enabled", "bool", "never"), ("bind_catalogue_host", "bool", "absent"), ]),
     "AgentEnrollment": (AgentEnrollment, [("application", "string", "never"), ("program", "string", "never"), ("revision", "string", "never"), ("state", "enum", "never"), ]),
     "AgentEnrollmentResult": (AgentEnrollmentResult, [("outcome", "enum", "never"), ("enrollment", "AgentEnrollment", "absent"), ("reason", "string", "never"), ]),
@@ -10968,10 +12515,16 @@ _SERVICE_RECORDS = {
     "CallResult": (CallResult, [("outcome", "enum", "never"), ("answer", "OAImported4", "absent"), ("reason", "string", "never"), ]),
     "CallWithDetailResult": (CallWithDetailResult, [("outcome", "enum", "never"), ("answer", "OAImported4", "absent"), ("reason", "string", "never"), ("detail", "string", "zero"), ]),
     "ActivationConfiguration": (ActivationConfiguration, [("expected", "OAImported5", "never"), ("activation", "OAImported6", "absent"), ]),
-    "LocalHostDeclaration": (LocalHostDeclaration, [("base", "string", "never"), ("profiles", "list<string>", "never"), ("job", "i64", "absent"), ]),
+    "LocalHostDeclaration": (LocalHostDeclaration, [("base", "string", "never"), ("profiles", "list<string>", "never"), ("job", "i64", "absent"), ("wire", "string", "zero"), ("models_wire", "string", "zero"), ]),
     "DeclareLocalHostResult": (DeclareLocalHostResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
+    "LocalHost": (LocalHost, [("base", "string", "never"), ("profiles", "list<string>", "never"), ("wire", "string", "zero"), ("pid", "i64", "never"), ]),
+    "LocalHostObservation": (LocalHostObservation, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("host", "LocalHost", "absent"), ("reason", "string", "never"), ]),
+    "Integration": (Integration, [("name", "string", "never"), ("title", "string", "never"), ("signer", "string", "never"), ("self_registers", "bool", "zero"), ("helper_images", "map<string,string>", "never"), ("download", "string", "zero"), ("core_min", "string", "zero"), ("core_below", "string", "zero"), ("labels", "list<string>", "zero"), ]),
+    "Integrations": (Integrations, [("integrations", "list<Integration>", "never"), ]),
     "ModelOfferDownloadPlan": (ModelOfferDownloadPlan, [("outcome", "enum", "never"), ("reason", "string", "never"), ("offer", "OAImported7", "absent"), ("total_size", "i64", "absent"), ("token", "string", "absent"), ]),
     "ModelOfferRow": (ModelOfferRow, [("provider", "string", "never"), ("model", "string", "never"), ("engine", "string", "never"), ("title", "string", "never"), ("total_size", "i64", "never"), ]),
+    "Removal": (Removal, [("application", "string", "never"), ("title", "string", "never"), ("program", "string", "never"), ("revision", "string", "never"), ("removed_at", "string", "never"), ("publisher", "string", "never"), ]),
+    "RemovalPage": (RemovalPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("removals", "list<Removal>", "never"), ("reason", "string", "never"), ]),
     "ModelOfferPage": (ModelOfferPage, [("outcome", "enum", "never"), ("reason", "string", "never"), ("cursor", "string", "never"), ("rows", "list<ModelOfferRow>", "never"), ]),
     "OAApplicationsFindAgentUpdateArguments": (_ApplicationsFindAgentUpdateArguments, [("request", "AgentUpdateRequest", "never"), ]),
     "OAApplicationsPrepareAgentUpdateArguments": (_ApplicationsPrepareAgentUpdateArguments, [("request", "AgentUpdateRequest", "never"), ]),
@@ -11001,10 +12554,14 @@ _SERVICE_RECORDS = {
     "OAApplicationsReceiveSetupRequestArguments": (_ApplicationsReceiveSetupRequestArguments, [("after", "string", "never"), ]),
     "OAApplicationsReportSetupStepArguments": (_ApplicationsReportSetupStepArguments, [("receipt", "SetupPresenterReceipt", "never"), ]),
     "OAApplicationsDeclareLocalHostArguments": (_ApplicationsDeclareLocalHostArguments, [("host", "LocalHostDeclaration", "never"), ]),
+    "OAApplicationsObserveLocalHostArguments": (_ApplicationsObserveLocalHostArguments, [("application", "string", "never"), ("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OAApplicationsOperatorListModelOffersArguments": (_ApplicationsOperatorListModelOffersArguments, [("cursor", "string", "never"), ]),
     "OAApplicationsOperatorReadModelOfferArguments": (_ApplicationsOperatorReadModelOfferArguments, [("provider", "string", "never"), ("model", "string", "never"), ("engine", "string", "never"), ]),
     "OAApplicationsOperatorReserveOfferDownloadArguments": (_ApplicationsOperatorReserveOfferDownloadArguments, [("plan", "string", "never"), ("key", "string", "never"), ]),
     "OAApplicationsOperatorExpectConnectArguments": (_ApplicationsOperatorExpectConnectArguments, [("expectation", "ConnectExpectation", "never"), ]),
+    "OAApplicationsOperatorConnectArguments": (_ApplicationsOperatorConnectArguments, [("request", "ChangeRequest", "never"), ]),
+    "OAApplicationsOperatorRemoveForPersonArguments": (_ApplicationsOperatorRemoveForPersonArguments, [("request", "ChangeRequest", "never"), ]),
+    "OAApplicationsOperatorRemovalsForPersonArguments": (_ApplicationsOperatorRemovalsForPersonArguments, [("cursor", "string", "never"), ]),
     "OAApplicationsOperatorReadBoxArguments": (_ApplicationsOperatorReadBoxArguments, [("application", "string", "never"), ]),
     "OAApplicationsOperatorSetBoxArguments": (_ApplicationsOperatorSetBoxArguments, [("application", "string", "never"), ("boxed", "bool", "never"), ]),
     "OAApplicationsOperatorReadPanelArguments": (_ApplicationsOperatorReadPanelArguments, [("application", "string", "never"), ]),
@@ -11041,10 +12598,14 @@ _SERVICE_RECORDS = {
     "OAApplicationsReceiveSetupRequestResult": (_ApplicationsReceiveSetupRequestResult, [("value", "SetupRequestRead", "never"), ]),
     "OAApplicationsReportSetupStepResult": (_ApplicationsReportSetupStepResult, [("value", "SetupStepReport", "never"), ]),
     "OAApplicationsDeclareLocalHostResult": (_ApplicationsDeclareLocalHostResult, [("value", "DeclareLocalHostResult", "never"), ]),
+    "OAApplicationsObserveLocalHostResult": (_ApplicationsObserveLocalHostResult, [("value", "LocalHostObservation", "never"), ]),
     "OAApplicationsOperatorListModelOffersResult": (_ApplicationsOperatorListModelOffersResult, [("value", "ModelOfferPage", "never"), ]),
     "OAApplicationsOperatorReadModelOfferResult": (_ApplicationsOperatorReadModelOfferResult, [("value", "ModelOfferDownloadPlan", "never"), ]),
     "OAApplicationsOperatorReserveOfferDownloadResult": (_ApplicationsOperatorReserveOfferDownloadResult, [("value", "OAImported14", "never"), ]),
     "OAApplicationsOperatorExpectConnectResult": (_ApplicationsOperatorExpectConnectResult, [("value", "OAImported8", "never"), ]),
+    "OAApplicationsOperatorConnectResult": (_ApplicationsOperatorConnectResult, [("value", "ConnectResult", "never"), ]),
+    "OAApplicationsOperatorRemoveForPersonResult": (_ApplicationsOperatorRemoveForPersonResult, [("value", "Change", "never"), ]),
+    "OAApplicationsOperatorRemovalsForPersonResult": (_ApplicationsOperatorRemovalsForPersonResult, [("value", "RemovalPage", "never"), ]),
     "OAApplicationsOperatorReadBoxResult": (_ApplicationsOperatorReadBoxResult, [("value", "ApplicationBox", "never"), ]),
     "OAApplicationsOperatorSetBoxResult": (_ApplicationsOperatorSetBoxResult, [("value", "ApplicationBox", "never"), ]),
     "OAApplicationsOperatorReadPanelResult": (_ApplicationsOperatorReadPanelResult, [("value", "PanelReading", "never"), ]),
@@ -11170,7 +12731,9 @@ class Applications:
     def ask_confirmation(self, application: str) -> _dependency_facade.ApplicationChange:
         """Reuse existing application.self_registered Ask owner, actual native
         authority and Keep/Remove/expiry semantics. A pending question replays;
-        this call creates no new approval authority."""
+        this call creates no new approval authority. Deprecated in 0.9.1: it
+        answers applied for a registered name and unknown otherwise, raises
+        nothing, and leaves with the service's next version."""
         raise NotImplementedError
 
     def remove(self, request: ChangeRequest) -> Change:
@@ -11204,10 +12767,14 @@ class Applications:
         another reason; forbidden when announce authority is removed while
         waiting, which ends the instance; unavailable with reason hold_limit
         when the runtime holds its limit of instances, and then the caller
-        renews with Announce. A later Hold of the same instance takes it over
-        and the earlier call answers applied. Sent parked (IPC-A5) it has no
-        wait end. An earlier applications@3 answers unknown_method; its caller
-        renews with Announce."""
+        renews with Announce before lease_ms runs out. A later Hold of the same
+        instance takes it over and the earlier call answers applied. Sent parked
+        (IPC-A5), as the generated client sends it on a kept local session, it
+        has no wait end: one Hold keeps the instance for the life of the process
+        with no renewal, and it answers only with one of the outcomes above.
+        When the runtime stops, the connection ends; the caller announces again
+        after the next runtime starts. An earlier applications@3 answers
+        unknown_method; its caller renews with Announce."""
         raise NotImplementedError
 
     def observe(self, query: Query) -> Page:
@@ -11305,14 +12872,14 @@ class Applications:
         answers the step's own question; nothing here downloads, selects or
         grants. Use video sets up the reviewed video model set LTX-2.5, video
         with sound (architect ruling 2026-11-11): the runtime answers
-        already_set_up when its router serves video:ltx-2.5 on this computer,
-        and cannot_run with one sentence when this platform has no reviewed
-        engine for it or the memory free for models is below the set's need. The
-        step's question names the requesting app, states the download and the
-        free space it needs, and shows the licence, the Hugging Face sources,
-        the memory need and the preset times behind Show details; Set up gets
-        the pinned engine and every set file through the runtime's download jobs
-        and declares the video provider."""
+        already_set_up when its router serves video:ltx-2.5 on this machine, and
+        cannot_run with one sentence when this platform has no reviewed engine
+        for it or the memory free for models is below the set's need. The step's
+        question names the requesting app, states the download and the free
+        space it needs, and shows the licence, the Hugging Face sources, the
+        memory need and the preset times behind Show details; Set up gets the
+        pinned engine and every set file through the runtime's download jobs and
+        registers the video provider."""
         raise NotImplementedError
 
     def receive_setup_request(self, after: str) -> SetupRequestRead:
@@ -11337,11 +12904,25 @@ class Applications:
         raise NotImplementedError
 
     def declare_local_host(self, host: LocalHostDeclaration) -> DeclareLocalHostResult:
-        """Reports a local inference host from the caller's exact kept and enabled
-        registration. The runtime verifies the socket owner's membership in the
-        caller's job or, with no job, its live descent from the kept image. The
-        declaration lives with the authenticated connection and the kept epoch.
-        A call adds no grant."""
+        """A registered app reports its own running server. Decided as
+        abstraction.facade/application.announce on the caller's app, which its
+        kept registration names. The runtime proves the listener is the caller,
+        is in the caller's job, or descends from the calling program, and keeps
+        the declaration with the connection: closing it, a registration change
+        or loss of announce withdraws it. Declaring again on the connection
+        replaces it. ObserveLocalHost reads it."""
+        raise NotImplementedError
+
+    def observe_local_host(self, application: str, cursor: str, wait_ms: int) -> LocalHostObservation:
+        """Read the server application declared with DeclareLocalHost, or wait at
+        most wait_ms after cursor until it starts, stops or moves. An empty
+        cursor answers at once. The app's own programs read it: the program its
+        kept registration names, and each provider program that program
+        registered. Any other caller needs abstraction.facade/application.read
+        on app:<application>. Authority is checked again after each wait. A
+        reader gets the address and no right to use the server. Sent parked
+        (IPC-A5) it has no wait end. The declaring app parks it on its own name
+        to learn of a withdrawal it did not cause, then declares again."""
         raise NotImplementedError
 
 
@@ -11647,6 +13228,33 @@ class ApplicationsClient(Applications):
         _result = _service_decode(_read_oa_applications_declare_local_host_result, _payload, 1)
         return _result.value
 
+    def observe_local_host(self, application: str, cursor: str, wait_ms: int) -> LocalHostObservation:
+        _service_check("string", application)
+        _service_check("string", cursor)
+        _service_check("i64", wait_ms)
+        _args = _ApplicationsObserveLocalHostArguments()
+        _args.application = application
+        _args.cursor = cursor
+        _args.wait_ms = wait_ms
+        _arguments = _service_encode(_write_oa_applications_observe_local_host_arguments, _args, 1)
+        _service_decode(_read_oa_applications_observe_local_host_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.facade/applications@3", "ObserveLocalHost", _arguments), "abstraction.facade/applications@3", "ObserveLocalHost")
+        _result = _service_decode(_read_oa_applications_observe_local_host_result, _payload, 1)
+        return _result.value
+
+    def observe_local_host_pages(self, application: str, cursor: str, wait_ms: int):
+        if type(wait_ms) is not int or not 0 <= wait_ms <= 30000:
+            raise ValueError("observe wait_ms is 0..30000")
+        _observe_client = self
+        class _ObservePages:
+            def __iter__(self): return self
+            def __next__(self):
+                nonlocal cursor
+                _observe_page = _observe_client.observe_local_host(application, cursor, wait_ms)
+                cursor = _observe_page.cursor
+                return _observe_page
+        return _ObservePages()
+
 
 class ApplicationsDispatcher:
     """Answers abstraction.facade/applications@3 frames with handler, an object with Applications's methods.
@@ -11738,6 +13346,8 @@ class ApplicationsDispatcher:
         if request.method == "ReportSetupStep":
             raise DispatchError("wrong_mode")
         if request.method == "DeclareLocalHost":
+            raise DispatchError("wrong_mode")
+        if request.method == "ObserveLocalHost":
             raise DispatchError("wrong_mode")
         raise DispatchError("unknown_method")
 
@@ -11836,6 +13446,9 @@ class ApplicationsDispatcher:
             if request.method == "DeclareLocalHost":
                 args = _service_decode(_read_oa_applications_declare_local_host_arguments, request.arguments, 1)
                 return _service_reply(request, self._invoke_declare_local_host(args))
+            if request.method == "ObserveLocalHost":
+                args = _service_decode(_read_oa_applications_observe_local_host_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe_local_host(args))
             raise DispatchError("unknown_method")
         except (ServiceError, DispatchError, Refusal) as error:
             failure = error
@@ -12151,14 +13764,26 @@ class ApplicationsDispatcher:
         payload = _service_result(_ApplicationsDeclareLocalHostResult, _write_oa_applications_declare_local_host_result, _read_oa_applications_declare_local_host_result, "DeclareLocalHostResult", result)
         return payload
 
+    def _invoke_observe_local_host(self, args):
+        try:
+            result = self.handler.observe_local_host(args.application, args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.facade/applications@3", "ObserveLocalHost")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsObserveLocalHostResult, _write_oa_applications_observe_local_host_result, _read_oa_applications_observe_local_host_result, "LocalHostObservation", result)
+        return payload
+
 
 class ApplicationsOperator:
     """Operator-only applications service. Admission is the receiving same-account
     Program proof and the runtime's trusted typed-peer operator check.
-    ExpectConnect admits the OpenAbstractions Panel program alone. ReadBox,
-    SetBox, ReadPanel, ReadBoxGrants and GrantBoxFolder admit the person's
-    operator programs, the Panel and openabstractions. A caller inside a box and
-    every other program are forbidden. Applications and the MCP gateway use
+    ExpectConnect, Connect, RemoveForPerson and RemovalsForPerson admit the
+    OpenAbstractions Panel program alone. ReadBox, SetBox, ReadPanel,
+    ReadBoxGrants and GrantBoxFolder admit the person's operator programs, the
+    Panel and openabstractions. A caller inside a box and every other program
+    are forbidden. Applications and the MCP gateway use
     abstraction.facade/applications@3, which does not carry these methods."""
 
     def list_model_offers(self, cursor: str) -> ModelOfferPage:
@@ -12190,17 +13815,45 @@ class ApplicationsOperator:
         raise NotImplementedError
 
     def expect_connect(self, expectation: ConnectExpectation) -> _dependency_facade.ApplicationChange:
-        """The Panel records the person's Connect click for one app (architect
-        ruling 2026-11-11). Records one expectation for ten minutes. An equal
-        app, normalized path and pin preserve the current unused expectation and
-        its expiry while it is live. A different path or pin replaces it. A call
-        after consumption or expiry records a new expectation. The app's own
-        applications@3 register-self from the same normalized program path whose
-        held image SHA-256 equals the pin, inside the window, records its
-        waiting entry as kept with decision source panel_connect and consumes
-        the expectation. A mismatching own registration for that app uses up the
-        expectation and waits for the person's Keep question (AskConfirmation).
+        """The Panel records Setup's image pin for one app. An equal app,
+        normalized path and pin preserve the current unused expectation and its
+        expiry while it is live. A different path or pin replaces it. A call
+        after consumption or expiry records a new expectation. The registration
+        or Replace consumes the pin. This call grants no requested permissions.
         An older runtime returns unknown_method."""
+        raise NotImplementedError
+
+    def connect(self, request: ChangeRequest) -> ConnectResult:
+        """The bound Panel alone records the person's Connect for a current
+        registration (FAC-C3). The runtime verifies the native registration
+        image and writes eligible requested permissions in one conditional edit.
+        A stale revision conflicts. A Connect already applied at that revision
+        is unchanged. For a name the person removed, with no current
+        registration, Connect with the removal's revision clears the removal and
+        answers applied with an empty revision; the app's next registration then
+        applies, and its requested permissions wait for the person's Connect of
+        that registration. When the removal records are damaged, that Connect
+        rewrites them empty and answers applied. Any other revision answers
+        conflict. An older runtime returns unknown_method."""
+        raise NotImplementedError
+
+    def remove_for_person(self, request: ChangeRequest) -> Change:
+        """The bound Panel alone records the person's Remove of a current
+        registration. The runtime keeps a removal record for the app's name and
+        its program, then removes the entry, and discards the name's
+        ExpectConnect pin. While the record stays, every Register of that name,
+        or of that program under any name, from the app itself or from an
+        operator program, answers forbidden with reason removed, changes nothing
+        and asks nothing. The person's Connect with the removal's revision, or a
+        factory reset, clears it. The answer's revision is the removal's
+        revision. A stale revision answers conflict; a name with no entry
+        answers unknown. An older runtime returns unknown_method."""
+        raise NotImplementedError
+
+    def removals_for_person(self, cursor: str) -> RemovalPage:
+        """The bound Panel alone lists the apps the person removed, in pages of at
+        most 64, so the person can see them and Connect one again. An empty
+        cursor starts a reading. An older runtime returns unknown_method."""
         raise NotImplementedError
 
     def read_box(self, application: str) -> ApplicationBox:
@@ -12296,6 +13949,36 @@ class ApplicationsOperatorClient(ApplicationsOperator):
         _service_decode(_read_oa_applications_operator_expect_connect_arguments, _arguments, 1)
         _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "ExpectConnect", _arguments), "abstraction.applications/operator@1", "ExpectConnect")
         _result = _service_decode(_read_oa_applications_operator_expect_connect_result, _payload, 1)
+        return _result.value
+
+    def connect(self, request: ChangeRequest) -> ConnectResult:
+        _service_check("ChangeRequest", request)
+        _args = _ApplicationsOperatorConnectArguments()
+        _args.request = request
+        _arguments = _service_encode(_write_oa_applications_operator_connect_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_connect_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "Connect", _arguments), "abstraction.applications/operator@1", "Connect")
+        _result = _service_decode(_read_oa_applications_operator_connect_result, _payload, 1)
+        return _result.value
+
+    def remove_for_person(self, request: ChangeRequest) -> Change:
+        _service_check("ChangeRequest", request)
+        _args = _ApplicationsOperatorRemoveForPersonArguments()
+        _args.request = request
+        _arguments = _service_encode(_write_oa_applications_operator_remove_for_person_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_remove_for_person_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "RemoveForPerson", _arguments), "abstraction.applications/operator@1", "RemoveForPerson")
+        _result = _service_decode(_read_oa_applications_operator_remove_for_person_result, _payload, 1)
+        return _result.value
+
+    def removals_for_person(self, cursor: str) -> RemovalPage:
+        _service_check("string", cursor)
+        _args = _ApplicationsOperatorRemovalsForPersonArguments()
+        _args.cursor = cursor
+        _arguments = _service_encode(_write_oa_applications_operator_removals_for_person_arguments, _args, 1)
+        _service_decode(_read_oa_applications_operator_removals_for_person_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.applications/operator@1", "RemovalsForPerson", _arguments), "abstraction.applications/operator@1", "RemovalsForPerson")
+        _result = _service_decode(_read_oa_applications_operator_removals_for_person_result, _payload, 1)
         return _result.value
 
     def read_box(self, application: str) -> ApplicationBox:
@@ -12400,6 +14083,12 @@ class ApplicationsOperatorDispatcher:
             raise DispatchError("wrong_mode")
         if request.method == "ExpectConnect":
             raise DispatchError("wrong_mode")
+        if request.method == "Connect":
+            raise DispatchError("wrong_mode")
+        if request.method == "RemoveForPerson":
+            raise DispatchError("wrong_mode")
+        if request.method == "RemovalsForPerson":
+            raise DispatchError("wrong_mode")
         if request.method == "ReadBox":
             raise DispatchError("wrong_mode")
         if request.method == "SetBox":
@@ -12435,6 +14124,15 @@ class ApplicationsOperatorDispatcher:
             if request.method == "ExpectConnect":
                 args = _service_decode(_read_oa_applications_operator_expect_connect_arguments, request.arguments, 1)
                 return _service_reply(request, self._invoke_expect_connect(args))
+            if request.method == "Connect":
+                args = _service_decode(_read_oa_applications_operator_connect_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_connect(args))
+            if request.method == "RemoveForPerson":
+                args = _service_decode(_read_oa_applications_operator_remove_for_person_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_remove_for_person(args))
+            if request.method == "RemovalsForPerson":
+                args = _service_decode(_read_oa_applications_operator_removals_for_person_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_removals_for_person(args))
             if request.method == "ReadBox":
                 args = _service_decode(_read_oa_applications_operator_read_box_arguments, request.arguments, 1)
                 return _service_reply(request, self._invoke_read_box(args))
@@ -12499,6 +14197,39 @@ class ApplicationsOperatorDispatcher:
             _handler_failed("abstraction.applications/operator@1", "ExpectConnect")
             raise ServiceError("internal", "handler failed") from None
         payload = _service_result(_ApplicationsOperatorExpectConnectResult, _write_oa_applications_operator_expect_connect_result, _read_oa_applications_operator_expect_connect_result, "OAImported8", result)
+        return payload
+
+    def _invoke_connect(self, args):
+        try:
+            result = self.handler.connect(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "Connect")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorConnectResult, _write_oa_applications_operator_connect_result, _read_oa_applications_operator_connect_result, "ConnectResult", result)
+        return payload
+
+    def _invoke_remove_for_person(self, args):
+        try:
+            result = self.handler.remove_for_person(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "RemoveForPerson")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorRemoveForPersonResult, _write_oa_applications_operator_remove_for_person_result, _read_oa_applications_operator_remove_for_person_result, "Change", result)
+        return payload
+
+    def _invoke_removals_for_person(self, args):
+        try:
+            result = self.handler.removals_for_person(args.cursor)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.applications/operator@1", "RemovalsForPerson")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ApplicationsOperatorRemovalsForPersonResult, _write_oa_applications_operator_removals_for_person_result, _read_oa_applications_operator_removals_for_person_result, "RemovalPage", result)
         return payload
 
     def _invoke_read_box(self, args):
@@ -12973,6 +14704,7 @@ _NAMED_RECORDS = {
     "BoxGrants": (BoxGrants, [("outcome", "enum", "never"), ("application", "string", "never"), ("workspaces", "list<BoxWorkspace>", "never"), ("omitted", "i64", "never"), ("reason", "string", "never"), ]),
     "PanelReading": (PanelReading, [("outcome", "enum", "never"), ("application", "string", "never"), ("manifest", "OAImported0", "absent"), ("digest", "string", "zero"), ("reason", "string", "never"), ]),
     "ChangeRequest": (ChangeRequest, [("application", "string", "never"), ("expected_revision", "string", "never"), ]),
+    "ConnectResult": (ConnectResult, [("outcome", "enum", "never"), ("revision", "string", "never"), ("reason", "string", "never"), ]),
     "AgentEnrollmentRequest": (AgentEnrollmentRequest, [("application", "string", "never"), ("expected_revision", "string", "never"), ("enabled", "bool", "never"), ("bind_catalogue_host", "bool", "absent"), ]),
     "AgentEnrollment": (AgentEnrollment, [("application", "string", "never"), ("program", "string", "never"), ("revision", "string", "never"), ("state", "enum", "never"), ]),
     "AgentEnrollmentResult": (AgentEnrollmentResult, [("outcome", "enum", "never"), ("enrollment", "AgentEnrollment", "absent"), ("reason", "string", "never"), ]),
@@ -13002,10 +14734,16 @@ _NAMED_RECORDS = {
     "CallResult": (CallResult, [("outcome", "enum", "never"), ("answer", "OAImported4", "absent"), ("reason", "string", "never"), ]),
     "CallWithDetailResult": (CallWithDetailResult, [("outcome", "enum", "never"), ("answer", "OAImported4", "absent"), ("reason", "string", "never"), ("detail", "string", "zero"), ]),
     "ActivationConfiguration": (ActivationConfiguration, [("expected", "OAImported5", "never"), ("activation", "OAImported6", "absent"), ]),
-    "LocalHostDeclaration": (LocalHostDeclaration, [("base", "string", "never"), ("profiles", "list<string>", "never"), ("job", "i64", "absent"), ]),
+    "LocalHostDeclaration": (LocalHostDeclaration, [("base", "string", "never"), ("profiles", "list<string>", "never"), ("job", "i64", "absent"), ("wire", "string", "zero"), ("models_wire", "string", "zero"), ]),
     "DeclareLocalHostResult": (DeclareLocalHostResult, [("outcome", "enum", "never"), ("reason", "string", "never"), ]),
+    "LocalHost": (LocalHost, [("base", "string", "never"), ("profiles", "list<string>", "never"), ("wire", "string", "zero"), ("pid", "i64", "never"), ]),
+    "LocalHostObservation": (LocalHostObservation, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("host", "LocalHost", "absent"), ("reason", "string", "never"), ]),
+    "Integration": (Integration, [("name", "string", "never"), ("title", "string", "never"), ("signer", "string", "never"), ("self_registers", "bool", "zero"), ("helper_images", "map<string,string>", "never"), ("download", "string", "zero"), ("core_min", "string", "zero"), ("core_below", "string", "zero"), ("labels", "list<string>", "zero"), ]),
+    "Integrations": (Integrations, [("integrations", "list<Integration>", "never"), ]),
     "ModelOfferDownloadPlan": (ModelOfferDownloadPlan, [("outcome", "enum", "never"), ("reason", "string", "never"), ("offer", "OAImported7", "absent"), ("total_size", "i64", "absent"), ("token", "string", "absent"), ]),
     "ModelOfferRow": (ModelOfferRow, [("provider", "string", "never"), ("model", "string", "never"), ("engine", "string", "never"), ("title", "string", "never"), ("total_size", "i64", "never"), ]),
+    "Removal": (Removal, [("application", "string", "never"), ("title", "string", "never"), ("program", "string", "never"), ("revision", "string", "never"), ("removed_at", "string", "never"), ("publisher", "string", "never"), ]),
+    "RemovalPage": (RemovalPage, [("outcome", "enum", "never"), ("cursor", "string", "never"), ("removals", "list<Removal>", "never"), ("reason", "string", "never"), ]),
     "ModelOfferPage": (ModelOfferPage, [("outcome", "enum", "never"), ("reason", "string", "never"), ("cursor", "string", "never"), ("rows", "list<ModelOfferRow>", "never"), ]),
 }
 
@@ -13107,6 +14845,10 @@ def _check_panel_reading(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_change_request(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ChangeRequest", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_connect_result(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("ConnectResult", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_agent_enrollment_request(v, depth=0, limit=_DEPTH_LIMIT):
@@ -13233,12 +14975,36 @@ def _check_declare_local_host_result(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("DeclareLocalHostResult", v, depth, min(limit, _DEPTH_LIMIT))
 
 
+def _check_local_host(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("LocalHost", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_local_host_observation(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("LocalHostObservation", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_integration(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("Integration", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_integrations(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("Integrations", v, depth, min(limit, _DEPTH_LIMIT))
+
+
 def _check_model_offer_download_plan(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ModelOfferDownloadPlan", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_model_offer_row(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("ModelOfferRow", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_removal(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("Removal", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_removal_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("RemovalPage", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_model_offer_page(v, depth=0, limit=_DEPTH_LIMIT):
@@ -13657,6 +15423,41 @@ def encode_change_request(v):
 
 def decode_change_request(data):
     v, n = _decode_change_request_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_connect_result_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_connect_result(r)
+    return v, r.pos
+
+
+def _encode_connect_result_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_connect_result(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_connect_result(out, v, depth)
+    _decode_connect_result_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_connect_result(v):
+    return _encode_connect_result_at(v, 0) + "\n".encode()
+
+
+def decode_connect_result(data):
+    v, n = _decode_connect_result_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()
@@ -14750,6 +16551,146 @@ def decode_declare_local_host_result(data):
     return v
 
 
+def _decode_local_host_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_local_host(r)
+    return v, r.pos
+
+
+def _encode_local_host_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_local_host(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_local_host(out, v, depth)
+    _decode_local_host_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_local_host(v):
+    return _encode_local_host_at(v, 0) + "\n".encode()
+
+
+def decode_local_host(data):
+    v, n = _decode_local_host_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_local_host_observation_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_local_host_observation(r)
+    return v, r.pos
+
+
+def _encode_local_host_observation_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_local_host_observation(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_local_host_observation(out, v, depth)
+    _decode_local_host_observation_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_local_host_observation(v):
+    return _encode_local_host_observation_at(v, 0) + "\n".encode()
+
+
+def decode_local_host_observation(data):
+    v, n = _decode_local_host_observation_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_integration_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_integration(r)
+    return v, r.pos
+
+
+def _encode_integration_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_integration(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_integration(out, v, depth)
+    _decode_integration_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_integration(v):
+    return _encode_integration_at(v, 0) + "\n".encode()
+
+
+def decode_integration(data):
+    v, n = _decode_integration_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_integrations_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_integrations(r)
+    return v, r.pos
+
+
+def _encode_integrations_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_integrations(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_integrations(out, v, depth)
+    _decode_integrations_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_integrations(v):
+    return _encode_integrations_at(v, 0) + "\n".encode()
+
+
+def decode_integrations(data):
+    v, n = _decode_integrations_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
 def _decode_model_offer_download_plan_at(data, depth, limit):
     r = _Reader(bytes(data))
     if depth < 0 or limit < 1:
@@ -14812,6 +16753,76 @@ def encode_model_offer_row(v):
 
 def decode_model_offer_row(data):
     v, n = _decode_model_offer_row_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_removal_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_removal(r)
+    return v, r.pos
+
+
+def _encode_removal_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_removal(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_removal(out, v, depth)
+    _decode_removal_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_removal(v):
+    return _encode_removal_at(v, 0) + "\n".encode()
+
+
+def decode_removal(data):
+    v, n = _decode_removal_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_removal_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_removal_page(r)
+    return v, r.pos
+
+
+def _encode_removal_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_removal_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_removal_page(out, v, depth)
+    _decode_removal_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_removal_page(v):
+    return _encode_removal_page_at(v, 0) + "\n".encode()
+
+
+def decode_removal_page(data):
+    v, n = _decode_removal_page_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

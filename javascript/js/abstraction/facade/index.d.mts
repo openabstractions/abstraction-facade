@@ -77,13 +77,14 @@ export interface ApplicationDescriptor {
 }
 
 // One installed application's descriptor with its currently leased instances.
-// scope records directory provenance; this local profile supplies local and
+// scope records directory provenance; this local service supplies local and
 // never imports remote announcements. An empty instance list makes no claim
 // about whether an unregistered process is running. self_registered is present
 // and true while the entry was registered by its own program under the
 // account-wide registration default and the person has not answered Keep to the
 // runtime's question about it (AskConfirmation). Only such entries carry the
-// field.
+// field. Deprecated in 0.9.1: a registration is registered, and the field reads
+// false.
 export interface ApplicationEntry {
   descriptor: ApplicationDescriptor;
   instances: ApplicationInstance[];
@@ -170,12 +171,12 @@ export interface ApplicationStartPage {
   completeSinceUnixMs: bigint;
 }
 
-/** [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence profile owned by the OA service. Persistent operator descriptors and transient app announcements have distinct authority and lifetime. This is a local directory; MCP/UI metadata are claims, and invocation remains behind OA capability mediation. Native callers retain their actual account/program identity. Unsupported platform identity refuses access. */
+/** [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence service owned by the runtime. Persistent operator descriptors and transient application announcements have distinct authority and lifetime. This is a local directory; MCP/UI metadata are claims, and invocation remains behind OA capability mediation. Native callers retain their actual account/program identity. Unsupported platform identity refuses access. */
 export declare class ApplicationsClient {
   constructor(transport: FrameTransport);
-  /** Add an installed descriptor. Requires application.manage on account for another program's descriptor, or application.register_self on account for the caller's own program, which the account-wide registration default permits; such an entry is self_registered until confirmed. A title that reads as OpenAbstractions is invalid with reason title. Existing names conflict; a program's second self-registration while one is unconfirmed conflicts with reason unconfirmed. Does not launch or grant use. */
+  /** Add an installed descriptor. Requires application.manage on account for another program's descriptor, or application.register_self on account for the caller's own program, which the account-wide registration default permits; such an entry is self_registered until confirmed. A title that reads as OpenAbstractions is invalid with reason title. Existing names conflict; a program's second self-registration while one is unconfirmed conflicts with reason unconfirmed. Does not launch or grant use. From 0.9.1 the entry is registered at once, and a name Setup's catalogue lists registers itself only from a program proving that app's publisher; another program reads forbidden with reason program. */
   register(descriptor: ApplicationDescriptor): Promise<ApplicationChange>;
-  /** Ask the person again, through the runtime's own asks question application.self_registered, whether to keep a self-registered entry. Requires application.manage on account. The person's Keep clears self_registered; Remove removes every unconfirmed entry of its program and blocks that program from registering itself; closing or expiry leaves it unconfirmed. A pending question is replayed. A confirmed or operator-registered entry applies without asking; an unknown name is unknown. An earlier applications@2 service returns unknown_method. */
+  /** Ask the person again, through the runtime's own asks question application.self_registered, whether to keep a self-registered entry. Requires application.manage on account. The person's Keep clears self_registered; Remove removes every unconfirmed entry of its program and blocks that program from registering itself; closing or expiry leaves it unconfirmed. A pending question is replayed. A confirmed or operator-registered entry applies without asking; an unknown name is unknown. An earlier applications@2 service returns unknown_method. Deprecated in 0.9.1: it answers applied for a registered name and unknown otherwise, raises nothing, and leaves with the service's next version. */
   askConfirmation(application: string): Promise<ApplicationChange>;
   /** Remove an installed descriptor and its presence. Requires application.manage on account. Does not terminate user applications. */
   remove(application: string): Promise<ApplicationChange>;
@@ -219,7 +220,7 @@ export interface CallerAttribute {
   ceiling: string;
 }
 
-/** The runtime resolver endpoint's echo of its bound caller, for diagnostics such as the control panel. Local transport only: a remote service states its own authentication and never inherits these proofs. */
+/** The runtime resolver endpoint's echo of its bound caller, for diagnostics such as the Panel. Local transport only: a remote service states its own authentication and never inherits these proofs. */
 export declare class CallerClient {
   constructor(transport: FrameTransport);
   /** Return what the receiving boundary bound for this connection's caller. It is the same [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need) evidence every runtime-hosted local service requires. unavailable means the binding could not be rechecked; forbidden is reserved for a boundary policy that withholds the echo; invalid for a request this provider cannot interpret. Observe grants, checks and changes nothing. */
@@ -342,7 +343,7 @@ export interface DeclarationExtension {
   key: string;
 }
 
-// The foreign HTTP engine a declaration of role host names, the fields
+// The foreign HTTP model server a declaration of role host names, the fields
 // abstraction.inference/operator@1 HostEntry carries. base is its https or
 // loopback http API root, with no user information, query or fragment. kind is
 // the wire it speaks: an inference local_host_kinds member for a local engine,
@@ -450,7 +451,7 @@ export type DeclarationTransport = (typeof DeclarationTransport)[keyof typeof De
 export declare const DeclarationTransport: Readonly<{ Native: "oa-native@1"; Remote: "oa-remote@1"; Http: "http@1" }>;
 
 // One atomic registry@2 edit. The extension inventory is validated against the
-// declaration's served inference profiles and stored with that declaration
+// declaration's served inference modalities and stored with that declaration
 // generation. An empty inventory asserts no required extension support.
 export interface DeclarationWithExtensions {
   declaration: Declaration;
@@ -546,7 +547,7 @@ export interface JsonRecords {
 // explicit remote server leaf SPKI SHA-256 pin. A remote edit requires
 // remote_server_key_sha256 as 64 lowercase hexadecimal digits; native and HTTP
 // edits must omit it. The inventory is validated against served inference
-// profiles. All fields are stored in the same declaration generation; the pin
+// modalities. All fields are stored in the same declaration generation; the pin
 // is configuration, not authentication evidence.
 export interface PinnedDeclaration {
   declaration: Declaration;
@@ -611,12 +612,12 @@ export declare class Refusal extends Error {
   offset: number;
 }
 
-/** The runtime's one directory of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP engines the router reaches, and other runtimes over mutual TLS. Applications never read it; they resolve. Each call is a rights decision for the bound operator subject; same-account identity alone grants nothing. A decision point that cannot answer reads unavailable. The registry is local: a remote runtime's services come from its own endpoint@1 Describe, and no registry is read across machines. */
+/** The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS. Applications never read it; they resolve. Each call is a rights decision for the bound operator subject; same-account identity alone grants nothing. A decision point that cannot answer reads unavailable. The registry is local: a remote runtime's services come from its own endpoint@1 Describe, and no registry is read across machines. */
 export declare class RegistryClient {
   constructor(transport: FrameTransport);
   /** Read every declaration and its reading. Gated by abstraction.facade/provider.manage on resource account. */
   declarations(): Promise<DeclarationList>;
-  /** Conditionally add one native or HTTP declaration, kept as providers/<name>.json in the runtime state. Gated by provider.manage. A remote declaration refuses as invalid, remote:registry@2, before writes, grants or TLS; use registry@2 with an explicit pin. A program cannot declare itself (invalid, program:self). A store:<name> resource writes the permit rule abstraction.storage/inventory.provide on store:<name> for program; an existing rule on a target is left as it is. A declaration grants nothing else. */
+  /** Conditionally add one native or HTTP declaration, kept in the runtime state. Gated by provider.manage. A remote declaration refuses as invalid, remote:registry@2, before writes, grants or TLS; use registry@2 with an explicit pin. A program cannot declare itself (invalid, program:self). A store:<name> resource writes the permit rule abstraction.storage/inventory.provide on store:<name> for program; an existing rule on a target is left as it is. A declaration grants nothing else. */
   declare(expectedRevision: string, declaration: Declaration): Promise<DeclarationChange>;
   /** Conditionally remove one declaration: the runtime withdraws its candidates and hosts and ends a launched child. Gated by provider.manage. A declaration the installation or a product declared is disabled by name instead of removed, so a reinstall or a later probe does not resurrect it. A later Declare re-enables the name only for the person; for other callers it reports disabled. Rules are left as they are. */
   withdraw(expectedRevision: string, name: string): Promise<DeclarationChange>;
@@ -703,11 +704,10 @@ export declare class ResolverClient {
 export declare const ResolverService: Readonly<{ wireName: "abstraction.facade/resolver@1"; Client: typeof ResolverClient }>;
 
 // Client-composed point-in-time diagnostics, with no new service or activation
-// operation. Platform evidence is explicit and may be unknown. Capability
-// queries use one caller waiting budget and authority; observations are
-// sequential and not an atomic snapshot. Transport or cancellation errors are
-// reported separately by the language observation API; unanswered entries
-// retain absent results.
+// method. Platform evidence is explicit and may be unknown. Capability queries
+// use one caller deadline and authority; observations are sequential and not an
+// atomic snapshot. Transport or cancellation errors are reported separately by
+// the language observation API; unanswered entries retain absent results.
 export interface RuntimeObservation {
   bootstrap: BootstrapObservation;
   capabilities: CapabilityObservation[];

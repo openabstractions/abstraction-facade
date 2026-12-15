@@ -25,7 +25,7 @@ pub trait JobMachine<C: abstraction_facade_service::Connector> {
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<jobs::Jobs<abstraction_facade_service::Binding<C>>, jobs::MachineError<abstraction_facade_service::TransportError<C>>>;
-    /// Bind abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service wire identity.
+    /// Bind abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service name.
     fn resolve_job_operations(
         &self,
         guarantees: Vec<String>,

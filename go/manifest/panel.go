@@ -75,7 +75,7 @@ func ParseKeptPanelManifest(data []byte, application string, offers []appmodel.D
 		}
 	}
 	if validatePanelAdopterDeclarations(v) != nil {
-		v.AgentHost, v.Box = nil, nil
+		v.AgentHost, v.Box, v.Wake = nil, nil, nil
 		adopterOmitted = true
 	}
 	var dropped []string
@@ -122,7 +122,7 @@ func withoutKeptPanelAdopterFields(data []byte) ([]byte, bool) {
 		if err := d.Decode(&value); err != nil {
 			return nil, false
 		}
-		if key == "agent_host" || key == "box" {
+		if key == "agent_host" || key == "box" || key == "wake" {
 			omitted = true
 			continue
 		}
@@ -197,6 +197,9 @@ func validatePanelAdopterDeclarations(v *registrationwire.PanelManifest) error {
 			return errors.New("box:host:" + err.Error())
 		}
 	}
+	if v.Wake != nil && !panelDeclaresAgent(v) {
+		return errors.New("wake:agent")
+	}
 	if v.Box != nil {
 		if len(v.Box.Widenings) > 8 {
 			return errors.New("box:widenings")
@@ -223,12 +226,32 @@ func validateDeclaredHost(h *registrationwire.AgentHost) error {
 			return errors.New("program")
 		}
 	}
+	if h.PackageFamily != "" && h.BundleID != "" {
+		return errors.New("package_family")
+	}
+	if h.PackageFamily != "" && !panelPackageFamily.MatchString(h.PackageFamily) {
+		return errors.New("package_family")
+	}
+	if h.BundleID != "" && !panelBundleID.MatchString(h.BundleID) {
+		return errors.New("bundle_id")
+	}
 	const signerPrefix = "authenticode-dn-sha256:"
-	if digest, hasPrefix := strings.CutPrefix(h.Signer, signerPrefix); !hasPrefix || !panelHexDigest.MatchString(digest) {
+	if h.BundleID != "" {
+		// A macOS bundle host names its Developer ID team.
+		if !panelTeamID.MatchString(h.Signer) {
+			return errors.New("signer")
+		}
+	} else if digest, hasPrefix := strings.CutPrefix(h.Signer, signerPrefix); !hasPrefix || !panelHexDigest.MatchString(digest) {
 		return errors.New("signer")
+	}
+	if h.UninstallKey != "" && (h.PackageFamily != "" || h.BundleID != "") {
+		return errors.New("uninstall_key")
 	}
 	if key := h.UninstallKey; key != "" && (!validPanelRelativePath(key) || strings.Contains(key, "/")) {
 		return errors.New("uninstall_key")
+	}
+	if h.Tested != nil && !validTested(h.Tested) {
+		return errors.New("tested")
 	}
 	return nil
 }
@@ -343,6 +366,15 @@ func validateCommands(s registrationwire.PanelSection, offers []appmodel.Declare
 func validPane(p registrationwire.PanelPane) bool {
 	return validPanelRelativePath(p.Bundle) && panelHexDigest.MatchString(p.SHA256) && p.API == PanePanelAPI
 }
+
+// A Windows package family name is "<name>_<13-character publisher id>";
+// a macOS bundle identifier is reverse-DNS; a Developer ID team is ten
+// upper-case letters and digits.
+var (
+	panelPackageFamily = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,49}_[a-z0-9]{13}$`)
+	panelBundleID      = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
+	panelTeamID        = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+)
 
 func validPanelRelativePath(p string) bool {
 	return p != "" && len(p) <= 256 && !strings.ContainsAny(p, `\:`) && !path.IsAbs(p) &&

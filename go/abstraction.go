@@ -5,12 +5,24 @@
 package abstraction
 
 import (
+	"context"
+	"time"
+
 	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
 	"github.com/openabstractions/abstraction-facade/go/client"
 )
 
 type Machine = client.Machine
 type Requirements = client.Requirements
+
+// Binding is one resolved service: its transport and the provider's reference.
+type Binding = client.Binding
+
+// HoldPresence keeps an announced application instance present over a local
+// applications@3 binding; see client.HoldPresence.
+func HoldPresence(ctx context.Context, binding Binding, presence wire.ApplicationPresence) (time.Time, wire.ApplicationChange, error) {
+	return client.HoldPresence(ctx, binding, presence)
+}
 
 // Scope selects where a capability may execute.
 type Scope = wire.Scope

@@ -164,6 +164,14 @@ func TestResolvedRuntime(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	select {
+	case err := <-blockedCall:
+		if err == nil {
+			t.Fatal("write blocked at close completed")
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	if err := log.Write(logRecord(20, "must fail", nil)); err == nil {
 		t.Fatal("stale binding succeeded")
 	}
@@ -171,11 +179,6 @@ func TestResolvedRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	select {
-	case <-blockedCall:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
 	if err := h.resolver.Update(nil); err == nil {
 		t.Fatal("accepted nil catalogue")
 	}

@@ -992,6 +992,34 @@ func (v OpenHandleState) Known() bool {
 	return false
 }
 
+// ListedApplicationState is an open vocabulary: a reader keeps a word it has never heard, so
+// a value may be none of the constants below. ListedApplicationState(word) and string(v)
+// convert between the raw word and the vocabulary.
+type ListedApplicationState string
+
+const (
+	ListedApplicationStateDisabled     ListedApplicationState = "disabled"
+	ListedApplicationStateNotPermitted ListedApplicationState = "not_permitted"
+	ListedApplicationStateUnavailable  ListedApplicationState = "unavailable"
+)
+
+// ListedApplicationStateValues returns every member of ListedApplicationState in declaration order, in a new slice.
+func ListedApplicationStateValues() []ListedApplicationState {
+	return []ListedApplicationState{ListedApplicationStateDisabled, ListedApplicationStateNotPermitted, ListedApplicationStateUnavailable}
+}
+
+// IsKnown reports whether v is a declared member of ListedApplicationState.
+func (v ListedApplicationState) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of ListedApplicationState.
+func (v ListedApplicationState) Known() bool {
+	switch v {
+	case ListedApplicationStateDisabled, ListedApplicationStateNotPermitted, ListedApplicationStateUnavailable:
+		return true
+	}
+	return false
+}
+
 var Versions = []string{"appmodel@1"}
 
 var Extensions = []string{"collection_delta", "undo", "proposal", "async", "by_person", "detail"}
@@ -1168,7 +1196,7 @@ type ChangeBatch struct {
 	Reason   string
 }
 
-// B9. One named operation the application declares (FAC-M9). name is
+// B9. One named command the application declares (FAC-M9). name is
 // <kind>.<verb>, 3..128 bytes, each part 1..64 bytes of a-z 0-9 _ starting with
 // a letter, and its kind part names a declared kind. title and description are
 // untrusted application text of 1..256 and 0..4096 bytes. class is exactly one
@@ -1354,13 +1382,14 @@ type CommandDeclaration struct {
 	Commands []DeclaredCommand
 }
 
-// The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists
-// every application for which the caller's subject holds a read permit, and for
-// a kept agent each application it may open, by name and title with no
-// instances; it raises no question. application names one application, the name
-// of resource app:<name>: the listing then holds that application alone, an
-// unregistered name answers not_found, and naming one with no stored rule
-// raises its first-use question.
+// The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists by
+// name and title each registered application whose application.read the
+// caller's subject holds, with live instances where it also holds command.read
+// and a state otherwise, and for a kept agent each application it may open; it
+// raises no question. application names one application, the name of resource
+// app:<name>: the listing then holds that application alone, an unregistered
+// name answers not_found, and naming one with no stored rule raises its
+// first-use question.
 type ApplicationsQuery struct {
 	Application string
 }
@@ -1427,19 +1456,31 @@ type OpenHandle struct {
 	Reason      string
 }
 
+// The state of one listed application that shows no instances (FAC-M22).
+// application names an entry of the same listing. The state grants nothing.
+type ListedState struct {
+	Application string
+	State       ListedApplicationState
+}
+
 // The answer of oa_applications_describe (FAC-M22). open is present exactly
 // when the listing DescribeOpen answers has outcome page. page lists at most 64
-// applications in name order: those whose command.read the caller's subject is
-// permitted and, for a kept agent, those it may open, shown with name and title
-// and no instances (FAC-M22). A query naming one application answers not_found,
-// not_permitted or refused for it with no applications and a reason. Other
-// outcomes carry no applications and a reason.
+// applications in name order: each registered application whose
+// application.read the caller's subject is permitted, with live instances for
+// those whose command.read it is permitted, and for a kept agent each
+// application it may open. An entry without instances for another cause appears
+// in states with that cause: a disabled application, one the caller may not
+// read, and one the gateway could not check. A kept agent sees an application
+// it may open with its open_verbs (FAC-M22). A query naming one application
+// answers not_found, not_permitted or refused for it with no applications and a
+// reason. Other outcomes carry no applications and a reason.
 type ApplicationListing struct {
 	Outcome      ReadingOutcome
 	Applications []ListedApplication
 	Reason       string
 	OpenVerbs    []ApplicationOpenVerbs
 	Open         *OpenHandle
+	States       []ListedState
 }
 
 // The arguments of oa_applications_commands_list (FAC-M32): one application and
@@ -2654,9 +2695,38 @@ func encOpenHandle(out []byte, v *OpenHandle, depth int) []byte {
 	return append(out, '}')
 }
 
+func encListedState(out []byte, v *ListedState, depth int) []byte {
+	if n := len(v.Application); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Application {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "application")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Application)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "state")
+	out = append(out, ':', ' ')
+	out = esc(out, string(v.State))
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encApplicationListing(out []byte, v *ApplicationListing, depth int) []byte {
 	encodedCounter := compactEncodedCounter{start: len(out), pos: len(out)}
 	if n := len(v.OpenVerbs); n != 0 && (n < 1 || n > 64) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.States); n != 0 && (n < 1 || n > 64) {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
 	}
 	if !(v.Outcome).Known() {
@@ -2699,6 +2769,15 @@ func encApplicationListing(out []byte, v *ApplicationListing, depth int) []byte 
 		out = esc(out, "open")
 		out = append(out, ':', ' ')
 		out = encOpenHandle(out, v.Open, depth+1)
+	}
+	encodedCounter.check(out, 1048576)
+	if len(v.States) != 0 {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "states")
+		out = append(out, ':', ' ')
+		out = encList(out, v.States, depth+1, encListedState)
 	}
 	encodedCounter.check(out, 1048576)
 	out = append(out, '\n')
@@ -6700,6 +6779,93 @@ func (r *reader) decodeOpenHandle() (*OpenHandle, error) {
 	return v, nil
 }
 
+func (r *reader) decodeListedState() (*ListedState, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &ListedState{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "application":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Application = x
+			case "state":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.State = ListedApplicationState(x)
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Application); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Application {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeApplicationListing() (*ApplicationListing, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -6786,6 +6952,16 @@ func (r *reader) decodeApplicationListing() (*ApplicationListing, error) {
 					return nil, err
 				}
 				v.Open = x
+			case "states":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := decodeList(r, (*reader).decodeListedState)
+				if err != nil {
+					return nil, err
+				}
+				v.States = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -6814,6 +6990,9 @@ func (r *reader) decodeApplicationListing() (*ApplicationListing, error) {
 		return nil, r.refuse("missing_field")
 	}
 	if n := len(v.OpenVerbs); n != 0 && (n < 1 || n > 64) {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.States); n != 0 && (n < 1 || n > 64) {
 		return nil, r.refuse("bad_value")
 	}
 	if !(v.Outcome).Known() {
@@ -7990,6 +8169,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encOpenHandle(nil, v, 0), nil
+	case ListedState:
+		return encListedState(nil, &v, 0), nil
+	case *ListedState:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encListedState(nil, v, 0), nil
 	case ApplicationListing:
 		return encApplicationListing(nil, &v, 0), nil
 	case *ApplicationListing:
@@ -8483,6 +8669,20 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *ListedState:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeListedState()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *ApplicationListing:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -8811,6 +9011,11 @@ func DecodeOpenHandleAt(in []byte,depth,limit int)(*OpenHandle,int,error){r:=&re
 func EncodeOpenHandleAt(v *OpenHandle,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encOpenHandle(nil,v,depth);if _,_,e:=DecodeOpenHandleAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeOpenHandle(v *OpenHandle)[]byte{return append(EncodeOpenHandleAt(v,0),"\n"...)}
 func DecodeOpenHandle(in []byte)(*OpenHandle,error){v,n,e:=DecodeOpenHandleAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeListedStateAt(in []byte,depth,limit int)(*ListedState,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeListedState();return v,r.pos,e}
+func EncodeListedStateAt(v *ListedState,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encListedState(nil,v,depth);if _,_,e:=DecodeListedStateAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeListedState(v *ListedState)[]byte{return append(EncodeListedStateAt(v,0),"\n"...)}
+func DecodeListedState(in []byte)(*ListedState,error){v,n,e:=DecodeListedStateAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeApplicationListingAt(in []byte,depth,limit int)(*ApplicationListing,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeApplicationListing();return v,r.pos,e}
 func EncodeApplicationListingAt(v *ApplicationListing,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encApplicationListing(nil,v,depth);if _,_,e:=DecodeApplicationListingAt(out,depth,1000);e!=nil{panic(e)};return out}

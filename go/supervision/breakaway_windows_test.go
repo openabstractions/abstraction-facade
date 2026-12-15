@@ -63,6 +63,20 @@ func TestBreakawayHelperProcess(t *testing.T) {
 			pid = child.Process.Pid
 		}
 		breakawayReport(fmt.Sprintf("pid=%d err=%d", pid, code))
+	case "retained":
+		self, _ := os.Executable()
+		child, err := StartRetained(context.Background(), Options{Executable: self, Args: []string{"-test.run=^TestBreakawayHelperProcess$"},
+			Env: breakawayEnv("sleep")})
+		if err != nil {
+			var errno syscall.Errno
+			if !errors.As(err, &errno) {
+				errno = 1
+			}
+			breakawayReport(fmt.Sprintf("pid=0 err=%d", int(errno)))
+		} else {
+			breakawayReport(fmt.Sprintf("pid=%d err=0", child.PID()))
+			child.Release()
+		}
 	case "nested":
 		self, _ := os.Executable()
 		if _, err := Start(context.Background(), Options{Executable: self, Args: []string{"-test.run=^TestBreakawayHelperProcess$"},
@@ -211,4 +225,30 @@ func TestContainedStartRefusesAllowBreakaway(t *testing.T) {
 func breakawayEnv(part string) []string {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, breakawayHelperEnv+"=") })
 	return append(env, breakawayHelperEnv+"="+part)
+}
+
+// A program in a job that refuses breakaway, as an owned application launch
+// is, starts a retained child in a job nested under its own. The child stays
+// a member of the caller's job, and the caller's stop ends it.
+func TestRetainedStartInsideARefusingJobNests(t *testing.T) {
+	p, pid, code, _ := breakawayResult(t, "retained", false)
+	if pid == 0 || code != 0 {
+		t.Fatalf("a retained start inside a refusing job failed: errno %d", code)
+	}
+	h := breakawayGrandchild(t, pid)
+	var inJob int32
+	if r, _, err := isProcessInJobTest.Call(uintptr(h), uintptr(p.job), uintptr(unsafe.Pointer(&inJob))); r == 0 || inJob == 0 {
+		t.Fatalf("the retained child left the caller's job: %v", err)
+	}
+	if err := p.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	p.Wait()
+	wait := uint32(windows.INFINITE)
+	if deadline, ok := t.Deadline(); ok {
+		wait = uint32(max(time.Until(deadline).Milliseconds(), 0))
+	}
+	if event, err := windows.WaitForSingleObject(h, wait); err != nil || event != windows.WAIT_OBJECT_0 {
+		t.Fatalf("the retained child outlived the caller's stop: event %#x %v", event, err)
+	}
 }

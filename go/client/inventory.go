@@ -28,7 +28,7 @@ func NewJobInventoryWithTransport(transport listen.FrameClient, options JobsOpti
 
 // resolvedJobInventory is the client ResolveJobInventory returns (idl/sdk_names.tsv).
 func resolvedJobInventory(b Binding, need Requirements) (*InventoryClient, error) {
-	return NewJobInventoryWithTransport(b.transport, JobsOptions{RequiredGuarantees: need.Guarantees})
+	return NewJobInventoryWithTransport(b.Transport(), JobsOptions{RequiredGuarantees: need.Guarantees})
 }
 
 func (c *InventoryClient) ListWork(ctx context.Context, cursor string, limit int64) (api.InventoryPage, error) {

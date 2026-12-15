@@ -876,9 +876,14 @@ func startProcess(ctx context.Context, o Options, retained bool) (_ *Process, er
 	var envPtr *uint16
 	flags := creationFlags(o)
 	if retained {
-		// The independent job must own the server from its first instruction.
-		// If our parent job forbids a breakaway, CreateProcess refuses the start.
-		flags |= windows.CREATE_BREAKAWAY_FROM_JOB | windows.CREATE_NEW_PROCESS_GROUP
+		// The independent job owns the server from its first instruction.
+		// When this process's job lets members leave, the child leaves it;
+		// otherwise the new job nests under this process's job, and the child
+		// stays a member of both.
+		flags |= windows.CREATE_NEW_PROCESS_GROUP
+		if breakawayPermitted() {
+			flags |= windows.CREATE_BREAKAWAY_FROM_JOB
+		}
 	}
 	if o.BeforeRun != nil {
 		flags |= windows.CREATE_SUSPENDED
@@ -978,4 +983,24 @@ func creationFlags(o Options) uint32 {
 		flags |= windows.CREATE_NO_WINDOW
 	}
 	return flags
+}
+
+var procIsProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+// breakawayPermitted reports whether this process may start a child outside
+// its own job: true outside any job, or when its job sets a breakaway limit.
+// A query that fails reports false, and the start nests its job instead.
+func breakawayPermitted() bool {
+	var inJob int32
+	if r, _, _ := procIsProcessInJob.Call(uintptr(windows.CurrentProcess()), 0, uintptr(unsafe.Pointer(&inJob))); r == 0 {
+		return false
+	}
+	if inJob == 0 {
+		return true
+	}
+	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	if err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)), nil); err != nil {
+		return false
+	}
+	return limits.BasicLimitInformation.LimitFlags&(windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK|windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) != 0
 }

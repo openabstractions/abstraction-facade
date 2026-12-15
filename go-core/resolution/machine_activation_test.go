@@ -1,6 +1,6 @@
 //go:build windows || linux
 
-package client
+package resolution
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
-	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
+	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 )
@@ -89,7 +89,7 @@ func TestDiscoveryActivatesAnInstalledButStoppedRuntimeOnce(t *testing.T) {
 		served = serveResolver(t, selected.Endpoint)
 		return nil
 	}
-	if _, err := machine.ResolveLoggingSink(context.Background(), Requirements{}); err != nil {
+	if _, err := machine.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{}); err != nil {
 		t.Fatal(err)
 	}
 	if activations.Load() != 1 {
@@ -115,7 +115,7 @@ func TestPublicDiscoveryDemandStartKeepsOriginalCallerDeadline(t *testing.T) {
 		<-activation.Done()
 		return activation.Err()
 	}
-	_, err := machine.ResolveLoggingSink(ctx, Requirements{})
+	_, err := machine.ResolveService(ctx, "abstraction.logging/sink@1", Requirements{})
 	if !errors.Is(err, context.DeadlineExceeded) || calls != 1 {
 		t.Fatalf("public resolution escaped original demand-start budget: calls=%d err=%v", calls, err)
 	}
@@ -126,8 +126,8 @@ func TestDiscoveryReportsAnUpgradeInProgressAsItsOwnStatus(t *testing.T) {
 	refusal := fmt.Errorf("%w: start refused: an upgrade of this installation is in progress", bootstrap.ErrUpgradeInProgress)
 	calls := 0
 	machine.activate = func(context.Context, bootstrap.Selection) error { calls++; return refusal }
-	_, err := machine.ResolveLoggingSink(context.Background(), Requirements{})
-	var refused *ResolutionError
+	_, err := machine.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
+	var refused *Error
 	if !errors.As(err, &refused) || refused.Status != UpgradeInProgress || !errors.Is(err, bootstrap.ErrUpgradeInProgress) || calls != 1 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
@@ -143,7 +143,7 @@ func TestDiscoveryReportsARefusedActivationAsRuntimeUnavailable(t *testing.T) {
 		calls++
 		return fmt.Errorf("%w: the caller's token is elevated", bootstrap.ErrActivationRefused)
 	}
-	_, err := machine.ResolveLoggingSink(context.Background(), Requirements{})
+	_, err := machine.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
 	resolutionError(t, err, RuntimeUnavailable, "the installed runtime at "+machineEndpoint(t, machine))
 	if !errors.Is(err, bootstrap.ErrActivationRefused) || calls != 1 {
 		t.Fatalf("calls=%d err=%v", calls, err)
@@ -168,7 +168,7 @@ func TestDiscoveryWithNoInstallationActivatesNothing(t *testing.T) {
 		t.Fatal("activated with no installation")
 		return nil
 	}
-	_, err := machine.ResolveLoggingSink(context.Background(), Requirements{})
+	_, err := machine.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
 	resolutionError(t, err, RuntimeUnavailable, "the installed runtime")
 	if !errors.Is(err, bootstrap.ErrNoTrustedInstallation) {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func TestExplicitEndpointsAreNeverActivated(t *testing.T) {
 		"unverified": NewUnverified(selected.Endpoint),
 	} {
 		machine.activate = func(context.Context, bootstrap.Selection) error { t.Fatalf("%s endpoint activated", name); return nil }
-		_, err := machine.ResolveLoggingSink(context.Background(), Requirements{})
+		_, err := machine.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
 		resolutionError(t, err, RuntimeUnavailable, "the explicit endpoint "+selected.Endpoint)
 	}
 }
@@ -300,10 +300,10 @@ func TestAFailedStartIsRememberedByEveryResolverOfTheMachine(t *testing.T) {
 	}
 	resolveAll := func() {
 		t.Helper()
-		if _, err := machine.ResolveLoggingSink(context.Background(), Requirements{}); !errors.Is(err, bootstrap.ErrActivationRefused) {
+		if _, err := machine.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{}); !errors.Is(err, bootstrap.ErrActivationRefused) {
 			t.Fatalf("sink: %v", err)
 		}
-		if _, err := machine.WithProviderTrust(nil).ResolveLoggingCrash(context.Background(), Requirements{}); !errors.Is(err, bootstrap.ErrActivationRefused) {
+		if _, err := machine.WithProviderTrust(nil).ResolveService(context.Background(), "abstraction.logging/crash@1", Requirements{}); !errors.Is(err, bootstrap.ErrActivationRefused) {
 			t.Fatalf("crash through a copy: %v", err)
 		}
 	}
@@ -332,7 +332,7 @@ func TestAFailedStartIsRememberedByEveryResolverOfTheMachine(t *testing.T) {
 	}
 	for range 2 {
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		_, err := timedOut.ResolveLoggingSink(ctx, Requirements{})
+		_, err := timedOut.ResolveService(ctx, "abstraction.logging/sink@1", Requirements{})
 		cancel()
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatal(err)

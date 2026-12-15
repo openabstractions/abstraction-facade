@@ -18,6 +18,62 @@ export interface AgentApplication {
   title: string;
 }
 
+// One host chat in the box's roster, with its untrusted display title.
+export interface BoxChat {
+  chatId: string;
+  title: string;
+}
+
+// One messages tool call from a chat the box already opened. chat_id is the
+// host program's chat. helper names the helper instance Open started for that
+// chat; a call aimed at a helper that has since ended is refused. It grants
+// nothing. arguments is the tool's JSON object.
+export interface BoxChatCall {
+  chatId: string;
+  helper: string;
+  tool: string;
+  arguments: string | Uint8Array;
+}
+
+export type BoxChatOutcome = (typeof BoxChatOutcome)[keyof typeof BoxChatOutcome];
+export declare const BoxChatOutcome: Readonly<{ Answered: "answered"; NotConnected: "not_connected"; ConnectPending: "connect_pending"; Forbidden: "forbidden"; Unavailable: "unavailable"; Invalid: "invalid" }>;
+
+// An answered Open sets helper, the name of the helper instance it started for
+// the chat. An answered CallTool holds the helper's MCP tool result in result.
+// Other outcomes and operations hold {} and no helper.
+export interface BoxChatReply {
+  outcome: BoxChatOutcome;
+  result: string | Uint8Array;
+  message: string;
+  helper: string;
+}
+
+/** The runtime's box chats listener, at the endpoint a box's guest data names as {oa.box_chats.endpoint}. Every call requires the person's account and the proven root process of a kept box whose app's signed declaration names box.host; the proof names that one process by its process identity, because every process in the box can reach the endpoint. The helper is the app's own enrolled image; every call it makes is decided for app:<name>. */
+export declare class BoxChatsClient {
+  constructor(transport: FrameTransport);
+  /** Opens the box app's own enrolled helper image for one host chat. The runtime derives the app, box and session from the caller, starts the helper outside the box in its own job with arguments and variables it writes, the chat only as OA_BOX_CHAT_ID, and keeps the chat in the box's roster under application.message_retain. Past the box's cap of live helpers it answers unavailable. */
+  open(chatId: string): Promise<BoxChatReply>;
+  /** Reconciles the box's own roster under application.message_retain. A complete set retires absent chats and settles their queued messages as receiver_gone. */
+  retainChats(chats: BoxChat[], complete: boolean): Promise<BoxChatsResult>;
+  /** Runs one messages tool on the helper Open started for the same box, session and chat. Only the messages tools of abstraction-facade CONTRACT.md, section Agent integrations, cross: oa_messages_inbox_open, oa_messages_inboxes_list, oa_messages_prepare, oa_messages_reply, oa_messages_request_access, oa_messages_request_full_tools, oa_messages_send, oa_messages_wait and oa_messages_watch. Any other tool, and a chat of another box, app or session, answers forbidden. The call ends when the caller ends it. */
+  callTool(call: BoxChatCall): Promise<BoxChatReply>;
+  /** Ends the chat's helper. A chat with no helper answers answered. */
+  close(chatId: string): Promise<BoxChatReply>;
+}
+
+export type BoxChatsOutcome = (typeof BoxChatsOutcome)[keyof typeof BoxChatsOutcome];
+export declare const BoxChatsOutcome: Readonly<{ Page: "page"; Forbidden: "forbidden"; Unavailable: "unavailable"; Invalid: "invalid"; Exhausted: "exhausted"; Unknown: "unknown" }>;
+
+// page reports the box's roster size and the number of chats this call retired.
+// unknown: retirement settlement is pending; the same call may be repeated.
+export interface BoxChatsResult {
+  outcome: BoxChatsOutcome;
+  retained: bigint;
+  retired: bigint;
+}
+
+export declare const BoxChatsService: Readonly<{ wireName: "abstraction.facade/box-chats@1"; Client: typeof BoxChatsClient }>;
+
 // Untrusted host chat correlation and display only. Empty chat_id opens a
 // send-only source inbox and requires empty title/source_instance. A bound chat
 // uses its independently supplied host ID and current source instance of the
@@ -152,9 +208,10 @@ export declare const EndpointRefusalDecision: Readonly<{ Denied: "denied"; NotGr
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 export interface EndpointRefusalDetail {
   source: string;
   decision: string;
@@ -212,9 +269,13 @@ export interface FullToolsResult {
 }
 
 // delivery, undelivered and count occur only on the sender outgoing delivery
-// events. delivered proves the receiving inbox acknowledged its body page,
-// never processing. undelivered is terminal non-delivery with a display reason;
-// count is the number of outcomes represented. Local message_id identifies the
+// events. When the person allows a held send, the sender gets one queued event,
+// without notify_delivered; every other success event needs notify_delivered.
+// That queued event and every undelivered event wake the sender's chat as an
+// incoming note does; their text is OA's own and carries no peer text.
+// delivered proves the receiving inbox acknowledged its body page, never
+// processing. undelivered is terminal non-delivery with a display reason; count
+// is the number of outcomes represented. Local message_id identifies the
 // original acceptance; paired reference qualifies it with the owner peer.
 // Delivery is independent of a question TaskState. Sanitized untrusted
 // assistant-audience metadata. Contains no body or acknowledgment authority.
@@ -251,11 +312,14 @@ export interface Header {
 // inbox; queued has no live inbox and messages wait until the session opens it;
 // starts_on_question has no live inbox and a question starts or wakes the
 // session. watching keeps its meaning. reach grants no authority and proves no
-// delivery. hints appear only on conflict/ambiguous_receiver choices:
-// last_exchanged marks the chat that last sent a message to, or received one
-// from, the sending chat; last_typed marks the chat the person last typed in,
-// only when that signal is established. At most one row carries each hint.
-// Hints are shown, never acted on.
+// delivery. hints appear only on conflict/ambiguous_receiver and
+// invalid/chat_required choices: last_exchanged marks the chat that last sent a
+// message to, or received one from, the sending chat; last_typed marks the chat
+// the person last typed in, only when that signal is established. At most one
+// row carries each hint. Hints are shown, never acted on.
+// last_exchanged_unix_ms is when this chat last exchanged a message with the
+// calling chat; it is display data, absent when they never exchanged one, and a
+// send still names its chat.
 export interface Inbox {
   program: string;
   context: string;
@@ -267,6 +331,8 @@ export interface Inbox {
   chatTitle: string;
   mine: boolean | undefined;
   hints: string[];
+  lastExchangedUnixMs: bigint;
+  wakeBlocked: WakeBlocked | (string & {}) | null;
 }
 
 // opened binds one presence context to its actual retained native process. held
@@ -288,10 +354,10 @@ export interface InboxChange {
 // semantic row fields and runtime epoch; foreign or changed semantic snapshot
 // is gap. last_seen_unix_ms is observation telemetry excluded from snapshot
 // identity; returned rows carry fresh observed last_seen_unix_ms. Rights outage
-// returns unavailable with no partial page. A local listing returns the
-// caller's own rows and the chats the caller has a thread with; every other
-// reachable chat is counted per program in other_chats on the first page, with
-// no title or context.
+// returns unavailable with no partial page. A local listing returns every chat
+// of the programs the caller may message, by program, title and context, each
+// with last_exchanged_unix_ms when it exchanged a message with the caller.
+// other_chats stays empty on a local listing.
 export interface InboxPage {
   outcome: Outcome;
   cursor: string;
@@ -349,6 +415,12 @@ export interface JsonRecords {
   Header: Header;
   Message: Message;
   Page: Page;
+  BoxChatCall: BoxChatCall;
+  BoxChatReply: BoxChatReply;
+  BoxChat: BoxChat;
+  BoxChatsResult: BoxChatsResult;
+  WakeRequest: WakeRequest;
+  WakeResult: WakeResult;
   EndpointRefusalDetail: EndpointRefusalDetail;
   EndpointProducerCheck: EndpointProducerCheck;
   EndpointServiceState: EndpointServiceState;
@@ -437,21 +509,21 @@ export declare class MessagesClient {
   /** Open a send-only source or bind an independently supplied host chat under the retained native owner. source_context identifies the exact actual source row on source_instance, in the caller's native process; it never supplies the receiving address. The runtime allocates and returns that store-scoped address. Until the receiving instance declares the returned context, page preserves existing custody and advertises nothing. A successful newer instance takes over the one inbox and the old source/receiver return ended. A source-only helper is absent from receiving discovery. chat_title is bounded sanitized untrusted display text; absent title is unnamed and last_seen_unix_ms is runtime observation time. Late renewal, invalidation and EOF cannot withdraw a newer owner. predecessor is the host chat ID this chat continues, read by the native adapter from the host's own session record of this chat (a resume, fork or compaction), never from a title, folder or timing. An empty chat_id with a predecessor answers invalid. The runtime honours it only on the chat's first binding, for a predecessor of the same kept account, program and enrollment that no other chat has continued and that holds no open inbox. The chat then receives at the predecessor's address with its waiting messages, and the predecessor's own later binding gets one fresh address. */
   inboxOpenChat(instance: string, sourceContext: string, status: string, binding: ChatBinding): Promise<ChatInboxChange>;
   inboxOpenChatWithPredecessor(instance: string, sourceContext: string, status: string, binding: ChatBinding, predecessor?: string): Promise<ChatInboxChange>;
-  /** Send under the actual retained source owner while sealing a separate current declared canonical chat return route. Ordinary Send remains unchanged. The immutable acceptance retains the source occurrence and return route separately. Header.from_context and replies use that sealed route. No body ownership, permission or automatic retry is added. A new occurrence cannot reconcile or impersonate the original source occurrence. Remote callers cannot invoke this operation. */
+  /** Send under the actual retained source owner while sealing a separate current declared canonical chat return route. Ordinary Send remains unchanged. The immutable acceptance retains the source occurrence and return route separately. Header.from_context and replies use that sealed route. No body ownership, permission or automatic retry is added. A new occurrence cannot reconcile or impersonate the original source occurrence. Remote callers cannot invoke this method. */
   sendChat(instance: string, sourceContext: string, request: ChatSendRequest): Promise<SendResult>;
-  /** Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. Without context or context_title, exactly one live inbox of the authorized local program is selected; two or more return conflict/ambiguous_receiver with those live chats as choices, at most 8, most recently opened first, titles cut to 60 characters, with hints, and nothing selected. With no live inbox, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection. */
+  /** Current native owning inbox admission and existing filtered discovery select one exact authorized receiver/context. Missing or hidden destinations refuse; ambiguity is conflict/ambiguous_receiver. A send names its chat: a context from a listing or a choice, or a context_title that matches exactly one chat. A receiver alone selects nothing, with one chat or several: it returns invalid/chat_required with the program's known, unretired chats as choices, at most 8, most recently exchanged with the calling chat first, then by latest activity, titles cut to 60 characters, with hints and last_exchanged_unix_ms. With no known chat, return unavailable/no_reachable_chat. An explicit context selects that exact chat, with any supplied context_title checked against it. A title without context may return conflict/ambiguous_receiver with at most 8 choices and titles cut to 60 characters. Service chooses one fresh idempotency key and absolute deadlines under existing question/note bounds. Preparation sends nothing and grants nothing. Natural aliases remain adopter display projection. */
   prepare(instance: string, sourceContext: string, request: PrepareRequest): Promise<PrepareResult>;
-  /** Reply through the existing native recipient/context/Send authority to one canonical incoming question, or to one note addressed to this chat. A note is answered with a note to its sender chat carrying the note as reply_to and its context_id; nothing is pinned. This makes no prior-body-read claim. The service derives route, sanitized subject, original expiry and paired return correlation from stored question/actor facts. Pin the first simplified request fingerprint in the existing question state before dispatch; changed body conflicts and identical calls reconcile existing custody before terminal/deadline rejection. A new occurrence cannot impersonate the original publisher; unreconcilable custody remains unknown. No second store, outbox, permission or automatic retry. Paired return delegates existing permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward this local operation. */
+  /** Reply through the existing native recipient/context/Send authority to one canonical incoming question, or to one note addressed to this chat. A note is answered with a note to its sender chat carrying the note as reply_to and its context_id; nothing is pinned. This makes no prior-body-read claim. The service derives route, sanitized subject, original expiry and paired return correlation from stored question/actor facts. Pin the first simplified request fingerprint in the existing question state before dispatch; changed body conflicts and identical calls reconcile existing custody before terminal/deadline rejection. A new occurrence cannot impersonate the original publisher; unreconcilable custody remains unknown. No second store, outbox, permission or automatic retry. Paired return delegates existing permission/epoch/UNKNOWN fences; remote callers cannot invoke or forward this local method. */
   reply(instance: string, sourceContext: string, messageId: string, body: string): Promise<SendResult>;
   /** Open the native caller's live presence context. Current trusted kept-agent class and independent process pin are required. Status has at most200 Unicode scalar values. No launch or activation. */
   inboxOpen(instance: string, context: string, status: string): Promise<InboxChange>;
   /** Read permission-filtered open inbox metadata with stable bounded pagination. Native local callers may select one paired key. A remote leaf requires empty query.peer_key and filters for its authenticated peer; no presence or message is created. */
   inboxesList(query: InboxQuery): Promise<InboxPage>;
-  /** Local admission requires a nonempty retained native owning instance and forbids caller-supplied origin/pairing_epoch. An exact peer_key forwards once after separate source permission; the runtime derives origin claims. Remote admission requires empty instance, intended local peer_key and origin, authorizes only authenticated remote:<SPKI>, and never forwards. Inbox/body/person operations remain local. Exact receiver consent is person-only. Canonical key lookup precedes limits, including remote namespace partitioning. Remote quotas aggregate by peer and receiver. References grant no authority. A remote reply is a new authorized peer Send carrying foreign correlation only; it never mutates a destination-local question. Remote withdrawal is explicitly unsupported before permission or budget effects. Possibly dispatched reply loss is unknown and requires explicit same-peer/key/body reconciliation; no outbox or automatic retry. Current local reply/cancellation rules remain unchanged. */
+  /** Local admission requires a nonempty retained native owning instance and forbids caller-supplied origin/pairing_epoch. An exact peer_key forwards once after separate source permission; the runtime derives origin claims. Remote admission requires empty instance, intended local peer_key and origin, authorizes only authenticated remote:<SPKI>, and never forwards. Inbox, body and person methods remain local. Exact receiver consent is person-only. Canonical key lookup precedes limits, including remote namespace partitioning. Remote quotas aggregate by peer and receiver. References grant no authority. A remote reply is a new authorized peer Send carrying foreign correlation only; it never mutates a destination-local question. Remote withdrawal is explicitly unsupported before permission or budget effects. Possibly dispatched reply loss is unknown and requires explicit same-peer/key/body reconciliation; no outbox or automatic retry. Current local reply/cancellation rules remain unchanged. */
   send(instance: string, sourceContext: string, request: SendRequest): Promise<SendResult>;
   /** body view requires a nonempty actual owning instance, its retained native process and empty revision; after acknowledges only its received page. headers view requires empty instance and after, authenticates the current enrolled native account/program/session for the explicit context, and works without presence or an open inbox. It opens/renews/takes over no inbox and uses revision to wait. An admitted positive-duration headers RPC may establish watching only while its actual native occurrence remains live. Recheck enrollment, exact pair permission and expiry before disclosure. Cancellation ends this wait. Runtime close cancels all waits. No activation, execution or idle-wake claim. */
   wait(instance: string, context: string, view: View, after: string, revision: string, waitMs: bigint): Promise<Page>;
-  /** Administrative exception for the actual native Panel operator in the runtime account. Returns at most one canonical retained Message, empty cursor and revision; missing or expired returns an empty page. Recheck native operator authority and expiry before disclosure. No acknowledgment, presence, inbox, agent enrollment or gateway tool. Remote receiving never exposes this method. InboxesForPerson and StopForPerson share this operator check. ObserveDelivery serves authenticated source peers. The other methods remain kept-agent operations. */
+  /** Administrative exception for the actual native Panel operator in the runtime account. Returns at most one canonical retained Message, empty cursor and revision; missing or expired returns an empty page. Recheck native operator authority and expiry before disclosure. No acknowledgment, presence, inbox, agent enrollment or gateway tool. Remote receiving never exposes this method. InboxesForPerson and StopForPerson share this operator check. ObserveDelivery serves authenticated source peers. The other methods serve kept agents only. */
   readForPerson(messageId: string): Promise<Page>;
   /** Administrative exception for the actual native Panel operator in the runtime account, under the same operator check as ReadForPerson. Stops the receiver start one question woke: the start attempt is durably marked stopped and a running turn is cancelled. It withdraws no permit, acknowledges and changes no message, and starts nothing. Remote receiving never exposes this method. */
   stopForPerson(messageId: string): Promise<StopResult>;
@@ -665,6 +737,7 @@ export interface SendResult {
   context: string;
   chatTitle: string;
   loopReplies: bigint;
+  wakeBlocked: WakeBlocked | (string & {}) | null;
 }
 
 export declare class ServiceError extends Error {
@@ -700,9 +773,49 @@ export declare const UndeliveredReason: Readonly<{ Expired: "expired"; Refused: 
 export type View = (typeof View)[keyof typeof View];
 export declare const View: Readonly<{ Body: "body"; Headers: "headers" }>;
 
+export type WakeBlocked = (typeof WakeBlocked)[keyof typeof WakeBlocked];
+export declare const WakeBlocked: Readonly<{ HelperUnsigned: "helper_unsigned"; HelperOtherPublisher: "helper_other_publisher"; HelperMissing: "helper_missing"; WakeFailed: "wake_failed"; WakeUnsupported: "wake_unsupported" }>;
+
+export type WakeOutcome = (typeof WakeOutcome)[keyof typeof WakeOutcome];
+export declare const WakeOutcome: Readonly<{ Accepted: "accepted"; Unsupported: "unsupported"; NotFound: "not_found"; Unavailable: "unavailable"; Invalid: "invalid"; Forbidden: "forbidden" }>;
+
+// A message waits in a chat that is not reading its mailbox. context is the
+// chat's mailbox, the context InboxOpenChat returned; it decides which chat is
+// meant. pointer is the wake key of that message in that chat, the value
+// TurnWake takes as wake. The integration starts the new turn so that its first
+// messages call is TurnWake with it, which marks the turn as woken, and the
+// turn then reads the message. chat is the chat as the agent program last
+// reported it through InboxOpenChat, given so the integration can find and
+// resume that chat; it is data, and no field of it names a program, argument or
+// permission. limit_host_tools true: the turn must run with the agent program's
+// own tools limited to reading and replying until the person allows more
+// through RequestFullTools.
+export interface WakeRequest {
+  context: string;
+  pointer: string;
+  chat: ChatBinding;
+  limitHostTools: boolean;
+}
+
+// reason is one of the words its outcome lists, or empty.
+export interface WakeResult {
+  outcome: WakeOutcome;
+  reason: string;
+}
+
+export declare const boxChatsContract: "abstraction.facade/box-chats@1";
+
 export declare function decode(data: Uint8Array): Page;
 
 export declare function decodeAgentApplication(data: Uint8Array): AgentApplication;
+
+export declare function decodeBoxChat(data: Uint8Array): BoxChat;
+
+export declare function decodeBoxChatCall(data: Uint8Array): BoxChatCall;
+
+export declare function decodeBoxChatReply(data: Uint8Array): BoxChatReply;
+
+export declare function decodeBoxChatsResult(data: Uint8Array): BoxChatsResult;
 
 export declare function decodeChatBinding(data: Uint8Array): ChatBinding;
 
@@ -762,9 +875,21 @@ export declare function decodeStopResult(data: Uint8Array): StopResult;
 
 export declare function decodeTurnWakeResult(data: Uint8Array): TurnWakeResult;
 
+export declare function decodeWakeRequest(data: Uint8Array): WakeRequest;
+
+export declare function decodeWakeResult(data: Uint8Array): WakeResult;
+
 export declare function encode(v: Page): Uint8Array;
 
 export declare function encodeAgentApplication(v: AgentApplication): Uint8Array;
+
+export declare function encodeBoxChat(v: BoxChat): Uint8Array;
+
+export declare function encodeBoxChatCall(v: BoxChatCall): Uint8Array;
+
+export declare function encodeBoxChatReply(v: BoxChatReply): Uint8Array;
+
+export declare function encodeBoxChatsResult(v: BoxChatsResult): Uint8Array;
 
 export declare function encodeChatBinding(v: ChatBinding): Uint8Array;
 
@@ -824,11 +949,23 @@ export declare function encodeStopResult(v: StopResult): Uint8Array;
 
 export declare function encodeTurnWakeResult(v: TurnWakeResult): Uint8Array;
 
+export declare function encodeWakeRequest(v: WakeRequest): Uint8Array;
+
+export declare function encodeWakeResult(v: WakeResult): Uint8Array;
+
 export declare const fromJson: <K extends keyof JsonRecords>(kind: K, data: Uint8Array) => JsonRecords[K];
 
 export declare const messagesContract: "abstraction.facade/messages@1";
 
 export declare function newAgentApplication(): AgentApplication;
+
+export declare function newBoxChat(): BoxChat;
+
+export declare function newBoxChatCall(): BoxChatCall;
+
+export declare function newBoxChatReply(): BoxChatReply;
+
+export declare function newBoxChatsResult(): BoxChatsResult;
 
 export declare function newChatBinding(): ChatBinding;
 
@@ -899,6 +1036,12 @@ export declare function newSendResult(): SendResult;
 export declare function newStopResult(): StopResult;
 
 export declare function newTurnWakeResult(): TurnWakeResult;
+
+export declare function newWakeRequest(): WakeRequest;
+
+export declare function newWakeResult(): WakeResult;
+
+export declare function resolveBoxChats(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<BoxChatsClient>;
 
 export declare function resolveMessages(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<MessagesClient>;
 

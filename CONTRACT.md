@@ -104,7 +104,7 @@ directional message grant. Its first local page's `needs_permission` discloses
 only the program and sanitized registration title of current enrolled agent
 applications the kept caller may ask the person to message; remote and paired
 listings omit it. Own-image, denied and already permitted targets are excluded.
-The list shares the inbox snapshot and cursor: roster or Rights decision changes
+The list shares the inbox snapshot and cursor: roster or Rights check changes
 return `gap` on continuation, and a Rights outage returns `unavailable` with no
 partial page. After the
 person's Allow effect completes, the caller discovers an authorized context
@@ -136,8 +136,8 @@ outside the bounds leaves launch absent; this metadata grants no authority.
 
 The runtime admits InboxOpenChat under the actual native account, enrolled
 program, current process and declared presence context. Admission of the same
-process occurrence (PID, start time and generation) for the same application
-reuses its last allowing verdict while no change committed in the runtime can
+process occurrence (PID, start time and `Generation`) for the same application
+reuses its last allowing outcome while no change committed in the runtime can
 alter it, for at most 30 seconds. A revoke the runtime commits, of an
 enrollment, a registration or a kept answer, ends that reuse and retires the
 open inboxes it refuses before the revoke returns. An answer withdrawn through
@@ -194,7 +194,9 @@ so only when notify_delivered was requested. The canonical terminal outcome
 precedes publication. If the actor log is full and no existing receiver/state
 group can coalesce it, the existing accepted record retains a pending report
 until a slot is available. The actor cap is not a global canonical metadata bound.
-Activity displays the same delivery facts independently of answer state.
+Activity displays the same delivery facts independently of answer state. The stored report event stays body-free. The body page
+that returns a report carries one OA sentence built from its header: the
+message ID, the receiver and the outcome with its reason.
 
 For paired Sent receipts, the source retains only body-free genuine MessageRef
 custody and observes the original destination through readonly ObserveDelivery.
@@ -384,13 +386,13 @@ Why affinity goes:
 
 The rule:
 1. "Qualifies" means a live inbox: that chat called inbox_open and its connection is up now. A reachable chat without a live inbox doesn't count, because it would never read the message.
-2. Exactly one qualifying chat: deliver to it. The result names its title and context (a).
+2. Exactly one qualifying chat: deliver to it. The outcome names its title and context (a).
 3. Two or more: ambiguous_receiver with the qualifying chats, at most 8, most recent first, titles cut to 60 characters. The 24-hour filter is dropped, since live-inbox already implies current. Nothing is sent.
 4. None: no_reachable_chat with the program name. No titles, nothing sent.
 5. An explicit context is delivered to that chat when the sender may reach it, live or not, as today.
 6. Stability:
 - prepare resolves the chat and returns send_arguments that carry the context, so a chat opened between prepare and send doesn't change the destination;
-- a retry with the same idempotency key returns the original result and never re-resolves.
+- a retry with the same idempotency key returns the original outcome and never re-resolves.
 7. Tool text for ambiguous_receiver: "Several <Program> chats are open. If the person's words name one of these, resend with its context; otherwise ask the person in your own chat which one, showing these titles." Agents never message another agent to reach the person.
 
 Disclosure, unchanged from the last ruling except the dropped 24-hour filter:
@@ -410,16 +412,16 @@ exact context into Send.
 PrepareResult.chat_title, SendResult.context and SendResult.chat_title carry
 (a). A thread is any accepted message between two chats in either direction;
 each chat keeps a bounded index of its peers in the Messages store
-(`threads/`), which decides only which rows the listing shows. The public
-local InboxesList passes through `disclosedInboxes`, which returns the
-caller's own rows and its thread peers and counts every other chat per
-program in InboxPage.other_chats. Prepare and Send
+(`threads/`), which gives each listed row its `last_exchanged_unix_ms`. The
+public local InboxesList passes through `disclosedInboxes`, which lists every
+chat of the programs the caller may message and leaves
+InboxPage.other_chats empty (ruling 2026-12-13, 1, below). Prepare and Send
 read the whole authority-filtered listing. Held by
 `serve/messages_routing_windows_test.go`.
 
 ### The sending agent chooses among several chats (P3, private development)
 
-Owner decision 7 of 2026-11-22 (`decisions/OWNER-DECISIONS-2026-11-22.md`):
+Owner ruling 7 of 2026-11-22 (`decisions/OWNER-DECISIONS-2026-11-22.md`):
 when several chats of the named program can receive, OA returns them to the
 sending agent with the hints it knows, and the agent chooses. The architect's
 interface ruling (`decisions/RULING-2026-11-22-P3-choose-chat.md`) follows
@@ -429,7 +431,7 @@ verbatim.
 
 - "Can receive" means a live inbox: the chat called inbox_open and its
   connection is up now (the 11-12 meaning).
-- Exactly one live chat of the named program: deliver to it. The result names
+- Exactly one live chat of the named program: deliver to it. The outcome names
   its title and context, as today.
 - Two or more live chats: OA picks none and sends nothing. No hint resolves
   this on its own. Hints are shown, never acted on, so the agent's choice is
@@ -462,11 +464,11 @@ verbatim.
 - The agent calls Send, or Prepare, again with the chosen row's `context`. The
   context is the binding: titles can repeat or be cut.
 - The idempotency key from the first call is reused. Nothing was accepted
-  under it, so no original result exists to reconcile against.
+  under it, so no original outcome exists to reconcile against.
 - A Send without an idempotency key gets one minted, in the `receiver` form
   and in the `to` and `context` form alike (architect ruling 2026-11-28,
   `decisions/RULING-2026-11-28-receiver-choice.md`).
-- The agent asks the person only if it can't choose. Decision 7 leaves the
+- The agent asks the person only if it can't choose. Ruling 7 leaves the
   choice with the agent.
 
 #### Wording
@@ -474,12 +476,16 @@ verbatim.
 Wording of the 2026-11-28 ruling on a receiver name with several chats.
 Server instructions:
 
-> One live chat receives directly. If several can, nothing is sent and the
-> result lists them with hints: send again with receiver, body and one
-> choice's context.
+> A send names its chat. Call oa_messages_inboxes_list, pick the chat the person means from your
+> conversation and each chat's title and last exchange with you, then call oa_messages_send with
+> receiver, body and that chat's context. If you can't tell, ask the person, naming the listed chats.
 
-and "Messaging tools use this chat's inbox automatically; take context only
-from a choice."
+> oa_messages_inboxes_list lists the chats you may message, by program and title, with when each
+> last exchanged a message with yours.
+
+and "Messaging tools use this chat's inbox; take context only
+from a listing or a choice." The ruling of 2026-12-13 below replaced the
+2026-12-12 pick of the latest chat for a name alone.
 
 Result text for `ambiguous_receiver`. This is tool output, so it doesn't count
 toward the prompt budget:
@@ -494,7 +500,7 @@ toward the prompt budget:
 - Two live Claude chats, send by program name: `ambiguous_receiver` with both
   rows and nothing sent. The chat this sender last messaged carries
   `last_exchanged`.
-- Resend with one row's context: delivered there, and the result names it.
+- Resend with one row's context: delivered there, and the outcome names it.
 - One live chat: delivered directly, with no choices.
 - A reply by `message_id` reaches the asking chat while several chats are
   live.
@@ -511,6 +517,44 @@ until P16's person-typed signal is established. Held by
 process through the runtime) and `adopters/opencode/test/tool-roster.test.mjs`
 (prompt budget).
 
+### A send names its chat (ruling 2026-12-13, 1)
+
+Owner direction of 2026-12-13: "agent must pick that up from context. send
+requires chat name however agent has to be capable to understand user
+intent." It replaces owner direction 12 of 2026-11-28, the one-chat direct
+delivery of the 2026-11-28 receiver-choice ruling and the 2026-12-12
+latest-activity pick (`decisions/RULING-2026-12-13-messaging-routing-and-helpers.md`).
+
+Prepare (`serve/messages_prepare.go`) decides, in one place:
+
+1. A send names its chat: a `context` from a listing or a choice, or a
+   `context_title` that matches exactly one chat. A reply by `message_id`
+   follows its thread.
+2. A program name alone sends nothing, with one chat or several. It answers
+   `invalid/chat_required` with the program's known, unretired chats as
+   `choices`, at most 8, most recently exchanged with the sending chat first,
+   then by latest activity, then by context. `unavailable/no_reachable_chat`
+   stays for a program with no known chat.
+3. Every known, unretired chat stays reachable (2026-12-12 reach rule).
+
+`InboxesList` lists every chat the caller may message, by program, title and
+context. Each row carries `last_exchanged_unix_ms` (`Inbox` field 11, additive
+in messages@1): when that chat last sent a message to, or received one from,
+one of the caller's own chats, read from the thread index. It is absent when
+they never exchanged one. `last_seen_unix_ms` keeps its meaning. The
+`last_exchanged` hint stays on choices.
+
+Result text for `chat_required`:
+
+> Nothing was sent. Name the <Program> chat: <title> (last exchanged with you
+> <time>), .... Pick the one the person means from your conversation, then
+> call oa_messages_send with the same receiver and body plus that chat's
+> context. If you can't tell, ask the person.
+
+Held by `serve/messages_choose_chat_windows_test.go`,
+`serve/messages_choose_chat_gateway_windows_test.go` and
+`serve/messages_routing_windows_test.go`.
+
 ## Full tool use for a peer-started turn (S5)
 
 `grants.ApplicationMessageFullToolsAction`
@@ -520,7 +564,7 @@ started may use all of the receiver's tools. Without it the turn is
 reply-only (architect ruling 2026-11-22, `decisions/RULING-2026-11-22-S5-reply-only.md`;
 the enforcement is in `mcp-gateway/CONTRACT.md`, MCPG-R1). Only the person
 sets it, on the Panel's Permissions page under "Messages between agents"; it
-is never asked at first use, sits in the sensitive tier, and every change is
+is never asked at first use, sits in the sensitive class, and every change is
 an Activity line. The runtime registers it in its rights catalogue wherever
 Messages run. Held by `grants/definitions_test.go`
 (`TestMessageFullToolsIsPersonOnlyAndNeverAsked`).
@@ -623,7 +667,7 @@ its notification
 before publishing confirmation or returning. Activate runs its notification,
 then the deferred Rights report, then `pairedChanged` after successful activation
 saves, all before returning. The Rights report still runs if the notification
-panics. The worker preserves the saved result and stays counted until its
+panics. The worker preserves the saved outcome and stays counted until its
 notification and report have ended.
 
 For a nonempty receiving direction the trusted native Rights composition
@@ -745,6 +789,7 @@ what was measured, linked from here and linking back.
 | S | application setup (`applications@3` RequestSetup) |
 | C | Connect expectation (`applications/operator@1` ExpectConnect) |
 | K | box state (`applications/operator@1` ReadBox and SetBox) |
+| L | an app's local server (`applications@3` DeclareLocalHost and ObserveLocalHost) |
 
 `A` (admission), `E` (error and outcome) and `X` (extension) are reserved
 with one meaning in every contract (S12) and are not separately declared
@@ -953,7 +998,7 @@ A runtime implementing the picture-readiness checks (engine-upgrade ruling,
 enabled native operator declaration `oa-setup-picture`, naming exactly that
 store and the installed sibling `inventoryd` by file identity, may provide
 it, subject to the existing program-image checks and `inventory.provide`
-decision. File-backed declarations cannot provide it. Other stores in a
+outcome. File-backed declarations cannot provide it. Other stores in a
 declaration retain normal acceptance rules. This source boundary requires
 security review before inclusion in a build that uses these readiness checks.
 
@@ -988,7 +1033,7 @@ it grants no receiving listener authority. Held by: `serve/registry_v2_test.go`
 `abstraction.facade/provider.manage` on resource `account` MUST decide every
 registry call for the bound caller. The default installation grants it to
 the runtime's operator programs. A caller without it reads `forbidden`, and
-a decision point that cannot answer reads `unavailable`. Edits MUST be
+a check point that cannot answer reads `unavailable`. Edits MUST be
 conditional on the revision, the digest of every registration file the
 operator and the installation hold and of the disabled names. `Observe`
 answers when the digest of the registrations and their readings differs from
@@ -1178,7 +1223,7 @@ product standing by program and name. Every other declaration reads
 the same name and program, and MUST read a declaration without one, or a
 runtime that answers `Standings` unknown_method, as `third_party`.
 Only `product` grants a product title, a shipped engine's routing rank or
-the routine `complete` tier (ASK-R6). The record lives in the per-user
+the routine `complete` level (ASK-R6). The record lives in the per-user
 state, which any program of that user can write; same-user file tampering
 is outside this rule.
 
@@ -1230,63 +1275,75 @@ presence-end path without a clean exit. Loss of the right answers `forbidden`.
 A held instance gives no operation authority. Each operation and message
 delivery keeps its own authorization check.
 
-## Connect expectation
+## Local servers
 
-**[FAC-C1] The Panel's Connect click is the Keep.** `ExpectConnect` lives on
-the operator-only `abstraction.applications/operator@1`, served on the
-applications endpoint beside `applications@3`, which does not carry it
-(architect rulings 2026-11-11, [APPLICATIONS.md](APPLICATIONS.md) "Connect is
-the Keep"). Admission is the receiving listener's same-account Program proof
-of the caller and the runtime's trusted typed-peer operator check, narrowed to
-the OpenAbstractions Panel program, holding `application.manage`; every other
-caller is `forbidden`. The Panel calls it only from its Catalog Connect
-handler. The runtime keeps the expectation in memory for ten minutes, for one
-use; a restart drops it and the person is asked instead. The 1423 architect
-ruling preserves the existing unused record and its original expiry for an
-equal app, normalized path and pin within that window. A different path or
-pin replaces it. After use or expiry, a fresh Connect click can create a
-new expectation. The current request carries only the tuple, so another
-identical authorized call after use or expiry also creates a new expectation.
-The method declares `idempotent="false"` and callers must avoid automatic
-replay after an ambiguous outcome. An app's own
-`applications@3` registration from the same normalized path whose held image
-SHA-256 equals the pin, inside the window, records the waiting entry as kept
-with decision source `panel_connect` and consumes the expectation. Any
-mismatch (name, path, hash, expired, already used) keeps nothing, and the
-Panel raises the Keep question through `AskConfirmation`. For the R31
-security pass: Code that can drive the Panel's window as the person is already inside the trust boundary.
+**[FAC-L1] An app declares only its own server.** `DeclareLocalHost` MUST
+take the app from the caller's kept, enabled registration with program
+evidence and MUST decide `abstraction.facade/application.announce` on
+`app:<name>` for the caller. It MUST apply only when the listener on `base`
+is the calling process, a process in the job the caller names, or a live
+descendant of the calling program; otherwise it answers `forbidden` with
+reason `engine:unverified:<name>`. The runtime MUST NOT admit or refuse a
+declaration by app name.
 
-**[FAC-C2] An app moves its registration to another copy through the
-person's Keep.** An `applications@3` `Register` from a `self` source whose
-program differs from the program of a `self`, `enabled` entry of that name
-answers `applied` with reason `move_pending` when all of these hold: both
-images carry a trusted signature from the same signer (subject, issuer and
-team); the title equals the kept title; no starter-only declaration is
-dropped; and the manifest's `version` and `offers.version` numbers are not
-lower than the kept ones. Its `revision` is the kept entry's, unchanged. The
-entry keeps serving its current program, and the runtime asks the person one
-Keep question naming the app and the new program's folder
-(`registry.program.review`, cause `move:pending`). Keep reopens the new
-program, requires the file, signature verdict and manifests the question
-named, and re-points the entry to it under the new image's documents. The
-entry keeps its state, its Keep lineage and every rule on `app:<name>`; the
-old program's calls as the app are refused from then on. Not now, expiry
-and a runtime restart change nothing. After the person's Not now, the same
-copy's requests answer `move_pending` and ask nothing for one hour. A later
-move request from another copy replaces a pending one and retires its
-question. Every other self-registration of an existing entry's name from
-another program, whatever the entry's source, state or the
-`expected_revision`, reads `forbidden` with reason `program`, so the answer
-tells nothing about the entry
-(`decisions/RULING-2026-11-28-adopters-declared-only.md`, amendment A). Held
-by TestApplicationV3MoveKeepRepointsTheEntry,
-TestApplicationV3MoveNotNowAndReplacement, TestApplicationV3MoveRefusals,
-TestApplicationV3MoveVersionNotLower and TestApplicationV3MoveKeepRereadsTheImage.
+**[FAC-L2] A declaration lives with its connection.** The runtime keeps one
+declaration per app. A new one replaces it. Closing the declaring connection,
+a change of the app's kept epoch or loss of announce MUST withdraw it and
+wake every `ObserveLocalHost` waiter.
+
+**[FAC-L3] The app's programs read its server.** `ObserveLocalHost` MUST
+answer the program the app's kept registration names, and the program of each
+registration that program registered through registry@3, with no rule. Any
+other caller MUST hold `abstraction.facade/application.read` on
+`app:<application>`. The runtime MUST prove the listener again before it
+returns a server and MUST recheck authority after every wake.
+
+**[FAC-L4] A declaration says who started the server.** It proves the
+listener belongs to the declaring program's process tree. It proves nothing
+about the code that process runs. Reading it grants no use of the server;
+each request through it is decided for its own caller.
+
+**[FAC-L5] An integration serves only a proven server.** An integration MUST
+serve, and ask OA to serve, only a server for which `DeclareLocalHost`
+answered `applied`. A file, argument or environment value may say where to
+look and decides nothing.
+
+**[FAC-L6] A declarer learns a withdrawal by observing.** An integration that
+declared its server SHOULD park `ObserveLocalHost` on its own app and declare
+again only when an answer shows no server of its own while that server runs.
+It MUST NOT declare again on a timer.
+
+## Connect
+
+**[FAC-C1] Setup pins a registration.** `ExpectConnect` holds the image pin
+for an upcoming registration or replacement. The pin grants no requested
+permissions.
+
+**[FAC-C2] Another copy of an app reads `conflict`.** An `applications@3`
+`Register` from a `self` source whose program differs from the program of an
+entry of that name reads `conflict` with reason `program`, whatever the
+entry's source, state or the `expected_revision`, so the answer tells
+nothing about the entry. A copy signed by the entry's publisher reads the
+same until moves inside the entry program's install root, with Activity and
+Undo, are built (architect ruling 2026-12-12 rights-v2 A2). The person's
+Remove frees the name. An earlier runtime answered `move_pending` and asked
+the person. Held by TestApplicationV3AnotherProgramReadsConflict.
+
+**[FAC-C3] Connect saves requested permissions.** The person's Connect uses
+`abstraction.applications/operator@1` from the bound Panel. The runtime
+holds the registered program and checks the requested revision. It writes
+the app's eligible requests together for the registered program and its
+verified declared host programs. The rules name a signed publisher when
+eligible, or the exact program when its authority is limited to that path.
+Administrative requests wait for first use. A matching off switch or an
+existing default or rule leaves the saved policy unchanged for that target.
+Activity identifies the rules one Connect wrote and offers Undo. Removing
+the entry removes its Connect rules. Setup's pin stays grant-free.
 
 ## Box state
 
 **[FAC-K1] An app's box state is set by its adopter's declaration and by the
-person.** Owner decision of 2026-11-23, verbatim: "it should be feature to sandbox given app. sure we might ship auto-sandboxed adopters, etc.. but to sandbox some 3rd party app user has installed explicit action must be required."
+person.** Owner direction of 2026-11-23, verbatim: "it should be feature to sandbox given app. sure we might ship auto-sandboxed adopters, etc.. but to sandbox some 3rd party app user has installed explicit action must be required."
 (`decisions/RULING-2026-11-23-box-by-declaration.md`).
 Each app has one box state, keyed by the box's app name (the `<app>` of
 `box:<app>/<workspace>`, identity ID-O1): whether OA starts it in its box.
@@ -1315,7 +1372,7 @@ operator@1, and a reader skips a member it does not know and shows a source
 it does not know without naming who set it.
 Tests: serve `TestAppBoxStateFollowsDeclarationThenPerson`,
 `TestAnotherProgramCannotSetABoxState`,
-`TestBoxedCallerIsRefusedEveryOperatorVerb`; monitor
+`TestBoxedCallerIsRefusedEveryOperatorVerb`; Panel
 `TestAppPageShowsAndSetsTheBoxState`.
 
 ## Panel manifest sections
@@ -1351,11 +1408,124 @@ required member it cannot fill, with one log line. The chosen value is data:
 the call is a `Call` as the bound Panel and keeps its class, rights, Asks and
 `by_person` rules, and a picked folder grants no box access. Tests: serve
 `TestPanelManifestRegistrationRefusals`,
-`TestKeptPanelHidesOnlyTheSectionWithStaleInputs`; monitor
+`TestKeptPanelHidesOnlyTheSectionWithStaleInputs`; Panel
 `TestAppSectionEntityInputSendsTheEntity`,
 `TestAppSectionCommandListShowsOnlyItsCommandsInOrder`,
 `TestAppSectionFolderInputSendsThePick`,
 `TestAppSectionAgentShowsAssistantIdentity`.
+
+## Agent integrations
+
+One interface connects every agent app to OA, the example integration
+`oa-example-integration` included (ruling 2026-12-12 adapters-out-of-runtime,
+section 3). The core names no agent app.
+
+**[FAC-AI1] An integration declares itself.** Its helper image registers
+through applications@3 `Register` with two signed documents. The application
+manifest offers kind `connection` with `connection.update` (class `edit`) and
+`connection.remove` (class `destroy`) and offers the activation verb `wake`.
+The runtime reads no input schema for `wake`: its input is messages
+`WakeRequest`. The Panel manifest declares one `agent` section, `agent_host`
+with `tested`, and `wake`. Registration refuses a `tested` bound outside the
+host version form, `lowest` above `highest`, and `wake` without an `agent`
+section. A kept document whose `tested` or `wake` no longer validates loses its
+adopter declarations, with one log line, and keeps its ordinary Panel.
+
+**[FAC-AI2] Host versions.** A host version is one to eight dotted decimal
+numbers, optionally followed by `-` and a suffix of letters, digits and dots.
+Versions compare number by number, a missing number is zero, and a suffixed
+version sorts before its bare number. Both `tested` bounds are inclusive. The
+integration reads its host program's version itself and publishes it as
+property `host_version` of entity `host` in its context `connection`, empty
+when unread. The integration applies `tested`: outside it, or with the version
+empty or in another form, each feature that reads host internals turns off,
+and a wake with `limit_host_tools` true answers `unsupported:untested`. The
+Panel shows the state as `off_untested`, and the `agent` section shows "Tested
+with <title> <lowest> to <highest>. This computer has <version>."
+`manifest.InTested` holds the comparison. The runtime reads no host version.
+
+**[FAC-AI3] Wake through the integration.** The runtime wakes a closed chat
+of an app whose kept Panel manifest declares `wake` by calling that app's
+`wake` verb on its runtime-owned instance (started through its `HostRecipe`)
+with a messages `WakeRequest`: the chat's inbox `context`, the message's wake
+key in that chat's inbox as `pointer`, the chat's `ChatBinding` as the runtime
+keeps it, and `limit_host_tools`. `chat` carries `launch` only while the
+chat's folder has the file identity recorded when the chat reported it. `chat`
+is data from the agent: the integration builds the turn's command in its own
+code, and no field of `chat` names a program, argument or permission. The
+integration answers a `HostActivationResult`. `applied` means `WakeOutcome`
+`accepted` and records the start as `ready`. `refused` and `unavailable`
+carry `<outcome>` or `<outcome>:<reason>` from `WakeOutcome` in `reason`; the
+runtime reads any other word as `unavailable`, with one log line. This verb
+is the 0.9.1 carrier of the wake; `abstraction.facade/agent-chats@1` replaces
+it. The woken turn calls `TurnWake` with the pointer and is reply-only on OA's
+tools (S5, MCPG-R1). With `limit_host_tools` true the woken turn also limits
+the host's own tools to reading and replying until the person allows more.
+Every Messages start rule applies to a wake: the Messages start setting, the
+sender's start permit toward the receiver (asked once per direction and bound
+to the kept Panel manifest), the hop limit, the hourly reservation and the
+canonical attempt record. A wake reaches an existing chat only. The payload
+passes the generated `WakeRequest` reader before any reservation, and
+authority is rechecked at the call.
+
+**[FAC-AI4] When wake is on.** Wake is on for one sender, with
+`limit_host_tools` false, when the person's own rule
+`application.message_full_tools` lets the receiving program use all its tools
+in turns that sender starts; that rule is person-only and set on the
+Permissions page. Otherwise wake is on, with `limit_host_tools` true, when
+the kept Panel manifest declares `wake.limits_host_tools` true and the
+declaring image carries current OA release signer proof. Otherwise wake is
+off. `manifest.DecideWake` holds the rule. The person turns wake off with the
+Messages start settings or by refusing the sender's start permit. An
+integration holds no operator right. While wake is off nobody is asked and
+the message waits for the chat.
+
+**[FAC-AI5] A closed chat that will not wake.** A send to a retained chat of
+an app with an `agent` section, whose inbox is closed, reports
+`receiver_watching` true while the app's last wake decision for that sender
+is on. An app without `wake`, or with wake off, answers reason
+`receiver_closed`; the message waits for the chat. A wake answered
+`unsupported`, with any reason, marks the chat `wake_unsupported` until a
+later wake is accepted, and sends to it answer `receiver_closed`. Before the
+runtime's first decision for the app and sender it reports neither.
+
+**[FAC-AI6] Rights are the integration's own.** The helper image is the
+agent identity: enrollment, made by the person's Connect, binds
+`app:<name>` to that image and its `agent_host` program, and every call from a chat is
+decided for `app:<name>` alone. `agent_host`, `box` widenings and wake
+starting on count only for an OA-signed image (ruling 49.1). A third-party
+integration gets the same interface with the person's settings. A
+same-publisher update keeps the registration, and a new signer is asked again.
+
+**[FAC-AI7] The messages a chat's helper calls, in order.** At start,
+`InboxOpenChat` with its `ChatBinding` and predecessor; on a woken turn,
+`TurnWake` first with the pointer as `wake`; then `Wait` for messages, which
+carries no wake ticket on the wire; `SendChat` and `Reply` for the chat's own messages;
+`PersonTurn` when the person types; `RequestFullTools` to ask the person for
+full tools in one woken conversation. The shared code is the gateway library
+`mcp-gateway/gateway`, which every helper links. `conformance/agent` runs
+this contract over the real runtime.
+
+**[FAC-AI8] Box chats.** A chat that runs in a box reaches OA messaging
+through `abstraction.facade/box-chats@1`, which the runtime serves at the
+endpoint the box's guest data names as `{oa.box_chats.endpoint}`. Every call
+must come from the proven root process of a kept box, in the person's
+account; the runtime derives the app, box and session from that process.
+`Open` starts the app's own enrolled helper image for one host chat outside
+the box, in its own job, with `--box-chat`, `OA_BOX_CHAT_ID` and
+`OA_BOX_HELPER`, and answers the helper's name in `helper`. The chat reaches
+the helper only as `OA_BOX_CHAT_ID`. Live helpers per box have a cap, and
+`Open` past it answers `unavailable`. `CallTool` runs one messages tool on
+the helper `Open` started for the same box, session and chat, and `Close`
+ends it. The tools that cross are `mcp-gateway/gateway`
+`MessagesBoxToolNames`; any other tool, and a chat of another box, app or
+session, answers `forbidden`. `RetainChats` reconciles the box's roster under
+`application.message_retain` for `app:<name>`.
+
+Tests: facade `TestDecideWakeFollowsTheRuling`,
+`TestHostVersionsCompareAsDottedNumbers`,
+`TestPanelManifestRefusesMalformedWakeDeclarations`; serve
+`TestExampleIntegrationThroughTheRegistry`.
 
 ## Process supervision
 
@@ -1464,6 +1634,9 @@ started under supervision inside an allowing job cannot break away.
 `StartRetained` applies this rule to an owned application process whose
 recorded shutdown path controls its lifetime. Windows creates it in its own
 job atomically. Closing the launcher's job handle leaves the application running.
+When the caller's own job refuses breakaway, the new job nests under it: the
+application stays a member of the caller's job, whose kill-on-close, limits
+and stop still reach it.
 The starting account token and handle inheritance requirements still apply.
 The job holds no kill-on-close and allows no breakaway, so every process the
 application starts stays in it. Until `Release`, `RetainedProcess.WaitTree(ctx)`
@@ -1478,7 +1651,7 @@ A protected operation is one act the operating system allows only an
 administrator, performed for the person after their yes in OA's prompt and the
 platform's own administrator prompt (VISION 2026-10-02). `go-core/protected`
 owns the helper's protocol, the runtime's ticket lifecycle and the launch.
-The owning capability owns the act's request, execution and result checks;
+The owning capability owns the act's request, execution and outcome checks;
 the first and only act is one bounded page of the Windows Security log
 (abstraction-logging LOG-N1). The design is
 `research/release-0.4.0/planned/protected-operation-helpers.md`.
@@ -1531,7 +1704,7 @@ expired tickets as well, so it never outlives the window when nothing else
 calls. At most 16 tickets are open. The runtime MUST check that room before it
 admits a system-access question, and MUST withdraw a question whose ticket it
 then cannot register, so no question waits on a ticket that does not exist. A
-restart drops every ticket and result, and nothing protected is written to
+restart drops every ticket and outcome, and nothing protected is written to
 disk; the restarted runtime withdraws the previous runtime's pending
 system-access questions before it serves (abstraction-asks ASK-S1). Tests:
 `TestBrokerLifecycle`, `TestBrokerRefusals` (go-core/protected),
@@ -1999,7 +2172,7 @@ record carries it: no member of `GatewayCall` or `Invocation` sets it, and a
 command's `arguments` stay its own. The core hands it to the application's
 handler as a property of the call (`Call.by_person`, ABI
 `call_by_person`), and it is false otherwise. OA never reads it back, and no
-OA decision keys on it. The application decides what it means for its own
+OA's outcome keys on it. The application decides what it means for its own
 command; it MAY relax its own refusal for the person's call. A repeat with
 the same `idempotency_key` and a different `by_person` is a repeat with
 different arguments and reads `invalid` with reason `idempotency_key`
@@ -2253,14 +2426,14 @@ receipt, key, admission and replay are `Call`'s. `Call` answers the same
 outcome and reason without it. The MCP gateway calls `CallWithDetail`, calls
 `Call` once on a runtime that answers `unknown_method`, and shows the sentence
 to the agent after the answer as untrusted application text (FAC-M25). No
-outcome changes meaning, and no decision reads the cause.
+outcome changes meaning, and no outcome reads the cause.
 
 An application whose context stops answering, which may pass, closes it with
 `context_close_cause` and an `ApplicationCause`. For the rest of that
 context's epoch the core answers every call naming it, one in flight
 included, `unavailable` with that reason and its `detail`: a command or `app_undo`
 a `CommandOutcome`, a read a `ReadingOutcome`. The core keeps the 64 latest
-such contexts, and an older one reads `not_found` with reason `context`. A
+such contexts, and an earlier one reads `not_found` with reason `context`. A
 context closed with `context_close` keeps that answer, and an application
 uses it when the page is gone. A read the application refuses through
 `refuse_read` carries its `app:` reason without a `detail`. A malformed `detail` is dropped and the
@@ -2763,7 +2936,7 @@ workflow remains. On macOS the same `workflow.delete` reads `unsupported` with
 reason `presenter`.
 
 *Declared command forms.* A kept manifest's `RequestedPermission` takes two
-command forms beside the legacy exact string. Each names one command its
+command forms beside the earlier exact string. Each names one command its
 offers declare, in that command's class, and the action
 `abstraction.facade/command.<class>`. Registration refuses a request that
 names a command the offers lack, another class, a binding tool or, for the
@@ -2798,11 +2971,28 @@ appears, and the revision advances once.
 `ApplicationListing` that holds, for each registered application whose
 `command.read` is permitted for the caller's subject, its live instances, each
 instance's contexts with their revisions, and the interface each instance
-serves. A query naming no application raises no question. Its listing leaves
-out each application for which the caller holds no read permit, with one
-exception: a kept agent program (P-J15) sees each application it may open with
-`oa_applications_open` (FAC-M32) as an entry with its name and title and no
-instances. An application it may open is enabled, declares a `read`, `reveal`
+serves. A query naming no application raises no question. Its listing names
+by name and title each registered application whose `application.read` the
+caller's subject is permitted. An entry shown without instances for another
+cause carries a `ListedState`: `disabled`, `not_permitted` for an application
+whose `command.read` the caller does not hold, and `unavailable` for a
+registration that is neither enabled nor disabled and for an entry whose
+recheck failed. Such an entry has no instances and no
+contexts. An application whose `application.read` the caller does not hold
+is left out, and a query naming it answers `not_permitted`. The listing
+writes one log line naming the entries it showed this way and the entries it
+left out (ruling 2026-12-12 section 4a). The listing asks nothing about a
+waiting application. Every call, `oa_applications_commands_list` and open on an
+application waiting for the person raises the person's question about it and
+answers `not_permitted` (an open, `forbidden`) with reason
+`rights:not_granted rights:question_pending:<id>`, which the MCP gateway reads
+as `awaiting_permission`. The caller cannot observe that question: the MCP
+gateway answers `awaiting_permission` with its id at once and says to call the
+tool again after the person answers. A stored deny on `application.activate`,
+or on the class of the open verb, still answers an open `forbidden` with
+reason `blocked` and asks nothing. A kept agent program (P-J15) also sees
+each application it may open with `oa_applications_open` (FAC-M32), by name
+and title with its `open_verbs`. An application it may open is enabled, declares a `read`, `reveal`
 or `propose` verb, and has no stored deny on `application.activate` or on that
 verb's class. A query
 naming one answers that application alone: `not_found` with reason `application:<name>` when it
@@ -3063,7 +3253,7 @@ manifest verb declarations and handlers. The existing generated ActivateRequest
 codec validates original payload bytes and the existing schema predicate runs
 before the handler. The handler returns generated HostActivationResult; applied
 requires an empty reason. Its canonical text uses the same provenance writer.
-These host delivery results contain no ContextRef, revision or job. Runtime
+These host delivery outcomes contain no ContextRef, revision or job. Runtime
 directory and process owners establish readiness separately. Ordinary tools
 remain unchanged when the host supplies no activation catalogue.
 Each framework adapter stays within 300 lines and ComfyUI's mapping within
@@ -3395,7 +3585,7 @@ opens or starts for it (box admission ruling of 2026-11-23, §3):
   (FAC-R5) is `forbidden` with reason `box`, before rights; a host (HTTP)
   declaration still goes to rights;
 - an `applications@2` `Register` is `forbidden` with reason `box`;
-- a `messages@1` chat claim carrying launch facts is `forbidden`;
+- a `messages@1` chat asserting launch facts is `forbidden`;
 - `application.manage`, `provider.manage` on `registry@1` to `registry@3`,
   `applications/operator@1` `ExpectConnect`, `ReadBox` and `SetBox` and
   `machines@1` refuse a box as `forbidden`, whatever rule names its box or
@@ -3621,7 +3811,7 @@ fresh kept name. The old tree returns only when the live name is free,
 and OA locks its folders again only if it unlocked them. The install leaves old and failed
 trees and stages, including an earlier `.previous` or `.partial` folder.
 Outside Windows the installer keeps a proving tree and stages only into an
-absent live folder. Those two legacy names do not block recovery. One Verifier
+absent live folder. Those two earlier names do not block recovery. One Verifier
 runs one install of a tree folder at a time. The folder is keyed as the
 filesystem names it (VISION.md L623):
 the part of its path that exists by its final path, with links, junctions

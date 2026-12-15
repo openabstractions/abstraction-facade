@@ -469,6 +469,8 @@ func ParseMachineStartOutcome(word string) (MachineStartOutcome, bool) {
 	return contract10.ParseMachineStartOutcome(word)
 }
 
+type BoxChatsClient = contract11.BoxChatsClient
+type BoxChatsTransport = contract11.BoxChatsTransport
 type MessagesClient = contract11.MessagesClient
 type MessagesTransport = contract11.MessagesTransport
 type RegistrationActivation = contract12.Activation

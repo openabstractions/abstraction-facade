@@ -145,6 +145,13 @@ inline constexpr std::string_view kUndeliveredReasonLost = "lost";
 inline constexpr std::string_view kUndeliveredReasonUnconfirmed = "unconfirmed";
 inline constexpr std::string_view kUndeliveredReasonReceiverGone = "receiver_gone";
 
+inline const std::vector<std::string> kWakeBlockedNames = {"helper_unsigned", "helper_other_publisher", "helper_missing", "wake_failed", "wake_unsupported"};
+inline constexpr std::string_view kWakeBlockedHelperUnsigned = "helper_unsigned";
+inline constexpr std::string_view kWakeBlockedHelperOtherPublisher = "helper_other_publisher";
+inline constexpr std::string_view kWakeBlockedHelperMissing = "helper_missing";
+inline constexpr std::string_view kWakeBlockedWakeFailed = "wake_failed";
+inline constexpr std::string_view kWakeBlockedWakeUnsupported = "wake_unsupported";
+
 enum class DeliveryObservationOutcome : std::int32_t {
     Observed = 1,
     Unknown = 2,
@@ -353,6 +360,129 @@ inline constexpr std::string_view kChatModePlan = "plan";
 inline constexpr std::string_view kChatModeReadOnly = "read_only";
 inline constexpr std::string_view kChatModeDefault = "default";
 inline constexpr std::string_view kChatModeAcceptEdits = "accept_edits";
+
+enum class BoxChatOutcome : std::int32_t {
+    Answered = 1,
+    NotConnected = 2,
+    ConnectPending = 3,
+    Forbidden = 4,
+    Unavailable = 5,
+    Invalid = 6,
+};
+
+// The member's name on the wire; empty for a value that names no member.
+inline constexpr std::string_view wire_name(BoxChatOutcome value) {
+    switch (value) {
+        case BoxChatOutcome::Answered: return "answered";
+        case BoxChatOutcome::NotConnected: return "not_connected";
+        case BoxChatOutcome::ConnectPending: return "connect_pending";
+        case BoxChatOutcome::Forbidden: return "forbidden";
+        case BoxChatOutcome::Unavailable: return "unavailable";
+        case BoxChatOutcome::Invalid: return "invalid";
+    }
+    return {};
+}
+
+// The member a wire name spells; empty for a name this vocabulary refuses.
+inline std::optional<BoxChatOutcome> parse_box_chat_outcome(std::string_view name) {
+    if (name == "answered") return BoxChatOutcome::Answered;
+    if (name == "not_connected") return BoxChatOutcome::NotConnected;
+    if (name == "connect_pending") return BoxChatOutcome::ConnectPending;
+    if (name == "forbidden") return BoxChatOutcome::Forbidden;
+    if (name == "unavailable") return BoxChatOutcome::Unavailable;
+    if (name == "invalid") return BoxChatOutcome::Invalid;
+    return std::nullopt;
+}
+
+// A member equals its wire name, so code holding the contract's word compares directly.
+inline constexpr bool operator==(BoxChatOutcome value, std::string_view name) { return wire_name(value) == name; }
+inline constexpr bool operator!=(BoxChatOutcome value, std::string_view name) { return wire_name(value) != name; }
+inline constexpr bool operator==(std::string_view name, BoxChatOutcome value) { return wire_name(value) == name; }
+inline constexpr bool operator!=(std::string_view name, BoxChatOutcome value) { return wire_name(value) != name; }
+
+inline const std::vector<std::string> kBoxChatOutcomeNames = {"answered", "not_connected", "connect_pending", "forbidden", "unavailable", "invalid"};
+
+enum class BoxChatsOutcome : std::int32_t {
+    Page = 1,
+    Forbidden = 2,
+    Unavailable = 3,
+    Invalid = 4,
+    Exhausted = 5,
+    Unknown = 6,
+};
+
+// The member's name on the wire; empty for a value that names no member.
+inline constexpr std::string_view wire_name(BoxChatsOutcome value) {
+    switch (value) {
+        case BoxChatsOutcome::Page: return "page";
+        case BoxChatsOutcome::Forbidden: return "forbidden";
+        case BoxChatsOutcome::Unavailable: return "unavailable";
+        case BoxChatsOutcome::Invalid: return "invalid";
+        case BoxChatsOutcome::Exhausted: return "exhausted";
+        case BoxChatsOutcome::Unknown: return "unknown";
+    }
+    return {};
+}
+
+// The member a wire name spells; empty for a name this vocabulary refuses.
+inline std::optional<BoxChatsOutcome> parse_box_chats_outcome(std::string_view name) {
+    if (name == "page") return BoxChatsOutcome::Page;
+    if (name == "forbidden") return BoxChatsOutcome::Forbidden;
+    if (name == "unavailable") return BoxChatsOutcome::Unavailable;
+    if (name == "invalid") return BoxChatsOutcome::Invalid;
+    if (name == "exhausted") return BoxChatsOutcome::Exhausted;
+    if (name == "unknown") return BoxChatsOutcome::Unknown;
+    return std::nullopt;
+}
+
+// A member equals its wire name, so code holding the contract's word compares directly.
+inline constexpr bool operator==(BoxChatsOutcome value, std::string_view name) { return wire_name(value) == name; }
+inline constexpr bool operator!=(BoxChatsOutcome value, std::string_view name) { return wire_name(value) != name; }
+inline constexpr bool operator==(std::string_view name, BoxChatsOutcome value) { return wire_name(value) == name; }
+inline constexpr bool operator!=(std::string_view name, BoxChatsOutcome value) { return wire_name(value) != name; }
+
+inline const std::vector<std::string> kBoxChatsOutcomeNames = {"page", "forbidden", "unavailable", "invalid", "exhausted", "unknown"};
+
+enum class WakeOutcome : std::int32_t {
+    Accepted = 1,
+    Unsupported = 2,
+    NotFound = 3,
+    Unavailable = 4,
+    Invalid = 5,
+    Forbidden = 6,
+};
+
+// The member's name on the wire; empty for a value that names no member.
+inline constexpr std::string_view wire_name(WakeOutcome value) {
+    switch (value) {
+        case WakeOutcome::Accepted: return "accepted";
+        case WakeOutcome::Unsupported: return "unsupported";
+        case WakeOutcome::NotFound: return "not_found";
+        case WakeOutcome::Unavailable: return "unavailable";
+        case WakeOutcome::Invalid: return "invalid";
+        case WakeOutcome::Forbidden: return "forbidden";
+    }
+    return {};
+}
+
+// The member a wire name spells; empty for a name this vocabulary refuses.
+inline std::optional<WakeOutcome> parse_wake_outcome(std::string_view name) {
+    if (name == "accepted") return WakeOutcome::Accepted;
+    if (name == "unsupported") return WakeOutcome::Unsupported;
+    if (name == "not_found") return WakeOutcome::NotFound;
+    if (name == "unavailable") return WakeOutcome::Unavailable;
+    if (name == "invalid") return WakeOutcome::Invalid;
+    if (name == "forbidden") return WakeOutcome::Forbidden;
+    return std::nullopt;
+}
+
+// A member equals its wire name, so code holding the contract's word compares directly.
+inline constexpr bool operator==(WakeOutcome value, std::string_view name) { return wire_name(value) == name; }
+inline constexpr bool operator!=(WakeOutcome value, std::string_view name) { return wire_name(value) != name; }
+inline constexpr bool operator==(std::string_view name, WakeOutcome value) { return wire_name(value) == name; }
+inline constexpr bool operator!=(std::string_view name, WakeOutcome value) { return wire_name(value) != name; }
+
+inline const std::vector<std::string> kWakeOutcomeNames = {"accepted", "unsupported", "not_found", "unavailable", "invalid", "forbidden"};
 
 inline const std::vector<std::string> kServiceErrorCodeNames = {"handler_error", "invalid_result", "unknown_version", "unknown_service", "unknown_method", "wrong_mode", "internal"};
 inline constexpr std::string_view kServiceErrorCodeHandlerError = "handler_error";
@@ -666,6 +796,7 @@ struct SendResult {
     std::string context;
     std::string chat_title;
     std::int64_t loop_replies = 0;
+    std::optional<std::string> wake_blocked;
 };
 
 // receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -692,11 +823,14 @@ struct PrepareRequest {
 // inbox; queued has no live inbox and messages wait until the session opens it;
 // starts_on_question has no live inbox and a question starts or wakes the
 // session. watching keeps its meaning. reach grants no authority and proves no
-// delivery. hints appear only on conflict/ambiguous_receiver choices:
-// last_exchanged marks the chat that last sent a message to, or received one
-// from, the sending chat; last_typed marks the chat the person last typed in,
-// only when that signal is established. At most one row carries each hint.
-// Hints are shown, never acted on.
+// delivery. hints appear only on conflict/ambiguous_receiver and
+// invalid/chat_required choices: last_exchanged marks the chat that last sent a
+// message to, or received one from, the sending chat; last_typed marks the chat
+// the person last typed in, only when that signal is established. At most one
+// row carries each hint. Hints are shown, never acted on.
+// last_exchanged_unix_ms is when this chat last exchanged a message with the
+// calling chat; it is display data, absent when they never exchanged one, and a
+// send still names its chat.
 struct Inbox {
     std::string program;
     std::string context;
@@ -708,6 +842,8 @@ struct Inbox {
     std::string chat_title;
     std::optional<bool> mine;
     std::vector<std::string> hints;
+    std::int64_t last_exchanged_unix_ms = 0;
+    std::optional<std::string> wake_blocked;
 };
 
 // page carries exactly one native service-prepared SendRequest for a later
@@ -887,10 +1023,10 @@ struct LoopEditResult {
 // semantic row fields and runtime epoch; foreign or changed semantic snapshot
 // is gap. last_seen_unix_ms is observation telemetry excluded from snapshot
 // identity; returned rows carry fresh observed last_seen_unix_ms. Rights outage
-// returns unavailable with no partial page. A local listing returns the
-// caller's own rows and the chats the caller has a thread with; every other
-// reachable chat is counted per program in other_chats on the first page, with
-// no title or context.
+// returns unavailable with no partial page. A local listing returns every chat
+// of the programs the caller may message, by program, title and context, each
+// with last_exchanged_unix_ms when it exchanged a message with the caller.
+// other_chats stays empty on a local listing.
 struct InboxPage {
     Outcome outcome{};
     std::string cursor;
@@ -901,9 +1037,13 @@ struct InboxPage {
 };
 
 // delivery, undelivered and count occur only on the sender outgoing delivery
-// events. delivered proves the receiving inbox acknowledged its body page,
-// never processing. undelivered is terminal non-delivery with a display reason;
-// count is the number of outcomes represented. Local message_id identifies the
+// events. When the person allows a held send, the sender gets one queued event,
+// without notify_delivered; every other success event needs notify_delivered.
+// That queued event and every undelivered event wake the sender's chat as an
+// incoming note does; their text is OA's own and carries no peer text.
+// delivered proves the receiving inbox acknowledged its body page, never
+// processing. undelivered is terminal non-delivery with a display reason; count
+// is the number of outcomes represented. Local message_id identifies the
 // original acceptance; paired reference qualifies it with the owner peer.
 // Delivery is independent of a question TaskState. Sanitized untrusted
 // assistant-audience metadata. Contains no body or acknowledgment authority.
@@ -1000,6 +1140,65 @@ struct Page {
     std::string oldest_wake;
 };
 
+// One messages tool call from a chat the box already opened. chat_id is the
+// host program's chat. helper names the helper instance Open started for that
+// chat; a call aimed at a helper that has since ended is refused. It grants
+// nothing. arguments is the tool's JSON object.
+struct BoxChatCall {
+    std::string chat_id;
+    std::string helper;
+    std::string tool;
+    Raw arguments;
+};
+
+// An answered Open sets helper, the name of the helper instance it started for
+// the chat. An answered CallTool holds the helper's MCP tool result in result.
+// Other outcomes and operations hold {} and no helper.
+struct BoxChatReply {
+    BoxChatOutcome outcome{};
+    Raw result;
+    std::string message;
+    std::string helper;
+};
+
+// One host chat in the box's roster, with its untrusted display title.
+struct BoxChat {
+    std::string chat_id;
+    std::string title;
+};
+
+// page reports the box's roster size and the number of chats this call retired.
+// unknown: retirement settlement is pending; the same call may be repeated.
+struct BoxChatsResult {
+    BoxChatsOutcome outcome{};
+    std::int64_t retained = 0;
+    std::int64_t retired = 0;
+};
+
+// A message waits in a chat that is not reading its mailbox. context is the
+// chat's mailbox, the context InboxOpenChat returned; it decides which chat is
+// meant. pointer is the wake key of that message in that chat, the value
+// TurnWake takes as wake. The integration starts the new turn so that its first
+// messages call is TurnWake with it, which marks the turn as woken, and the
+// turn then reads the message. chat is the chat as the agent program last
+// reported it through InboxOpenChat, given so the integration can find and
+// resume that chat; it is data, and no field of it names a program, argument or
+// permission. limit_host_tools true: the turn must run with the agent program's
+// own tools limited to reading and replying until the person allows more
+// through RequestFullTools.
+struct WakeRequest {
+    std::string context;
+    std::string pointer;
+    ChatBinding chat;
+    bool limit_host_tools = false;
+};
+
+// reason is one of the words its outcome lists, or empty.
+struct WakeResult {
+    WakeOutcome outcome{};
+    std::string reason;
+};
+
 // The one refusal record every OA service carries beside a refusing outcome
 // (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
 // rights, credentials, license, terms, identity or os. decision is denied for
@@ -1009,9 +1208,10 @@ struct Page {
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 struct EndpointRefusalDetail {
     std::string source;
     EndpointRefusalDecision decision{};
@@ -1315,6 +1515,23 @@ struct OAMessagesPersonTurnArguments {
     std::string source_context;
 };
 
+struct OABoxChatsOpenArguments {
+    std::string chat_id;
+};
+
+struct OABoxChatsRetainChatsArguments {
+    std::vector<BoxChat> chats;
+    bool complete = false;
+};
+
+struct OABoxChatsCallToolArguments {
+    BoxChatCall call;
+};
+
+struct OABoxChatsCloseArguments {
+    std::string chat_id;
+};
+
 struct OAServiceFrame {
     std::int32_t version = 0;
     std::string service;
@@ -1407,6 +1624,22 @@ struct OAMessagesTurnWakeResult {
 struct OAMessagesPersonTurnResult {
     TurnWakeResult value;
 };
+
+struct OABoxChatsOpenResult {
+    BoxChatReply value;
+};
+
+struct OABoxChatsRetainChatsResult {
+    BoxChatsResult value;
+};
+
+struct OABoxChatsCallToolResult {
+    BoxChatReply value;
+};
+
+struct OABoxChatsCloseResult {
+    BoxChatReply value;
+};
 inline void enc_observe_delivery_result(std::string&, const ObserveDeliveryResult&, int);
 inline void enc_origin_claim(std::string&, const OriginClaim&, int);
 inline void enc_remote_origin(std::string&, const RemoteOrigin&, int);
@@ -1437,6 +1670,12 @@ inline void enc_inbox_page(std::string&, const InboxPage&, int);
 inline void enc_header(std::string&, const Header&, int);
 inline void enc_message(std::string&, const Message&, int);
 inline void enc_page(std::string&, const Page&, int);
+inline void enc_box_chat_call(std::string&, const BoxChatCall&, int);
+inline void enc_box_chat_reply(std::string&, const BoxChatReply&, int);
+inline void enc_box_chat(std::string&, const BoxChat&, int);
+inline void enc_box_chats_result(std::string&, const BoxChatsResult&, int);
+inline void enc_wake_request(std::string&, const WakeRequest&, int);
+inline void enc_wake_result(std::string&, const WakeResult&, int);
 inline void enc_endpoint_refusal_detail(std::string&, const EndpointRefusalDetail&, int);
 inline void enc_endpoint_producer_check(std::string&, const EndpointProducerCheck&, int);
 inline void enc_endpoint_service_state(std::string&, const EndpointServiceState&, int);
@@ -1460,6 +1699,10 @@ inline void enc_oa_messages_stop_for_person_arguments(std::string&, const OAMess
 inline void enc_oa_messages_request_full_tools_arguments(std::string&, const OAMessagesRequestFullToolsArguments&, int);
 inline void enc_oa_messages_turn_wake_arguments(std::string&, const OAMessagesTurnWakeArguments&, int);
 inline void enc_oa_messages_person_turn_arguments(std::string&, const OAMessagesPersonTurnArguments&, int);
+inline void enc_oa_box_chats_open_arguments(std::string&, const OABoxChatsOpenArguments&, int);
+inline void enc_oa_box_chats_retain_chats_arguments(std::string&, const OABoxChatsRetainChatsArguments&, int);
+inline void enc_oa_box_chats_call_tool_arguments(std::string&, const OABoxChatsCallToolArguments&, int);
+inline void enc_oa_box_chats_close_arguments(std::string&, const OABoxChatsCloseArguments&, int);
 inline void enc_oa_service_frame(std::string&, const OAServiceFrame&, int);
 inline void enc_oa_service_reply(std::string&, const OAServiceReply&, int);
 inline void enc_oa_service_error(std::string&, const OAServiceError&, int);
@@ -1481,6 +1724,10 @@ inline void enc_oa_messages_stop_for_person_result(std::string&, const OAMessage
 inline void enc_oa_messages_request_full_tools_result(std::string&, const OAMessagesRequestFullToolsResult&, int);
 inline void enc_oa_messages_turn_wake_result(std::string&, const OAMessagesTurnWakeResult&, int);
 inline void enc_oa_messages_person_turn_result(std::string&, const OAMessagesPersonTurnResult&, int);
+inline void enc_oa_box_chats_open_result(std::string&, const OABoxChatsOpenResult&, int);
+inline void enc_oa_box_chats_retain_chats_result(std::string&, const OABoxChatsRetainChatsResult&, int);
+inline void enc_oa_box_chats_call_tool_result(std::string&, const OABoxChatsCallToolResult&, int);
+inline void enc_oa_box_chats_close_result(std::string&, const OABoxChatsCloseResult&, int);
 
 inline void enc_observe_delivery_result(std::string& out, const ObserveDeliveryResult& v, int depth) {
     if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
@@ -1895,6 +2142,14 @@ inline void enc_send_result(std::string& out, const SendResult& v, int depth) {
         esc(out, "loop_replies");
         out += ": ";
         num(out, v.loop_replies);
+    }
+    if (v.wake_blocked.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "wake_blocked");
+        out += ": ";
+        esc(out, *v.wake_blocked);
     }
     out += '\n';
     pad(out, depth);
@@ -2369,6 +2624,22 @@ inline void enc_inbox(std::string& out, const Inbox& v, int depth) {
         esc(out, "hints");
         out += ": ";
         strs(out, v.hints, depth + 1);
+    }
+    if (v.last_exchanged_unix_ms != 0) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "last_exchanged_unix_ms");
+        out += ": ";
+        num(out, v.last_exchanged_unix_ms);
+    }
+    if (v.wake_blocked.has_value()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "wake_blocked");
+        out += ": ";
+        esc(out, *v.wake_blocked);
     }
     out += '\n';
     pad(out, depth);
@@ -2954,6 +3225,184 @@ inline void enc_page(std::string& out, const Page& v, int depth) {
         out += ": ";
         esc(out, v.oldest_wake);
     }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_box_chat_call(std::string& out, const BoxChatCall& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.helper.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (const char ch : v.helper) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.tool.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (const char ch : v.tool) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.arguments.size()); n < 2ULL || n > 262144ULL) throw Refusal("bad_value",0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "chat_id");
+    out += ": ";
+    esc(out, v.chat_id);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "helper");
+    out += ": ";
+    esc(out, v.helper);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "tool");
+    out += ": ";
+    esc(out, v.tool);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "arguments");
+    out += ": ";
+    raw(out, v.arguments, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_box_chat_reply(std::string& out, const BoxChatReply& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.result.size()); n < 2ULL || n > 983040ULL) throw Refusal("bad_value",0);
+    if (const auto n = static_cast<std::uint64_t>(v.message.size()); n > 1024ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.message.size(); ++i) { const auto c = static_cast<unsigned char>(v.message[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.message.size() && static_cast<unsigned char>(v.message[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.helper.size()); n != 0 && (n < 1ULL || n > 64ULL)) throw Refusal("bad_value",0);
+    for (const char ch : v.helper) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) throw Refusal("bad_value",0); }
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "result");
+    out += ": ";
+    raw(out, v.result, depth + 1);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "message");
+    out += ": ";
+    esc(out, v.message);
+    if (!v.helper.empty()) {
+        out += ',';
+        out += '\n';
+        pad(out, depth + 1);
+        esc(out, "helper");
+        out += ": ";
+        esc(out, v.helper);
+    }
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_box_chat(std::string& out, const BoxChat& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.title.size()); n > 256ULL) throw Refusal("bad_value",0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "chat_id");
+    out += ": ";
+    esc(out, v.chat_id);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "title");
+    out += ": ";
+    esc(out, v.title);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_box_chats_result(std::string& out, const BoxChatsResult& v, int depth) {
+    if (v.retained < 0LL || v.retained > 512LL) throw Refusal("bad_value",0);
+    if (v.retired < 0LL || v.retired > 512LL) throw Refusal("bad_value",0);
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "retained");
+    out += ": ";
+    num(out, v.retained);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "retired");
+    out += ": ";
+    num(out, v.retired);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_wake_request(std::string& out, const WakeRequest& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.context.size()); n < 1ULL || n > 64ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.context.size(); ++i) { const auto c = static_cast<unsigned char>(v.context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.context.size() && static_cast<unsigned char>(v.context[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    if (const auto n = static_cast<std::uint64_t>(v.pointer.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.pointer.size(); ++i) { const auto c = static_cast<unsigned char>(v.pointer[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.pointer.size() && static_cast<unsigned char>(v.pointer[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "context");
+    out += ": ";
+    esc(out, v.context);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "pointer");
+    out += ": ";
+    esc(out, v.pointer);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "chat");
+    out += ": ";
+    enc_chat_binding(out, v.chat, depth + 1);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "limit_host_tools");
+    out += ": ";
+    out += v.limit_host_tools ? "true" : "false";
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_wake_result(std::string& out, const WakeResult& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 64ULL) throw Refusal("bad_value",0);
+    for (const char ch : v.reason) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ':' || c == '_' || c == '.' || c == '-')) throw Refusal("bad_value",0); }
+    if (wire_name(v.outcome).empty()) throw Refusal("bad_enum", 0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out += ": ";
+    esc(out, std::string(wire_name(v.outcome)));
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "reason");
+    out += ": ";
+    esc(out, v.reason);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -3666,6 +4115,65 @@ inline void enc_oa_messages_person_turn_arguments(std::string& out, const OAMess
     out += '}';
 }
 
+inline void enc_oa_box_chats_open_arguments(std::string& out, const OABoxChatsOpenArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "chat_id");
+    out += ": ";
+    esc(out, v.chat_id);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_box_chats_retain_chats_arguments(std::string& out, const OABoxChatsRetainChatsArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.chats.size()); n > 512ULL) throw Refusal("bad_value",0);
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "chats");
+    out += ": ";
+    enc_list<BoxChat>(out, v.chats, depth + 1, enc_box_chat);
+    out += ',';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "complete");
+    out += ": ";
+    out += v.complete ? "true" : "false";
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_box_chats_call_tool_arguments(std::string& out, const OABoxChatsCallToolArguments& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "call");
+    out += ": ";
+    enc_box_chat_call(out, v.call, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_box_chats_close_arguments(std::string& out, const OABoxChatsCloseArguments& v, int depth) {
+    if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) throw Refusal("bad_value",0);
+    for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) throw Refusal("bad_value",0); }
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "chat_id");
+    out += ": ";
+    esc(out, v.chat_id);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
 inline void enc_oa_service_frame(std::string& out, const OAServiceFrame& v, int depth) {
     out += '{';
     out += '\n';
@@ -3969,6 +4477,54 @@ inline void enc_oa_messages_person_turn_result(std::string& out, const OAMessage
     esc(out, "value");
     out += ": ";
     enc_turn_wake_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_box_chats_open_result(std::string& out, const OABoxChatsOpenResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_box_chat_reply(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_box_chats_retain_chats_result(std::string& out, const OABoxChatsRetainChatsResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_box_chats_result(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_box_chats_call_tool_result(std::string& out, const OABoxChatsCallToolResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_box_chat_reply(out, v.value, depth + 1);
+    out += '\n';
+    pad(out, depth);
+    out += '}';
+}
+
+inline void enc_oa_box_chats_close_result(std::string& out, const OABoxChatsCloseResult& v, int depth) {
+    out += '{';
+    out += '\n';
+    pad(out, depth + 1);
+    esc(out, "value");
+    out += ": ";
+    enc_box_chat_reply(out, v.value, depth + 1);
     out += '\n';
     pad(out, depth);
     out += '}';
@@ -4453,6 +5009,12 @@ inline InboxPage decode_inbox_page(Reader& r);
 inline Header decode_header(Reader& r);
 inline Message decode_message(Reader& r);
 inline Page decode_page(Reader& r);
+inline BoxChatCall decode_box_chat_call(Reader& r);
+inline BoxChatReply decode_box_chat_reply(Reader& r);
+inline BoxChat decode_box_chat(Reader& r);
+inline BoxChatsResult decode_box_chats_result(Reader& r);
+inline WakeRequest decode_wake_request(Reader& r);
+inline WakeResult decode_wake_result(Reader& r);
 inline EndpointRefusalDetail decode_endpoint_refusal_detail(Reader& r);
 inline EndpointProducerCheck decode_endpoint_producer_check(Reader& r);
 inline EndpointServiceState decode_endpoint_service_state(Reader& r);
@@ -4476,6 +5038,10 @@ inline OAMessagesStopForPersonArguments decode_oa_messages_stop_for_person_argum
 inline OAMessagesRequestFullToolsArguments decode_oa_messages_request_full_tools_arguments(Reader& r);
 inline OAMessagesTurnWakeArguments decode_oa_messages_turn_wake_arguments(Reader& r);
 inline OAMessagesPersonTurnArguments decode_oa_messages_person_turn_arguments(Reader& r);
+inline OABoxChatsOpenArguments decode_oa_box_chats_open_arguments(Reader& r);
+inline OABoxChatsRetainChatsArguments decode_oa_box_chats_retain_chats_arguments(Reader& r);
+inline OABoxChatsCallToolArguments decode_oa_box_chats_call_tool_arguments(Reader& r);
+inline OABoxChatsCloseArguments decode_oa_box_chats_close_arguments(Reader& r);
 inline OAServiceFrame decode_oa_service_frame(Reader& r);
 inline OAServiceReply decode_oa_service_reply(Reader& r);
 inline OAServiceError decode_oa_service_error(Reader& r);
@@ -4497,6 +5063,10 @@ inline OAMessagesStopForPersonResult decode_oa_messages_stop_for_person_result(R
 inline OAMessagesRequestFullToolsResult decode_oa_messages_request_full_tools_result(Reader& r);
 inline OAMessagesTurnWakeResult decode_oa_messages_turn_wake_result(Reader& r);
 inline OAMessagesPersonTurnResult decode_oa_messages_person_turn_result(Reader& r);
+inline OABoxChatsOpenResult decode_oa_box_chats_open_result(Reader& r);
+inline OABoxChatsRetainChatsResult decode_oa_box_chats_retain_chats_result(Reader& r);
+inline OABoxChatsCallToolResult decode_oa_box_chats_call_tool_result(Reader& r);
+inline OABoxChatsCloseResult decode_oa_box_chats_close_result(Reader& r);
 
 inline ObserveDeliveryResult decode_observe_delivery_result(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
@@ -4976,6 +5546,10 @@ inline SendResult decode_send_result(Reader& r) {
                 if (seen & 4096u) r.refuse("duplicate_field");
                 seen |= 4096u;
                 v.loop_replies = r.integer(INT64_MIN, INT64_MAX);
+            } else if (key == "wake_blocked") {
+                if (seen & 8192u) r.refuse("duplicate_field");
+                seen |= 8192u;
+                v.wake_blocked = r.str();
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -5630,6 +6204,14 @@ inline Inbox decode_inbox(Reader& r) {
                 if (seen & 512u) r.refuse("duplicate_field");
                 seen |= 512u;
                 v.hints = r.str_list();
+            } else if (key == "last_exchanged_unix_ms") {
+                if (seen & 1024u) r.refuse("duplicate_field");
+                seen |= 1024u;
+                v.last_exchanged_unix_ms = r.integer(INT64_MIN, INT64_MAX);
+            } else if (key == "wake_blocked") {
+                if (seen & 2048u) r.refuse("duplicate_field");
+                seen |= 2048u;
+                v.wake_blocked = r.str();
             } else {
                 if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
                 r.skip_value();
@@ -6400,6 +6982,315 @@ inline Page decode_page(Reader& r) {
     for (std::size_t i = 0; i < v.oldest_wake.size(); ++i) { const auto c = static_cast<unsigned char>(v.oldest_wake[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.oldest_wake.size() && static_cast<unsigned char>(v.oldest_wake[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
     if (wire_outcome) {
         const auto parsed = parse_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
+    return v;
+}
+
+inline BoxChatCall decode_box_chat_call(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    BoxChatCall v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "chat_id") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.chat_id = r.str();
+            } else if (key == "helper") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.helper = r.str();
+            } else if (key == "tool") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.tool = r.str();
+            } else if (key == "arguments") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.arguments = r.raw_value();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 15u) != 15u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.helper.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (const char ch : v.helper) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.tool.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (const char ch : v.tool) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.arguments.size()); n < 2ULL || n > 262144ULL) r.refuse("bad_value");
+    return v;
+}
+
+inline BoxChatReply decode_box_chat_reply(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    BoxChatReply v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "result") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.result = r.raw_value();
+            } else if (key == "message") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.message = r.str();
+            } else if (key == "helper") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.helper = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.result.size()); n < 2ULL || n > 983040ULL) r.refuse("bad_value");
+    if (const auto n = static_cast<std::uint64_t>(v.message.size()); n > 1024ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.message.size(); ++i) { const auto c = static_cast<unsigned char>(v.message[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.message.size() && static_cast<unsigned char>(v.message[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.helper.size()); n != 0 && (n < 1ULL || n > 64ULL)) r.refuse("bad_value");
+    for (const char ch : v.helper) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) r.refuse("bad_value"); }
+    if (wire_outcome) {
+        const auto parsed = parse_box_chat_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
+    return v;
+}
+
+inline BoxChat decode_box_chat(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    BoxChat v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "chat_id") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.chat_id = r.str();
+            } else if (key == "title") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.title = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.title.size()); n > 256ULL) r.refuse("bad_value");
+    return v;
+}
+
+inline BoxChatsResult decode_box_chats_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    BoxChatsResult v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "retained") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.retained = r.integer(INT64_MIN, INT64_MAX);
+            } else if (key == "retired") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.retired = r.integer(INT64_MIN, INT64_MAX);
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 7u) != 7u) r.refuse("missing_field");
+    if (v.retained < 0LL || v.retained > 512LL) r.refuse("bad_value");
+    if (v.retired < 0LL || v.retired > 512LL) r.refuse("bad_value");
+    if (wire_outcome) {
+        const auto parsed = parse_box_chats_outcome(*wire_outcome);
+        if (!parsed) r.refuse("bad_enum");
+        v.outcome = *parsed;
+    }
+    return v;
+}
+
+inline WakeRequest decode_wake_request(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    WakeRequest v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "context") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.context = r.str();
+            } else if (key == "pointer") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.pointer = r.str();
+            } else if (key == "chat") {
+                if (seen & 4u) r.refuse("duplicate_field");
+                seen |= 4u;
+                v.chat = decode_chat_binding(r);
+            } else if (key == "limit_host_tools") {
+                if (seen & 8u) r.refuse("duplicate_field");
+                seen |= 8u;
+                v.limit_host_tools = r.boolean();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 15u) != 15u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.context.size()); n < 1ULL || n > 64ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.context.size(); ++i) { const auto c = static_cast<unsigned char>(v.context[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.context.size() && static_cast<unsigned char>(v.context[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    if (const auto n = static_cast<std::uint64_t>(v.pointer.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.pointer.size(); ++i) { const auto c = static_cast<unsigned char>(v.pointer[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.pointer.size() && static_cast<unsigned char>(v.pointer[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline WakeResult decode_wake_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    WakeResult v;
+    std::map<std::string, bool> unknown_keys;
+    std::optional<std::string> wire_outcome;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "outcome") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                wire_outcome = r.str();
+            } else if (key == "reason") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.reason = r.str();
+            } else {
+                if (!unknown_keys.emplace(key, true).second) r.refuse("duplicate_key");
+                r.skip_value();
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.reason.size()); n > 64ULL) r.refuse("bad_value");
+    for (const char ch : v.reason) { const auto c = static_cast<unsigned char>(ch); if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ':' || c == '_' || c == '.' || c == '-')) r.refuse("bad_value"); }
+    if (wire_outcome) {
+        const auto parsed = parse_wake_outcome(*wire_outcome);
         if (!parsed) r.refuse("bad_enum");
         v.outcome = *parsed;
     }
@@ -7556,6 +8447,155 @@ inline OAMessagesPersonTurnArguments decode_oa_messages_person_turn_arguments(Re
     return v;
 }
 
+inline OABoxChatsOpenArguments decode_oa_box_chats_open_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OABoxChatsOpenArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "chat_id") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.chat_id = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
+inline OABoxChatsRetainChatsArguments decode_oa_box_chats_retain_chats_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OABoxChatsRetainChatsArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "chats") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.chats = decode_list<BoxChat>(r, decode_box_chat);
+            } else if (key == "complete") {
+                if (seen & 2u) r.refuse("duplicate_field");
+                seen |= 2u;
+                v.complete = r.boolean();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 3u) != 3u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.chats.size()); n > 512ULL) r.refuse("bad_value");
+    return v;
+}
+
+inline OABoxChatsCallToolArguments decode_oa_box_chats_call_tool_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OABoxChatsCallToolArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "call") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.call = decode_box_chat_call(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OABoxChatsCloseArguments decode_oa_box_chats_close_arguments(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OABoxChatsCloseArguments v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "chat_id") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.chat_id = r.str();
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    if (const auto n = static_cast<std::uint64_t>(v.chat_id.size()); n < 1ULL || n > 128ULL) r.refuse("bad_value");
+    for (std::size_t i = 0; i < v.chat_id.size(); ++i) { const auto c = static_cast<unsigned char>(v.chat_id[i]); if (c < 0x20 || c == 0x7f || (c == 0xc2 && i + 1 < v.chat_id.size() && static_cast<unsigned char>(v.chat_id[i + 1]) <= 0x9f)) r.refuse("bad_value"); }
+    return v;
+}
+
 inline OAServiceFrame decode_oa_service_frame(Reader& r) {
     if (r.at() != '{') r.refuse("wrong_type");
     r.enter();
@@ -8327,6 +9367,146 @@ inline OAMessagesPersonTurnResult decode_oa_messages_person_turn_result(Reader& 
     return v;
 }
 
+inline OABoxChatsOpenResult decode_oa_box_chats_open_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OABoxChatsOpenResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_box_chat_reply(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OABoxChatsRetainChatsResult decode_oa_box_chats_retain_chats_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OABoxChatsRetainChatsResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_box_chats_result(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OABoxChatsCallToolResult decode_oa_box_chats_call_tool_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OABoxChatsCallToolResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_box_chat_reply(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
+inline OABoxChatsCloseResult decode_oa_box_chats_close_result(Reader& r) {
+    if (r.at() != '{') r.refuse("wrong_type");
+    r.enter();
+    ++r.pos;
+    OABoxChatsCloseResult v;
+    std::uint32_t seen = 0;
+    r.skip_ws();
+    if (r.at() != '}') {
+        for (;;) {
+            r.skip_ws();
+            if (r.at() != '"') r.refuse("malformed");
+            const std::string key = r.str();
+            r.skip_ws();
+            if (r.at() != ':') r.refuse("malformed");
+            ++r.pos;
+            r.skip_ws();
+            if (key == "value") {
+                if (seen & 1u) r.refuse("duplicate_field");
+                seen |= 1u;
+                v.value = decode_box_chat_reply(r);
+            } else {
+                r.refuse("unknown_field");
+            }
+            r.skip_ws();
+            if (r.at() != ',') break;
+            ++r.pos;
+        }
+    }
+    if (r.at() != '}') r.refuse("malformed");
+    ++r.pos;
+    --r.depth;
+    if ((seen & 1u) != 1u) r.refuse("missing_field");
+    return v;
+}
+
 }  // namespace detail
 
 inline Page decode(std::string_view data) {
@@ -8793,6 +9973,96 @@ template <> inline Page from_json<Page>(std::string_view data) {
     return v;
 }
 
+inline std::string to_json(const BoxChatCall& v) {
+    std::string out;
+    detail::enc_box_chat_call(out, v, 0);
+    return out;
+}
+
+template <> inline BoxChatCall from_json<BoxChatCall>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    BoxChatCall v = detail::decode_box_chat_call(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const BoxChatReply& v) {
+    std::string out;
+    detail::enc_box_chat_reply(out, v, 0);
+    return out;
+}
+
+template <> inline BoxChatReply from_json<BoxChatReply>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    BoxChatReply v = detail::decode_box_chat_reply(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const BoxChat& v) {
+    std::string out;
+    detail::enc_box_chat(out, v, 0);
+    return out;
+}
+
+template <> inline BoxChat from_json<BoxChat>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    BoxChat v = detail::decode_box_chat(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const BoxChatsResult& v) {
+    std::string out;
+    detail::enc_box_chats_result(out, v, 0);
+    return out;
+}
+
+template <> inline BoxChatsResult from_json<BoxChatsResult>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    BoxChatsResult v = detail::decode_box_chats_result(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const WakeRequest& v) {
+    std::string out;
+    detail::enc_wake_request(out, v, 0);
+    return out;
+}
+
+template <> inline WakeRequest from_json<WakeRequest>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    WakeRequest v = detail::decode_wake_request(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
+inline std::string to_json(const WakeResult& v) {
+    std::string out;
+    detail::enc_wake_result(out, v, 0);
+    return out;
+}
+
+template <> inline WakeResult from_json<WakeResult>(std::string_view data) {
+    detail::Reader r{data};
+    r.skip_ws();
+    WakeResult v = detail::decode_wake_result(r);
+    r.skip_ws();
+    if (r.pos < r.buf.size()) r.refuse("trailing_bytes");
+    return v;
+}
+
 inline std::string to_json(const EndpointRefusalDetail& v) {
     std::string out;
     detail::enc_endpoint_refusal_detail(out, v, 0);
@@ -8884,6 +10154,8 @@ struct DispatchError:std::runtime_error{using std::runtime_error::runtime_error;
 namespace detail {
 inline OAServiceFrame service_payload(std::string_view frame){Reader r{frame};r.skip_ws();auto v=decode_oa_service_frame(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");if(v.version!=1)throw DispatchError("unknown_version");return v;}
 }  // namespace detail
+// Validates the request envelope and version; dispatchers validate typed arguments.
+inline std::string service_name(std::string_view frame){return detail::service_payload(frame).service;}
 
 struct FrameExchanger{virtual ~FrameExchanger()=default;virtual std::string exchange_frame(std::string_view frame)=0;};
 struct ServiceError:std::runtime_error{std::string code,message;ServiceError(std::string c,std::string m):std::runtime_error(m.empty()?c:m),code(c),message(m){}};
@@ -9191,7 +10463,7 @@ struct MessagesDispatcher:FrameWriter,FrameExchanger{Messages&handler;explicit M
 template<class H,class=decltype(static_cast<Messages&>(*static_cast<H*>(nullptr)))>explicit MessagesDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
 // This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
 DescribedService describe_service()const{DescribedService s{"abstraction.facade/messages@1",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
-std::string describe_service_definition_hash()const{return "sha256:c323dba2008707165b97adb33d78fed6fb22d972c6ee29add7dd972f43dae39e";}
+std::string describe_service_definition_hash()const{return "sha256:3d07d199bf31fcd7d5d9d410299e914964b93549403e2f9d29e4635ea5b22f01";}
 std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
 void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/messages@1")throw DispatchError("unknown_service");
 if(v.method=="ObserveDelivery"){
@@ -9480,6 +10752,124 @@ void* ready_self_=nullptr;
 bool(*ready_hook_)(void*,std::string&)=nullptr;
 std::pair<std::vector<std::string>,std::map<std::string,std::string>>(*metadata_hook_)(void*)=nullptr;
 };
+struct BoxChats{virtual ~BoxChats()=default;
+virtual BoxChatReply open(const std::string& chat_id)=0;
+virtual BoxChatsResult retain_chats(const std::vector<BoxChat>& chats,const bool& complete)=0;
+virtual BoxChatReply call_tool(const BoxChatCall& call)=0;
+virtual BoxChatReply close(const std::string& chat_id)=0;
+};
+template<class Transport>struct BoxChatsClient:BoxChats{Transport& transport_;explicit BoxChatsClient(Transport&t):transport_(t){}
+BoxChatReply open(const std::string& chat_id)override{detail::OABoxChatsOpenArguments args;
+args.chat_id=chat_id;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="Open";detail::enc_oa_box_chats_open_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_box_chats_open_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+BoxChatsResult retain_chats(const std::vector<BoxChat>& chats,const bool& complete)override{detail::OABoxChatsRetainChatsArguments args;
+args.chats=chats;
+args.complete=complete;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="RetainChats";detail::enc_oa_box_chats_retain_chats_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_box_chats_retain_chats_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+BoxChatReply call_tool(const BoxChatCall& call)override{detail::OABoxChatsCallToolArguments args;
+args.call=call;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="CallTool";detail::enc_oa_box_chats_call_tool_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_box_chats_call_tool_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+BoxChatReply close(const std::string& chat_id)override{detail::OABoxChatsCloseArguments args;
+args.chat_id=chat_id;
+detail::OAServiceFrame v;v.version=1;v.service="abstraction.facade/box-chats@1";v.method="Close";detail::enc_oa_box_chats_close_arguments(v.arguments,args,1);std::string frame;detail::enc_oa_service_frame(frame,v,0);detail::service_payload(frame);
+auto response=detail::exchange_service_frame(transport_,frame,v,0);auto payload=detail::service_response(response,v.service,v.method);detail::Reader r{payload};r.depth=1;r.skip_ws();auto result=detail::decode_oa_box_chats_close_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");
+return result.value;
+}
+};
+struct BoxChatsService{inline static constexpr std::string_view kWireName="abstraction.facade/box-chats@1";inline static constexpr std::string_view kCapability="abstraction.facade";template<class Transport>using Client=BoxChatsClient<Transport>;};
+struct BoxChatsDispatcher:FrameWriter,FrameExchanger{BoxChats&handler;explicit BoxChatsDispatcher(BoxChats&h):handler(h){}
+// A handler whose own type has ready(), returning a pair of bool and std::string, reports its readiness through describe_service.
+template<class H,class=decltype(static_cast<BoxChats&>(*static_cast<H*>(nullptr)))>explicit BoxChatsDispatcher(H&h):handler(h),ready_self_(&h),ready_hook_(detail::ready_hook<H>(0)),metadata_hook_(detail::metadata_hook<H>(0)){}
+// This dispatcher's service as abstraction.facade/endpoint@1 Describe lists it.
+DescribedService describe_service()const{DescribedService s{"abstraction.facade/box-chats@1",true,std::string()};if(ready_hook_){s.ready=ready_hook_(ready_self_,s.why);if(s.ready)s.why.clear();}return s;}
+std::string describe_service_definition_hash()const{return "sha256:d21fcf3a286f8169f6264669b0cfec75f094d6b932b0bd09a12c3be2d25c9e24";}
+std::pair<std::vector<std::string>,std::map<std::string,std::string>> describe_service_metadata()const{if(metadata_hook_)return metadata_hook_(ready_self_);return {};}
+void write_frame(std::string_view frame)override{auto v=detail::service_payload(frame);if(v.service!="abstraction.facade/box-chats@1")throw DispatchError("unknown_service");
+if(v.method=="Open"){
+throw DispatchError("wrong_mode");}
+if(v.method=="RetainChats"){
+throw DispatchError("wrong_mode");}
+if(v.method=="CallTool"){
+throw DispatchError("wrong_mode");}
+if(v.method=="Close"){
+throw DispatchError("wrong_mode");}
+throw DispatchError("unknown_method");}
+std::string exchange_frame(std::string_view frame)override{return exchange_frame(frame,nullptr);}
+// Answers frame. closed, a flag the receiver sets when the caller's connection
+// closes, and the frame's timeout_ms make the CallContext the handler reads
+// through call_context().
+std::string exchange_frame(std::string_view frame,const std::atomic<bool>* closed){auto v=detail::service_payload(frame);if(v.service==kEndpointContract)return describe_endpoint(frame,std::string(),std::string(),*this);if(v.service==kEndpointV2Contract)return describe_endpoint(frame,std::string(),std::string(),*this);if(v.service!="abstraction.facade/box-chats@1"){ServiceError e("unknown_service","");return detail::service_reply(v,"",&e);}
+const CallContext call=detail::call_context_of(v,closed);detail::CallScope scope(&call);
+try{
+if(v.method=="Open"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_box_chats_open_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_open(args);return detail::service_reply(v,payload);}
+if(v.method=="RetainChats"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_box_chats_retain_chats_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_retain_chats(args);return detail::service_reply(v,payload);}
+if(v.method=="CallTool"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_box_chats_call_tool_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_call_tool(args);return detail::service_reply(v,payload);}
+if(v.method=="Close"){
+detail::Reader r{v.arguments};r.depth=1;r.skip_ws();auto args=detail::decode_oa_box_chats_close_arguments(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");auto payload=invoke_close(args);return detail::service_reply(v,payload);}
+throw ServiceError("unknown_method","");}catch(const ServiceError&e){return detail::service_reply(v,"",&e);}catch(const Refusal&e){ServiceError error(e.word,"");return detail::service_reply(v,"",&error);}
+}
+private:
+Raw invoke_open(const detail::OABoxChatsOpenArguments&args){
+BoxChatReply result{};
+try{
+result=handler.open(args.chat_id);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OABoxChatsOpenResult value;
+value.value=result;
+Raw payload;detail::enc_oa_box_chats_open_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_box_chats_open_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_retain_chats(const detail::OABoxChatsRetainChatsArguments&args){
+BoxChatsResult result{};
+try{
+result=handler.retain_chats(args.chats,args.complete);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OABoxChatsRetainChatsResult value;
+value.value=result;
+Raw payload;detail::enc_oa_box_chats_retain_chats_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_box_chats_retain_chats_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_call_tool(const detail::OABoxChatsCallToolArguments&args){
+BoxChatReply result{};
+try{
+result=handler.call_tool(args.call);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OABoxChatsCallToolResult value;
+value.value=result;
+Raw payload;detail::enc_oa_box_chats_call_tool_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_box_chats_call_tool_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+Raw invoke_close(const detail::OABoxChatsCloseArguments&args){
+BoxChatReply result{};
+try{
+result=handler.close(args.chat_id);
+}catch(const ServiceError&){throw;}catch(...){throw ServiceError("internal","handler failed");}
+try{
+detail::OABoxChatsCloseResult value;
+value.value=result;
+Raw payload;detail::enc_oa_box_chats_close_result(payload,value,1);detail::Reader r{payload};r.depth=1;r.skip_ws();detail::decode_oa_box_chats_close_result(r);r.skip_ws();if(r.pos!=r.buf.size())r.refuse("trailing_bytes");return payload;
+}catch(...){throw ServiceError("invalid_result","");}
+}
+private:
+void* ready_self_=nullptr;
+bool(*ready_hook_)(void*,std::string&)=nullptr;
+std::pair<std::vector<std::string>,std::map<std::string,std::string>>(*metadata_hook_)(void*)=nullptr;
+};
 
 namespace detail {
 inline void enc_oa_imported0(std::string& out,const OAImported0& v,int depth){try{out += ::abstraction::rights::api::detail::encode_refusal_detail_at(v,depth);}catch(const ::abstraction::rights::api::Refusal& e){throw Refusal(e.word,e.offset);}}
@@ -9695,6 +11085,48 @@ inline std::string encode_page_at(const Page& v,int depth){detail::Reader r{""};
 }  // namespace detail
 inline std::string encode_page(const Page& v){return detail::encode_page_at(v,0)+"\n";}
 inline Page decode_page(std::string_view in){std::size_t n=0;auto v=detail::decode_page_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline BoxChatCall decode_box_chat_call_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_box_chat_call(r);consumed=r.pos;return v;}
+inline std::string encode_box_chat_call_at(const BoxChatCall& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_box_chat_call(out,v,depth);std::size_t n=0;decode_box_chat_call_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_box_chat_call(const BoxChatCall& v){return detail::encode_box_chat_call_at(v,0)+"\n";}
+inline BoxChatCall decode_box_chat_call(std::string_view in){std::size_t n=0;auto v=detail::decode_box_chat_call_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline BoxChatReply decode_box_chat_reply_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_box_chat_reply(r);consumed=r.pos;return v;}
+inline std::string encode_box_chat_reply_at(const BoxChatReply& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_box_chat_reply(out,v,depth);std::size_t n=0;decode_box_chat_reply_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_box_chat_reply(const BoxChatReply& v){return detail::encode_box_chat_reply_at(v,0)+"\n";}
+inline BoxChatReply decode_box_chat_reply(std::string_view in){std::size_t n=0;auto v=detail::decode_box_chat_reply_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline BoxChat decode_box_chat_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_box_chat(r);consumed=r.pos;return v;}
+inline std::string encode_box_chat_at(const BoxChat& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_box_chat(out,v,depth);std::size_t n=0;decode_box_chat_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_box_chat(const BoxChat& v){return detail::encode_box_chat_at(v,0)+"\n";}
+inline BoxChat decode_box_chat(std::string_view in){std::size_t n=0;auto v=detail::decode_box_chat_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline BoxChatsResult decode_box_chats_result_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_box_chats_result(r);consumed=r.pos;return v;}
+inline std::string encode_box_chats_result_at(const BoxChatsResult& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_box_chats_result(out,v,depth);std::size_t n=0;decode_box_chats_result_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_box_chats_result(const BoxChatsResult& v){return detail::encode_box_chats_result_at(v,0)+"\n";}
+inline BoxChatsResult decode_box_chats_result(std::string_view in){std::size_t n=0;auto v=detail::decode_box_chats_result_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline WakeRequest decode_wake_request_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_wake_request(r);consumed=r.pos;return v;}
+inline std::string encode_wake_request_at(const WakeRequest& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_wake_request(out,v,depth);std::size_t n=0;decode_wake_request_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_wake_request(const WakeRequest& v){return detail::encode_wake_request_at(v,0)+"\n";}
+inline WakeRequest decode_wake_request(std::string_view in){std::size_t n=0;auto v=detail::decode_wake_request_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
+
+namespace detail {
+inline WakeResult decode_wake_result_at(std::string_view in,int depth,int limit,std::size_t& consumed){detail::Reader r{in};if(depth<0||limit<1)r.refuse("depth_exceeded");r.depth=depth;r.limit=limit<64?limit:64;r.skip_ws();auto v=detail::decode_wake_result(r);consumed=r.pos;return v;}
+inline std::string encode_wake_result_at(const WakeResult& v,int depth){detail::Reader r{""};if(depth<0||depth>=64)r.refuse("depth_exceeded");std::string out;detail::enc_wake_result(out,v,depth);std::size_t n=0;decode_wake_result_at(out,depth,64,n);return out;}
+}  // namespace detail
+inline std::string encode_wake_result(const WakeResult& v){return detail::encode_wake_result_at(v,0)+"\n";}
+inline WakeResult decode_wake_result(std::string_view in){std::size_t n=0;auto v=detail::decode_wake_result_at(in,0,64,n);detail::Reader r{in};r.pos=n;r.skip_ws();if(r.pos!=in.size())r.refuse("trailing_bytes");return v;}
 
 inline std::string encode(const Page& v){return encode_page(v);}
 

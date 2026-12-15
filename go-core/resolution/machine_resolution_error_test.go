@@ -1,4 +1,4 @@
-package client
+package resolution
 
 import (
 	"context"
@@ -8,19 +8,22 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
-	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
-	"github.com/openabstractions/abstraction-facade/go/resolution"
+	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	identity "github.com/openabstractions/abstraction-identity"
 )
+
+// endpointSeq numbers fixture endpoints within this process.
+var endpointSeq atomic.Int64
 
 func unusedEndpoint(t *testing.T, name string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		return fmt.Sprintf(`\\.\pipe\oa-%s-%d`, name, time.Now().UnixNano())
+		return fmt.Sprintf(`\\.\pipe\oa-%s-%d-%d`, name, os.Getpid(), endpointSeq.Add(1))
 	}
 	dir, err := os.MkdirTemp("", "oa-")
 	if err != nil {
@@ -30,11 +33,11 @@ func unusedEndpoint(t *testing.T, name string) string {
 	return filepath.Join(dir, name+".sock")
 }
 
-func resolutionError(t *testing.T, err error, status ResolutionErrorStatus, lookedFor string) *ResolutionError {
+func resolutionError(t *testing.T, err error, status ErrorStatus, lookedFor string) *Error {
 	t.Helper()
-	var refused *ResolutionError
+	var refused *Error
 	if !errors.As(err, &refused) {
-		t.Fatalf("want *ResolutionError %s, got %T: %v", status, err, err)
+		t.Fatalf("want *Error %s, got %T: %v", status, err, err)
 	}
 	if refused.Status != status || refused.Capability != "abstraction.logging" || refused.Contract != "abstraction.logging/sink@1" || refused.LookedFor != lookedFor {
 		t.Fatalf("got %+v, want %s at %q", refused, status, lookedFor)
@@ -42,16 +45,15 @@ func resolutionError(t *testing.T, err error, status ResolutionErrorStatus, look
 	return refused
 }
 
-// VISION.md 2026-09-16: an adopted capability with no runtime fails with the
-// facade's resolution error, visibly, and the application substitutes nothing.
-// "A logging seam that quietly writes to stderr instead is the same defect"
-// [LOG-S11]. ResolveLog returns no client, only the error.
+// An adopted capability with no runtime fails with the facade's resolution
+// error, visibly, and the application substitutes nothing. ResolveService
+// returns no binding, only the error.
 func TestNoRuntimeInstalledIsAResolutionError(t *testing.T) {
 	absent := errors.New("select installed runtime: no trusted runtime installation")
 	m := Discover()
 	m.selectInstalled = func(context.Context) (bootstrap.Selection, error) { return bootstrap.Selection{}, absent }
-	sink, err := m.ResolveLoggingSink(context.Background(), Requirements{})
-	if sink != nil {
+	sink, err := m.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
+	if sink.Transport().Endpoint != "" {
 		t.Fatalf("ResolveLog returned a client with no runtime: %v", sink)
 	}
 	refused := resolutionError(t, err, RuntimeUnavailable, "the installed runtime")
@@ -71,7 +73,7 @@ func TestUnsupportedPlatformNamesThePlatform(t *testing.T) {
 	selection := fmt.Errorf("select installed runtime: %w", &bootstrap.UnsupportedPlatformError{Platform: "android"})
 	m := Discover()
 	m.selectInstalled = func(context.Context) (bootstrap.Selection, error) { return bootstrap.Selection{}, selection }
-	_, err := m.ResolveLoggingSink(context.Background(), Requirements{})
+	_, err := m.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
 	refused := resolutionError(t, err, RuntimeUnavailable, "the installed runtime")
 	if refused.Platform != "android" || !errors.Is(err, bootstrap.ErrUnsupportedSelection) {
 		t.Fatalf("platform or cause lost: %+v", refused)
@@ -83,7 +85,7 @@ func TestUnsupportedPlatformNamesThePlatform(t *testing.T) {
 
 func TestExplicitEndpointNobodyListensOnIsAResolutionError(t *testing.T) {
 	endpoint := unusedEndpoint(t, "absent-resolver")
-	_, err := NewUnverified(endpoint).ResolveLoggingSink(context.Background(), Requirements{})
+	_, err := NewUnverified(endpoint).ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
 	refused := resolutionError(t, err, RuntimeUnavailable, "the explicit endpoint "+endpoint)
 	var service *wire.ServiceError
 	if refused.Err == nil || errors.As(err, &service) {
@@ -93,11 +95,11 @@ func TestExplicitEndpointNobodyListensOnIsAResolutionError(t *testing.T) {
 
 func TestRuntimeWithoutTheServiceIsTheResolversRefusal(t *testing.T) {
 	endpoint := unusedEndpoint(t, "empty-resolver")
-	catalog, err := resolution.New(nil)
+	catalog, err := New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := resolution.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
+	h, err := Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return true })
 	if runtime.GOOS == "darwin" {
 		if h != nil {
 			h.Close()
@@ -129,21 +131,21 @@ func TestRuntimeWithoutTheServiceIsTheResolversRefusal(t *testing.T) {
 	go func() { done <- h.Serve(ctx) }()
 	defer func() { cancel(); h.Close(); <-done }()
 
-	_, err = NewUnverified(endpoint).ResolveLoggingSink(ctx, Requirements{})
-	refused := resolutionError(t, err, ResolutionErrorStatus(wire.ResolutionStatusUnavailable.String()), "the explicit endpoint "+endpoint)
+	_, err = NewUnverified(endpoint).ResolveService(ctx, "abstraction.logging/sink@1", Requirements{})
+	refused := resolutionError(t, err, ErrorStatus(wire.ResolutionStatusUnavailable.String()), "the explicit endpoint "+endpoint)
 	if status, ok := refused.Refusal(); !ok || status != wire.ResolutionStatusUnavailable || refused.Err != nil {
 		t.Fatalf("resolver refusal %+v", refused)
 	}
 
 	// Success is unchanged: a registered local reference binds without a call.
-	ref := wire.ServiceReference{Provider: "test", Capability: "abstraction.logging", Contract: "abstraction.logging/sink@1", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: unusedEndpoint(t, "sink")}
-	if catalog, err = resolution.New([]resolution.Candidate{{Ready: true, Reference: ref}}); err != nil {
+	ref := wire.ServiceReference{Provider: "test", Capability: "abstraction.logging", Contract: "abstraction.logging/sink@1", Scope: wire.ScopeLocal, Transport: LocalTransport, Endpoint: unusedEndpoint(t, "sink")}
+	if catalog, err = New([]Candidate{{Ready: true, Reference: ref}}); err != nil {
 		t.Fatal(err)
 	}
 	if err = h.Update(catalog); err != nil {
 		t.Fatal(err)
 	}
-	if client, err := NewUnverified(endpoint).ResolveLoggingSink(ctx, Requirements{}); err != nil || client == nil {
+	if client, err := NewUnverified(endpoint).ResolveService(ctx, "abstraction.logging/sink@1", Requirements{}); err != nil || client.Transport().Endpoint == "" {
 		t.Fatalf("registered service: %v", err)
 	}
 }
@@ -161,7 +163,7 @@ func TestEnvironmentNamedEndpointIsNeverActivated(t *testing.T) {
 		t.Fatal("environment-named endpoint activated")
 		return nil
 	}
-	_, err := m.ResolveLoggingSink(context.Background(), Requirements{})
+	_, err := m.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
 	resolutionError(t, err, RuntimeUnavailable, "the installed runtime at "+endpoint)
 }
 
@@ -173,8 +175,8 @@ func TestCallerCancellationStaysTheContextError(t *testing.T) {
 		<-selection.Done()
 		return bootstrap.Selection{}, selection.Err()
 	}
-	_, err := m.ResolveLoggingSink(ctx, Requirements{})
-	var refused *ResolutionError
+	_, err := m.ResolveService(ctx, "abstraction.logging/sink@1", Requirements{})
+	var refused *Error
 	if !errors.Is(err, context.Canceled) || errors.As(err, &refused) {
 		t.Fatalf("caller cancellation became %v", err)
 	}
@@ -188,7 +190,7 @@ func TestResolutionFailuresNameARemedy(t *testing.T) {
 	m.selectInstalled = func(context.Context) (bootstrap.Selection, error) {
 		return bootstrap.Selection{}, fmt.Errorf("select installed runtime: %w", bootstrap.ErrNoTrustedInstallation)
 	}
-	_, err := m.ResolveLoggingSink(context.Background(), Requirements{})
+	_, err := m.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
 	resolutionError(t, err, RuntimeUnavailable, "the installed runtime")
 	if want := "OpenAbstractions is not installed for this user. Install it, then retry."; !strings.HasSuffix(err.Error(), ". "+want) {
 		t.Fatalf("no-install remedy missing: %q", err)
@@ -196,7 +198,7 @@ func TestResolutionFailuresNameARemedy(t *testing.T) {
 	m.selectInstalled = func(context.Context) (bootstrap.Selection, error) {
 		return bootstrap.Selection{}, bootstrap.ErrAmbiguousInstallation
 	}
-	_, err = m.ResolveLoggingSink(context.Background(), Requirements{})
+	_, err = m.ResolveService(context.Background(), "abstraction.logging/sink@1", Requirements{})
 	if !strings.Contains(err.Error(), "installed more than once on this computer. Remove one copy") {
 		t.Fatalf("ambiguous-install remedy missing: %q", err)
 	}
@@ -205,13 +207,13 @@ func TestResolutionFailuresNameARemedy(t *testing.T) {
 		t.Skip("native Darwin sockets refuse Program at startup; resolver refusals need a running XPC host")
 	}
 	endpoint := unusedEndpoint(t, "remedy-resolver")
-	other := wire.ServiceReference{Provider: "test", Capability: "abstraction.logging", Contract: "abstraction.logging/sink@9", Scope: wire.ScopeLocal, Transport: resolution.LocalTransport, Endpoint: unusedEndpoint(t, "sink9")}
-	catalog, err := resolution.New([]resolution.Candidate{{Ready: true, Reference: other}})
+	other := wire.ServiceReference{Provider: "test", Capability: "abstraction.logging", Contract: "abstraction.logging/sink@9", Scope: wire.ScopeLocal, Transport: LocalTransport, Endpoint: unusedEndpoint(t, "sink9")}
+	catalog, err := New([]Candidate{{Ready: true, Reference: other}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	permit := true
-	h, err := resolution.Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return permit })
+	h, err := Listen(endpoint, catalog, func(*identity.Peer, wire.ServiceReference) bool { return permit })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,20 +222,20 @@ func TestResolutionFailuresNameARemedy(t *testing.T) {
 	go func() { done <- h.Serve(ctx) }()
 	defer func() { cancel(); h.Close(); <-done }()
 
-	_, err = NewUnverified(endpoint).ResolveLoggingSink(ctx, Requirements{})
-	resolutionError(t, err, ResolutionErrorStatus(wire.ResolutionStatusIncompatible.String()), "the explicit endpoint "+endpoint)
+	_, err = NewUnverified(endpoint).ResolveService(ctx, "abstraction.logging/sink@1", Requirements{})
+	resolutionError(t, err, ErrorStatus(wire.ResolutionStatusIncompatible.String()), "the explicit endpoint "+endpoint)
 	if want := "The runtime serves abstraction.logging in another version than abstraction.logging/sink@1. `openabstractions provider list` shows the versions it serves"; !strings.Contains(err.Error(), want) {
 		t.Fatalf("incompatible remedy missing: %q", err)
 	}
 
 	permit = false
-	_, err = NewUnverified(endpoint).ResolveLoggingSink(ctx, Requirements{})
-	resolutionError(t, err, ResolutionErrorStatus(wire.ResolutionStatusForbidden.String()), "the explicit endpoint "+endpoint)
+	_, err = NewUnverified(endpoint).ResolveService(ctx, "abstraction.logging/sink@1", Requirements{})
+	resolutionError(t, err, ErrorStatus(wire.ResolutionStatusForbidden.String()), "the explicit endpoint "+endpoint)
 	if want := "The runtime serves abstraction.logging only to programs of the user account it runs for"; !strings.Contains(err.Error(), want) {
 		t.Fatalf("forbidden remedy missing: %q", err)
 	}
 
-	_, err = NewUnverified(unusedEndpoint(t, "remedy-absent")).ResolveLoggingSink(ctx, Requirements{})
+	_, err = NewUnverified(unusedEndpoint(t, "remedy-absent")).ResolveService(ctx, "abstraction.logging/sink@1", Requirements{})
 	if want := "No runtime answered at that endpoint."; !strings.Contains(err.Error(), want) {
 		t.Fatalf("explicit-endpoint remedy missing: %q", err)
 	}

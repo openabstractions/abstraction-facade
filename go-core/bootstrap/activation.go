@@ -38,7 +38,10 @@ const DefaultActivationBudget = 20 * time.Second
 // selected LaunchAgent and asks launchd to kickstart it without replacing an
 // already-running process. Ordinary macOS discovery connects to the declared
 // Mach service and leaves on-demand activation to launchd; callers use this
-// function only when they explicitly want a kickstart. Other platforms return
+// function only when they explicitly want a kickstart. A selection whose
+// endpoint ABSTRACTION_RUNTIME_ENDPOINT named is refused on every platform.
+// On Windows the program must carry OA's trusted signature, or be an unsigned
+// preview on a developer machine. Other platforms return
 // ErrActivationUnsupported.
 func ActivateInstalled(ctx context.Context, selection Selection) error {
 	return activateInstalledForCaller(ctx, selection, testing.Testing(), os.Getenv(allowInstalledRuntimeInTests), activateInstalled)
@@ -50,6 +53,9 @@ func activateInstalledForCaller(ctx context.Context, selection Selection, testBi
 	}
 	if err := installedRuntimeTestPermission(testBinary, optIn); err != nil {
 		return err
+	}
+	if selection.EndpointFromEnvironment {
+		return fmt.Errorf("%w: %s names another runtime's endpoint, and no installed runtime starts for it", ErrActivationRefused, RuntimeEndpointVariable)
 	}
 	return activate(ctx, selection)
 }

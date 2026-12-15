@@ -948,10 +948,10 @@ pub struct RemoteFacet {
 }
 
 /// Start the held manifest-owning image with at most64 literal arguments
-/// of1..4096 bytes and a100..30000ms readiness budget. Runtime holds private
-/// stdio using the existing OA length-framed carrier with MCP JSON-RPC bodies.
-/// No payload becomes argv. Caller cancellation ends its wait; accepted work
-/// retains its owner.
+/// of1..4096 bytes and a 100..30000 ms readiness deadline. Runtime holds
+/// private stdio using the existing OA length-framed carrier with MCP JSON-RPC
+/// bodies. No payload becomes argv. Caller cancellation ends its wait; accepted
+/// work retains its owner.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostRecipe {
     pub arguments: ::std::vec::Vec<::std::string::String>,
@@ -974,11 +974,11 @@ pub struct ActivationVerb {
     pub input_schema: Raw,
 }
 
-/// Untrusted declaration. The registered action selects its existing resource
-/// profile/schema and actual input preparation owner. Unknown action/profile,
-/// unsupported input or unavailable validation refuses registration. No
-/// prepared resource, selector evidence, approval or grant is conveyed.
-/// Sensitive requests require nonempty purpose.
+/// The app's requested permissions. Registration grants nothing. The person's
+/// Connect writes eligible requests as the app's own rules (FAC-C3). The
+/// registered action selects its resource schema and actual input preparation
+/// owner. Unknown actions, unsupported input and unavailable validation refuse
+/// registration. Sensitive requests require nonempty purpose.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RequestedPermission {
     pub action: ::std::string::String,
@@ -987,7 +987,7 @@ pub struct RequestedPermission {
 }
 
 /// At most64 unique lowercase hostnames, each1..253 bytes, validated by the
-/// existing credential holder host grammar. No URL, port or wildcard. Use still
+/// existing credentials host-name grammar. No URL, port or wildcard. Use still
 /// requires existing reach and credential policy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NetworkRequirement {
@@ -1121,16 +1121,42 @@ pub struct PanelDeclaration {
     pub sections: ::std::vec::Vec<PanelSection>,
 }
 
-/// An adopter's host pin. program is a clean relative path under the account's
-/// local application data. signer is the vendor's P-06 Authenticode key,
+/// The host program releases an integration was tested on (ruling 2026-12-12
+/// adapters-out-of-runtime 3.3). Each bound is a version of dotted decimal
+/// numbers, optionally followed by - and a suffix; versions compare number by
+/// number, a missing number is zero, and a suffixed version sorts before its
+/// bare number. Both bounds are inclusive and lowest is at most highest.
+/// Registration refuses another spelling.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TestedVersions {
+    pub lowest: ::std::string::String,
+    pub highest: ::std::string::String,
+}
+
+/// An adopter's host pin. package_family names a Windows MSIX host by its
+/// package family name, found with the package matcher; program is then the
+/// executable's path inside the package and signer the package's signer.
+/// bundle_id names a macOS app bundle; program is then the executable's path
+/// inside the bundle and signer the Developer ID team in abstraction-identity's
+/// macOS signer form. A manifest sets at most one of the two; uninstall_key
+/// applies only to a host named by path (ruling 2026-12-13 agent-roster
+/// amendment 1). program is a clean relative path under the account's local
+/// application data. signer is the vendor's P-06 Authenticode key,
 /// authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-/// names the vendor's per-user uninstall entry. Reading a declaration grants
-/// nothing.
+/// names the vendor's per-user uninstall entry. tested is the range of host
+/// versions the integration was tested on; the integration publishes the
+/// version it reads as property host_version of entity host in its connection
+/// context. Outside tested, or with that version empty or absent, the
+/// integration's features that read host internals show off_untested and the
+/// runtime calls no wake. Reading a declaration grants nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AgentHost {
     pub program: ::std::string::String,
     pub signer: ::std::string::String,
     pub uninstall_key: ::std::string::String,
+    pub tested: ::std::option::Option<TestedVersions>,
+    pub package_family: ::std::string::String,
+    pub bundle_id: ::std::string::String,
 }
 
 /// An adopter box's ancestor-attributes or write-attributes widening and the
@@ -1152,19 +1178,42 @@ pub struct BoxDeclaration {
     pub host: ::std::option::Option<AgentHost>,
 }
 
+/// An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
+/// 3.4). The runtime wakes a closed chat of the app by calling the app's wake
+/// activation verb with the chat's context and the message's pointer; the
+/// integration starts or queues the host turn, and the woken turn is reply-only
+/// on OA's tools. limits_host_tools declares that the woken turn also runs with
+/// the host's own tools limited to reading and replying until the person allows
+/// more. Wake is on, with the woken turn's host tools limited, when
+/// limits_host_tools is true and the image carries current OA release signer
+/// proof, and off otherwise. The person's application.message_full_tools rule
+/// for a sending agent turns wake on for that sender with the host's tools
+/// unlimited. The integration applies agent_host.tested to the installed host
+/// version and answers unsupported with reason untested when it cannot keep the
+/// limit. Only the runtime calls the wake verb. An app without wake has no
+/// wake: messages to its closed chats wait, and the send answers
+/// receiver_closed. A declaration grants nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AgentWake {
+    pub limits_host_tools: bool,
+}
+
 /// The Panel manifest: a second signed document beside the application manifest
 /// (ruling 2026-11-27 panel-declarations ruling 0), the RCDATA resource
 /// OA_PANEL_MANIFEST on Windows and Contents/Resources/OA_PANEL_MANIFEST.json
 /// on macOS, read from the same held verified image. name equals the
 /// application manifest's name. settings declares the app's own configuration
 /// keys; panel declares its Panel sections. agent_host and box are adopter
-/// declarations from ruling 2026-11-28 items 2.3 and 2.4. agent_host is the
-/// program the person runs, which enrollment registers; box.host is the program
-/// a box runs. ReadPanel omits these declarations without current held OA
-/// release signer proof. An agent_host declaration also requires an agent
-/// section. Keep covers both documents, and a change to either is a manifest
-/// change. An image without it declares none of these members. A member a
-/// runtime does not know is ignored with one log line and grants nothing.
+/// declarations from ruling 2026-11-28 items 2.3 and 2.4. wake declares that
+/// the runtime may wake the app's closed chats through its wake activation verb
+/// (ruling 2026-12-12 adapters-out-of-runtime 3.4); it requires an agent
+/// section. agent_host is the program the person runs, which enrollment
+/// registers; box.host is the program a box runs. ReadPanel omits these
+/// declarations without current held OA release signer proof. An agent_host
+/// declaration also requires an agent section. Keep covers both documents, and
+/// a change to either is a manifest change. An image without it declares none
+/// of these members. A member a runtime does not know is ignored with one log
+/// line and grants nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PanelManifest {
     pub name: ::std::string::String,
@@ -1172,6 +1221,7 @@ pub struct PanelManifest {
     pub panel: ::std::option::Option<PanelDeclaration>,
     pub agent_host: ::std::option::Option<AgentHost>,
     pub box_declaration: ::std::option::Option<BoxDeclaration>,
+    pub wake: ::std::option::Option<AgentWake>,
 }
 
 /// choosers absent preserves legacy chooser conventions; present empty declares
@@ -2771,6 +2821,30 @@ fn enc_panel_declaration(out: &mut ::std::vec::Vec<u8>, v: &PanelDeclaration, de
     out.push(b'}');
 }
 
+fn enc_tested_versions(out: &mut ::std::vec::Vec<u8>, v: &TestedVersions, depth: i32) {
+    let n = v.lowest.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.lowest.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.highest.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.highest.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "lowest");
+    out.extend_from_slice(b": ");
+    esc(out, &v.lowest);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "highest");
+    out.extend_from_slice(b": ");
+    esc(out, &v.highest);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_agent_host(out: &mut ::std::vec::Vec<u8>, v: &AgentHost, depth: i32) {
     let n = v.program.len();
     if !(1..=256).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
@@ -2781,6 +2855,12 @@ fn enc_agent_host(out: &mut ::std::vec::Vec<u8>, v: &AgentHost, depth: i32) {
     let n = v.uninstall_key.len();
     if n > 128 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     if v.uninstall_key.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.package_family.len();
+    if n != 0 && !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.package_family.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.bundle_id.len();
+    if n != 0 && !(1..=255).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.bundle_id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
     pad(out, depth + 1);
@@ -2800,6 +2880,30 @@ fn enc_agent_host(out: &mut ::std::vec::Vec<u8>, v: &AgentHost, depth: i32) {
         esc(out, "uninstall_key");
         out.extend_from_slice(b": ");
         esc(out, &v.uninstall_key);
+    }
+    if let Some(value) = &v.tested {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "tested");
+        out.extend_from_slice(b": ");
+        enc_tested_versions(out, value, depth + 1);
+    }
+    if !v.package_family.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "package_family");
+        out.extend_from_slice(b": ");
+        esc(out, &v.package_family);
+    }
+    if !v.bundle_id.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "bundle_id");
+        out.extend_from_slice(b": ");
+        esc(out, &v.bundle_id);
     }
     out.push(b'\n');
     pad(out, depth);
@@ -2847,6 +2951,18 @@ fn enc_box_declaration(out: &mut ::std::vec::Vec<u8>, v: &BoxDeclaration, depth:
         out.extend_from_slice(b": ");
         enc_agent_host(out, value, depth + 1);
     }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_agent_wake(out: &mut ::std::vec::Vec<u8>, v: &AgentWake, depth: i32) {
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "limits_host_tools");
+    out.extend_from_slice(b": ");
+    out.extend_from_slice(if v.limits_host_tools { b"true" } else { b"false" });
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -2900,6 +3016,15 @@ fn enc_panel_manifest(out: &mut ::std::vec::Vec<u8>, v: &PanelManifest, depth: i
         esc(out, "box");
         out.extend_from_slice(b": ");
         enc_box_declaration(out, value, depth + 1);
+    }
+    encoded_counter.check(out, 65536);
+    if let Some(value) = &v.wake {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "wake");
+        out.extend_from_slice(b": ");
+        enc_agent_wake(out, value, depth + 1);
     }
     encoded_counter.check(out, 65536);
     out.push(b'\n');
@@ -7032,6 +7157,77 @@ fn decode_panel_declaration(r: &mut Reader) -> ::std::result::Result<PanelDeclar
     })
 }
 
+fn decode_tested_versions(r: &mut Reader) -> ::std::result::Result<TestedVersions, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_lowest: ::std::string::String = ::std::default::Default::default();
+    let mut field_highest: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "lowest" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_lowest = r.string()?;
+                }
+                "highest" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_highest = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_lowest.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_lowest.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_highest.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_highest.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(TestedVersions {
+        lowest: field_lowest,
+        highest: field_highest,
+    })
+}
+
 fn decode_agent_host(r: &mut Reader) -> ::std::result::Result<AgentHost, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -7041,6 +7237,9 @@ fn decode_agent_host(r: &mut Reader) -> ::std::result::Result<AgentHost, Refusal
     let mut field_program: ::std::string::String = ::std::default::Default::default();
     let mut field_signer: ::std::string::String = ::std::default::Default::default();
     let mut field_uninstall_key: ::std::string::String = ::std::default::Default::default();
+    let mut field_tested: ::std::option::Option<TestedVersions> = None;
+    let mut field_package_family: ::std::string::String = ::std::default::Default::default();
+    let mut field_bundle_id: ::std::string::String = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -7079,6 +7278,27 @@ fn decode_agent_host(r: &mut Reader) -> ::std::result::Result<AgentHost, Refusal
                     seen |= 4;
                     field_uninstall_key = r.string()?;
                 }
+                "tested" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_tested = Some(decode_tested_versions(r)?);
+                }
+                "package_family" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_package_family = r.string()?;
+                }
+                "bundle_id" => {
+                    if seen & 32 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 32;
+                    field_bundle_id = r.string()?;
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -7108,10 +7328,19 @@ fn decode_agent_host(r: &mut Reader) -> ::std::result::Result<AgentHost, Refusal
     let n = field_uninstall_key.len();
     if n > 128 { return r.refuse("bad_value"); }
     if field_uninstall_key.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_package_family.len();
+    if n != 0 && !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_package_family.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let n = field_bundle_id.len();
+    if n != 0 && !(1..=255).contains(&n) { return r.refuse("bad_value"); }
+    if field_bundle_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
     Ok(AgentHost {
         program: field_program,
         signer: field_signer,
         uninstall_key: field_uninstall_key,
+        tested: field_tested,
+        package_family: field_package_family,
+        bundle_id: field_bundle_id,
     })
 }
 
@@ -7253,6 +7482,62 @@ fn decode_box_declaration(r: &mut Reader) -> ::std::result::Result<BoxDeclaratio
     })
 }
 
+fn decode_agent_wake(r: &mut Reader) -> ::std::result::Result<AgentWake, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_limits_host_tools: bool = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "limits_host_tools" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_limits_host_tools = r.boolean()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    Ok(AgentWake {
+        limits_host_tools: field_limits_host_tools,
+    })
+}
+
 fn decode_panel_manifest(r: &mut Reader) -> ::std::result::Result<PanelManifest, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -7265,6 +7550,7 @@ fn decode_panel_manifest(r: &mut Reader) -> ::std::result::Result<PanelManifest,
     let mut field_panel: ::std::option::Option<PanelDeclaration> = None;
     let mut field_agent_host: ::std::option::Option<AgentHost> = None;
     let mut field_box_declaration: ::std::option::Option<BoxDeclaration> = None;
+    let mut field_wake: ::std::option::Option<AgentWake> = None;
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -7317,6 +7603,13 @@ fn decode_panel_manifest(r: &mut Reader) -> ::std::result::Result<PanelManifest,
                     seen |= 16;
                     field_box_declaration = Some(decode_box_declaration(r)?);
                 }
+                "wake" => {
+                    if seen & 32 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 32;
+                    field_wake = Some(decode_agent_wake(r)?);
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -7348,6 +7641,7 @@ fn decode_panel_manifest(r: &mut Reader) -> ::std::result::Result<PanelManifest,
         panel: field_panel,
         agent_host: field_agent_host,
         box_declaration: field_box_declaration,
+        wake: field_wake,
     })
 }
 
@@ -10563,6 +10857,24 @@ impl JsonRecord for PanelDeclaration {
     }
 }
 
+impl JsonRecord for TestedVersions {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_tested_versions(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_tested_versions(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 impl JsonRecord for AgentHost {
     fn to_json(&self) -> ::std::vec::Vec<u8> {
         let mut out = ::std::vec::Vec::new();
@@ -10609,6 +10921,24 @@ impl JsonRecord for BoxDeclaration {
         let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
         r.skip_ws();
         let v = decode_box_declaration(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for AgentWake {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_agent_wake(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_agent_wake(&mut r)?;
         r.skip_ws();
         if r.pos < r.buf.len() {
             return r.refuse("trailing_bytes");
@@ -11505,7 +11835,7 @@ pub trait RegistryV3 {
     /// expected-revision argument is transmitted. Revalidate operator/native
     /// image/publisher/manifest and entire spec before one atomic
     /// epoch/revision commit. Source is derived from actual
-    /// installation/operator/self context. A declaration grants no ungoverned
+    /// installation/operator/self context. A registration grants no ungoverned
     /// rights. Unsupported facets return unsupported before effects.
     fn register(&self, registration: RegistrationSpec) -> ::std::result::Result<Change, Self::Error>;
     /// Replace only at current nonempty revision. Existing owner rechecks
@@ -13470,6 +13800,63 @@ pub fn decode_panel_declaration_document(data: &[u8]) -> ::std::result::Result<P
     Ok(v)
 }
 
+fn named_encode_tested_versions(v: &TestedVersions, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_tested_versions(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_tested_versions_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(TestedVersions, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_tested_versions(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_tested_versions(v: &TestedVersions, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_tested_versions(v, depth)?;
+    decode_tested_versions_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_tested_versions_at(v: &TestedVersions, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_tested_versions(v, depth)?;
+    decode_tested_versions_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_tested_versions_document(v: &TestedVersions) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_tested_versions_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_tested_versions_document(data: &[u8]) -> ::std::result::Result<TestedVersions, Refusal> {
+    let (v, n) = decode_tested_versions_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_agent_host(v: &AgentHost, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -13633,6 +14020,63 @@ pub fn encode_box_declaration_document(v: &BoxDeclaration) -> ::std::result::Res
 
 pub fn decode_box_declaration_document(data: &[u8]) -> ::std::result::Result<BoxDeclaration, Refusal> {
     let (v, n) = decode_box_declaration_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_agent_wake(v: &AgentWake, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_agent_wake(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_agent_wake_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(AgentWake, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_agent_wake(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_agent_wake(v: &AgentWake, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_agent_wake(v, depth)?;
+    decode_agent_wake_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_agent_wake_at(v: &AgentWake, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_agent_wake(v, depth)?;
+    decode_agent_wake_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_agent_wake_document(v: &AgentWake) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_agent_wake_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_agent_wake_document(data: &[u8]) -> ::std::result::Result<AgentWake, Refusal> {
+    let (v, n) = decode_agent_wake_at(data, 0, DEPTH_LIMIT)?;
     let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
     r.skip_ws();
     if r.pos != data.len() {
@@ -14776,6 +15220,18 @@ pub mod internal {
         super::encode_panel_declaration_at(v, depth)
     }
 
+    pub fn decode_tested_versions_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::TestedVersions, usize), super::Refusal> {
+        super::decode_tested_versions_at(data, depth, limit)
+    }
+
+    pub fn check_tested_versions(v: &super::TestedVersions, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_tested_versions(v, depth, limit)
+    }
+
+    pub fn encode_tested_versions_at(v: &super::TestedVersions, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_tested_versions_at(v, depth)
+    }
+
     pub fn decode_agent_host_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::AgentHost, usize), super::Refusal> {
         super::decode_agent_host_at(data, depth, limit)
     }
@@ -14810,6 +15266,18 @@ pub mod internal {
 
     pub fn encode_box_declaration_at(v: &super::BoxDeclaration, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_box_declaration_at(v, depth)
+    }
+
+    pub fn decode_agent_wake_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::AgentWake, usize), super::Refusal> {
+        super::decode_agent_wake_at(data, depth, limit)
+    }
+
+    pub fn check_agent_wake(v: &super::AgentWake, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_agent_wake(v, depth, limit)
+    }
+
+    pub fn encode_agent_wake_at(v: &super::AgentWake, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_agent_wake_at(v, depth)
     }
 
     pub fn decode_panel_manifest_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::PanelManifest, usize), super::Refusal> {

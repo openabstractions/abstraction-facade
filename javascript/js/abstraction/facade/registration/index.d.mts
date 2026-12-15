@@ -30,15 +30,48 @@ export interface ActivationVerb {
   inputSchema: string | Uint8Array;
 }
 
-// An adopter's host pin. program is a clean relative path under the account's
-// local application data. signer is the vendor's P-06 Authenticode key,
+// An adopter's host pin. package_family names a Windows MSIX host by its
+// package family name, found with the package matcher; program is then the
+// executable's path inside the package and signer the package's signer.
+// bundle_id names a macOS app bundle; program is then the executable's path
+// inside the bundle and signer the Developer ID team in abstraction-identity's
+// macOS signer form. A manifest sets at most one of the two; uninstall_key
+// applies only to a host named by path (ruling 2026-12-13 agent-roster
+// amendment 1). program is a clean relative path under the account's local
+// application data. signer is the vendor's P-06 Authenticode key,
 // authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-// names the vendor's per-user uninstall entry. Reading a declaration grants
-// nothing.
+// names the vendor's per-user uninstall entry. tested is the range of host
+// versions the integration was tested on; the integration publishes the version
+// it reads as property host_version of entity host in its connection context.
+// Outside tested, or with that version empty or absent, the integration's
+// features that read host internals show off_untested and the runtime calls no
+// wake. Reading a declaration grants nothing.
 export interface AgentHost {
   program: string;
   signer: string;
   uninstallKey: string;
+  tested: TestedVersions | null;
+  packageFamily: string;
+  bundleId: string;
+}
+
+// An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
+// 3.4). The runtime wakes a closed chat of the app by calling the app's wake
+// activation verb with the chat's context and the message's pointer; the
+// integration starts or queues the host turn, and the woken turn is reply-only
+// on OA's tools. limits_host_tools declares that the woken turn also runs with
+// the host's own tools limited to reading and replying until the person allows
+// more. Wake is on, with the woken turn's host tools limited, when
+// limits_host_tools is true and the image carries current OA release signer
+// proof, and off otherwise. The person's application.message_full_tools rule
+// for a sending agent turns wake on for that sender with the host's tools
+// unlimited. The integration applies agent_host.tested to the installed host
+// version and answers unsupported with reason untested when it cannot keep the
+// limit. Only the runtime calls the wake verb. An app without wake has no wake:
+// messages to its closed chats wait, and the send answers receiver_closed. A
+// declaration grants nothing.
+export interface AgentWake {
+  limitsHostTools: boolean;
 }
 
 // Application facet over the shared signed Manifest. Receiver independently
@@ -179,7 +212,7 @@ export interface FacetReference {
 }
 
 // Start the held manifest-owning image with at most64 literal arguments
-// of1..4096 bytes and a100..30000ms readiness budget. Runtime holds private
+// of1..4096 bytes and a 100..30000 ms readiness deadline. Runtime holds private
 // stdio using the existing OA length-framed carrier with MCP JSON-RPC bodies.
 // No payload becomes argv. Caller cancellation ends its wait; accepted work
 // retains its owner.
@@ -220,9 +253,11 @@ export interface JsonRecords {
   PanelPane: PanelPane;
   PanelSection: PanelSection;
   PanelDeclaration: PanelDeclaration;
+  TestedVersions: TestedVersions;
   AgentHost: AgentHost;
   BoxWidening: BoxWidening;
   BoxDeclaration: BoxDeclaration;
+  AgentWake: AgentWake;
   PanelManifest: PanelManifest;
   Manifest: Manifest;
   ApplicationFacet: ApplicationFacet;
@@ -328,7 +363,7 @@ export interface Needs {
 }
 
 // At most64 unique lowercase hostnames, each1..253 bytes, validated by the
-// existing credential holder host grammar. No URL, port or wildcard. Use still
+// existing credentials host-name grammar. No URL, port or wildcard. Use still
 // requires existing reach and credential policy.
 export interface NetworkRequirement {
   hosts: string[];
@@ -404,19 +439,22 @@ export declare const PanelInputSource: Readonly<{ Entity: "entity"; Folder: "fol
 // macOS, read from the same held verified image. name equals the application
 // manifest's name. settings declares the app's own configuration keys; panel
 // declares its Panel sections. agent_host and box are adopter declarations from
-// ruling 2026-11-28 items 2.3 and 2.4. agent_host is the program the person
-// runs, which enrollment registers; box.host is the program a box runs.
-// ReadPanel omits these declarations without current held OA release signer
-// proof. An agent_host declaration also requires an agent section. Keep covers
-// both documents, and a change to either is a manifest change. An image without
-// it declares none of these members. A member a runtime does not know is
-// ignored with one log line and grants nothing.
+// ruling 2026-11-28 items 2.3 and 2.4. wake declares that the runtime may wake
+// the app's closed chats through its wake activation verb (ruling 2026-12-12
+// adapters-out-of-runtime 3.4); it requires an agent section. agent_host is the
+// program the person runs, which enrollment registers; box.host is the program
+// a box runs. ReadPanel omits these declarations without current held OA
+// release signer proof. An agent_host declaration also requires an agent
+// section. Keep covers both documents, and a change to either is a manifest
+// change. An image without it declares none of these members. A member a
+// runtime does not know is ignored with one log line and grants nothing.
 export interface PanelManifest {
   name: string;
   settings: SettingDeclaration[];
   panel: PanelDeclaration | null;
   agentHost: AgentHost | null;
   box: BoxDeclaration | null;
+  wake: AgentWake | null;
 }
 
 // A pane section's bundle: a clean relative path beside the manifest, its
@@ -592,7 +630,7 @@ export declare class RegistryV3Client {
   constructor(transport: FrameTransport);
   /** Read the operator directory under provider.manage, with one revision and exact caller-bound continuation. Starts and repairs nothing. */
   registrations(cursor: string, limit: bigint): Promise<Page>;
-  /** Create only; an existing registration returns conflict. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A declaration grants no ungoverned rights. Unsupported facets return unsupported before effects. */
+  /** Create only; an existing registration returns conflict. No constant expected-revision argument is transmitted. Revalidate operator/native image/publisher/manifest and entire spec before one atomic epoch/revision commit. Source is derived from actual installation/operator/self context. A registration grants no ungoverned rights. Unsupported facets return unsupported before effects. */
   register(registration: RegistrationSpec): Promise<Change>;
   /** Replace only at current nonempty revision. Existing owner rechecks program/install/publisher/authority and invalidates old-epoch readiness/checks together. Source precedence and disable/shadow rules remain enforced. Producer refreshes after its pin/config change through this same method. */
   replace(expectedRevision: string, registration: RegistrationSpec): Promise<Change>;
@@ -636,11 +674,11 @@ export interface RemovalReceipt {
   accepted: string;
 }
 
-// Untrusted declaration. The registered action selects its existing resource
-// profile/schema and actual input preparation owner. Unknown action/profile,
-// unsupported input or unavailable validation refuses registration. No prepared
-// resource, selector evidence, approval or grant is conveyed. Sensitive
-// requests require nonempty purpose.
+// The app's requested permissions. Registration grants nothing. The person's
+// Connect writes eligible requests as the app's own rules (FAC-C3). The
+// registered action selects its resource schema and actual input preparation
+// owner. Unknown actions, unsupported input and unavailable validation refuse
+// registration. Sensitive requests require nonempty purpose.
 export interface RequestedPermission {
   action: string;
   resource: string | Uint8Array;
@@ -731,6 +769,17 @@ export declare const Source: Readonly<{ Installation: "installation"; Operator: 
 export type State = (typeof State)[keyof typeof State];
 export declare const State: Readonly<{ PendingApproval: "pending_approval"; Enabled: "enabled"; Disabled: "disabled" }>;
 
+// The host program releases an integration was tested on (ruling 2026-12-12
+// adapters-out-of-runtime 3.3). Each bound is a version of dotted decimal
+// numbers, optionally followed by - and a suffix; versions compare number by
+// number, a missing number is zero, and a suffixed version sorts before its
+// bare number. Both bounds are inclusive and lowest is at most highest.
+// Registration refuses another spelling.
+export interface TestedVersions {
+  lowest: string;
+  highest: string;
+}
+
 export type Verification = (typeof Verification)[keyof typeof Verification];
 export declare const Verification: Readonly<{ Verified: "verified"; Missing: "missing"; Changed: "changed"; Unverified: "unverified" }>;
 
@@ -739,6 +788,8 @@ export declare function decode(data: Uint8Array): Manifest;
 export declare function decodeActivationVerb(data: Uint8Array): ActivationVerb;
 
 export declare function decodeAgentHost(data: Uint8Array): AgentHost;
+
+export declare function decodeAgentWake(data: Uint8Array): AgentWake;
 
 export declare function decodeApplicationFacet(data: Uint8Array): ApplicationFacet;
 
@@ -824,11 +875,15 @@ export declare function decodeServiceState(data: Uint8Array): ServiceState;
 
 export declare function decodeSettingDeclaration(data: Uint8Array): SettingDeclaration;
 
+export declare function decodeTestedVersions(data: Uint8Array): TestedVersions;
+
 export declare function encode(v: Manifest): Uint8Array;
 
 export declare function encodeActivationVerb(v: ActivationVerb): Uint8Array;
 
 export declare function encodeAgentHost(v: AgentHost): Uint8Array;
+
+export declare function encodeAgentWake(v: AgentWake): Uint8Array;
 
 export declare function encodeApplicationFacet(v: ApplicationFacet): Uint8Array;
 
@@ -914,11 +969,15 @@ export declare function encodeServiceState(v: ServiceState): Uint8Array;
 
 export declare function encodeSettingDeclaration(v: SettingDeclaration): Uint8Array;
 
+export declare function encodeTestedVersions(v: TestedVersions): Uint8Array;
+
 export declare const fromJson: <K extends keyof JsonRecords>(kind: K, data: Uint8Array) => JsonRecords[K];
 
 export declare function newActivationVerb(): ActivationVerb;
 
 export declare function newAgentHost(): AgentHost;
+
+export declare function newAgentWake(): AgentWake;
 
 export declare function newApplicationFacet(): ApplicationFacet;
 
@@ -1003,6 +1062,8 @@ export declare function newServerFacet(): ServerFacet;
 export declare function newServiceState(): ServiceState;
 
 export declare function newSettingDeclaration(): SettingDeclaration;
+
+export declare function newTestedVersions(): TestedVersions;
 
 export declare const registryV3Contract: "abstraction.facade/registry@3";
 

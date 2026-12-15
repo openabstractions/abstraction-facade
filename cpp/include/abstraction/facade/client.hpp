@@ -43,6 +43,7 @@ inline constexpr std::string_view kApplicationsV2Contract = "abstraction.facade/
 inline constexpr std::string_view kApplicationsV3Contract = "abstraction.facade/applications@3";
 inline constexpr std::string_view kApplicationsOperatorContract = "abstraction.applications/operator@1";
 inline constexpr std::string_view kMessagesContract = "abstraction.facade/messages@1";
+inline constexpr std::string_view kBoxChatsContract = "abstraction.facade/box-chats@1";
 inline constexpr std::string_view kRegistryV3Contract = "abstraction.facade/registry@3";
 inline constexpr std::string_view kAsksApplicationContract = "abstraction.asks/application@1";
 inline constexpr std::string_view kAsksOperatorContract = "abstraction.asks/operator@1";
@@ -126,7 +127,7 @@ inline ResolveRequest typed_request(std::string_view capability, std::string_vie
 }
 }  // namespace detail
 
-// resolve_registry binds abstraction.facade/registry@1. The runtime's one directory of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP engines the router reaches, and other runtimes over mutual TLS.
+// resolve_registry binds abstraction.facade/registry@1. The runtime's one registry of the programs it knows, for operator tools: providers it launches or attaches to, foreign HTTP model servers the router reaches, and other runtimes over mutual TLS.
 inline auto resolve_registry(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     return resolve_service<::abstraction::facade::RegistryService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
@@ -142,7 +143,7 @@ inline auto resolve_registry_v2(const ResolutionClient& resolver, std::vector<st
     return resolve_service<::abstraction::facade::RegistryV2Service>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_applications_v2 binds abstraction.facade/applications@2. [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence profile owned by the OA service.
+// resolve_applications_v2 binds abstraction.facade/applications@2. [Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc): Experimental application-presence service owned by the runtime.
 inline auto resolve_applications_v2(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     return resolve_service<::abstraction::facade::ApplicationsService>(resolver, guarantees, scope, std::uint32_t{30000});
 }
@@ -172,6 +173,14 @@ inline auto resolve_messages(const ResolutionClient& resolver, std::vector<std::
 }
 inline auto resolve_messages(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
     return resolve_service<::abstraction::facade::messages::MessagesService>(resolver, guarantees, scope, deadline);
+}
+
+// resolve_box_chats binds abstraction.facade/box-chats@1. The runtime's box chats listener, at the endpoint a box's guest data names as {oa.box_chats.endpoint}.
+inline auto resolve_box_chats(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
+    return resolve_service<::abstraction::facade::messages::BoxChatsService>(resolver, guarantees, scope);
+}
+inline auto resolve_box_chats(const ResolutionClient& resolver, std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) {
+    return resolve_service<::abstraction::facade::messages::BoxChatsService>(resolver, guarantees, scope, deadline);
 }
 
 // resolve_registry_v3 binds abstraction.facade/registry@3. Complete Facade program-directory successor DRAFT.
@@ -250,7 +259,7 @@ inline auto resolve_asks_notification_operator(const ResolutionClient& resolver,
     return resolve_service<::abstraction::asks::api::NotificationOperatorService>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_config_reader binds abstraction.config/reader@1. Per-user configuration read service.
+// resolve_config_reader binds abstraction.config/reader@1. Per-user settings read service.
 inline auto resolve_config_reader(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     const auto request = detail::typed_request("abstraction.config", kConfigReaderContract, std::move(guarantees), scope);
     const auto ref = resolver.bind_local(request);
@@ -414,7 +423,7 @@ inline auto resolve_inference_chat_v2(const ResolutionClient& resolver, std::vec
     return resolve_service<::abstraction::inference::api::ChatV2Service>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_inference_chat_v3 binds abstraction.inference/chat@3. The final-form chat seat, native or paired through the same capability API.
+// resolve_inference_chat_v3 binds abstraction.inference/chat@3. The chat service, native or paired through the same capability API.
 inline auto resolve_inference_chat_v3(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     return resolve_service<::abstraction::inference::api::ChatV3Service>(resolver, guarantees, scope, std::uint32_t{30000});
 }
@@ -422,7 +431,7 @@ inline auto resolve_inference_chat_v3(const ResolutionClient& resolver, std::vec
     return resolve_service<::abstraction::inference::api::ChatV3Service>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_inference_preload binds abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: OpenCode's Local assistant's first answer on Qwen3.6-35B-A3B took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead (research/live-runs/2026-10-02-demo-model-opencode.md).
+// resolve_inference_preload binds abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: a coding assistant's first answer on a local 35B model took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead.
 inline auto resolve_inference_preload(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     return resolve_service<::abstraction::inference::api::PreloaderService>(resolver, guarantees, scope);
 }
@@ -486,7 +495,7 @@ inline auto resolve_inference_video(const ResolutionClient& resolver, std::vecto
     return resolve_service<::abstraction::inference::api::VideoService>(resolver, guarantees, scope, deadline);
 }
 
-// resolve_inference_operator binds abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway window and its local keys, and read the inference audit.
+// resolve_inference_operator binds abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway and its gateway keys, and read the inference audit.
 inline auto resolve_inference_operator(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     const auto request = detail::typed_request("abstraction.inference", kInferenceOperatorContract, std::move(guarantees), scope);
     const auto ref = resolver.bind_local(request);
@@ -518,7 +527,7 @@ inline auto resolve_job_acceptance(const ResolutionClient& resolver, std::vector
     return JobsClient(ref.endpoint,deadline,request.guarantees).with_cancellation(resolver.cancellation()).with_server_expectation(resolver.server());
 }
 
-// resolve_job_operations binds abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service wire identity.
+// resolve_job_operations binds abstraction.job/operations@1. Observation and result access use the same authenticated caller scope and request identity as RecoverableAcceptance despite their separate service name.
 inline auto resolve_job_operations(const ResolutionClient& resolver, std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) {
     const auto request = detail::typed_request("abstraction.job", kJobOperationsContract, std::move(guarantees), scope);
     const auto ref = resolver.bind_local(request);
@@ -868,6 +877,12 @@ public:
     }
     auto resolve_messages(std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) const {
         return facade::resolve_messages(resolver(), std::move(guarantees), scope, deadline);
+    }
+    auto resolve_box_chats(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
+        return facade::resolve_box_chats(resolver(), std::move(guarantees), scope);
+    }
+    auto resolve_box_chats(std::vector<std::string> guarantees, Scope scope, ipc::Deadline deadline) const {
+        return facade::resolve_box_chats(resolver(), std::move(guarantees), scope, deadline);
     }
     auto resolve_registry_v3(std::vector<std::string> guarantees = {}, Scope scope = Scope::Any) const {
         return facade::resolve_registry_v3(resolver(), std::move(guarantees), scope);

@@ -84,6 +84,7 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 	}, Label: "Change what is open", SupportedSelectors: []wire.ResourceSelectorKind{wire.ResourceSelectorKindOne},
 		FirstUseSelectors: []wire.ResourceSelectorKind{}, Collection: "abstraction.facade/kept-applications@1", RequestType: "abstraction.facade.KeptApplicationClassTarget"})
 	defs = append(defs, starterCommandDefinitions()...)
+	defs = append(defs, appCommandDefinitions()...)
 	credentialProfile := rights.ResourceProfile{AllowAll: true, Prepare: func(raw []byte) ([]byte, error) {
 		v, err := credentials.DecodeCredentialTarget(raw)
 		if err != nil {
@@ -108,6 +109,7 @@ func SelectorPermissionDefinitions(services SelectorServices) (*rights.Definitio
 			return v.Application, err
 		}}
 	profiles[StarterCommandProfile] = starterCommandProfile()
+	profiles[AppCommandProfile] = appCommandProfile()
 	profiles[logstore.CallerLogResourceProfile] = rights.ResourceProfile{Prepare: logstore.PrepareCallerLogTarget, Validate: logstore.ValidateCallerLogTarget, Equal: bytes.Equal, Describe: func(raw []byte) (string, error) {
 		if !logstore.ValidateCallerLogTarget(raw) {
 			return "", errors.New("logging: caller-log target names no program")

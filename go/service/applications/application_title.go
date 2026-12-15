@@ -12,14 +12,32 @@ import (
 // whether an operator or the app itself registers it; an entry stored before
 // this check still loads, and a reader shows it under another name.
 func ReservedApplicationTitle(title string) bool {
-	return strings.HasPrefix(foldTitle(title), "openabstractions")
+	return TitleReadsAs(title, "openabstractions")
+}
+
+// SameFoldedName reports whether a and b fold to the same letters and digits.
+func SameFoldedName(a, b string) bool {
+	folded := foldTitle(a)
+	return folded != "" && folded == foldTitle(b)
+}
+
+// TitleReadsAs reports a title that, folded, starts with the folded name, so
+// a person reads it as that name or a part of it ("Acme Helper" reads as
+// "acme").
+func TitleReadsAs(title, name string) bool {
+	prefix := foldTitle(name)
+	return prefix != "" && strings.HasPrefix(foldTitle(title), prefix)
 }
 
 // titleConfusables are characters that read as the Latin letters of
-// "openabstractions": letters of other scripts and small capitals, which
-// NFKC keeps apart; modifier (superscript) letters, which NFKC maps; and the
-// digit zero read as o.
+// "openabstractions" and of the catalogue apps' names: letters of other
+// scripts and small capitals, which NFKC keeps
+// apart; modifier (superscript) letters, which NFKC maps; the digit zero read
+// as o; and l, the digit one and their look-alikes, which fold with i because
+// a capital I reads as l.
 var titleConfusables = map[rune]rune{
+	'ԁ': 'd', 'ᴅ': 'd', 'ᵈ': 'd', 'х': 'x', 'χ': 'x', 'ˣ': 'x', 'υ': 'u', 'ս': 'u', 'ᴜ': 'u', 'ᵘ': 'u',
+	'l': 'i', '1': 'i', 'ӏ': 'i', 'ʟ': 'i', 'ˡ': 'i', 'ǀ': 'i',
 	'а': 'a', 'в': 'b', 'е': 'e', 'н': 'n', 'о': 'o', 'р': 'p', 'с': 'c', 'т': 't', 'і': 'i', 'ѕ': 's', 'ј': 'j',
 	'α': 'a', 'β': 'b', 'ε': 'e', 'η': 'n', 'ι': 'i', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'ν': 'v',
 	'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴇ': 'e', 'ɪ': 'i', 'ɴ': 'n', 'ᴏ': 'o', 'ᴘ': 'p', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't',
@@ -27,7 +45,8 @@ var titleConfusables = map[rune]rune{
 	'0': 'o',
 }
 
-// foldTitle is the form ReservedApplicationTitle compares: the compatibility
+// foldTitle is the form ReservedApplicationTitle, SameFoldedName and
+// TitleReadsAs compare: the compatibility
 // normalisation (NFKC) of the look-alikes a title can use for these letters
 // (full-width forms, mathematical alphanumeric letters and digits, circled
 // letters), the

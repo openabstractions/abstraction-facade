@@ -7,6 +7,10 @@ generated facade protocol types and the resolution and bootstrap packages that
 [`go/client`](../go/client/README.md) builds on. Applications import
 `go/client`.
 
+A program that binds a single service, such as a service's own adoption
+package, binds through `resolution`: `resolution.Discover()` returns a `Machine`,
+and a package that accepts any binder takes a `resolution.ServiceResolver`.
+
 Install: `go get github.com/openabstractions/abstraction-facade/go-core@v0.8.0`.
 
 The `protected` package carries a protected operation between the runtime,

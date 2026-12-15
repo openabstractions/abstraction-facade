@@ -2604,11 +2604,10 @@ type CapabilityObservation struct {
 }
 
 // Client-composed point-in-time diagnostics, with no new service or activation
-// operation. Platform evidence is explicit and may be unknown. Capability
-// queries use one caller waiting budget and authority; observations are
-// sequential and not an atomic snapshot. Transport or cancellation errors are
-// reported separately by the language observation API; unanswered entries
-// retain absent results.
+// method. Platform evidence is explicit and may be unknown. Capability queries
+// use one caller deadline and authority; observations are sequential and not an
+// atomic snapshot. Transport or cancellation errors are reported separately by
+// the language observation API; unanswered entries retain absent results.
 type RuntimeObservation struct {
 	Bootstrap    BootstrapObservation
 	Capabilities []CapabilityObservation
@@ -2705,7 +2704,7 @@ type DeclarationCeiling struct {
 	CharactersPerDay   int64
 }
 
-// The foreign HTTP engine a declaration of role host names, the fields
+// The foreign HTTP model server a declaration of role host names, the fields
 // abstraction.inference/operator@1 HostEntry carries. base is its https or
 // loopback http API root, with no user information, query or fragment. kind is
 // the wire it speaks: an inference local_host_kinds member for a local engine,
@@ -2774,7 +2773,7 @@ type Declaration struct {
 }
 
 // One atomic registry@2 edit. The extension inventory is validated against the
-// declaration's served inference profiles and stored with that declaration
+// declaration's served inference modalities and stored with that declaration
 // generation. An empty inventory asserts no required extension support.
 type DeclarationWithExtensions struct {
 	Declaration         Declaration
@@ -2882,7 +2881,7 @@ type DeclarationObservationV2 struct {
 // explicit remote server leaf SPKI SHA-256 pin. A remote edit requires
 // remote_server_key_sha256 as 64 lowercase hexadecimal digits; native and HTTP
 // edits must omit it. The inventory is validated against served inference
-// profiles. All fields are stored in the same declaration generation; the pin
+// modalities. All fields are stored in the same declaration generation; the pin
 // is configuration, not authentication evidence.
 type PinnedDeclaration struct {
 	Declaration           Declaration
@@ -3010,13 +3009,14 @@ type ApplicationInstance struct {
 }
 
 // One installed application's descriptor with its currently leased instances.
-// scope records directory provenance; this local profile supplies local and
+// scope records directory provenance; this local service supplies local and
 // never imports remote announcements. An empty instance list makes no claim
 // about whether an unregistered process is running. self_registered is present
 // and true while the entry was registered by its own program under the
 // account-wide registration default and the person has not answered Keep to the
 // runtime's question about it (AskConfirmation). Only such entries carry the
-// field.
+// field. Deprecated in 0.9.1: a registration is registered, and the field reads
+// false.
 type ApplicationEntry struct {
 	Descriptor     ApplicationDescriptor
 	Instances      []ApplicationInstance
@@ -3099,9 +3099,10 @@ type ApplicationStartPage struct {
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 type EndpointRefusalDetail struct {
 	Source       EndpointRefusalSource
 	Decision     EndpointRefusalDecision

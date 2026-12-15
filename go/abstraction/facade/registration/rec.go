@@ -2335,7 +2335,7 @@ type RemoteFacet struct {
 }
 
 // Start the held manifest-owning image with at most64 literal arguments
-// of1..4096 bytes and a100..30000ms readiness budget. Runtime holds private
+// of1..4096 bytes and a 100..30000 ms readiness deadline. Runtime holds private
 // stdio using the existing OA length-framed carrier with MCP JSON-RPC bodies.
 // No payload becomes argv. Caller cancellation ends its wait; accepted work
 // retains its owner.
@@ -2358,11 +2358,11 @@ type ActivationVerb struct {
 	InputSchema Raw
 }
 
-// Untrusted declaration. The registered action selects its existing resource
-// profile/schema and actual input preparation owner. Unknown action/profile,
-// unsupported input or unavailable validation refuses registration. No prepared
-// resource, selector evidence, approval or grant is conveyed. Sensitive
-// requests require nonempty purpose.
+// The app's requested permissions. Registration grants nothing. The person's
+// Connect writes eligible requests as the app's own rules (FAC-C3). The
+// registered action selects its resource schema and actual input preparation
+// owner. Unknown actions, unsupported input and unavailable validation refuse
+// registration. Sensitive requests require nonempty purpose.
 type RequestedPermission struct {
 	Action   string
 	Resource Raw
@@ -2370,7 +2370,7 @@ type RequestedPermission struct {
 }
 
 // At most64 unique lowercase hostnames, each1..253 bytes, validated by the
-// existing credential holder host grammar. No URL, port or wildcard. Use still
+// existing credentials host-name grammar. No URL, port or wildcard. Use still
 // requires existing reach and credential policy.
 type NetworkRequirement struct {
 	Hosts []string
@@ -2493,15 +2493,40 @@ type PanelDeclaration struct {
 	Sections []PanelSection
 }
 
-// An adopter's host pin. program is a clean relative path under the account's
-// local application data. signer is the vendor's P-06 Authenticode key,
+// The host program releases an integration was tested on (ruling 2026-12-12
+// adapters-out-of-runtime 3.3). Each bound is a version of dotted decimal
+// numbers, optionally followed by - and a suffix; versions compare number by
+// number, a missing number is zero, and a suffixed version sorts before its
+// bare number. Both bounds are inclusive and lowest is at most highest.
+// Registration refuses another spelling.
+type TestedVersions struct {
+	Lowest  string
+	Highest string
+}
+
+// An adopter's host pin. package_family names a Windows MSIX host by its
+// package family name, found with the package matcher; program is then the
+// executable's path inside the package and signer the package's signer.
+// bundle_id names a macOS app bundle; program is then the executable's path
+// inside the bundle and signer the Developer ID team in abstraction-identity's
+// macOS signer form. A manifest sets at most one of the two; uninstall_key
+// applies only to a host named by path (ruling 2026-12-13 agent-roster
+// amendment 1). program is a clean relative path under the account's local
+// application data. signer is the vendor's P-06 Authenticode key,
 // authenticode-dn-sha256: followed by 64 lowercase hex digits. uninstall_key
-// names the vendor's per-user uninstall entry. Reading a declaration grants
-// nothing.
+// names the vendor's per-user uninstall entry. tested is the range of host
+// versions the integration was tested on; the integration publishes the version
+// it reads as property host_version of entity host in its connection context.
+// Outside tested, or with that version empty or absent, the integration's
+// features that read host internals show off_untested and the runtime calls no
+// wake. Reading a declaration grants nothing.
 type AgentHost struct {
-	Program      string
-	Signer       string
-	UninstallKey string
+	Program       string
+	Signer        string
+	UninstallKey  string
+	Tested        *TestedVersions
+	PackageFamily string
+	BundleID      string
 }
 
 // An adopter box's ancestor-attributes or write-attributes widening and the
@@ -2521,25 +2546,47 @@ type BoxDeclaration struct {
 	Host      *AgentHost
 }
 
+// An integration's wake declaration (ruling 2026-12-12 adapters-out-of-runtime
+// 3.4). The runtime wakes a closed chat of the app by calling the app's wake
+// activation verb with the chat's context and the message's pointer; the
+// integration starts or queues the host turn, and the woken turn is reply-only
+// on OA's tools. limits_host_tools declares that the woken turn also runs with
+// the host's own tools limited to reading and replying until the person allows
+// more. Wake is on, with the woken turn's host tools limited, when
+// limits_host_tools is true and the image carries current OA release signer
+// proof, and off otherwise. The person's application.message_full_tools rule
+// for a sending agent turns wake on for that sender with the host's tools
+// unlimited. The integration applies agent_host.tested to the installed host
+// version and answers unsupported with reason untested when it cannot keep the
+// limit. Only the runtime calls the wake verb. An app without wake has no wake:
+// messages to its closed chats wait, and the send answers receiver_closed. A
+// declaration grants nothing.
+type AgentWake struct {
+	LimitsHostTools bool
+}
+
 // The Panel manifest: a second signed document beside the application manifest
 // (ruling 2026-11-27 panel-declarations ruling 0), the RCDATA resource
 // OA_PANEL_MANIFEST on Windows and Contents/Resources/OA_PANEL_MANIFEST.json on
 // macOS, read from the same held verified image. name equals the application
 // manifest's name. settings declares the app's own configuration keys; panel
 // declares its Panel sections. agent_host and box are adopter declarations from
-// ruling 2026-11-28 items 2.3 and 2.4. agent_host is the program the person
-// runs, which enrollment registers; box.host is the program a box runs.
-// ReadPanel omits these declarations without current held OA release signer
-// proof. An agent_host declaration also requires an agent section. Keep covers
-// both documents, and a change to either is a manifest change. An image without
-// it declares none of these members. A member a runtime does not know is
-// ignored with one log line and grants nothing.
+// ruling 2026-11-28 items 2.3 and 2.4. wake declares that the runtime may wake
+// the app's closed chats through its wake activation verb (ruling 2026-12-12
+// adapters-out-of-runtime 3.4); it requires an agent section. agent_host is the
+// program the person runs, which enrollment registers; box.host is the program
+// a box runs. ReadPanel omits these declarations without current held OA
+// release signer proof. An agent_host declaration also requires an agent
+// section. Keep covers both documents, and a change to either is a manifest
+// change. An image without it declares none of these members. A member a
+// runtime does not know is ignored with one log line and grants nothing.
 type PanelManifest struct {
 	Name      string
 	Settings  []SettingDeclaration
 	Panel     *PanelDeclaration
 	AgentHost *AgentHost
 	Box       *BoxDeclaration
+	Wake      *AgentWake
 }
 
 // choosers absent preserves legacy chooser conventions; present empty declares
@@ -2745,9 +2792,10 @@ type OffersPage struct {
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 type EndpointRefusalDetail struct {
 	Source       EndpointRefusalSource
 	Decision     EndpointRefusalDecision
@@ -4601,6 +4649,40 @@ func encPanelDeclaration(out []byte, v *PanelDeclaration, depth int) []byte {
 	return append(out, '}')
 }
 
+func encTestedVersions(out []byte, v *TestedVersions, depth int) []byte {
+	if n := len(v.Lowest); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Lowest {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.Highest); n < 1 || n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.Highest {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "lowest")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Lowest)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "highest")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Highest)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encAgentHost(out []byte, v *AgentHost, depth int) []byte {
 	if n := len(v.Program); n < 1 || n > 256 {
 		panic(&Refusal{Word: "bad_value", Offset: 0})
@@ -4626,6 +4708,22 @@ func encAgentHost(out []byte, v *AgentHost, depth int) []byte {
 			panic(&Refusal{Word: "bad_value", Offset: 0})
 		}
 	}
+	if n := len(v.PackageFamily); n != 0 && (n < 1 || n > 128) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.PackageFamily {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if n := len(v.BundleID); n != 0 && (n < 1 || n > 255) {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.BundleID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
 	out = append(out, '{')
 	out = append(out, '\n')
 	out = pad(out, depth+1)
@@ -4645,6 +4743,30 @@ func encAgentHost(out []byte, v *AgentHost, depth int) []byte {
 		out = esc(out, "uninstall_key")
 		out = append(out, ':', ' ')
 		out = esc(out, v.UninstallKey)
+	}
+	if v.Tested != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "tested")
+		out = append(out, ':', ' ')
+		out = encTestedVersions(out, v.Tested, depth+1)
+	}
+	if v.PackageFamily != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "package_family")
+		out = append(out, ':', ' ')
+		out = esc(out, v.PackageFamily)
+	}
+	if v.BundleID != "" {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "bundle_id")
+		out = append(out, ':', ' ')
+		out = esc(out, v.BundleID)
 	}
 	out = append(out, '\n')
 	out = pad(out, depth)
@@ -4708,6 +4830,22 @@ func encBoxDeclaration(out []byte, v *BoxDeclaration, depth int) []byte {
 	return append(out, '}')
 }
 
+func encAgentWake(out []byte, v *AgentWake, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "limits_host_tools")
+	out = append(out, ':', ' ')
+	if v.LimitsHostTools {
+		out = append(out, 't', 'r', 'u', 'e')
+	} else {
+		out = append(out, 'f', 'a', 'l', 's', 'e')
+	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encPanelManifest(out []byte, v *PanelManifest, depth int) []byte {
 	encodedCounter := compactEncodedCounter{start: len(out), pos: len(out)}
 	if n := len(v.Name); n < 1 || n > 64 {
@@ -4762,6 +4900,15 @@ func encPanelManifest(out []byte, v *PanelManifest, depth int) []byte {
 		out = esc(out, "box")
 		out = append(out, ':', ' ')
 		out = encBoxDeclaration(out, v.Box, depth+1)
+	}
+	encodedCounter.check(out, 65536)
+	if v.Wake != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "wake")
+		out = append(out, ':', ' ')
+		out = encAgentWake(out, v.Wake, depth+1)
 	}
 	encodedCounter.check(out, 65536)
 	out = append(out, '\n')
@@ -10587,6 +10734,101 @@ func (r *reader) decodePanelDeclaration() (*PanelDeclaration, error) {
 	return v, nil
 }
 
+func (r *reader) decodeTestedVersions() (*TestedVersions, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &TestedVersions{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "lowest":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Lowest = x
+			case "highest":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Highest = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Lowest); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Lowest {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.Highest); n < 1 || n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.Highest {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	return v, nil
+}
+
 func (r *reader) decodeAgentHost() (*AgentHost, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -10646,6 +10888,36 @@ func (r *reader) decodeAgentHost() (*AgentHost, error) {
 					return nil, err
 				}
 				v.UninstallKey = x
+			case "tested":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.decodeTestedVersions()
+				if err != nil {
+					return nil, err
+				}
+				v.Tested = x
+			case "package_family":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.PackageFamily = x
+			case "bundle_id":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.BundleID = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -10693,6 +10965,22 @@ func (r *reader) decodeAgentHost() (*AgentHost, error) {
 		return nil, r.refuse("bad_value")
 	}
 	for _, c := range v.UninstallKey {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.PackageFamily); n != 0 && (n < 1 || n > 128) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.PackageFamily {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if n := len(v.BundleID); n != 0 && (n < 1 || n > 255) {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.BundleID {
 		if c < 0x20 || c >= 0x7f && c <= 0x9f {
 			return nil, r.refuse("bad_value")
 		}
@@ -10877,6 +11165,75 @@ func (r *reader) decodeBoxDeclaration() (*BoxDeclaration, error) {
 	return v, nil
 }
 
+func (r *reader) decodeAgentWake() (*AgentWake, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &AgentWake{}
+	var unknownKeys map[string]bool
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "limits_host_tools":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.boolean()
+				if err != nil {
+					return nil, err
+				}
+				v.LimitsHostTools = x
+			default:
+				if unknownKeys[key] {
+					return nil, r.refuse("duplicate_key")
+				}
+				if unknownKeys == nil {
+					unknownKeys = map[string]bool{}
+				}
+				unknownKeys[key] = true
+				if err := r.skipValue(); err != nil {
+					return nil, err
+				}
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func (r *reader) decodePanelManifest() (*PanelManifest, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -10959,6 +11316,16 @@ func (r *reader) decodePanelManifest() (*PanelManifest, error) {
 					return nil, err
 				}
 				v.Box = x
+			case "wake":
+				if seen&32 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 32
+				x, err := r.decodeAgentWake()
+				if err != nil {
+					return nil, err
+				}
+				v.Wake = x
 			default:
 				if unknownKeys[key] {
 					return nil, r.refuse("duplicate_key")
@@ -15073,6 +15440,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encPanelDeclaration(nil, v, 0), nil
+	case TestedVersions:
+		return encTestedVersions(nil, &v, 0), nil
+	case *TestedVersions:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encTestedVersions(nil, v, 0), nil
 	case AgentHost:
 		return encAgentHost(nil, &v, 0), nil
 	case *AgentHost:
@@ -15094,6 +15468,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encBoxDeclaration(nil, v, 0), nil
+	case AgentWake:
+		return encAgentWake(nil, &v, 0), nil
+	case *AgentWake:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encAgentWake(nil, v, 0), nil
 	case PanelManifest:
 		return encPanelManifest(nil, &v, 0), nil
 	case *PanelManifest:
@@ -15615,6 +15996,20 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *TestedVersions:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeTestedVersions()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *AgentHost:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -15648,6 +16043,20 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeBoxDeclaration()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *AgentWake:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeAgentWake()
 		if err != nil {
 			return err
 		}
@@ -17781,6 +18190,11 @@ func EncodePanelDeclarationAt(v *PanelDeclaration,depth int)[]byte{if depth<0||d
 func EncodePanelDeclaration(v *PanelDeclaration)[]byte{return append(EncodePanelDeclarationAt(v,0),"\n"...)}
 func DecodePanelDeclaration(in []byte)(*PanelDeclaration,error){v,n,e:=DecodePanelDeclarationAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
+func DecodeTestedVersionsAt(in []byte,depth,limit int)(*TestedVersions,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeTestedVersions();return v,r.pos,e}
+func EncodeTestedVersionsAt(v *TestedVersions,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encTestedVersions(nil,v,depth);if _,_,e:=DecodeTestedVersionsAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeTestedVersions(v *TestedVersions)[]byte{return append(EncodeTestedVersionsAt(v,0),"\n"...)}
+func DecodeTestedVersions(in []byte)(*TestedVersions,error){v,n,e:=DecodeTestedVersionsAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
 func DecodeAgentHostAt(in []byte,depth,limit int)(*AgentHost,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeAgentHost();return v,r.pos,e}
 func EncodeAgentHostAt(v *AgentHost,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encAgentHost(nil,v,depth);if _,_,e:=DecodeAgentHostAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeAgentHost(v *AgentHost)[]byte{return append(EncodeAgentHostAt(v,0),"\n"...)}
@@ -17795,6 +18209,11 @@ func DecodeBoxDeclarationAt(in []byte,depth,limit int)(*BoxDeclaration,int,error
 func EncodeBoxDeclarationAt(v *BoxDeclaration,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encBoxDeclaration(nil,v,depth);if _,_,e:=DecodeBoxDeclarationAt(out,depth,1000);e!=nil{panic(e)};return out}
 func EncodeBoxDeclaration(v *BoxDeclaration)[]byte{return append(EncodeBoxDeclarationAt(v,0),"\n"...)}
 func DecodeBoxDeclaration(in []byte)(*BoxDeclaration,error){v,n,e:=DecodeBoxDeclarationAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeAgentWakeAt(in []byte,depth,limit int)(*AgentWake,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeAgentWake();return v,r.pos,e}
+func EncodeAgentWakeAt(v *AgentWake,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encAgentWake(nil,v,depth);if _,_,e:=DecodeAgentWakeAt(out,depth,1000);e!=nil{panic(e)};return out}
+func EncodeAgentWake(v *AgentWake)[]byte{return append(EncodeAgentWakeAt(v,0),"\n"...)}
+func DecodeAgentWake(in []byte)(*AgentWake,error){v,n,e:=DecodeAgentWakeAt(in,0,1000);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodePanelManifestAt(in []byte,depth,limit int)(*PanelManifest,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodePanelManifest();return v,r.pos,e}
 func EncodePanelManifestAt(v *PanelManifest,depth int)[]byte{if depth<0||depth>=1000{panic(&Refusal{Word:"depth_exceeded"})};out:=encPanelManifest(nil,v,depth);if _,_,e:=DecodePanelManifestAt(out,depth,1000);e!=nil{panic(e)};return out}

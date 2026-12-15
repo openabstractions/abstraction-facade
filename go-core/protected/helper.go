@@ -24,9 +24,9 @@ func executable(name string) string {
 // HelperFile is the helper's file name (FAC-H1).
 var HelperFile = executable("openabstractions-system")
 
-// runtimeFiles are the runtime images the helper may talk to, the windowless
-// link the service template starts first.
-var runtimeFiles = []string{executable("openabstractionsw"), executable("openabstractions")}
+// runtimeFiles are the runtime images the helper may talk to. The windowless
+// stub makes no OA call and is not one.
+var runtimeFiles = []string{executable("openabstractions")}
 
 // TrustedHelper returns the helper beside image, the running runtime or
 // Panel, when identity ID-D2's executable-folder mode accepts it with the

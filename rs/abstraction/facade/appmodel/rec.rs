@@ -498,6 +498,16 @@ pub mod open_handle_state {
     pub const ALL: [&str; 4] = [PENDING, OPENED, EXPIRED, REFUSED];
 }
 
+/// Names of the open vocabulary ListedApplicationState. A reader keeps a name it has never heard
+/// of, so fields carry `String` and a match needs an arm for the rest.
+pub mod listed_application_state {
+    pub const DISABLED: &str = "disabled";
+    pub const NOT_PERMITTED: &str = "not_permitted";
+    pub const UNAVAILABLE: &str = "unavailable";
+    /// Every name this definition declares, in declaration order.
+    pub const ALL: [&str; 3] = [DISABLED, NOT_PERMITTED, UNAVAILABLE];
+}
+
 pub const VERSIONS: [&str; 1] = ["appmodel@1"];
 
 pub const EXTENSIONS: [&str; 6] = ["collection_delta", "undo", "proposal", "async", "by_person", "detail"];
@@ -689,7 +699,7 @@ pub struct ChangeBatch {
     pub reason: ::std::string::String,
 }
 
-/// B9. One named operation the application declares (FAC-M9). name is
+/// B9. One named command the application declares (FAC-M9). name is
 /// <kind>.<verb>, 3..128 bytes, each part 1..64 bytes of a-z 0-9 _ starting
 /// with a letter, and its kind part names a declared kind. title and
 /// description are untrusted application text of 1..256 and 0..4096 bytes.
@@ -886,13 +896,14 @@ pub struct CommandDeclaration {
     pub commands: ::std::vec::Vec<DeclaredCommand>,
 }
 
-/// The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists
-/// every application for which the caller's subject holds a read permit, and
-/// for a kept agent each application it may open, by name and title with no
-/// instances; it raises no question. application names one application, the
-/// name of resource app:<name>: the listing then holds that application alone,
-/// an unregistered name answers not_found, and naming one with no stored rule
-/// raises its first-use question.
+/// The arguments of oa_applications_describe (FAC-M22, FAC-M32). Empty lists by
+/// name and title each registered application whose application.read the
+/// caller's subject holds, with live instances where it also holds command.read
+/// and a state otherwise, and for a kept agent each application it may open; it
+/// raises no question. application names one application, the name of resource
+/// app:<name>: the listing then holds that application alone, an unregistered
+/// name answers not_found, and naming one with no stored rule raises its
+/// first-use question.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ApplicationsQuery {
     pub application: ::std::string::String,
@@ -966,13 +977,26 @@ pub struct OpenHandle {
     pub reason: ::std::string::String,
 }
 
+/// The state of one listed application that shows no instances (FAC-M22).
+/// application names an entry of the same listing. The state grants nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListedState {
+    pub application: ::std::string::String,
+    pub state: ::std::string::String,
+}
+
 /// The answer of oa_applications_describe (FAC-M22). open is present exactly
 /// when the listing DescribeOpen answers has outcome page. page lists at most
-/// 64 applications in name order: those whose command.read the caller's subject
-/// is permitted and, for a kept agent, those it may open, shown with name and
-/// title and no instances (FAC-M22). A query naming one application answers
-/// not_found, not_permitted or refused for it with no applications and a
-/// reason. Other outcomes carry no applications and a reason.
+/// 64 applications in name order: each registered application whose
+/// application.read the caller's subject is permitted, with live instances for
+/// those whose command.read it is permitted, and for a kept agent each
+/// application it may open. An entry without instances for another cause
+/// appears in states with that cause: a disabled application, one the caller
+/// may not read, and one the gateway could not check. A kept agent sees an
+/// application it may open with its open_verbs (FAC-M22). A query naming one
+/// application answers not_found, not_permitted or refused for it with no
+/// applications and a reason. Other outcomes carry no applications and a
+/// reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplicationListing {
     pub outcome: ReadingOutcome,
@@ -980,6 +1004,7 @@ pub struct ApplicationListing {
     pub reason: ::std::string::String,
     pub open_verbs: ::std::vec::Vec<ApplicationOpenVerbs>,
     pub open: ::std::option::Option<OpenHandle>,
+    pub states: ::std::vec::Vec<ListedState>,
 }
 
 /// The arguments of oa_applications_commands_list (FAC-M32): one application
@@ -2109,9 +2134,32 @@ fn enc_open_handle(out: &mut ::std::vec::Vec<u8>, v: &OpenHandle, depth: i32) {
     out.push(b'}');
 }
 
+fn enc_listed_state(out: &mut ::std::vec::Vec<u8>, v: &ListedState, depth: i32) {
+    let n = v.application.len();
+    if !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.application.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "application");
+    out.extend_from_slice(b": ");
+    esc(out, &v.application);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "state");
+    out.extend_from_slice(b": ");
+    esc(out, &v.state);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_application_listing(out: &mut ::std::vec::Vec<u8>, v: &ApplicationListing, depth: i32) {
     let mut encoded_counter = CompactEncodedCounter::new(out.len());
     let n = v.open_verbs.len();
+    if n != 0 && !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.states.len();
     if n != 0 && !(1..=64).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
     out.push(b'{');
     out.push(b'\n');
@@ -2150,6 +2198,15 @@ fn enc_application_listing(out: &mut ::std::vec::Vec<u8>, v: &ApplicationListing
         esc(out, "open");
         out.extend_from_slice(b": ");
         enc_open_handle(out, value, depth + 1);
+    }
+    encoded_counter.check(out, 1048576);
+    if !v.states.is_empty() {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "states");
+        out.extend_from_slice(b": ");
+        enc_list(out, &v.states, depth + 1, enc_listed_state);
     }
     encoded_counter.check(out, 1048576);
     out.push(b'\n');
@@ -5602,6 +5659,74 @@ fn decode_open_handle(r: &mut Reader) -> ::std::result::Result<OpenHandle, Refus
     })
 }
 
+fn decode_listed_state(r: &mut Reader) -> ::std::result::Result<ListedState, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_application: ::std::string::String = ::std::default::Default::default();
+    let mut field_state: ::std::string::String = ::std::default::Default::default();
+    let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "application" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_application = r.string()?;
+                }
+                "state" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_state = r.string()?;
+                }
+                _ => {
+                    if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
+                    r.skip_value()?;
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_application.len();
+    if !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    if field_application.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    Ok(ListedState {
+        application: field_application,
+        state: field_state,
+    })
+}
+
 fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<ApplicationListing, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -5614,6 +5739,7 @@ fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<Applicati
     let mut field_reason: ::std::string::String = ::std::default::Default::default();
     let mut field_open_verbs: ::std::vec::Vec<ApplicationOpenVerbs> = ::std::default::Default::default();
     let mut field_open: ::std::option::Option<OpenHandle> = None;
+    let mut field_states: ::std::vec::Vec<ListedState> = ::std::default::Default::default();
     let mut unknown_keys: ::std::collections::BTreeMap<::std::string::String, bool> = ::std::collections::BTreeMap::new();
     let mut seen: u32 = 0;
     r.skip_ws();
@@ -5666,6 +5792,13 @@ fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<Applicati
                     seen |= 16;
                     field_open = Some(decode_open_handle(r)?);
                 }
+                "states" => {
+                    if seen & 32 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 32;
+                    field_states = decode_list(r, decode_listed_state)?;
+                }
                 _ => {
                     if unknown_keys.insert(key, true).is_some() { return r.refuse("duplicate_key"); }
                     r.skip_value()?;
@@ -5688,6 +5821,8 @@ fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<Applicati
     }
     let n = field_open_verbs.len();
     if n != 0 && !(1..=64).contains(&n) { return r.refuse("bad_value"); }
+    let n = field_states.len();
+    if n != 0 && !(1..=64).contains(&n) { return r.refuse("bad_value"); }
     let Some(field_outcome) = field_outcome.as_deref().and_then(ReadingOutcome::from_wire) else {
         return r.refuse("bad_enum");
     };
@@ -5697,6 +5832,7 @@ fn decode_application_listing(r: &mut Reader) -> ::std::result::Result<Applicati
         reason: field_reason,
         open_verbs: field_open_verbs,
         open: field_open,
+        states: field_states,
     })
 }
 
@@ -7031,6 +7167,24 @@ impl JsonRecord for OpenHandle {
         let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
         r.skip_ws();
         let v = decode_open_handle(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for ListedState {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_listed_state(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_listed_state(&mut r)?;
         r.skip_ws();
         if r.pos < r.buf.len() {
             return r.refuse("trailing_bytes");
@@ -8936,6 +9090,63 @@ pub fn decode_open_handle_document(data: &[u8]) -> ::std::result::Result<OpenHan
     Ok(v)
 }
 
+fn named_encode_listed_state(v: &ListedState, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_listed_state(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_listed_state_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(ListedState, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_listed_state(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_listed_state(v: &ListedState, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_listed_state(v, depth)?;
+    decode_listed_state_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_listed_state_at(v: &ListedState, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_listed_state(v, depth)?;
+    decode_listed_state_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_listed_state_document(v: &ListedState) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_listed_state_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_listed_state_document(data: &[u8]) -> ::std::result::Result<ListedState, Refusal> {
+    let (v, n) = decode_listed_state_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 fn named_encode_application_listing(v: &ApplicationListing, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
     match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
         let mut out = ::std::vec::Vec::new();
@@ -9712,6 +9923,18 @@ pub mod internal {
 
     pub fn encode_open_handle_at(v: &super::OpenHandle, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_open_handle_at(v, depth)
+    }
+
+    pub fn decode_listed_state_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ListedState, usize), super::Refusal> {
+        super::decode_listed_state_at(data, depth, limit)
+    }
+
+    pub fn check_listed_state(v: &super::ListedState, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_listed_state(v, depth, limit)
+    }
+
+    pub fn encode_listed_state_at(v: &super::ListedState, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_listed_state_at(v, depth)
     }
 
     pub fn decode_application_listing_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::ApplicationListing, usize), super::Refusal> {

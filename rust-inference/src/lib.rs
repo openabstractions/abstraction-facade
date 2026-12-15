@@ -45,13 +45,13 @@ pub trait InferenceMachine<C: abstraction_facade_service::Connector> {
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::ChatV2Client<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
-    /// Bind abstraction.inference/chat@3. The final-form chat seat, native or paired through the same capability API.
+    /// Bind abstraction.inference/chat@3. The chat service, native or paired through the same capability API.
     fn resolve_inference_chat_v3(
         &self,
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::ChatV3Client<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
-    /// Bind abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: OpenCode's Local assistant's first answer on Qwen3.6-35B-A3B took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead (research/live-runs/2026-10-02-demo-model-opencode.md).
+    /// Bind abstraction.inference/preload@1. The first request of a conversation on a local model waits for its whole prompt to be evaluated: a coding assistant's first answer on a local 35B model took 10.6-12 s, against 3.6 s with its fixed prefix evaluated ahead.
     fn resolve_inference_preload(
         &self,
         guarantees: Vec<String>,
@@ -99,7 +99,7 @@ pub trait InferenceMachine<C: abstraction_facade_service::Connector> {
         guarantees: Vec<String>,
         scope: abstraction_facade_service::wire::Scope,
     ) -> Result<wire::VideoClient<abstraction_facade_service::Binding<C>>, abstraction_facade_service::Error<abstraction_facade_service::TransportError<C>>>;
-    /// Bind abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway window and its local keys, and read the inference audit.
+    /// Bind abstraction.inference/operator@1. Administer the runtime's inference hosts, the gateway and its gateway keys, and read the inference audit.
     fn resolve_inference_operator(
         &self,
         guarantees: Vec<String>,

@@ -25,37 +25,37 @@ and resolution of that exact older profile reports `incompatible`.
   `register_self` never covers another program's. A title that reads as
   OpenAbstractions (`applications.ReservedApplicationTitle` in `go/service/applications`) is invalid, reason
   `title`, on both paths; an entry stored earlier keeps loading.
-  Registration raises no person question; rights decide it and Apps lists the
-  result. `Register` is create-only: the same program registering its name
-  again updates the entry and keeps its confirmation when it carries the
-  entry's recorded signer or image pin, and any other program, the same path
-  holding another image included, meets `conflict` with the entry unchanged.
-  On `applications@3` another program registering itself reads `forbidden`
-  with reason `program`. Another copy signed by a kept entry's signer asks to
-  move the registration: `applied` with reason `move_pending`, and the
-  person's Keep decides (CONTRACT FAC-C2).
-  A Keep question is raised only when the person acts on that entry in Apps,
-  or presses Connect for it in the Panel's Catalog (VISION 2026-10-06, amended
-  2026-11-10). The move question is the one exception: the runtime asks it
-  when the other copy registers, since a move is the app's own request. A raised question that expires or leaves the Book unanswered is
-  asked again at the next runtime start while the entry waits. The person's Set up answer keeps
-  the self-registered apps Setup's question named, with provenance `setup`
-  (VISION 2026-10-31). Undo of a Setup Keep returns the entry to unconfirmed
-  through AskConfirmation. A self-registered entry carries `self_registered`
-  until the person answers Keep to the runtime's own native question, asked
-  on `AskConfirmation` (asks ASK-R11); readers show it as
-  "<title> (added itself)". The question names the program the platform
-  proved for the registering connection, by that path rather than the
-  descriptor's spelling, and shows the publisher bound from the same
-  connection; a Remove blocks that program.
-  Remove removes every unconfirmed entry of that program and blocks it from
-  registering itself again. A program has one unconfirmed self-registration
-  at a time: another one while it awaits the person is `conflict`, reason
-  `unconfirmed`. The mark lives in `self-registered.json` beside
-  `descriptors.json`, with the id of the question asked for that
-  registration, once the person asked it, and the bound program and
-  publisher; only the answer to that question
-  acts on the entry, after a restart included. After a self-registration
+  A program registers a name Setup's catalogue lists, compared folded
+  (`applications.SameFoldedName`), itself only when it proves the publisher
+  the catalogue names for it (rights RIGHTS-A6 item 3); any other program
+  reads `forbidden` with reason `program`. On `applications@3` a roster
+  declaration's exact name keeps its own rule: it registers itself only
+  from its OA-signed connector image. Every other name is first come, and
+  Apps names the program the platform proved and its publisher for every
+  entry.
+  Registration raises no person question; rights decide it, the entry is
+  registered and Apps lists it (architect ruling 2026-12-12 rights-v2 §4).
+  `Register` is create-only and records the image the platform proved for
+  the registering connection: a signed image by its signer, an unsigned one
+  by its SHA-256 and size. The same program registering its name again
+  updates the entry when it carries the recorded signer or image pin. An
+  unsigned program's new image at the same path re-pins the name with one
+  Activity line (`application.repinned`); rules made for the old image stay
+  with it, and the new image meets ordinary first-use questions. Until its
+  Register, OA starts only the pinned image. Any other program meets
+  `conflict` with the entry unchanged; on `applications@3` the reason is
+  `program`, a copy signed by the entry's signer included (CONTRACT FAC-C2;
+  ruling 2026-12-12 rights-v2 A1, A2). Apps' Remove, the person's direct
+  action, removes the entry and writes a Block on that program's
+  `application.register_self`; a later registration of the name by another
+  program is first come. `ApplicationEntry.self_registered` and
+  `AskConfirmation` stay on the wire, deprecated: the field reads false, and
+  `AskConfirmation` answers `applied` for a registered name and `unknown`
+  otherwise; it raises no question for an app's registration. At the first
+  0.9.1 start an entry an earlier version left unconfirmed or pending, signed
+  or unsigned, is registered with its rules and its image pin unchanged, a Remove in progress finishes, and
+  the open Keep question is retired with no answer.
+  After a self-registration
   the runtime writes `application.read` and `application.activate` on
   `app:<name>` for each operator program that has no rule there, why
   `registered by the app`, so the Panel lists and starts it; a Block already
@@ -112,42 +112,27 @@ callable endpoint, launch command or independent grant. Placement `local`
 announcements are unsupported by this service and cannot be relabelled as local. Native identity uses the shared IPC
 listener's [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need) proof; the current macOS limitation refuses access.
 
-## Connect is the Keep (architect ruling 2026-11-11)
+## Connect
 
-The ruling. The adopter connector README records the exact example wording under "Catalog connection and update".
+The person's Connect click in the Panel is a direct action in OA's own window
+and asks nothing (architect ruling 2026-12-12 rights-v2 §4).
 
-Yes, the person's Connect click in the Panel is the Keep, with no second question; the delivery fix and re-ask at start are accepted. Bind the click to the exact bytes and a short window:
-
-1. Expectation record: the Panel's Connect handler writes one record through the operator interface: {app name, program path, SHA-256 pin, expires_at = now + 10 min, single use}. Only a person's click in the Panel window creates it. No public, MCP or agent route can create it; an agent asking to connect an app goes through Asks.
-2. Match: when register-self arrives with the same name, the same normalized path and file SHA-256 equal to the pin, inside the window, applications records the entry as kept with decision source panel_connect and consumes the record. Any mismatch (hash, path, name, expired, already used) leaves the entry waiting and raises the AskConfirmation question as your delivery fix does.
-3. Tell and Undo (CONV-U1) writes one Activity line saying the application connected to OpenAbstractions. Undo removes only the registration.
-4. Every case without a matching expectation uses the plain fallback question asking whether the application may work with OpenAbstractions. It offers Allow and Don't allow, with the unsigned note behind Show details.
-5. Existing continuity re-pin for a kept connector stays as is.
-
-Security review: this is a rights change, so it rides the R31 single pass. Checklist: the expectation is creatable only from the Panel's person-driven UI path; the match covers name, path and hash; the record is single-use and expires; a mismatch falls back to the question.
-
-How it is built:
-
-- `ExpectConnect` records the expectation on the operator-only
-  `abstraction.applications/operator@1` (architect ruling 2026-11-11, second
-  ruling); `applications@3` does not carry it. Admission is the caller's
-  same-account Program proof and the operator check narrowed to the Panel
-  program, one of the operator programs that is neither a runtime image nor
-  the presenter, holding `application.manage`. The runtime holds the record
-  in memory for ten minutes; a restart drops it and the person is asked
-  instead.
-- The Panel calls it only from its Catalog Connect handler, the POST its
-  window's Connect button makes, with the connector path and the SHA-256 the
-  build's extension pin names for the connector. A connector on disk that
-  differs from that pin gets the pinned integration installed again first.
-- Every applied own registration through applications@3 runs the match after
-  its hold on the image is released, the unchanged re-registration of an
-  entry already waiting included. A match takes the record and keeps the entry
-  through the same conditional edit a Keep answer makes; a Keep question open
-  about it is retired. `connect-kept.json` beside the directory records the
-  Keep with decision `panel_connect`, the program and the pin.
-- The Panel then reads the entry. Kept: one Activity line with Undo, which
-  removes the registration. Waiting: AskConfirmation raises the Keep question.
+- `ExpectConnect` records the click on the operator-only
+  `abstraction.applications/operator@1`, served on the applications endpoint
+  beside `applications@3`, which does not carry it. Admission is the
+  receiving listener's same-account Program proof and the runtime's typed-peer
+  operator check, narrowed to the OpenAbstractions Panel program holding
+  `application.manage`; every other caller is `forbidden`. The record names
+  the app, its program path and the SHA-256 the build's extension pin names
+  for the connector. The runtime holds it in memory for ten minutes, for one
+  use; a restart drops it. An equal unused record keeps its expiry; a
+  different path or pin replaces it. The method declares `idempotent="false"`.
+- The app's own `applications@3` registration from the same normalized path,
+  whose held image hashes to the pin inside the window and which is the
+  entry's current revision, consumes the record. `connect-kept.json` beside
+  the directory then records that image as OA's integration image, with
+  decision `panel_connect`, the program and the pin; the card holds follow
+  ("A kept integration shares the card"). Any mismatch records nothing.
 
 ## An OA upgrade updates a kept integration (architect, 2026-11-12)
 

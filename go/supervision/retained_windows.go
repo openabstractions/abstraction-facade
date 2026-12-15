@@ -28,8 +28,10 @@ type RetainedProcess struct {
 }
 
 // StartRetained uses the same atomic job assignment and handle inheritance as
-// Start. Its independent job survives Release and launcher exit. The context
-// bounds creation. The process's own shutdown path controls its lifetime.
+// Start. Its independent job survives Release and launcher exit. When the
+// caller's job refuses breakaway, that job nests under the caller's, whose
+// kill-on-close, limits and stop still reach the process. The context bounds
+// creation. The process's own shutdown path controls its lifetime.
 func StartRetained(ctx context.Context, options Options) (*RetainedProcess, error) {
 	process, err := startProcess(ctx, options, true)
 	if err != nil {

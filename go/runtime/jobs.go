@@ -306,6 +306,10 @@ func (h *jobHost) Close() error {
 	return err
 }
 
+// errJobDrainLapsed reports a drain its bound ended while the executor still
+// ran.
+var errJobDrainLapsed = errors.New("executor still running")
+
 // drain runs after Close: the listener is closed, the context is cancelled and
 // permit refuses new calls. An executing host asks for every lease back by
 // JobDrainBound and waits that long for its executor to reach a checkpoint and
@@ -334,7 +338,7 @@ func (h *jobHost) drain() {
 	case <-drained:
 	case <-bound.C:
 		if h.onError != nil {
-			h.onError(fmt.Errorf("runtime jobs: executor still running after the %s drain; its leases lapse now", JobDrainBound))
+			h.onError(fmt.Errorf("runtime jobs: %w after the %s drain; its leases lapse now", errJobDrainLapsed, JobDrainBound))
 		}
 	}
 	h.yield(0)

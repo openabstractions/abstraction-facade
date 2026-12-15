@@ -1,4 +1,4 @@
-package client
+package resolution
 
 import (
 	"context"
@@ -9,14 +9,9 @@ import (
 	"time"
 
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
-	"github.com/openabstractions/abstraction-facade/go-core/resolution"
-	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
+	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	"github.com/openabstractions/abstraction-identity/listen"
 )
-
-// UpgradeInProgress is a resolution that found the installed runtime stopped
-// while an installer replaces it; see resolution.UpgradeInProgress.
-const UpgradeInProgress = resolution.UpgradeInProgress
 
 // resolveActivating is the resolver call of default discovery. On Windows/Linux,
 // when an installation was selected and its resolver endpoint does not exist,
@@ -26,7 +21,7 @@ const UpgradeInProgress = resolution.UpgradeInProgress
 // ABSTRACTION_RUNTIME_ENDPOINT), a missing installation, a refused connection
 // and an untrusted server are reported as they are. The returned context
 // bounds the rest of the resolution.
-func (m *Machine) resolveActivating(caller, ctx context.Context, resolver *resolution.Client, server *listen.ServerExpectation, environmentEndpoint bool,
+func (m *Machine) resolveActivating(caller, ctx context.Context, resolver *Client, server *listen.ServerExpectation, environmentEndpoint bool,
 	request wire.ResolveRequest, capability, contract, lookedFor string) (wire.ResolveResult, context.Context, context.CancelFunc, error) {
 	result, err := resolver.Resolve(ctx, request)
 	if err == nil || !m.activates(caller, server, environmentEndpoint, err) {
@@ -43,7 +38,7 @@ func (m *Machine) resolveActivating(caller, ctx context.Context, resolver *resol
 	activation := m.start(budget, activate, bootstrap.Selection{Server: *server})
 	if errors.Is(activation, bootstrap.ErrUpgradeInProgress) {
 		cancelBudget()
-		return wire.ResolveResult{}, ctx, func() {}, &ResolutionError{Status: UpgradeInProgress, Capability: capability, Contract: contract, LookedFor: lookedFor, Err: activation}
+		return wire.ResolveResult{}, ctx, func() {}, &Error{Status: UpgradeInProgress, Capability: capability, Contract: contract, LookedFor: lookedFor, Err: activation}
 	}
 	if activation != nil {
 		cancelBudget()

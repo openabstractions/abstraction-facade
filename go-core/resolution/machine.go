@@ -1,4 +1,4 @@
-package client
+package resolution
 
 import (
 	"context"
@@ -9,46 +9,47 @@ import (
 	"time"
 
 	"github.com/openabstractions/abstraction-facade/go-core/bootstrap"
-	"github.com/openabstractions/abstraction-facade/go-core/resolution"
-	wire "github.com/openabstractions/abstraction-facade/go/abstraction/facade"
+	wire "github.com/openabstractions/abstraction-facade/go-core/go/abstraction/facade"
 	"github.com/openabstractions/abstraction-identity/listen"
 )
 
-// Scope selects where a capability may execute.
-type Scope = wire.Scope
+// Machine binds versioned service contracts through the runtime resolver on
+// this machine. Service absence is reported by the requested capability.
+// Discovery performs no provider initialization. On Windows and Linux,
+// default discovery that finds an installation whose runtime endpoint is
+// absent starts that installation's runtime once (see
+// bootstrap.ActivateInstalled); with no installation, resolution fails with
+// runtime_unavailable.
+type Machine struct {
+	endpoint      string
+	server        *listen.ServerExpectation
+	unverified    bool
+	providerTrust ProviderTrust
+	// Private seam for isolated installation-selection fixtures.
+	selectInstalled func(context.Context) (bootstrap.Selection, error)
+	// Private seam for isolated activation fixtures.
+	activate func(context.Context, bootstrap.Selection) error
+	// started remembers a failed start of the installed runtime for every
+	// resolver of this Machine and its copies (machine_activation.go).
+	started *startMemory
+}
 
-const (
-	ScopeAny    = wire.ScopeAny
-	ScopeLocal  = wire.ScopeLocal
-	ScopeRemote = wire.ScopeRemote
-)
+// ServiceResolver binds one exact versioned contract. *Machine implements it;
+// a service package that adopts itself accepts any ServiceResolver.
+type ServiceResolver interface {
+	ResolveService(ctx context.Context, contract string, need Requirements) (Binding, error)
+}
 
-// ScopeValues returns the supported execution scopes.
-func ScopeValues() []Scope { return wire.ScopeValues() }
+// Discover selects registered installation evidence before contacting the resolver.
+// Unsupported installation proof is returned explicitly. No unverified fallback.
+// Resolve* methods query actual registrations and preserve typed refusals.
+func Discover() *Machine { return &Machine{started: &startMemory{}} }
 
 // Requirements are demands, never fallback preferences. The zero scope means any.
 type Requirements struct {
 	Guarantees []string
-	Scope      Scope
+	Scope      wire.Scope
 }
-
-// ResolutionError is a resolve call that produced no usable service; see
-// resolution.Error. Use errors.As to read its Status, capability, contract,
-// what was looked for and, through Unwrap, the selection or transport cause.
-type ResolutionError = resolution.Error
-
-// ResolutionErrorStatus says why resolution produced no usable service.
-type ResolutionErrorStatus = resolution.ErrorStatus
-
-const (
-	RuntimeUnavailable   = resolution.RuntimeUnavailable
-	InvalidResolution    = resolution.InvalidResolution
-	UnsupportedTransport = resolution.UnsupportedTransport
-)
-
-// New preserves endpoint-only compatibility for deliberately supplied providers.
-// Deprecated: use NewVerified, Discover, or explicitly named NewUnverified.
-func New(runtimeEndpoint string) *Machine { return NewUnverified(runtimeEndpoint) }
 
 // NewUnverified selects endpoint-only compatibility. It authenticates no server.
 // An empty endpoint uses the existing bootstrap location convention.
@@ -69,15 +70,10 @@ func NewVerified(runtimeEndpoint string, server listen.ServerExpectation) *Machi
 
 // WithProviderTrust returns a binding factory with independent provider policy.
 // The default verified profile expects providers hosted by the selected runtime.
-func (m *Machine) WithProviderTrust(policy resolution.ProviderTrust) *Machine {
+func (m *Machine) WithProviderTrust(policy ProviderTrust) *Machine {
 	copy := *m
 	copy.providerTrust = policy
 	return &copy
-}
-
-func (m *Machine) resolver(ctx context.Context) (*resolution.Client, error) {
-	resolver, _, _, _, err := m.resolverSelection(ctx)
-	return resolver, err
 }
 
 // resolverSelection also names what it looked for, so a failure can say it.
@@ -85,24 +81,24 @@ func (m *Machine) resolver(ctx context.Context) (*resolution.Client, error) {
 // came from ABSTRACTION_RUNTIME_ENDPOINT rather than its own registration;
 // resolveActivating treats that endpoint as explicit, like m.server and
 // m.unverified, and never activates on its absence.
-func (m *Machine) resolverSelection(ctx context.Context) (*resolution.Client, *listen.ServerExpectation, bool, string, error) {
+func (m *Machine) resolverSelection(ctx context.Context) (*Client, *listen.ServerExpectation, bool, string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, false, "", err
 	}
 	if m.server != nil {
-		return resolution.NewVerifiedClient(m.endpoint, 2*time.Second, *m.server), m.server, false, "the explicit endpoint " + m.endpoint, nil
+		return NewVerifiedClient(m.endpoint, 2*time.Second, *m.server), m.server, false, "the explicit endpoint " + m.endpoint, nil
 	}
 	if m.unverified {
 		endpoint := m.endpoint
 		if endpoint == "" {
 			var err error
-			endpoint, err = resolution.CheckedDefaultEndpoint()
+			endpoint, err = CheckedDefaultEndpoint()
 			if err != nil {
 				return nil, nil, false, "the installed runtime", err
 			}
-			return resolution.NewUnverifiedClient(endpoint, 2*time.Second), nil, false, "the installed runtime at " + endpoint, nil
+			return NewUnverifiedClient(endpoint, 2*time.Second), nil, false, "the installed runtime at " + endpoint, nil
 		}
-		return resolution.NewUnverifiedClient(endpoint, 2*time.Second), nil, false, "the explicit endpoint " + endpoint, nil
+		return NewUnverifiedClient(endpoint, 2*time.Second), nil, false, "the explicit endpoint " + endpoint, nil
 	}
 	selectInstalled := m.selectInstalled
 	if selectInstalled == nil {
@@ -112,17 +108,11 @@ func (m *Machine) resolverSelection(ctx context.Context) (*resolution.Client, *l
 	if err != nil {
 		return nil, nil, false, "the installed runtime", err
 	}
-	return resolution.NewVerifiedClient(selected.Endpoint, 2*time.Second, selected.Server), &selected.Server, selected.EndpointFromEnvironment, "the installed runtime at " + selected.Endpoint, nil
-}
-
-func (m *Machine) resolve(ctx context.Context, capability, contract string, need Requirements) (listen.FrameClient, error) {
-	endpoint, _, err := m.resolveReference(ctx, capability, contract, need)
-	return endpoint, err
+	return NewVerifiedClient(selected.Endpoint, 2*time.Second, selected.Server), &selected.Server, selected.EndpointFromEnvironment, "the installed runtime at " + selected.Endpoint, nil
 }
 
 // Binding is one resolved service: the transport a capability client calls
-// through, and the reference naming the provider that answered (CONTRACT.md
-// FAC-B4).
+// through, and the reference naming the provider that answered.
 type Binding struct {
 	transport listen.FrameClient
 	reference wire.ServiceReference
@@ -134,7 +124,7 @@ func (b Binding) Transport() listen.FrameClient { return b.transport }
 // Reference names the provider the runtime selected for this binding, with the
 // capability, contract, guarantees, scope, transport and endpoint it answered
 // with. It is read-only: each call returns an independent copy, and the
-// reference grants nothing (CONTRACT.md FAC-B4).
+// reference grants nothing.
 func (b Binding) Reference() wire.ServiceReference {
 	reference := b.reference
 	reference.Guarantees = slices.Clone(b.reference.Guarantees)
@@ -177,7 +167,7 @@ func (m *Machine) ResolveServiceOnMachine(caller context.Context, contract strin
 	defer cancel()
 	resolver, server, _, lookedFor, err := m.resolverSelection(ctx)
 	if err != nil {
-		return Binding{}, resolution.Unreachable(caller, err, capability, contract, lookedFor)
+		return Binding{}, Unreachable(caller, err, capability, contract, lookedFor)
 	}
 	if need.Scope == 0 {
 		need.Scope = wire.ScopeAny
@@ -185,12 +175,12 @@ func (m *Machine) ResolveServiceOnMachine(caller context.Context, contract strin
 	request := wire.ResolveRequest{Capability: capability, Contracts: []string{contract}, Guarantees: need.Guarantees, Scope: need.Scope}
 	result, err := resolver.ResolveOnMachine(ctx, request, bindingName)
 	if err != nil {
-		return Binding{}, resolution.Unreachable(caller, err, capability, contract, lookedFor)
+		return Binding{}, Unreachable(caller, err, capability, contract, lookedFor)
 	}
 	if result.Status != wire.ResolutionStatusResolved {
-		return Binding{}, &ResolutionError{Status: ResolutionErrorStatus(result.Status.String()), Capability: capability, Contract: contract, LookedFor: lookedFor}
+		return Binding{}, &Error{Status: ErrorStatus(result.Status.String()), Capability: capability, Contract: contract, LookedFor: lookedFor}
 	}
-	transport, err := resolution.BindLocal(ctx, *result.Reference, server, m.providerTrust)
+	transport, err := BindLocal(ctx, *result.Reference, server, m.providerTrust)
 	if err != nil {
 		return Binding{}, err
 	}
@@ -200,7 +190,7 @@ func (m *Machine) ResolveServiceOnMachine(caller context.Context, contract strin
 // resolveReference also returns the selected reference, for bindings whose
 // callers persist the selection for restart.
 //
-// Every outcome that yields no service is a *ResolutionError: no runtime
+// Every outcome that yields no service is a *Error: no runtime
 // selected or reached (RuntimeUnavailable), the resolver's refusal, an invalid
 // answer, or a reference this binding cannot use. The caller's cancellation,
 // and a context already done on entry, stay the context error.
@@ -212,7 +202,7 @@ func (m *Machine) resolveReference(caller context.Context, capability, contract 
 	defer cancel()
 	resolver, server, environmentEndpoint, lookedFor, err := m.resolverSelection(ctx)
 	if err != nil {
-		return listen.FrameClient{}, wire.ServiceReference{}, resolution.Unreachable(caller, err, capability, contract, lookedFor)
+		return listen.FrameClient{}, wire.ServiceReference{}, Unreachable(caller, err, capability, contract, lookedFor)
 	}
 
 	if need.Scope == 0 {
@@ -221,21 +211,21 @@ func (m *Machine) resolveReference(caller context.Context, capability, contract 
 	request := wire.ResolveRequest{Capability: capability, Contracts: []string{contract}, Guarantees: need.Guarantees, Scope: need.Scope}
 	result, ctx, cancelActivated, err := m.resolveActivating(caller, ctx, resolver, server, environmentEndpoint, request, capability, contract, lookedFor)
 	defer cancelActivated()
-	var activation *ResolutionError
+	var activation *Error
 	if errors.As(err, &activation) && activation.Status == UpgradeInProgress {
 		return listen.FrameClient{}, wire.ServiceReference{}, err
 	}
 	if err != nil {
-		return listen.FrameClient{}, wire.ServiceReference{}, resolution.Unreachable(caller, err, capability, contract, lookedFor)
+		return listen.FrameClient{}, wire.ServiceReference{}, Unreachable(caller, err, capability, contract, lookedFor)
 	}
 	if result.Status != wire.ResolutionStatusResolved {
-		return listen.FrameClient{}, wire.ServiceReference{}, &ResolutionError{Status: ResolutionErrorStatus(result.Status.String()), Capability: capability, Contract: contract, LookedFor: lookedFor}
+		return listen.FrameClient{}, wire.ServiceReference{}, &Error{Status: ErrorStatus(result.Status.String()), Capability: capability, Contract: contract, LookedFor: lookedFor}
 	}
-	if (result.Reference.Scope != wire.ScopeLocal && result.Reference.Scope != wire.ScopeRemote) || result.Reference.Transport != resolution.LocalTransport {
-		return listen.FrameClient{}, wire.ServiceReference{}, &ResolutionError{Status: UnsupportedTransport, Capability: capability, Contract: contract, LookedFor: lookedFor,
+	if (result.Reference.Scope != wire.ScopeLocal && result.Reference.Scope != wire.ScopeRemote) || result.Reference.Transport != LocalTransport {
+		return listen.FrameClient{}, wire.ServiceReference{}, &Error{Status: UnsupportedTransport, Capability: capability, Contract: contract, LookedFor: lookedFor,
 			Scope: result.Reference.Scope, Transport: result.Reference.Transport}
 	}
-	endpoint, err := resolution.BindLocal(ctx, *result.Reference, server, m.providerTrust)
+	endpoint, err := BindLocal(ctx, *result.Reference, server, m.providerTrust)
 	return endpoint, *result.Reference, err
 }
 
@@ -244,10 +234,41 @@ func (m *Machine) resolveReference(caller context.Context, capability, contract 
 // diagnostic. The endpoint is a platform endpoint path, and the connection
 // requires no particular server program; a registry binds the declared
 // program itself.
-func (m *Machine) DescribeEndpoint(ctx context.Context, endpoint string) (Description, error) {
+func (m *Machine) DescribeEndpoint(ctx context.Context, endpoint string) (wire.Description, error) {
 	if err := ctx.Err(); err != nil {
-		return Description{}, err
+		return wire.Description{}, err
 	}
 	transport := listen.FrameClient{Endpoint: endpoint, Timeout: 5 * time.Second, MaxFrame: 1 << 20}
 	return wire.NewEndpointClient(transport.WithContext(ctx)).Describe()
+}
+
+// RestoreBinding binds a saved reference without asking the resolver again.
+// The reference is authenticated as resolved discovery would authenticate it:
+// the Machine's installation expectation (Discover or NewVerified), or its
+// WithProviderTrust policy. A selection failure is the resolution error for
+// the reference's capability and contract.
+func (m *Machine) RestoreBinding(ctx context.Context, ref wire.ServiceReference) (Binding, error) {
+	_, server, _, lookedFor, err := m.resolverSelection(ctx)
+	if err != nil {
+		return Binding{}, Unreachable(ctx, err, ref.Capability, ref.Contract, lookedFor)
+	}
+	transport, err := BindLocal(ctx, ref, server, m.providerTrust)
+	if err != nil {
+		return Binding{}, err
+	}
+	return Binding{transport: transport, reference: ref}, nil
+}
+
+// RuntimeProgram is the program of the runtime this machine verifies: the
+// explicit server expectation, or the selected installation's. An unverified
+// machine names none and answers an error.
+func (m *Machine) RuntimeProgram(ctx context.Context) (string, error) {
+	_, server, _, _, err := m.resolverSelection(ctx)
+	if err != nil {
+		return "", err
+	}
+	if server == nil || server.Program == "" {
+		return "", errors.New("facade: an unverified runtime names no program")
+	}
+	return server.Program, nil
 }

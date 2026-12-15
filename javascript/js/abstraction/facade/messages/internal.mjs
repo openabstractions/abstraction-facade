@@ -144,6 +144,14 @@ export const UndeliveredReason = Object.freeze({
   ReceiverGone: "receiver_gone",
 });
 
+export const WakeBlocked = Object.freeze({
+  HelperUnsigned: "helper_unsigned",
+  HelperOtherPublisher: "helper_other_publisher",
+  HelperMissing: "helper_missing",
+  WakeFailed: "wake_failed",
+  WakeUnsupported: "wake_unsupported",
+});
+
 export const DeliveryObservationOutcome = Object.freeze({
   Observed: "observed",
   Unknown: "unknown",
@@ -197,6 +205,33 @@ export const ChatMode = Object.freeze({
   ReadOnly: "read_only",
   Default: "default",
   AcceptEdits: "accept_edits",
+});
+
+export const BoxChatOutcome = Object.freeze({
+  Answered: "answered",
+  NotConnected: "not_connected",
+  ConnectPending: "connect_pending",
+  Forbidden: "forbidden",
+  Unavailable: "unavailable",
+  Invalid: "invalid",
+});
+
+export const BoxChatsOutcome = Object.freeze({
+  Page: "page",
+  Forbidden: "forbidden",
+  Unavailable: "unavailable",
+  Invalid: "invalid",
+  Exhausted: "exhausted",
+  Unknown: "unknown",
+});
+
+export const WakeOutcome = Object.freeze({
+  Accepted: "accepted",
+  Unsupported: "unsupported",
+  NotFound: "not_found",
+  Unavailable: "unavailable",
+  Invalid: "invalid",
+  Forbidden: "forbidden",
 });
 
 export const ServiceErrorCode = Object.freeze({
@@ -583,6 +618,9 @@ function writeSendResult(out, v, depth) {
   if (v.loopReplies < 0n || v.loopReplies > 1000n) throw new Refusal("bad_value",0);
     if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw new Refusal("bad_enum",0); }
+    if (v.wakeBlocked !== null) {
+    if (typeof v.wakeBlocked !== "string") throw new Refusal("wrong_type",0);
+    }
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -674,6 +712,14 @@ function writeSendResult(out, v, depth) {
     esc(out, "loop_replies");
     out.ascii(": ");
     num(out, v.loopReplies);
+  }
+  if (v.wakeBlocked !== undefined && v.wakeBlocked !== null) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "wake_blocked");
+    out.ascii(": ");
+    esc(out, v.wakeBlocked);
   }
   out.byte(0x0a);
   pad(out, depth);
@@ -1096,6 +1142,9 @@ function writeInbox(out, v, depth) {
     if (typeof v.reach !== "string") throw new Refusal("wrong_type",0);
     if (v.reach !== "open" && v.reach !== "queued" && v.reach !== "starts_on_question") { throw new Refusal("bad_enum",0); }
     }
+    if (v.wakeBlocked !== null) {
+    if (typeof v.wakeBlocked !== "string") throw new Refusal("wrong_type",0);
+    }
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -1163,6 +1212,22 @@ function writeInbox(out, v, depth) {
     esc(out, "hints");
     out.ascii(": ");
     strs(out, v.hints, depth + 1);
+  }
+  if (v.lastExchangedUnixMs !== 0n) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "last_exchanged_unix_ms");
+    out.ascii(": ");
+    num(out, v.lastExchangedUnixMs);
+  }
+  if (v.wakeBlocked !== undefined && v.wakeBlocked !== null) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "wake_blocked");
+    out.ascii(": ");
+    esc(out, v.wakeBlocked);
   }
   out.byte(0x0a);
   pad(out, depth);
@@ -1778,6 +1843,187 @@ function writePage(out, v, depth) {
     out.ascii(": ");
     esc(out, v.oldestWake);
   }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeBoxChatCall(out, v, depth) {
+  { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.helper).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  if (!/^[A-Za-z0-9_.-]*$/.test(v.helper)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.tool).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  if (!/^[A-Za-z0-9_.-]*$/.test(v.tool)) throw new Refusal("bad_value",0);
+  { const n = (typeof v.arguments === "string" ? ENC.encode(v.arguments).length : v.arguments.length); if (n < 2 || n > 262144) throw new Refusal("bad_value",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "chat_id");
+  out.ascii(": ");
+  esc(out, v.chatId);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "helper");
+  out.ascii(": ");
+  esc(out, v.helper);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "tool");
+  out.ascii(": ");
+  esc(out, v.tool);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "arguments");
+  out.ascii(": ");
+  raw(out, v.arguments, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeBoxChatReply(out, v, depth) {
+  { const n = (typeof v.result === "string" ? ENC.encode(v.result).length : v.result.length); if (n < 2 || n > 983040) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.message).length; if (n > 1024) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.message)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.helper).length; if (n !== 0 && (n < 1 || n > 64)) throw new Refusal("bad_value",0); }
+  if (!/^[A-Za-z0-9_.-]*$/.test(v.helper)) throw new Refusal("bad_value",0);
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "answered" && v.outcome !== "not_connected" && v.outcome !== "connect_pending" && v.outcome !== "forbidden" && v.outcome !== "unavailable" && v.outcome !== "invalid") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "result");
+  out.ascii(": ");
+  raw(out, v.result, depth + 1);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "message");
+  out.ascii(": ");
+  esc(out, v.message);
+  if (v.helper !== "") {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "helper");
+    out.ascii(": ");
+    esc(out, v.helper);
+  }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeBoxChat(out, v, depth) {
+  { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.title).length; if (n > 256) throw new Refusal("bad_value",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "chat_id");
+  out.ascii(": ");
+  esc(out, v.chatId);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "title");
+  out.ascii(": ");
+  esc(out, v.title);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeBoxChatsResult(out, v, depth) {
+  if (v.retained < 0n || v.retained > 512n) throw new Refusal("bad_value",0);
+  if (v.retired < 0n || v.retired > 512n) throw new Refusal("bad_value",0);
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "page" && v.outcome !== "forbidden" && v.outcome !== "unavailable" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unknown") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "retained");
+  out.ascii(": ");
+  num(out, v.retained);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "retired");
+  out.ascii(": ");
+  num(out, v.retired);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeWakeRequest(out, v, depth) {
+  { const n = ENC.encode(v.context).length; if (n < 1 || n > 64) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.context)) throw new Refusal("bad_value",0);
+  { const n = ENC.encode(v.pointer).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.pointer)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "context");
+  out.ascii(": ");
+  esc(out, v.context);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "pointer");
+  out.ascii(": ");
+  esc(out, v.pointer);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "chat");
+  out.ascii(": ");
+  writeChatBinding(out, v.chat, depth + 1);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "limit_host_tools");
+  out.ascii(": ");
+  out.ascii(v.limitHostTools ? "true" : "false");
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeWakeResult(out, v, depth) {
+  { const n = ENC.encode(v.reason).length; if (n > 64) throw new Refusal("bad_value",0); }
+  if (/[^a-z0-9_.:-]/.test(v.reason)) throw new Refusal("bad_value",0);
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "accepted" && v.outcome !== "unsupported" && v.outcome !== "not_found" && v.outcome !== "unavailable" && v.outcome !== "invalid" && v.outcome !== "forbidden") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "reason");
+  out.ascii(": ");
+  esc(out, v.reason);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -2493,6 +2739,65 @@ function writeOAMessagesPersonTurnArguments(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOABoxChatsOpenArguments(out, v, depth) {
+  { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "chat_id");
+  out.ascii(": ");
+  esc(out, v.chatId);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOABoxChatsRetainChatsArguments(out, v, depth) {
+  { const n = v.chats.length; if (n > 512) throw new Refusal("bad_value",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "chats");
+  out.ascii(": ");
+  writeList(out, v.chats, depth + 1, writeBoxChat);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "complete");
+  out.ascii(": ");
+  out.ascii(v.complete ? "true" : "false");
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOABoxChatsCallToolArguments(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "call");
+  out.ascii(": ");
+  writeBoxChatCall(out, v.call, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOABoxChatsCloseArguments(out, v, depth) {
+  { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "chat_id");
+  out.ascii(": ");
+  esc(out, v.chatId);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOAServiceFrame(out, v, depth) {
   if (v.timeoutMs !== undefined && (typeof v.timeoutMs !== "bigint")) throw new Refusal("wrong_type", 0);
   if (v.timeoutMs !== undefined && v.timeoutMs !== null && (v.timeoutMs < -9223372036854775808n || v.timeoutMs > 9223372036854775807n)) throw new Refusal("number_spelling", 0);
@@ -2798,6 +3103,54 @@ function writeOAMessagesPersonTurnResult(out, v, depth) {
   esc(out, "value");
   out.ascii(": ");
   writeTurnWakeResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOABoxChatsOpenResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeBoxChatReply(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOABoxChatsRetainChatsResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeBoxChatsResult(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOABoxChatsCallToolResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeBoxChatReply(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOABoxChatsCloseResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeBoxChatReply(out, v.value, depth + 1);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -3328,7 +3681,7 @@ export function newChatSendRequest() {
 // configured display threshold for forbidden with reason loop and is absent on
 // other results.
 export function newSendResult() {
-  return { outcome: "", messageId: "", contextId: "", receiverWatching: false, awaitingPermission: false, retryAfterMs: 0n, reference: null, reason: "", refused: false, refusal: null, context: "", chatTitle: "", loopReplies: 0n };
+  return { outcome: "", messageId: "", contextId: "", receiverWatching: false, awaitingPermission: false, retryAfterMs: 0n, reference: null, reason: "", refused: false, refusal: null, context: "", chatTitle: "", loopReplies: 0n, wakeBlocked: null };
 }
 
 // receiver is an exact registered app:<name>, never a friendly alias. Absent
@@ -3434,13 +3787,16 @@ export function newChatInboxChange() {
 // inbox; queued has no live inbox and messages wait until the session opens it;
 // starts_on_question has no live inbox and a question starts or wakes the
 // session. watching keeps its meaning. reach grants no authority and proves no
-// delivery. hints appear only on conflict/ambiguous_receiver choices:
-// last_exchanged marks the chat that last sent a message to, or received one
-// from, the sending chat; last_typed marks the chat the person last typed in,
-// only when that signal is established. At most one row carries each hint.
-// Hints are shown, never acted on.
+// delivery. hints appear only on conflict/ambiguous_receiver and
+// invalid/chat_required choices: last_exchanged marks the chat that last sent a
+// message to, or received one from, the sending chat; last_typed marks the chat
+// the person last typed in, only when that signal is established. At most one
+// row carries each hint. Hints are shown, never acted on.
+// last_exchanged_unix_ms is when this chat last exchanged a message with the
+// calling chat; it is display data, absent when they never exchanged one, and a
+// send still names its chat.
 export function newInbox() {
-  return { program: "", context: "", status: "", revision: "", watching: false, lastSeenUnixMs: 0n, reach: null, chatTitle: "", mine: undefined, hints: [] };
+  return { program: "", context: "", status: "", revision: "", watching: false, lastSeenUnixMs: 0n, reach: null, chatTitle: "", mine: undefined, hints: [], lastExchangedUnixMs: 0n, wakeBlocked: null };
 }
 
 // Registered agent application the kept local caller may ask the person to
@@ -3497,18 +3853,22 @@ export function newLoopEditResult() {
 // semantic row fields and runtime epoch; foreign or changed semantic snapshot
 // is gap. last_seen_unix_ms is observation telemetry excluded from snapshot
 // identity; returned rows carry fresh observed last_seen_unix_ms. Rights outage
-// returns unavailable with no partial page. A local listing returns the
-// caller's own rows and the chats the caller has a thread with; every other
-// reachable chat is counted per program in other_chats on the first page, with
-// no title or context.
+// returns unavailable with no partial page. A local listing returns every chat
+// of the programs the caller may message, by program, title and context, each
+// with last_exchanged_unix_ms when it exchanged a message with the caller.
+// other_chats stays empty on a local listing.
 export function newInboxPage() {
   return { outcome: "", cursor: "", inboxes: [], reason: "", needsPermission: [], otherChats: [] };
 }
 
 // delivery, undelivered and count occur only on the sender outgoing delivery
-// events. delivered proves the receiving inbox acknowledged its body page,
-// never processing. undelivered is terminal non-delivery with a display reason;
-// count is the number of outcomes represented. Local message_id identifies the
+// events. When the person allows a held send, the sender gets one queued event,
+// without notify_delivered; every other success event needs notify_delivered.
+// That queued event and every undelivered event wake the sender's chat as an
+// incoming note does; their text is OA's own and carries no peer text.
+// delivered proves the receiving inbox acknowledged its body page, never
+// processing. undelivered is terminal non-delivery with a display reason; count
+// is the number of outcomes represented. Local message_id identifies the
 // original acceptance; paired reference qualifies it with the owner peer.
 // Delivery is independent of a question TaskState. Sanitized untrusted
 // assistant-audience metadata. Contains no body or acknowledgment authority.
@@ -3572,6 +3932,52 @@ export function newPage() {
   return { outcome: "", cursor: "", revision: "", messages: [], headers: [], pendingUntilUnixMs: 0n, replyUntilUnixMs: 0n, wake: "", unread: undefined, pendingQuestions: undefined, oldestUnreadUnixMs: undefined, newestUnreadUnixMs: undefined, awaitedReplies: undefined, oldestWake: "" };
 }
 
+// One messages tool call from a chat the box already opened. chat_id is the
+// host program's chat. helper names the helper instance Open started for that
+// chat; a call aimed at a helper that has since ended is refused. It grants
+// nothing. arguments is the tool's JSON object.
+export function newBoxChatCall() {
+  return { chatId: "", helper: "", tool: "", arguments: "" };
+}
+
+// An answered Open sets helper, the name of the helper instance it started for
+// the chat. An answered CallTool holds the helper's MCP tool result in result.
+// Other outcomes and operations hold {} and no helper.
+export function newBoxChatReply() {
+  return { outcome: "", result: "", message: "", helper: "" };
+}
+
+// One host chat in the box's roster, with its untrusted display title.
+export function newBoxChat() {
+  return { chatId: "", title: "" };
+}
+
+// page reports the box's roster size and the number of chats this call retired.
+// unknown: retirement settlement is pending; the same call may be repeated.
+export function newBoxChatsResult() {
+  return { outcome: "", retained: 0n, retired: 0n };
+}
+
+// A message waits in a chat that is not reading its mailbox. context is the
+// chat's mailbox, the context InboxOpenChat returned; it decides which chat is
+// meant. pointer is the wake key of that message in that chat, the value
+// TurnWake takes as wake. The integration starts the new turn so that its first
+// messages call is TurnWake with it, which marks the turn as woken, and the
+// turn then reads the message. chat is the chat as the agent program last
+// reported it through InboxOpenChat, given so the integration can find and
+// resume that chat; it is data, and no field of it names a program, argument or
+// permission. limit_host_tools true: the turn must run with the agent program's
+// own tools limited to reading and replying until the person allows more
+// through RequestFullTools.
+export function newWakeRequest() {
+  return { context: "", pointer: "", chat: newChatBinding(), limitHostTools: false };
+}
+
+// reason is one of the words its outcome lists, or empty.
+export function newWakeResult() {
+  return { outcome: "", reason: "" };
+}
+
 // The one refusal record every OA service carries beside a refusing outcome
 // (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
 // rights, credentials, license, terms, identity or os. decision is denied for
@@ -3581,9 +3987,10 @@ export function newPage() {
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 export function newEndpointRefusalDetail() {
   return { source: "", decision: "", ask: "", action: "", question: "", credential: "", retryAfterMs: 0n };
 }
@@ -3698,6 +4105,22 @@ function newOAMessagesPersonTurnArguments() {
   return { instance: "", sourceContext: "" };
 }
 
+function newOABoxChatsOpenArguments() {
+  return { chatId: "" };
+}
+
+function newOABoxChatsRetainChatsArguments() {
+  return { chats: [], complete: false };
+}
+
+function newOABoxChatsCallToolArguments() {
+  return { call: newBoxChatCall() };
+}
+
+function newOABoxChatsCloseArguments() {
+  return { chatId: "" };
+}
+
 function newOAServiceFrame() {
   return { version: 0, service: "", method: "", arguments: "", timeoutMs: undefined };
 }
@@ -3780,6 +4203,22 @@ function newOAMessagesTurnWakeResult() {
 
 function newOAMessagesPersonTurnResult() {
   return { value: newTurnWakeResult() };
+}
+
+function newOABoxChatsOpenResult() {
+  return { value: newBoxChatReply() };
+}
+
+function newOABoxChatsRetainChatsResult() {
+  return { value: newBoxChatsResult() };
+}
+
+function newOABoxChatsCallToolResult() {
+  return { value: newBoxChatReply() };
+}
+
+function newOABoxChatsCloseResult() {
+  return { value: newBoxChatReply() };
 }
 
 function readObserveDeliveryResult(r) {
@@ -4248,6 +4687,10 @@ function readSendResult(r) {
         if (seen & 4096) throw r.refuse("duplicate_field");
         seen |= 4096;
         v.loopReplies = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else if (key === "wake_blocked") {
+        if (seen & 8192) throw r.refuse("duplicate_field");
+        seen |= 8192;
+        v.wakeBlocked = r.string();
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -4870,6 +5313,14 @@ function readInbox(r) {
         if (seen & 512) throw r.refuse("duplicate_field");
         seen |= 512;
         v.hints = r.strList();
+      } else if (key === "last_exchanged_unix_ms") {
+        if (seen & 1024) throw r.refuse("duplicate_field");
+        seen |= 1024;
+        v.lastExchangedUnixMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else if (key === "wake_blocked") {
+        if (seen & 2048) throw r.refuse("duplicate_field");
+        seen |= 2048;
+        v.wakeBlocked = r.string();
       } else {
         if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
         unknownKeys.add(key);
@@ -5621,6 +6072,303 @@ function readPage(r) {
   { const n = ENC.encode(v.oldestWake).length; if (n !== 0 && (n < 1 || n > 128)) throw r.refuse("bad_value"); }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(v.oldestWake)) throw r.refuse("bad_value");
     if (v.outcome !== "sent" && v.outcome !== "opened" && v.outcome !== "held" && v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "conflict" && v.outcome !== "forbidden" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unavailable" && v.outcome !== "unknown" && v.outcome !== "ended") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readBoxChatCall(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newBoxChatCall();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "chat_id") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.chatId = r.string();
+      } else if (key === "helper") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.helper = r.string();
+      } else if (key === "tool") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.tool = r.string();
+      } else if (key === "arguments") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.arguments = r.rawValue();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 15) >>> 0) !== 15) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.helper).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  if (!/^[A-Za-z0-9_.-]*$/.test(v.helper)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.tool).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  if (!/^[A-Za-z0-9_.-]*$/.test(v.tool)) throw r.refuse("bad_value");
+  { const n = (typeof v.arguments === "string" ? ENC.encode(v.arguments).length : v.arguments.length); if (n < 2 || n > 262144) throw r.refuse("bad_value"); }
+  return v;
+}
+
+function readBoxChatReply(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newBoxChatReply();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "result") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.result = r.rawValue();
+      } else if (key === "message") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.message = r.string();
+      } else if (key === "helper") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.helper = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = (typeof v.result === "string" ? ENC.encode(v.result).length : v.result.length); if (n < 2 || n > 983040) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.message).length; if (n > 1024) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.message)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.helper).length; if (n !== 0 && (n < 1 || n > 64)) throw r.refuse("bad_value"); }
+  if (!/^[A-Za-z0-9_.-]*$/.test(v.helper)) throw r.refuse("bad_value");
+    if (v.outcome !== "answered" && v.outcome !== "not_connected" && v.outcome !== "connect_pending" && v.outcome !== "forbidden" && v.outcome !== "unavailable" && v.outcome !== "invalid") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readBoxChat(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newBoxChat();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "chat_id") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.chatId = r.string();
+      } else if (key === "title") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.title = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.title).length; if (n > 256) throw r.refuse("bad_value"); }
+  return v;
+}
+
+function readBoxChatsResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newBoxChatsResult();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "retained") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.retained = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else if (key === "retired") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.retired = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  if (v.retained < 0n || v.retained > 512n) throw r.refuse("bad_value");
+  if (v.retired < 0n || v.retired > 512n) throw r.refuse("bad_value");
+    if (v.outcome !== "page" && v.outcome !== "forbidden" && v.outcome !== "unavailable" && v.outcome !== "invalid" && v.outcome !== "exhausted" && v.outcome !== "unknown") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readWakeRequest(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newWakeRequest();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "context") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.context = r.string();
+      } else if (key === "pointer") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.pointer = r.string();
+      } else if (key === "chat") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.chat = readChatBinding(r);
+      } else if (key === "limit_host_tools") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.limitHostTools = r.boolean();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 15) >>> 0) !== 15) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.context).length; if (n < 1 || n > 64) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.context)) throw r.refuse("bad_value");
+  { const n = ENC.encode(v.pointer).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.pointer)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readWakeResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newWakeResult();
+  let seen = 0;
+  r.ws();
+  const unknownKeys = new Set();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "reason") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.reason = r.string();
+      } else {
+        if (unknownKeys.has(key)) throw r.refuse("duplicate_key");
+        unknownKeys.add(key);
+        r.skipValue();
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.reason).length; if (n > 64) throw r.refuse("bad_value"); }
+  if (/[^a-z0-9_.:-]/.test(v.reason)) throw r.refuse("bad_value");
+    if (v.outcome !== "accepted" && v.outcome !== "unsupported" && v.outcome !== "not_found" && v.outcome !== "unavailable" && v.outcome !== "invalid" && v.outcome !== "forbidden") { throw r.refuse("bad_enum"); }
   return v;
 }
 
@@ -6743,6 +7491,155 @@ function readOAMessagesPersonTurnArguments(r) {
   return v;
 }
 
+function readOABoxChatsOpenArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOABoxChatsOpenArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "chat_id") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.chatId = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw r.refuse("bad_value");
+  return v;
+}
+
+function readOABoxChatsRetainChatsArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOABoxChatsRetainChatsArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "chats") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.chats = readList(r, readBoxChat);
+      } else if (key === "complete") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.complete = r.boolean();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = v.chats.length; if (n > 512) throw r.refuse("bad_value"); }
+  return v;
+}
+
+function readOABoxChatsCallToolArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOABoxChatsCallToolArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "call") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.call = readBoxChatCall(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOABoxChatsCloseArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOABoxChatsCloseArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "chat_id") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.chatId = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.chatId).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.chatId)) throw r.refuse("bad_value");
+  return v;
+}
+
 function readOAServiceFrame(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -7514,6 +8411,146 @@ function readOAMessagesPersonTurnResult(r) {
   return v;
 }
 
+function readOABoxChatsOpenResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOABoxChatsOpenResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readBoxChatReply(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOABoxChatsRetainChatsResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOABoxChatsRetainChatsResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readBoxChatsResult(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOABoxChatsCallToolResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOABoxChatsCallToolResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readBoxChatReply(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOABoxChatsCloseResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOABoxChatsCloseResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readBoxChatReply(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
 export function decode(data) {
   const r = new Reader(data);
   r.ws();
@@ -7554,6 +8591,12 @@ const JSON_RECORDS = Object.freeze({
   Header: [writeHeader, readHeader],
   Message: [writeMessage, readMessage],
   Page: [writePage, readPage],
+  BoxChatCall: [writeBoxChatCall, readBoxChatCall],
+  BoxChatReply: [writeBoxChatReply, readBoxChatReply],
+  BoxChat: [writeBoxChat, readBoxChat],
+  BoxChatsResult: [writeBoxChatsResult, readBoxChatsResult],
+  WakeRequest: [writeWakeRequest, readWakeRequest],
+  WakeResult: [writeWakeResult, readWakeResult],
   EndpointRefusalDetail: [writeEndpointRefusalDetail, readEndpointRefusalDetail],
   EndpointProducerCheck: [writeEndpointProducerCheck, readEndpointProducerCheck],
   EndpointServiceState: [writeEndpointServiceState, readEndpointServiceState],
@@ -7653,7 +8696,7 @@ _serviceRecords["MessageRef"] = [["ownerPeerKey","string","never"],["messageId",
 _serviceRecords["InboxQuery"] = [["cursor","string","never"],["peerKey","string","zero"],["pairingEpoch","string","zero"],["receiver","string","zero"],];
 _serviceRecords["SendRequest"] = [["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["body","string","never"],["idempotencyKey","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["withdraw","string","zero"],["answerByUnixMs","i64","zero"],["peerKey","string","zero"],["origin","OriginClaim","absent"],["replyReference","MessageRef","absent"],["withdrawReference","MessageRef","absent"],["pairingEpoch","string","zero"],["notifyDelivered","bool","absent"],];
 _serviceRecords["ChatSendRequest"] = [["request","SendRequest","never"],["returnContext","string","never"],];
-_serviceRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],];
+_serviceRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],["wakeBlocked","string","absent"],];
 _serviceRecords["PrepareRequest"] = [["receiver","string","never"],["body","string","never"],["context","string","zero"],["kind","string","absent"],["subject","string","zero"],["ttlMs","i64","zero"],["answerWithinMs","i64","zero"],["contextTitle","string","zero"],];
 _serviceRecords["PrepareResult"] = [["outcome","string","never"],["sendRequest","SendRequest","absent"],["reason","string","zero"],["choices","list<Inbox>","zero"],["chatTitle","string","zero"],];
 _serviceRecords["StopResult"] = [["outcome","string","never"],["reason","string","zero"],];
@@ -7664,7 +8707,7 @@ _serviceRecords["ChatLaunch"] = [["session","string","never"],["origin","string"
 _serviceRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
 _serviceRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
 _serviceRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
-_serviceRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],];
+_serviceRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],["lastExchangedUnixMs","i64","zero"],["wakeBlocked","string","absent"],];
 _serviceRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
 _serviceRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
 _serviceRecords["LoopStop"] = [["conversation","string","never"],["id","string","never"],["stoppedAtUnixMs","i64","never"],];
@@ -7676,6 +8719,12 @@ _serviceRecords["InboxPage"] = [["outcome","string","never"],["cursor","string",
 _serviceRecords["Header"] = [["messageId","string","never"],["from","string","never"],["fromContext","string","never"],["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["contextId","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["answerByUnixMs","i64","zero"],["taskState","string","absent"],["refused","bool","never"],["reference","MessageRef","absent"],["remoteOrigin","RemoteOrigin","absent"],["replyReference","MessageRef","absent"],["delivery","string","absent"],["undelivered","string","absent"],["count","i64","absent"],];
 _serviceRecords["Message"] = [["header","Header","never"],["idempotencyKey","string","never"],["body","string","never"],];
 _serviceRecords["Page"] = [["outcome","string","never"],["cursor","string","never"],["revision","string","never"],["messages","list<Message>","never"],["headers","list<Header>","never"],["pendingUntilUnixMs","i64","zero"],["replyUntilUnixMs","i64","zero"],["wake","string","zero"],["unread","i64","absent"],["pendingQuestions","i64","absent"],["oldestUnreadUnixMs","i64","absent"],["newestUnreadUnixMs","i64","absent"],["awaitedReplies","i64","absent"],["oldestWake","string","zero"],];
+_serviceRecords["BoxChatCall"] = [["chatId","string","never"],["helper","string","never"],["tool","string","never"],["arguments","json","never"],];
+_serviceRecords["BoxChatReply"] = [["outcome","string","never"],["result","json","never"],["message","string","never"],["helper","string","zero"],];
+_serviceRecords["BoxChat"] = [["chatId","string","never"],["title","string","never"],];
+_serviceRecords["BoxChatsResult"] = [["outcome","string","never"],["retained","i64","never"],["retired","i64","never"],];
+_serviceRecords["WakeRequest"] = [["context","string","never"],["pointer","string","never"],["chat","ChatBinding","never"],["limitHostTools","bool","never"],];
+_serviceRecords["WakeResult"] = [["outcome","string","never"],["reason","string","never"],];
 _serviceRecords["EndpointRefusalDetail"] = [["source","string","never"],["decision","string","never"],["ask","string","never"],["action","string","absent"],["question","string","absent"],["credential","string","absent"],["retryAfterMs","i64","zero"],];
 _serviceRecords["EndpointProducerCheck"] = [["kind","string","never"],["copy","string","never"],["state","string","never"],["reason","string","never"],["checked","string","never"],];
 _serviceRecords["EndpointServiceState"] = [["service","string","never"],["readiness","string","never"],["reason","string","never"],["guarantees","list<string>","never"],["capabilities","map<string,string>","never"],["definitionHash","string","never"],];
@@ -7699,6 +8748,10 @@ _serviceRecords["OAMessagesStopForPersonArguments"] = [["messageId","string","ne
 _serviceRecords["OAMessagesRequestFullToolsArguments"] = [["instance","string","never"],["sourceContext","string","never"],["request","FullToolsRequest","never"],];
 _serviceRecords["OAMessagesTurnWakeArguments"] = [["instance","string","never"],["sourceContext","string","never"],["wake","string","never"],];
 _serviceRecords["OAMessagesPersonTurnArguments"] = [["instance","string","never"],["sourceContext","string","never"],];
+_serviceRecords["OABoxChatsOpenArguments"] = [["chatId","string","never"],];
+_serviceRecords["OABoxChatsRetainChatsArguments"] = [["chats","list<BoxChat>","never"],["complete","bool","never"],];
+_serviceRecords["OABoxChatsCallToolArguments"] = [["call","BoxChatCall","never"],];
+_serviceRecords["OABoxChatsCloseArguments"] = [["chatId","string","never"],];
 _serviceRecords["OAServiceFrame"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["arguments","json","never"],["timeoutMs","i64","absent"],];
 _serviceRecords["OAServiceReply"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["ok","bool","never"],["payload","json","never"],];
 _serviceRecords["OAServiceError"] = [["code","string","never"],["message","string","never"],];
@@ -7720,6 +8773,10 @@ _serviceRecords["OAMessagesStopForPersonResult"] = [["value","StopResult","never
 _serviceRecords["OAMessagesRequestFullToolsResult"] = [["value","FullToolsResult","never"],];
 _serviceRecords["OAMessagesTurnWakeResult"] = [["value","TurnWakeResult","never"],];
 _serviceRecords["OAMessagesPersonTurnResult"] = [["value","TurnWakeResult","never"],];
+_serviceRecords["OABoxChatsOpenResult"] = [["value","BoxChatReply","never"],];
+_serviceRecords["OABoxChatsRetainChatsResult"] = [["value","BoxChatsResult","never"],];
+_serviceRecords["OABoxChatsCallToolResult"] = [["value","BoxChatReply","never"],];
+_serviceRecords["OABoxChatsCloseResult"] = [["value","BoxChatReply","never"],];
 
 function _serviceRequest(service, method, argumentsBytes, timeoutMs) {
   return _serviceEncode(writeOAServiceFrame, {
@@ -8055,6 +9112,64 @@ export class MessagesClient {
 }
 export const MessagesService = Object.freeze({wireName:"abstraction.facade/messages@1",Client:MessagesClient});
 
+export class BoxChatsClient {
+  constructor(transport) { this._transport = transport; }
+
+  async open(chatId) {
+    const _args = newOABoxChatsOpenArguments();
+    _args.chatId = chatId;
+    _serviceCheck("OABoxChatsOpenArguments", _args);
+    const _payload = _serviceEncode(writeOABoxChatsOpenArguments, _args, 1);
+    _serviceDecode(readOABoxChatsOpenArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/box-chats@1", "Open", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/box-chats@1", "Open", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/box-chats@1", "Open");
+    const _result = _serviceDecode(readOABoxChatsOpenResult, _reply, 1);
+    return _result.value;
+  }
+
+  async retainChats(chats, complete) {
+    const _args = newOABoxChatsRetainChatsArguments();
+    _args.chats = chats;
+    _args.complete = complete;
+    _serviceCheck("OABoxChatsRetainChatsArguments", _args);
+    const _payload = _serviceEncode(writeOABoxChatsRetainChatsArguments, _args, 1);
+    _serviceDecode(readOABoxChatsRetainChatsArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/box-chats@1", "RetainChats", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/box-chats@1", "RetainChats", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/box-chats@1", "RetainChats");
+    const _result = _serviceDecode(readOABoxChatsRetainChatsResult, _reply, 1);
+    return _result.value;
+  }
+
+  async callTool(call) {
+    const _args = newOABoxChatsCallToolArguments();
+    _args.call = call;
+    _serviceCheck("OABoxChatsCallToolArguments", _args);
+    const _payload = _serviceEncode(writeOABoxChatsCallToolArguments, _args, 1);
+    _serviceDecode(readOABoxChatsCallToolArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/box-chats@1", "CallTool", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/box-chats@1", "CallTool", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/box-chats@1", "CallTool");
+    const _result = _serviceDecode(readOABoxChatsCallToolResult, _reply, 1);
+    return _result.value;
+  }
+
+  async close(chatId) {
+    const _args = newOABoxChatsCloseArguments();
+    _args.chatId = chatId;
+    _serviceCheck("OABoxChatsCloseArguments", _args);
+    const _payload = _serviceEncode(writeOABoxChatsCloseArguments, _args, 1);
+    _serviceDecode(readOABoxChatsCloseArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.facade/box-chats@1", "Close", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.facade/box-chats@1", "Close", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.facade/box-chats@1", "Close");
+    const _result = _serviceDecode(readOABoxChatsCloseResult, _reply, 1);
+    return _result.value;
+  }
+}
+export const BoxChatsService = Object.freeze({wireName:"abstraction.facade/box-chats@1",Client:BoxChatsClient});
+
 /** A fresh key for the keyed methods of abstraction.facade/messages@1: 32 base64url characters from 24 random bytes. Keep the key to retry the same request; a new operation needs a new key. */
 export function newIdempotencyKey() {
   const nonce = globalThis.crypto.getRandomValues(new Uint8Array(24));
@@ -8069,6 +9184,15 @@ export async function resolveMessages(machine, options = {}) {
   const {guarantees = [], scope = 'any'} = options;
   const binding = await machine.resolveService(messagesContract, {guarantees, scope, waitMs: 30000});
   return new MessagesClient(binding);
+}
+
+/** The contract identity resolveBoxChats requests. */
+export const boxChatsContract = "abstraction.facade/box-chats@1";
+/** Bind abstraction.facade/box-chats@1 through a facade Machine. The runtime's box chats listener, at the endpoint a box's guest data names as {oa.box_chats.endpoint}. */
+export async function resolveBoxChats(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(boxChatsContract, {guarantees, scope});
+  return new BoxChatsClient(binding);
 }
 
 function newOAImported0() { return dependencyRights.newRefusalDetail(); }
@@ -8115,7 +9239,7 @@ _namedRecords["MessageRef"] = [["ownerPeerKey","string","never"],["messageId","s
 _namedRecords["InboxQuery"] = [["cursor","string","never"],["peerKey","string","zero"],["pairingEpoch","string","zero"],["receiver","string","zero"],];
 _namedRecords["SendRequest"] = [["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["body","string","never"],["idempotencyKey","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["withdraw","string","zero"],["answerByUnixMs","i64","zero"],["peerKey","string","zero"],["origin","OriginClaim","absent"],["replyReference","MessageRef","absent"],["withdrawReference","MessageRef","absent"],["pairingEpoch","string","zero"],["notifyDelivered","bool","absent"],];
 _namedRecords["ChatSendRequest"] = [["request","SendRequest","never"],["returnContext","string","never"],];
-_namedRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],];
+_namedRecords["SendResult"] = [["outcome","string","never"],["messageId","string","never"],["contextId","string","never"],["receiverWatching","bool","never"],["awaitingPermission","bool","never"],["retryAfterMs","i64","never"],["reference","MessageRef","absent"],["reason","string","zero"],["refused","bool","zero"],["refusal","OAImported0","absent"],["context","string","zero"],["chatTitle","string","zero"],["loopReplies","i64","zero"],["wakeBlocked","string","absent"],];
 _namedRecords["PrepareRequest"] = [["receiver","string","never"],["body","string","never"],["context","string","zero"],["kind","string","absent"],["subject","string","zero"],["ttlMs","i64","zero"],["answerWithinMs","i64","zero"],["contextTitle","string","zero"],];
 _namedRecords["PrepareResult"] = [["outcome","string","never"],["sendRequest","SendRequest","absent"],["reason","string","zero"],["choices","list<Inbox>","zero"],["chatTitle","string","zero"],];
 _namedRecords["StopResult"] = [["outcome","string","never"],["reason","string","zero"],];
@@ -8126,7 +9250,7 @@ _namedRecords["ChatLaunch"] = [["session","string","never"],["origin","string","
 _namedRecords["ChatBinding"] = [["chatId","string","never"],["chatTitle","string","zero"],["sourceInstance","string","zero"],["launch","ChatLaunch","absent"],];
 _namedRecords["InboxChange"] = [["outcome","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
 _namedRecords["ChatInboxChange"] = [["outcome","string","never"],["context","string","never"],["revision","string","never"],["holder","string","never"],["openedUnixMs","i64","never"],];
-_namedRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],];
+_namedRecords["Inbox"] = [["program","string","never"],["context","string","never"],["status","string","never"],["revision","string","never"],["watching","bool","never"],["lastSeenUnixMs","i64","never"],["reach","string","absent"],["chatTitle","string","zero"],["mine","bool","absent"],["hints","list<string>","zero"],["lastExchangedUnixMs","i64","zero"],["wakeBlocked","string","absent"],];
 _namedRecords["AgentApplication"] = [["program","string","never"],["title","string","never"],];
 _namedRecords["ProgramChats"] = [["program","string","never"],["chats","i32","never"],];
 _namedRecords["LoopStop"] = [["conversation","string","never"],["id","string","never"],["stoppedAtUnixMs","i64","never"],];
@@ -8138,6 +9262,12 @@ _namedRecords["InboxPage"] = [["outcome","string","never"],["cursor","string","n
 _namedRecords["Header"] = [["messageId","string","never"],["from","string","never"],["fromContext","string","never"],["to","string","never"],["context","string","never"],["kind","string","never"],["subject","string","never"],["contextId","string","never"],["expiresUnixMs","i64","never"],["replyTo","string","zero"],["answerByUnixMs","i64","zero"],["taskState","string","absent"],["refused","bool","never"],["reference","MessageRef","absent"],["remoteOrigin","RemoteOrigin","absent"],["replyReference","MessageRef","absent"],["delivery","string","absent"],["undelivered","string","absent"],["count","i64","absent"],];
 _namedRecords["Message"] = [["header","Header","never"],["idempotencyKey","string","never"],["body","string","never"],];
 _namedRecords["Page"] = [["outcome","string","never"],["cursor","string","never"],["revision","string","never"],["messages","list<Message>","never"],["headers","list<Header>","never"],["pendingUntilUnixMs","i64","zero"],["replyUntilUnixMs","i64","zero"],["wake","string","zero"],["unread","i64","absent"],["pendingQuestions","i64","absent"],["oldestUnreadUnixMs","i64","absent"],["newestUnreadUnixMs","i64","absent"],["awaitedReplies","i64","absent"],["oldestWake","string","zero"],];
+_namedRecords["BoxChatCall"] = [["chatId","string","never"],["helper","string","never"],["tool","string","never"],["arguments","json","never"],];
+_namedRecords["BoxChatReply"] = [["outcome","string","never"],["result","json","never"],["message","string","never"],["helper","string","zero"],];
+_namedRecords["BoxChat"] = [["chatId","string","never"],["title","string","never"],];
+_namedRecords["BoxChatsResult"] = [["outcome","string","never"],["retained","i64","never"],["retired","i64","never"],];
+_namedRecords["WakeRequest"] = [["context","string","never"],["pointer","string","never"],["chat","ChatBinding","never"],["limitHostTools","bool","never"],];
+_namedRecords["WakeResult"] = [["outcome","string","never"],["reason","string","never"],];
 function _namedCheck(kind, value, depth = 0, limit = DEPTH_LIMIT) {
   if (depth > limit) throw new Refusal("depth_exceeded", 0);
   let valid = false;
@@ -8295,6 +9425,30 @@ export function checkMessage(v, depth = 0, limit = DEPTH_LIMIT) {
 
 export function checkPage(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("Page", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkBoxChatCall(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("BoxChatCall", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkBoxChatReply(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("BoxChatReply", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkBoxChat(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("BoxChat", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkBoxChatsResult(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("BoxChatsResult", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkWakeRequest(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("WakeRequest", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkWakeResult(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("WakeResult", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
 
 export function decodeObserveDeliveryResultAt(data, depth, limit) {
@@ -9400,6 +10554,228 @@ export function encodePage(v) {
 
 export function decodePage(data) {
   const [v, n] = decodePageAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeBoxChatCallAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readBoxChatCall(r);
+  return [v, r.pos];
+}
+
+export function encodeBoxChatCallAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkBoxChatCall(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeBoxChatCall(out, v, depth);
+  const bytes = out.bytes();
+  decodeBoxChatCallAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeBoxChatCall(v) {
+  const bytes = encodeBoxChatCallAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeBoxChatCall(data) {
+  const [v, n] = decodeBoxChatCallAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeBoxChatReplyAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readBoxChatReply(r);
+  return [v, r.pos];
+}
+
+export function encodeBoxChatReplyAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkBoxChatReply(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeBoxChatReply(out, v, depth);
+  const bytes = out.bytes();
+  decodeBoxChatReplyAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeBoxChatReply(v) {
+  const bytes = encodeBoxChatReplyAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeBoxChatReply(data) {
+  const [v, n] = decodeBoxChatReplyAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeBoxChatAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readBoxChat(r);
+  return [v, r.pos];
+}
+
+export function encodeBoxChatAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkBoxChat(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeBoxChat(out, v, depth);
+  const bytes = out.bytes();
+  decodeBoxChatAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeBoxChat(v) {
+  const bytes = encodeBoxChatAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeBoxChat(data) {
+  const [v, n] = decodeBoxChatAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeBoxChatsResultAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readBoxChatsResult(r);
+  return [v, r.pos];
+}
+
+export function encodeBoxChatsResultAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkBoxChatsResult(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeBoxChatsResult(out, v, depth);
+  const bytes = out.bytes();
+  decodeBoxChatsResultAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeBoxChatsResult(v) {
+  const bytes = encodeBoxChatsResultAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeBoxChatsResult(data) {
+  const [v, n] = decodeBoxChatsResultAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeWakeRequestAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readWakeRequest(r);
+  return [v, r.pos];
+}
+
+export function encodeWakeRequestAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkWakeRequest(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeWakeRequest(out, v, depth);
+  const bytes = out.bytes();
+  decodeWakeRequestAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeWakeRequest(v) {
+  const bytes = encodeWakeRequestAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeWakeRequest(data) {
+  const [v, n] = decodeWakeRequestAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeWakeResultAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readWakeResult(r);
+  return [v, r.pos];
+}
+
+export function encodeWakeResultAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkWakeResult(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeWakeResult(out, v, depth);
+  const bytes = out.bytes();
+  decodeWakeResultAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeWakeResult(v) {
+  const bytes = encodeWakeResultAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeWakeResult(data) {
+  const [v, n] = decodeWakeResultAt(data, 0, DEPTH_LIMIT);
   const r = new Reader(data);
   r.pos = n;
   r.ws();

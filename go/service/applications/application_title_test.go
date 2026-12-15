@@ -23,3 +23,27 @@ func TestReservedApplicationTitle(t *testing.T) {
 		}
 	}
 }
+
+// A title reads as a catalogue app's name through the same folding, also
+// when it only starts with it; a capital I reads as l.
+func TestTitleReadsAs(t *testing.T) {
+	for _, c := range []struct {
+		title, name string
+		reads       bool
+	}{
+		{"OpenCode", "opencode", true},
+		{"Open Code Helper", "opencode", true},
+		{"CIaude", "claude", true},
+		{"C-laude", "claude", true},
+		{"Сlаudе", "claude", true}, // Cyrillic c, a, e
+		{"Clauԁe", "claude", true}, // Cyrillic komi de
+		{"Codeх", "codex", true},   // Cyrillic ha
+		{"My Claude", "claude", false},
+		{"Notes", "opencode", false},
+		{"Claude", "", false},
+	} {
+		if got := TitleReadsAs(c.title, c.name); got != c.reads {
+			t.Errorf("TitleReadsAs(%q, %q) = %t, want %t", c.title, c.name, got, c.reads)
+		}
+	}
+}

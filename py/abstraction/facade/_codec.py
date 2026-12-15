@@ -339,11 +339,10 @@ class CapabilityObservation:
 @dataclasses.dataclass(kw_only=True)
 class RuntimeObservation:
     """Client-composed point-in-time diagnostics, with no new service or activation
-    operation. Platform evidence is explicit and may be unknown. Capability
-    queries use one caller waiting budget and authority; observations are
-    sequential and not an atomic snapshot. Transport or cancellation errors are
-    reported separately by the language observation API; unanswered entries
-    retain absent results."""
+    method. Platform evidence is explicit and may be unknown. Capability queries
+    use one caller deadline and authority; observations are sequential and not
+    an atomic snapshot. Transport or cancellation errors are reported separately
+    by the language observation API; unanswered entries retain absent results."""
 
     bootstrap: BootstrapObservation = dataclasses.field(default_factory=BootstrapObservation)
     capabilities: list[CapabilityObservation] = dataclasses.field(default_factory=list)
@@ -454,7 +453,7 @@ class DeclarationCeiling:
 
 @dataclasses.dataclass(kw_only=True)
 class DeclarationHost:
-    """The foreign HTTP engine a declaration of role host names, the fields
+    """The foreign HTTP model server a declaration of role host names, the fields
     abstraction.inference/operator@1 HostEntry carries. base is its https or
     loopback http API root, with no user information, query or fragment. kind is
     the wire it speaks: an inference local_host_kinds member for a local engine,
@@ -529,7 +528,7 @@ class Declaration:
 @dataclasses.dataclass(kw_only=True)
 class DeclarationWithExtensions:
     """One atomic registry@2 edit. The extension inventory is validated against the
-    declaration's served inference profiles and stored with that declaration
+    declaration's served inference modalities and stored with that declaration
     generation. An empty inventory asserts no required extension support."""
 
     declaration: Declaration = dataclasses.field(default_factory=Declaration)
@@ -656,8 +655,8 @@ class PinnedDeclaration:
     explicit remote server leaf SPKI SHA-256 pin. A remote edit requires
     remote_server_key_sha256 as 64 lowercase hexadecimal digits; native and HTTP
     edits must omit it. The inventory is validated against served inference
-    profiles. All fields are stored in the same declaration generation; the pin
-    is configuration, not authentication evidence."""
+    modalities. All fields are stored in the same declaration generation; the
+    pin is configuration, not authentication evidence."""
 
     declaration: Declaration = dataclasses.field(default_factory=Declaration)
     supported_extensions: list[DeclarationExtension] = dataclasses.field(default_factory=list)
@@ -809,13 +808,14 @@ class ApplicationInstance:
 @dataclasses.dataclass(kw_only=True)
 class ApplicationEntry:
     """One installed application's descriptor with its currently leased instances.
-    scope records directory provenance; this local profile supplies local and
+    scope records directory provenance; this local service supplies local and
     never imports remote announcements. An empty instance list makes no claim
     about whether an unregistered process is running. self_registered is present
     and true while the entry was registered by its own program under the
     account-wide registration default and the person has not answered Keep to
     the runtime's question about it (AskConfirmation). Only such entries carry
-    the field."""
+    the field. Deprecated in 0.9.1: a registration is registered, and the field
+    reads false."""
 
     descriptor: ApplicationDescriptor = dataclasses.field(default_factory=ApplicationDescriptor)
     instances: list[ApplicationInstance] = dataclasses.field(default_factory=list)
@@ -9010,8 +9010,8 @@ class ResolverDispatcher:
 
 class Caller:
     """The runtime resolver endpoint's echo of its bound caller, for diagnostics
-    such as the control panel. Local transport only: a remote service states its
-    own authentication and never inherits these proofs."""
+    such as the Panel. Local transport only: a remote service states its own
+    authentication and never inherits these proofs."""
 
     def observe(self) -> CallerObservation:
         """Return what the receiving boundary bound for this connection's caller.
@@ -9211,8 +9211,8 @@ class EndpointDispatcher:
 
 
 class Registry:
-    """The runtime's one directory of the programs it knows, for operator tools:
-    providers it launches or attaches to, foreign HTTP engines the router
+    """The runtime's one registry of the programs it knows, for operator tools:
+    providers it launches or attaches to, foreign HTTP model servers the router
     reaches, and other runtimes over mutual TLS. Applications never read it;
     they resolve. Each call is a rights decision for the bound operator subject;
     same-account identity alone grants nothing. A decision point that cannot
@@ -9226,14 +9226,14 @@ class Registry:
         raise NotImplementedError
 
     def declare(self, expected_revision: str, declaration: Declaration) -> DeclarationChange:
-        """Conditionally add one native or HTTP declaration, kept as
-        providers/<name>.json in the runtime state. Gated by provider.manage. A
-        remote declaration refuses as invalid, remote:registry@2, before writes,
-        grants or TLS; use registry@2 with an explicit pin. A program cannot
-        declare itself (invalid, program:self). A store:<name> resource writes
-        the permit rule abstraction.storage/inventory.provide on store:<name>
-        for program; an existing rule on a target is left as it is. A
-        declaration grants nothing else."""
+        """Conditionally add one native or HTTP declaration, kept in the runtime
+        state. Gated by provider.manage. A remote declaration refuses as
+        invalid, remote:registry@2, before writes, grants or TLS; use registry@2
+        with an explicit pin. A program cannot declare itself (invalid,
+        program:self). A store:<name> resource writes the permit rule
+        abstraction.storage/inventory.provide on store:<name> for program; an
+        existing rule on a target is left as it is. A declaration grants nothing
+        else."""
         raise NotImplementedError
 
     def withdraw(self, expected_revision: str, name: str) -> DeclarationChange:
@@ -9827,10 +9827,10 @@ class RegistryV2Dispatcher:
 
 class Applications:
     """[Applications](https://openabstractions.github.io/reference.html#concept-facade.applications-rpc):
-    Experimental application-presence profile owned by the OA service.
-    Persistent operator descriptors and transient app announcements have
-    distinct authority and lifetime. This is a local directory; MCP/UI metadata
-    are claims, and invocation remains behind OA capability mediation. Native
+    Experimental application-presence service owned by the runtime. Persistent
+    operator descriptors and transient application announcements have distinct
+    authority and lifetime. This is a local directory; MCP/UI metadata are
+    claims, and invocation remains behind OA capability mediation. Native
     callers retain their actual account/program identity. Unsupported platform
     identity refuses access."""
 
@@ -9842,7 +9842,10 @@ class Applications:
         title that reads as OpenAbstractions is invalid with reason title.
         Existing names conflict; a program's second self-registration while one
         is unconfirmed conflicts with reason unconfirmed. Does not launch or
-        grant use."""
+        grant use. From 0.9.1 the entry is registered at once, and a name
+        Setup's catalogue lists registers itself only from a program proving
+        that app's publisher; another program reads forbidden with reason
+        program."""
         raise NotImplementedError
 
     def ask_confirmation(self, application: str) -> ApplicationChange:
@@ -9853,7 +9856,10 @@ class Applications:
         and blocks that program from registering itself; closing or expiry
         leaves it unconfirmed. A pending question is replayed. A confirmed or
         operator-registered entry applies without asking; an unknown name is
-        unknown. An earlier applications@2 service returns unknown_method."""
+        unknown. An earlier applications@2 service returns unknown_method.
+        Deprecated in 0.9.1: it answers applied for a registered name and
+        unknown otherwise, raises nothing, and leaves with the service's next
+        version."""
         raise NotImplementedError
 
     def remove(self, application: str) -> ApplicationChange:
