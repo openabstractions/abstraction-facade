@@ -157,8 +157,18 @@ func archiveTestDir(t *testing.T) string {
 	return dir
 }
 
+// skipElevated skips a test that installs an archive when this process is
+// elevated, since the install refuses an elevated process by its own rule.
+func skipElevated(t *testing.T) {
+	t.Helper()
+	if err := RefuseElevated(); err != nil {
+		t.Skipf("archive installs run only from a process that is not elevated: %v", err)
+	}
+}
+
 func llamaInstall(t *testing.T, a PinnedArchive) (ArchiveInstall, string) {
 	t.Helper()
+	skipElevated(t)
 	base := archiveTestDir(t)
 	root := filepath.Join(base, "bin", "vulkan")
 	return ArchiveInstall{
@@ -458,6 +468,7 @@ func TestInstallFromArchiveDerivesTheManifest(t *testing.T) {
 		zipEntry{name: "./", dir: true}, zipEntry{name: "./Lib/", dir: true},
 		zipEntry{name: "./thenoise.bat", content: "@echo off\r\n"},
 		zipEntry{name: "./Lib/a.py", content: "print(1)\n"})
+	skipElevated(t)
 	base := archiveTestDir(t)
 	root := filepath.Join(base, "e")
 	want := pinnedFiles(map[string]string{"thenoise.bat": "@echo off\r\n", "Lib/a.py": "print(1)\n"})

@@ -92,7 +92,10 @@ func exampleDocuments(t *testing.T) ([]byte, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return app, panel
+	// A Windows checkout may hold the files with CRLF line ends; the edits
+	// below match LF text.
+	crlf, lf := []byte("\r\n"), []byte("\n")
+	return bytes.ReplaceAll(app, crlf, lf), bytes.ReplaceAll(panel, crlf, lf)
 }
 
 // The example integration's documents pass, and each part the agent
